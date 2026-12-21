@@ -12,8 +12,11 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
+
+/// File names read longer ago than this are read again when Search opens.
+const FILES_FRESH: Duration = Duration::from_secs(10);
 
 impl Shell {
     pub(crate) fn search_preferences(&mut self) -> Task<ShellMessage> {
@@ -26,19 +29,12 @@ impl Shell {
             self.search.height_motion = None;
             self.search.height_hold = None;
             self.search.height_due = None;
-            if self.search.pending_browse_collapse {
-                self.search.pending_browse_collapse = false;
-                self.search.browse_all_apps = false;
-                self.search.app_scroll_carry = 0.0;
-                self.search.model.set_category(None);
-                self.search_recompute();
-            }
         }
         if let Some(change) = self.search.pending_desktop.clone() {
             let mut test = self.desired_settings.clone();
             if test.preview(change).is_ok() && test == self.desired_settings {
                 self.search.pending_desktop = None;
-                self.search.feedback = Some(tr("shell-desktop-preference-saved").into());
+                self.search_note(tr("shell-desktop-preference-saved"));
             }
         }
         if !changed {
@@ -61,7 +57,7 @@ impl Shell {
             let mut test = preferences.clone();
             if test.preview(change).is_ok() && test == preferences {
                 self.search.pending_preference = None;
-                self.search.feedback = Some(tr("shell-preference-saved").into());
+                self.search_note(tr("shell-preference-saved"));
             }
         }
         let clipboard = self.search.clipboard.configure(
@@ -72,7 +68,7 @@ impl Shell {
         let clipboard = clipboard.map_or_else(Task::none, clipboard_connection);
         let key = preferences.shows(Category::Files).then(|| FileKey {
             revision: self.search.file_revision,
-            roots: preferences.roots.clone(),
+            roots: preferences.search_folders(),
             exclusions: preferences.exclusions.clone(),
         });
         self.search_file_request(key, false);
@@ -82,6 +78,15 @@ impl Shell {
             .category
             .is_some_and(|category| !preferences.shows(category))
         {
+            self.search.clear_tag();
+            self.search.model.set_category(None);
+        }
+        if self
+            .search
+            .tagged_provider()
+            .is_some_and(|desktop_id| !preferences.provider_on(desktop_id, true))
+        {
+            self.search.clear_tag();
             self.search.model.set_category(None);
         }
         if !preferences.shows(Category::Apps) {
@@ -110,6 +115,7 @@ impl Shell {
                 cancel.store(true, Ordering::Release);
             }
             self.search.windows.clear();
+            self.search.clear_tag();
             self.search.model = Model::default();
             self.search.alias = None;
             self.search.preedit = None;
@@ -117,15 +123,34 @@ impl Shell {
         } else {
             Task::none()
         };
+        self.launcher_rebuild();
         self.search_recompute();
         Task::batch([
             close,
             clipboard,
+            self.launcher_read_places(),
             self.search_scan_apps(false),
             self.search_read_windows(),
-            self.search_index(),
-            self.search_file_query(),
+            if self.search.showing {
+                self.search_index()
+            } else {
+                Task::none()
+            },
         ])
+    }
+    /// Reads the file names again when Search opens; nothing watches folders.
+    pub(super) fn search_refresh_files(&mut self) -> Task<ShellMessage> {
+        if self
+            .search
+            .file_read
+            .is_some_and(|read| read.elapsed() < FILES_FRESH)
+        {
+            return Task::none();
+        }
+        if !self.search.file_busy {
+            self.search.file_built = None;
+        }
+        self.search_index()
     }
     pub(super) fn refresh_search_sources(&mut self) -> Task<ShellMessage> {
         Task::batch([self.search_check_activation(), self.search_read_windows()])
@@ -133,7 +158,11 @@ impl Shell {
 
     pub(crate) fn refresh_overview_search(&mut self) -> Task<ShellMessage> {
         if std::mem::take(&mut self.search.overview_refresh_pending) && self.search.showing {
-            Task::batch([self.refresh_search_sources(), self.search_scan_apps(true)])
+            Task::batch([
+                self.refresh_search_sources(),
+                self.search_scan_apps(true),
+                self.search_refresh_files(),
+            ])
         } else {
             Task::none()
         }
@@ -210,8 +239,7 @@ impl Shell {
         self.search.file_wanted = key;
         self.search.file_built = None;
         self.search.file_index = None;
-        self.search.file_results.clear();
-        self.search.file_query = None;
+        self.search.file_read = None;
     }
     pub(super) fn search_index(&mut self) -> Task<ShellMessage> {
         let Some(key) = self.search.file_wanted.clone() else {
@@ -234,7 +262,8 @@ impl Shell {
                     .name("file-index".into())
                     .spawn(move || {
                         enzui_core::background_io::lower_current_thread();
-                        let _ = sender.send(files::build(&input.roots, &input.exclusions, &cancel));
+                        let index = files::build(&input.roots, &input.exclusions, &cancel);
+                        let _ = sender.send(Arc::new(index));
                     })
                     .map_err(|_| tr("shell-file-indexer-could-not-start").to_owned())?;
                 receiver
@@ -244,56 +273,26 @@ impl Shell {
             move |result| Message::Indexed(key.clone(), result),
         )
     }
-    pub(super) fn search_file_query(&mut self) -> Task<ShellMessage> {
-        if self.search.file_query_busy
-            || !self.search.showing
-            || !self.search.preferences.shows(Category::Files)
-        {
-            return Task::none();
-        }
-        let query = self.search.model.query.clone();
-        let category = self.search.model.category;
-        if query.chars().count() < 2 || category.is_some_and(|category| category != Category::Files)
-        {
-            self.search.file_results.clear();
-            return Task::none();
-        }
-        if self.search.file_query.as_ref() == Some(&(query.clone(), category)) {
-            return Task::none();
-        }
-        let Some(index) = &self.search.file_index else {
-            return Task::none();
-        };
-        let Some(key) = self.search.file_built.clone() else {
-            return Task::none();
-        };
-        self.search.file_query_busy = true;
-        let items = std::sync::Arc::clone(&index.items);
-        let input = query.clone();
-        let preferences = self.search.preferences.clone();
-        perform(
-            async move {
-                tokio::task::spawn_blocking(move || {
-                    search::rank(items.iter(), &input, Some(Category::Files), &preferences)
-                })
-                .await
-                .map_err(|_| tr("shell-file-query-stopped").to_owned())
-            },
-            move |result| Message::FileQuery(key.clone(), query.clone(), category, result),
-        )
-    }
     pub(super) fn search_commands(&self) -> Vec<Item> {
         let mut items = Vec::new();
         use enzimos_shell::settings_catalog::{self, SearchDestination};
 
         let platform = self.system.platform.as_ref();
-        let shows = |route: &str| enzimos_shell::platform::shows(platform, route);
+        let shows = |route: &str| {
+            enzimos_shell::platform::shows(platform, route)
+                && (route != "privacy-security/disk-unlock"
+                    || *enzimos_shell::platform::ENCRYPTED_DISK)
+        };
         let query = &self.search.model.query;
+        let limit = match self.search.tag {
+            Some(_) => search::MAX_RESULTS,
+            None => settings_catalog::DESKTOP_GROUP_LIMIT,
+        };
         for group in settings_catalog::search_groups(query, |page, entry| {
             shows(page.page()) && entry.is_none_or(|entry| shows(entry.route))
         })
         .into_iter()
-        .take(settings_catalog::DESKTOP_GROUP_LIMIT)
+        .take(limit)
         {
             let (subtitle, target) = match group.destination {
                 SearchDestination::Page(page) => {
@@ -304,6 +303,11 @@ impl Shell {
                     Target::SettingsSection(route),
                 ),
             };
+            let found_by: Vec<&str> = group
+                .controls
+                .iter()
+                .flat_map(|entry| [entry.title(), entry.keywords()])
+                .collect();
             items.push(
                 Item::new(
                     format!("setting:{}", group.destination.id()),
@@ -314,6 +318,7 @@ impl Shell {
                     group.category.icon(),
                     Some(target),
                 )
+                .search_terms(&found_by.join(" "))
                 .with_settings_rank(group.rank),
             );
         }
@@ -442,44 +447,20 @@ impl Shell {
         if self.search.alias.is_some() {
             return;
         }
+        if let Some(results) = self.search_tagged() {
+            self.search.model.replace(results);
+            return;
+        }
         if self.search.model.query.trim().is_empty()
-            && (self.search.model.category.is_none() || self.search.browse_all_apps)
+            && matches!(self.search.model.category, None | Some(Category::Apps))
         {
-            if !self.search.blank_apps() {
-                self.search.top_apps.clear();
-                self.search.model.replace(Vec::new());
-                return;
-            }
-            let limit = if self.search.browse_all_apps {
-                search::MAX_APP_RESULTS
+            let results = if self.search.blank_apps() {
+                self.search.launcher.results()
             } else {
-                search::TOP_APPS
+                Vec::new()
             };
-            let installed = search::browse_installed_apps(
-                self.search.apps.iter(),
-                &self.search.preferences,
-                limit,
-            );
-            self.search.top_apps = installed.iter().take(search::TOP_APPS).cloned().collect();
-            self.search.model.replace(if self.search.browse_all_apps {
-                // The full list is a catalogue to scan, so it is alphabetical;
-                // usage ranking only chooses the top apps.
-                let mut installed = installed;
-                installed.sort_by_cached_key(|item| item.title.to_lowercase());
-                installed
-            } else {
-                installed
-            });
-            let capacity = self.search_capacity();
-            if self.search.browse_all_apps {
-                self.search.model.window_start = self
-                    .search
-                    .model
-                    .window_start
-                    .min(self.search.model.results.len().saturating_sub(capacity));
-            } else {
-                self.search.model.visible(capacity);
-            }
+            self.search.model.replace(results);
+            self.search.model.selected = None;
             return;
         }
         self.search.context = Some((
@@ -489,35 +470,33 @@ impl Shell {
         ));
         let begin = Instant::now();
         let commands = self.search_commands();
-        let mut base = search::rank(
-            self.search
+        let state = &self.search;
+        let (query, category) = (&state.model.query, state.model.category);
+        let mut ranked = search::rank(
+            state
                 .apps
                 .iter()
-                .chain(self.search.windows.iter())
+                .chain(state.windows.iter())
                 .chain(commands.iter())
-                .chain(
-                    self.search
-                        .clipboard
-                        .entries
-                        .iter()
-                        .map(|entry| &entry.item),
-                ),
-            &self.search.model.query,
-            self.search.model.category,
-            &self.search.preferences,
+                .chain(state.clipboard.entries.iter().map(|entry| &entry.item)),
+            query,
+            category,
+            &state.preferences,
         );
-        if self.search.file_query.as_ref()
-            == Some(&(self.search.model.query.clone(), self.search.model.category))
+        if state.preferences.shows(Category::Files)
+            && category.is_none_or(|category| category == Category::Files)
+            && let Some(index) = &state.file_index
         {
-            base.extend(self.search.file_results.clone());
+            ranked.extend(index.find(query, search::MAX_RESULTS));
         }
-        if let Some(id) = search::alias_target(
-            &self.search.model.query,
-            self.search.model.category,
-            &self.search.preferences,
-        ) && !base.iter().any(|item| &item.id == id)
+        let (mut first, footer): (Vec<_>, Vec<_>) =
+            search::utility_results(query, category, &state.preferences)
+                .into_iter()
+                .partition(|item| !item.is_elsewhere());
+        if let Some(id) = search::alias_target(query, category, &state.preferences)
+            && !ranked.iter().any(|(_, item)| &item.id == id)
         {
-            base.insert(
+            first.insert(
                 0,
                 Item::new(
                     "alias-unavailable",
@@ -530,40 +509,37 @@ impl Shell {
                 ),
             );
         }
-        let utility = search::utility_results(
-            &self.search.model.query,
-            self.search.model.category,
-            &self.search.preferences,
-        );
-        let mut results: Vec<_> = utility
-            .iter()
-            .filter(|item| item.category == Category::Calculator)
-            .cloned()
-            .collect();
-        results.extend(base);
-        if !self.search.model.query.trim().is_empty() {
-            results.sort_by_key(|item| !item.is_installed_app());
+        let mut results = first;
+        results.extend(search::arrange(ranked, category.is_none()));
+        // What apps answer comes in later, so it goes below everything else.
+        results.extend(state.provider_results.iter().cloned());
+        if category.is_none() && self.desired_settings.assistant_enabled && !query.trim().is_empty()
+        {
+            let question = query.trim().to_owned();
+            results.push(Item::new(
+                "ask",
+                Category::Actions,
+                tr!("shell-ask-the-assistant-about", "arg0" => question.clone()),
+                "",
+                tr("shell-ask"),
+                "ai.assistant",
+                Some(Target::Ask(question)),
+            ));
         }
-        // Apps' own results follow the desktop's, keep their room, and come
-        // before the web fallback.
-        let from_apps = self
-            .search
-            .provider_results
-            .len()
-            .min(search::MAX_RESULTS / 2);
-        let fallback: Vec<_> = utility
-            .into_iter()
-            .filter(|item| item.category != Category::Calculator)
-            .collect();
-        results.truncate(search::MAX_RESULTS.saturating_sub(from_apps + fallback.len()));
-        results.extend(self.search.provider_results.iter().take(from_apps).cloned());
-        results.extend(fallback);
-        results.truncate(search::MAX_RESULTS);
-        self.search
-            .model
-            .replace(search::group_by_category(results));
-        let capacity = self.search_capacity();
-        self.search.model.visible(capacity);
+        results.extend(footer);
+        // With nothing found here, Enter searches the web as the row says.
+        let fallback = results
+            .first()
+            .is_some_and(Item::is_elsewhere)
+            .then(|| results.last().map(|item| item.id.clone()))
+            .flatten();
+        if self.search.model.selected.is_none()
+            && !self.search.model.explicit_selection
+            && fallback.is_some()
+        {
+            self.search.model.selected = fallback;
+        }
+        self.search.model.replace(results);
         self.search.last_query_us = begin.elapsed().as_micros();
     }
 }

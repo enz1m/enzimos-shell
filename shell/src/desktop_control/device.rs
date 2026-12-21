@@ -156,6 +156,20 @@ pub(super) async fn execute(
     }
 }
 
+/// Ends before the broker's request timeout, so a change reported as failed is
+/// never applied afterwards.
+const SAVE_WAIT: Duration = Duration::from_secs(2);
+
+async fn save(change: Change) -> Result<()> {
+    let store = Store::from_environment().ok_or(UNAVAILABLE)?;
+    tokio::task::spawn_blocking(move || store.update_within(SAVE_WAIT, change))
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .map(|_| ())
+        .ok_or(UNAVAILABLE)
+}
+
 async fn set(Setting { setting, value }: Setting) -> Result<Value> {
     let controls = SystemControls::from_environment();
     match setting.as_str() {
@@ -170,10 +184,7 @@ async fn set(Setting { setting, value }: Setting) -> Result<Value> {
             } else {
                 Change::Notification(notifications::preferences::Change::Dnd(enabled))
             };
-            Store::from_environment()
-                .ok_or(UNAVAILABLE)?
-                .update(change)
-                .map_err(|_| UNAVAILABLE)?;
+            save(change).await?;
             Ok(json!({"setting":setting, "enabled":enabled}))
         }
         "brightness" | "volume" => {
@@ -455,18 +466,4 @@ async fn downloads(Downloads { date, extension }: Downloads) -> Result<Value> {
     Ok(
         json!({"date":date.to_string(),"files":matches,"truncated":scanned == 4096 || matching > matches.len()}),
     )
-}
-
-#[test]
-fn desktop_open_accepts_an_empty_optional_folder() {
-    for arguments in [
-        json!({"app":"Calendar"}),
-        json!({"app":"Calendar","folder":""}),
-    ] {
-        let open: Open = serde_json::from_value(arguments).expect("app launch");
-        assert_eq!(open.folder, None);
-    }
-    let open: Open =
-        serde_json::from_value(json!({"app":"Files","folder":"Downloads"})).expect("folder launch");
-    assert_eq!(open.folder.as_deref(), Some("Downloads"));
 }

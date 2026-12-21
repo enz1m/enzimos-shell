@@ -57,6 +57,30 @@ impl Shell {
         )
     }
 
+    pub(crate) fn publish_login_appearance(&self) -> Task<Message> {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
+            return Task::none();
+        }
+        let Some(store) = self.settings_store.clone() else {
+            return Task::none();
+        };
+        Task::future(async move {
+            if let Err(error) = enzimos_shell::settings::publish_login_appearance(store).await {
+                eprintln!("Unable to publish login appearance to the login screen: {error}");
+            }
+        })
+        .discard()
+    }
+
+    pub(crate) fn stop_login_sharing() -> Task<Message> {
+        Task::future(async {
+            if let Err(error) = enzimos_shell::settings::stop_login_sharing().await {
+                eprintln!("Unable to turn off sharing with the login screen: {error}");
+            }
+        })
+        .discard()
+    }
+
     pub(crate) fn accept_settings(&mut self, result: Result<Settings, String>) -> Task<Message> {
         self.settings_read = true;
         let settings = match result {
@@ -97,6 +121,11 @@ impl Shell {
         let primary_changed = self.desired_settings.primary_display != settings.primary_display;
         let corners_changed = self.desired_settings.compositor.rounded_screen_corners != settings.compositor.rounded_screen_corners
             || self.desired_settings.compositor.external_screen_corners != settings.compositor.external_screen_corners;
+        let appearance_changed = self.desired_settings.wallpaper != settings.wallpaper
+            || self.desired_settings.light != settings.light
+            || self.desired_settings.session.clock_24h != settings.session.clock_24h
+            || self.desired_settings.session.lock_clock != settings.session.lock_clock
+            || self.desired_settings.compositor.animations != settings.compositor.animations;
         let publish_display = if (primary_changed || corners_changed || !self.chrome_styled)
             && enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             && let Some(store) = self.settings_store.clone()
@@ -107,6 +136,11 @@ impl Shell {
                 }
             })
             .discard()
+        } else {
+            Task::none()
+        };
+        let publish_appearance = if appearance_changed || !self.chrome_styled {
+            self.publish_login_appearance()
         } else {
             Task::none()
         };
@@ -241,6 +275,7 @@ impl Shell {
             mirror,
             publish_locale,
             publish_display,
+            publish_appearance,
             self.notification_preferences(),
             self.search_preferences(),
             self.sync_input_method(),

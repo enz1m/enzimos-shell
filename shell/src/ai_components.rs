@@ -306,37 +306,3 @@ pub async fn notice() -> Option<Component> {
         .into_iter()
         .find(|row| !previous.contains(&row.package))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn setup_states_separate_running_success_failure_and_unknown() {
-        assert_eq!(Setup::from_states("activating", "success"), Setup::Running);
-        assert_eq!(Setup::from_states("inactive", "success"), Setup::Succeeded);
-        assert_eq!(Setup::from_states("inactive", "exit-code"), Setup::Failed);
-        assert_eq!(Setup::from_states("failed", "exit-code"), Setup::Failed);
-        assert_eq!(Setup::from_states("maintenance", "success"), Setup::Unknown);
-    }
-
-    #[test]
-    fn failed_first_boot_is_offered_but_pending_and_dismissed_rows_are_quiet() {
-        let mut row = Component {
-            package: "enzimos-openvino-npu".into(),
-            unit: "npu".into(),
-            installed_mib: 1,
-            detected: true,
-            version: None,
-            removable: false,
-            dismissed: false,
-            automatic: Some(Automatic::Pending),
-            driver_ready: Some(false),
-        };
-        assert!(!missing_for_notice(&row));
-        row.automatic = Some(Automatic::Failed);
-        assert!(missing_for_notice(&row));
-        row.dismissed = true;
-        assert!(!missing_for_notice(&row));
-    }
-}

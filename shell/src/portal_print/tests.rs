@@ -21,6 +21,7 @@ fn fixture_selection() -> Selection {
         color: vec![],
         default_color: None,
         max_copies: 99,
+        route: Route::Cable,
     };
     Selection::from_hints(&[printer], &Dict::new(), &Dict::new(), false, false).unwrap()
 }
@@ -231,4 +232,19 @@ async fn print_interface_on_private_bus() {
     let (response, results) = pending.await.unwrap();
     assert_eq!(response, 2);
     assert!(results.contains_key("error"));
+}
+
+#[test]
+fn only_a_cable_keeps_a_private_document_off_the_network() {
+    for (device, route) in [
+        (Some("usb://Brother/HL-2030"), Route::Cable),
+        (Some("hp:/usb/LaserJet?serial=1"), Route::Cable),
+        (Some("ipp://localhost:60000/ipp/print"), Route::Cable),
+        (Some("hp:/net/LaserJet?ip=192.0.2.4"), Route::Network),
+        (Some("dnssd://Printer._ipp._tcp.local/"), Route::Network),
+        (Some("cups-pdf:/"), Route::File),
+        (None, Route::Network),
+    ] {
+        assert_eq!(Route::of(device), route, "{device:?}");
+    }
 }

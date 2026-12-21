@@ -399,7 +399,14 @@ async fn vpn_request(
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| {
-            AgentError::NoSecrets(tr("shell-the-vpn-sign-in-program-is-not-installed").into())
+            AgentError::NoSecrets(
+                tr(if dialog.exists() {
+                    "shell-the-vpn-sign-in-program-could-not-be-started"
+                } else {
+                    "shell-the-vpn-sign-in-program-is-not-installed"
+                })
+                .into(),
+            )
         })?;
     let failure = tokio::select! {
         biased;
@@ -741,38 +748,63 @@ mod tests {
 
     #[tokio::test]
     async fn vpn_withdrawal_and_deadline_reap_the_helper() {
-        use std::os::unix::fs::PermissionsExt;
         for cancel in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let script = dir.path().join("prompt");
             let pid = dir.path().join("pid");
-            std::fs::write(
+            crate::test_files::write_executable(
                 &script,
                 format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", pid.display()),
-            )
-            .unwrap();
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+                0o700,
+            );
             let (tx, mut rx) = mpsc::unbounded_channel();
-            let deadline = tokio::time::Instant::now()
-                + Duration::from_millis(if cancel { 5000 } else { 500 });
+            let limit = Duration::from_secs(30);
+            let deadline = tokio::time::Instant::now() + limit;
             let connection = Settings::new();
             let request = vpn_request(&script, &connection, false, &mut rx, deadline);
-            let stop = async {
-                while !pid.exists() {
+            tokio::pin!(request);
+            let started = async {
+                while !std::fs::read_to_string(&pid).is_ok_and(|pid| pid.ends_with('\n')) {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
-                if cancel {
-                    tx.send(Command::Cancel { id: 1 }).unwrap();
-                }
             };
-            let (answer, ()) = tokio::time::timeout(Duration::from_secs(2), async {
-                tokio::join!(request, stop)
-            })
-            .await
-            .unwrap();
+            tokio::select! {
+                answer = &mut request => panic!("ended before the helper started: {answer:?}"),
+                () = started => {}
+            }
+            if cancel {
+                tx.send(Command::Cancel { id: 1 }).unwrap();
+            } else {
+                // Only the clock moves; ending the helper takes real time.
+                tokio::time::pause();
+                tokio::time::advance(limit).await;
+                tokio::time::resume();
+            }
+            let answer = tokio::time::timeout(limit, request).await.unwrap();
             assert!(matches!(answer, Err(AgentError::AgentCanceled(_))));
+            assert_eq!(cancel, tokio::time::Instant::now() < deadline);
             let pid = std::fs::read_to_string(pid).unwrap();
             assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_missing_vpn_helper_is_called_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        for (helper, key) in [
+            (
+                dir.path().join("missing"),
+                "shell-the-vpn-sign-in-program-is-not-installed",
+            ),
+            (
+                dir.path().to_path_buf(),
+                "shell-the-vpn-sign-in-program-could-not-be-started",
+            ),
+        ] {
+            let (_tx, mut rx) = mpsc::unbounded_channel();
+            let deadline = tokio::time::Instant::now() + DEADLINE;
+            let answer = vpn_request(&helper, &Settings::new(), false, &mut rx, deadline).await;
+            assert!(matches!(answer, Err(AgentError::NoSecrets(text)) if text == tr(key)));
         }
     }
 

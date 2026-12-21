@@ -39,6 +39,8 @@ fn node_of(target: Target) -> NodeId {
         Target::MediaPrevious => NodeId(21),
         Target::MediaPlayPause => NodeId(22),
         Target::MediaNext => NodeId(23),
+        Target::AlarmSnooze => NodeId(26),
+        Target::AlarmDismiss => NodeId(27),
     }
 }
 
@@ -91,6 +93,11 @@ impl Snapshot {
                         [action, title].into_iter().chain(subtitle).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
                     }),
                     Target::MediaNext => tr("shell-next-track").to_owned(),
+                    Target::AlarmSnooze => tr("shell-alarm-snooze").to_owned(),
+                    // The alarm rides on the button that every one has.
+                    Target::AlarmDismiss => ui.alarm_lines().map_or_else(String::new, |(title, detail)| {
+                        format!("{}, {title}, {detail}", tr("shell-alarm-dismiss"))
+                    }),
                     Target::Field => String::new(),
                 };
                 (target, label)
@@ -101,7 +108,7 @@ impl Snapshot {
         let media = ui
             .media
             .as_ref()
-            .filter(|now| ui.greeter.is_none() && !now.player.can_play_pause)
+            .filter(|now| ui.greeter.is_none() && ui.alarm.is_none() && !now.player.can_play_pause)
             .map(|now| {
                 let (title, subtitle) = now.lines();
                 [tr("shell-a11y-now-playing"), title]

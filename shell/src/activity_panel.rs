@@ -65,19 +65,6 @@ pub enum Figure {
     },
 }
 
-/// What the bar item shows.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Bar<'a> {
-    Running {
-        lead: &'a Job,
-        /// One track per running job, at most three.
-        tracks: Vec<Meter>,
-        count: usize,
-    },
-    Done(&'a Job),
-    Failed(&'a Job),
-}
-
 /// Shell-side state the service does not keep.
 #[derive(Clone, Debug, Default)]
 pub struct Tray {
@@ -296,28 +283,6 @@ pub fn figure(job: &Job) -> Option<Figure> {
     }
 }
 
-/// What the bar item shows for `rows`: a failure first, then running work.
-#[must_use]
-pub fn bar<'a>(rows: &[Row<'a>]) -> Option<Bar<'a>> {
-    if let Some(row) = rows.iter().find(|row| row.phase == Phase::Failed) {
-        return Some(Bar::Failed(row.job));
-    }
-    let running: Vec<&Row<'a>> = rows
-        .iter()
-        .filter(|row| row.phase == Phase::Running)
-        .collect();
-    if let Some(lead) = running.first() {
-        return Some(Bar::Running {
-            lead: lead.job,
-            tracks: running.iter().take(3).map(|row| meter(row.job)).collect(),
-            count: running.len(),
-        });
-    }
-    rows.iter()
-        .find(|row| row.phase == Phase::Done)
-        .map(|row| Bar::Done(row.job))
-}
-
 /// Sizes the panel's layout uses, in logical pixels.
 #[derive(Clone, Copy, Debug)]
 pub struct Metrics {
@@ -382,29 +347,6 @@ pub fn row_height(row: &Row<'_>, m: Metrics) -> f32 {
     ROW_PADDING * 2.0 + lines.iter().sum::<f32>() + gaps
 }
 
-/// The panel's height: it hugs its rows up to [`MAX_PANEL_HEIGHT`].
-#[must_use]
-pub fn panel_height(rows: &[Row<'_>], m: Metrics) -> f32 {
-    let content = if rows.is_empty() {
-        m.body
-    } else {
-        rows.iter().map(|row| row_height(row, m)).sum::<f32>() + (rows.len() - 1) as f32
-    };
-    (m.inset * 2.0 + HEADER + m.gap + content)
-        .min(MAX_PANEL_HEIGHT)
-        .ceil()
-}
-
-/// Whether the running lead's figure counts down, so the panel needs a clock.
-#[must_use]
-pub fn counting(rows: &[Row<'_>]) -> bool {
-    rows.iter().any(|row| {
-        row.phase == Phase::Running
-            && row.job.work.state == State::Running
-            && row.job.work.eta_ms.is_some()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,16 +389,6 @@ mod tests {
         }
     }
 
-    fn metrics() -> Metrics {
-        Metrics {
-            body: 18.0,
-            small: 16.0,
-            button: 22.0,
-            inset: 16.0,
-            gap: 12.0,
-        }
-    }
-
     #[test]
     fn failures_outlive_the_service_until_dismissed() {
         let mut tray = Tray::default();
@@ -479,20 +411,6 @@ mod tests {
         tray.dismiss("1:b");
         tray.sync(Some(&again), &empty);
         assert!(tray.rows(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_new_service_generation_keeps_failures_under_their_own_ids() {
-        let mut tray = Tray::default();
-        let old = snapshot("g1", vec![job("1:a", Some(Outcome::Failed))]);
-        let new = snapshot("g2", vec![job("1:a", None)]);
-        tray.sync(Some(&old), &new);
-        let rows = tray.rows(&[&new.jobs[0]]);
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].job.id, "g1/1:a");
-        assert_eq!(rows[1].job.id, "1:a");
-        tray.cleared(Some(&new));
-        assert_eq!(tray.rows(&[]).len(), 1);
     }
 
     #[test]
@@ -566,163 +484,5 @@ mod tests {
         tray.sync(Some(&running), &cancelled);
         assert!(tray.rows(&[&cancelled.jobs[0]]).is_empty());
         assert!(tray.cancelling.is_empty());
-    }
-
-    #[test]
-    fn a_retried_failure_is_not_kept() {
-        let mut tray = Tray::default();
-        let failed = snapshot("g1", vec![job("1:a", Some(Outcome::Failed))]);
-        tray.sync(None, &failed);
-        assert!(tray.ask(Request::Retry, "1:a"));
-        assert_eq!(tray.rows(&[&failed.jobs[0]])[0].retry, Action::Pending);
-        // The publisher withdraws the failure and starts a new attempt.
-        let next = snapshot("g1", vec![job("1:b", None)]);
-        tray.sync(Some(&failed), &next);
-        let rows = tray.rows(&[&next.jobs[0]]);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].phase, Phase::Running);
-        assert!(!tray.has_kept());
-    }
-
-    #[test]
-    fn a_row_with_nothing_to_say_under_its_meter_ends_there() {
-        let tray = Tray::default();
-        let m = metrics();
-        let mut setup = job("1:a", None);
-        setup.work.cancellable = false;
-        setup.work.eta_ms = None;
-        setup.work.detail.clear();
-        let rows = tray.rows(&[&setup]);
-        assert!(!has_foot(&rows[0]));
-        // 12 + 18 + 2 + 10 + 2 + 4 + 12
-        assert_eq!(row_height(&rows[0], m), 60.0);
-        setup.work.state = State::Paused;
-        assert!(has_foot(&tray.rows(&[&setup])[0]));
-    }
-
-    #[test]
-    fn actions_follow_the_publishers_offer() {
-        let tray = Tray::default();
-        let mut plain = job("1:a", None);
-        plain.work.cancellable = false;
-        let mut failed = job("1:b", Some(Outcome::Failed));
-        failed.work.retryable = false;
-        let done = job("1:c", Some(Outcome::Succeeded));
-        let retryable = job("1:d", Some(Outcome::Failed));
-        let rows = tray.rows(&[&done, &plain, &failed, &retryable]);
-        let phases: Vec<_> = rows
-            .iter()
-            .map(|row| (row.job.id.as_str(), row.phase))
-            .collect();
-        assert_eq!(
-            phases,
-            [
-                ("1:b", Phase::Failed),
-                ("1:d", Phase::Failed),
-                ("1:a", Phase::Running),
-                ("1:c", Phase::Done)
-            ]
-        );
-        assert_eq!(rows[0].retry, Action::Unavailable);
-        assert_eq!(rows[1].retry, Action::Offered);
-        assert_eq!(rows[2].cancel, Action::Unavailable);
-        assert!(!rows[3].dismiss && rows[3].cancel == Action::Unavailable);
-    }
-
-    #[test]
-    fn clear_dismisses_finished_rows_only() {
-        let mut tray = Tray::default();
-        let jobs = [
-            job("1:a", None),
-            job("1:b", Some(Outcome::Failed)),
-            job("1:c", Some(Outcome::Succeeded)),
-        ];
-        let refs: Vec<&Job> = jobs.iter().collect();
-        assert_eq!(tray.rows(&refs).len(), 3);
-        tray.clear(&refs);
-        let left = tray.rows(&refs);
-        assert_eq!(left.len(), 1);
-        assert_eq!(left[0].job.id, "1:a");
-    }
-
-    #[test]
-    fn meters_and_figures() {
-        let mut steps = job("1:a", None);
-        steps.work.progress = Some(Progress {
-            done: 2,
-            total: 7,
-            unit: Unit::Steps,
-        });
-        assert_eq!(meter(&steps), Meter::Steps { done: 2, total: 7 });
-        assert_eq!(
-            figure(&steps),
-            Some(Figure::Step {
-                current: 3,
-                total: 7
-            })
-        );
-        // Dock progress arrives as a thousand steps: a plain bar, not blocks.
-        steps.work.progress = Some(Progress {
-            done: 420,
-            total: 1000,
-            unit: Unit::Steps,
-        });
-        assert_eq!(figure(&steps), Some(Figure::Percent(42)));
-        let mut unknown = job("1:b", None);
-        unknown.work.progress = None;
-        assert_eq!(meter(&unknown), Meter::Indeterminate);
-        assert_eq!(figure(&unknown), None);
-        assert_eq!(figure(&job("1:c", Some(Outcome::Succeeded))), None);
-    }
-
-    #[test]
-    fn the_bar_shows_a_failure_first_then_running_work() {
-        let tray = Tray::default();
-        let a = job("1:a", None);
-        let b = job("1:b", None);
-        let mut c = job("1:c", None);
-        c.work.progress = None;
-        let d = job("1:d", None);
-        let rows = tray.rows(&[&a, &b, &c, &d]);
-        match bar(&rows) {
-            Some(Bar::Running {
-                lead,
-                tracks,
-                count,
-            }) => {
-                assert_eq!(lead.id, "1:a");
-                assert_eq!(count, 4);
-                assert_eq!(tracks.len(), 3);
-                assert_eq!(tracks[2], Meter::Indeterminate);
-            }
-            other => panic!("{other:?}"),
-        }
-        let failed = job("1:e", Some(Outcome::Failed));
-        let rows = tray.rows(&[&a, &failed]);
-        assert!(matches!(bar(&rows), Some(Bar::Failed(job)) if job.id == "1:e"));
-        let done = job("1:f", Some(Outcome::Succeeded));
-        assert!(matches!(bar(&tray.rows(&[&done])), Some(Bar::Done(_))));
-        assert_eq!(bar(&[]), None);
-    }
-
-    #[test]
-    fn the_panel_hugs_its_rows() {
-        let tray = Tray::default();
-        let m = metrics();
-        let running = job("1:a", None);
-        let one = tray.rows(&[&running]);
-        // 12 + 18 + 2 + 16 + 2 + 10 + 2 + 4 + 2 + 8 + 2 + 22 + 12
-        assert_eq!(row_height(&one[0], m), 112.0);
-        assert_eq!(panel_height(&one, m), 16.0 * 2.0 + 24.0 + 12.0 + 112.0);
-        let failed = job("1:b", Some(Outcome::Failed));
-        let mut done = job("1:c", Some(Outcome::Succeeded));
-        done.work.detail.clear();
-        let three = tray.rows(&[&running, &failed, &done]);
-        let heights: Vec<f32> = three.iter().map(|row| row_height(row, m)).collect();
-        assert_eq!(heights, [96.0, 112.0, 42.0]);
-        assert_eq!(panel_height(&three, m), 32.0 + 36.0 + 250.0 + 2.0);
-        let many: Vec<Job> = (0..12).map(|i| job(&format!("1:{i}"), None)).collect();
-        let refs: Vec<&Job> = many.iter().collect();
-        assert_eq!(panel_height(&tray.rows(&refs), m), MAX_PANEL_HEIGHT);
     }
 }

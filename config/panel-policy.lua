@@ -9,7 +9,7 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 24 then
+if enzui_panel_policy_installed ~= 26 then
     local function consent_window(window)
         return window and (window.class == "dev.enzim.AssistantPanel"
             or window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent")
@@ -128,6 +128,7 @@ if enzui_panel_policy_installed ~= 24 then
                 if enzui_sidebar_release and not enzui_sidebar_pointer_binding then enzui_sidebar_release() end
                 return result
             end
+            if enzui_switcher_press and enzui_switcher_press() then return {ok=true} end
             if panel_at_pointer() then return {ok=true, pass_event=true} end
             if enzui_sidebar_press and not enzui_sidebar_pointer_binding then enzui_sidebar_press() end
             local result = hl.dispatch(action)
@@ -168,6 +169,9 @@ if enzui_panel_policy_installed ~= 24 then
     end))
     local function snap_window(side)
         return focused(function()
+            if enzui_switcher and enzui_switcher.active then
+                return enzui_switcher_step(side == "left" and -1 or 1, false)
+            end
             local window = hl.get_active_window()
             local monitor = window and window.monitor
             if not (window and monitor and monitor.reserved) then return end
@@ -179,7 +183,8 @@ if enzui_panel_policy_installed ~= 24 then
             local half_w = math.floor((ww - gap_in) / 2)
             if half_w < 1 then return end
             if window.fullscreen and window.fullscreen ~= 0 then
-                hl.dispatch(hl.dsp.window.fullscreen({ window = window, action = "unset" }))
+                local mode = window.fullscreen == 1 and "maximized" or nil
+                hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = mode, action = "unset" }))
             end
             if not window.floating then
                 hl.dispatch(hl.dsp.window.float({ window = window, action = "on" }))
@@ -190,8 +195,7 @@ if enzui_panel_policy_installed ~= 24 then
                 }
             end
             local x = side == "left" and wx or (wx + ww - half_w)
-            hl.dispatch(hl.dsp.window.resize({ window = window, x = half_w, y = wh }))
-            return hl.dispatch(hl.dsp.window.move({ window = window, x = x, y = wy }))
+            return enzui_place_window(window, { x = x, y = wy, width = half_w, height = wh })
         end)
     end
     bind("SUPER + Left", snap_window("left"))
@@ -227,7 +231,7 @@ if enzui_panel_policy_installed ~= 24 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 24
+    enzui_panel_policy_installed = 26
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it, and a

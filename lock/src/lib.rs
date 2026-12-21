@@ -9,6 +9,7 @@ use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 mod access;
 mod accounts;
+mod alarms;
 mod appearance;
 mod auth;
 mod avatars;
@@ -24,6 +25,7 @@ mod greeter_session;
 mod keys;
 mod legibility;
 mod live_background;
+mod look;
 mod media;
 #[cfg(feature = "greeter-preview")]
 mod preview;
@@ -120,6 +122,26 @@ struct Capture {
     done: Option<Option<background::Picture>>,
 }
 
+struct WallpaperFade {
+    previous: ui::Images,
+    last: Instant,
+    elapsed: Duration,
+}
+
+impl WallpaperFade {
+    const DURATION: Duration = Duration::from_millis(200);
+
+    fn advance(&mut self, now: Instant) -> f32 {
+        // A slow first texture upload must not consume the entire transition.
+        let step = now
+            .saturating_duration_since(self.last)
+            .min(Self::DURATION / 4);
+        self.last = now;
+        self.elapsed += step;
+        self.elapsed.as_secs_f32() / Self::DURATION.as_secs_f32()
+    }
+}
+
 struct Surface {
     output: usize,
     surface: wl_surface::WlSurface,
@@ -128,6 +150,7 @@ struct Surface {
     configured: bool,
     gpu: Option<SurfaceGpu>,
     images: Option<ui::Images>,
+    fade: Option<WallpaperFade>,
     backdrop_ready: bool,
     cursor: iced::mouse::Cursor,
     events: Vec<iced::Event>,
@@ -294,8 +317,12 @@ fn update_surface_input(
     pointer: iced::mouse::Cursor,
     renderer: &mut IcedRenderer,
     messages: &mut iced_wgpu::core::shell::Bus<ui::Message>,
-) {
-    for event in events {
+    now: Instant,
+) -> bool {
+    // The frame event advances the controls' hover and press fades.
+    let frame = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+    let mut moving = false;
+    for event in events.iter().chain([&frame]) {
         let cursor = match event {
             iced::Event::Touch(
                 iced::touch::Event::FingerPressed { position, .. }
@@ -305,7 +332,7 @@ fn update_surface_input(
             ) => iced::mouse::Cursor::Available(*position),
             _ => pointer,
         };
-        let _ = interface.update(
+        let (state, _) = interface.update(
             &iced::window::Headless,
             &iced_wgpu::core::shell::Waker::noop(),
             std::slice::from_ref(event),
@@ -313,7 +340,15 @@ fn update_surface_input(
             renderer,
             messages,
         );
+        moving = matches!(
+            state,
+            user_interface::State::Updated {
+                redraw_request: iced::window::RedrawRequest::NextFrame,
+                ..
+            }
+        );
     }
+    moving
 }
 
 fn say(line: &str) {
@@ -559,6 +594,7 @@ fn add_lock_surface(
         configured: false,
         gpu: None,
         images: None,
+        fade: None,
         backdrop_ready: false,
         cursor: iced::mouse::Cursor::Unavailable,
         events: Vec::new(),
@@ -783,17 +819,23 @@ pub fn run(mode: Mode) -> Result<(), String> {
         None
     };
     let mut ui = ui::Ui::new(auth::display_name(), settings.session.clock_24h);
-    ui.clock = settings.session.lock_clock.clone();
-    let (theme, light_theme, reduced) = appearance::theme();
-    ui.light_theme = light_theme;
-    ui.reduced_motion = reduced || !settings.compositor.animations;
+    let (theme, palettes, reduced) = appearance::theme();
+    ui.palettes = palettes;
+    let look = look::Look::new(&settings, reduced, mode == Mode::Greeter);
+    ui.clock = look.clock.clone();
+    ui.reduced_motion = look.reduced_motion;
+    ui.light = look.light;
     ui.high_contrast = appearance::high_contrast(&settings);
-    ui.wake_glass = early_clock
-        && !ui.high_contrast
-        && !enzui_widgets::theme_lookup::material_policy(&theme).forbids_material();
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
+    let mut live_wallpaper = look.live.clone();
+    // The first frame shows these defaults; an account's look follows as the next generation.
+    let mut source = look::Source {
+        defaults: look,
+        account: None,
+        generation: 0,
+    };
     // User switching is optional. Its bus queries must not delay the lock frame.
     let mut switching = greeter.is_none().then(|| {
         let (send, receive) = mpsc::channel();
@@ -803,6 +845,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
         receive
     });
     let mut launching = false;
+    // A control's hover or press fade asked for another frame.
+    let mut controls_moving = false;
     // Until then the loop keeps polling for answers that arrive without a
     // wake of their own (a user switch's failure).
     let mut busy_until = Instant::now();
@@ -832,25 +876,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
             sizes.push((index, physical));
         }
     }
-    let wallpaper = background::selected(
-        &settings.wallpaper,
-        &settings.session.lock_clock,
-        settings.light,
-    );
-    let use_live_wallpaper = mode != Mode::Greeter
-        || settings.wallpaper.kind != enzimos_shell::desktop_preferences::WallpaperKind::Default;
-    let late_backdrops = (backdrops_tx.clone(), wallpaper.clone());
-    std::thread::spawn(move || {
-        for (index, (width, height)) in sizes {
-            let backdrop = background::load(&wallpaper, width, height);
-            if backdrops_tx
-                .send((index, (width, height), backdrop))
-                .is_err()
-            {
-                break;
+    let prepare = |source: &look::Source, batches: Vec<Vec<(usize, (u32, u32))>>| {
+        let (source, sender) = (source.clone(), backdrops_tx.clone());
+        std::thread::spawn(move || {
+            for surfaces in batches {
+                if sender.send(source.prepare(&surfaces)).is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
+    };
+    prepare(&source, sizes.into_iter().map(|size| vec![size]).collect());
 
     for surface in state.surfaces.iter_mut().filter(|s| s.configured) {
         let (width, height) = surface.physical(&state.outputs);
@@ -949,6 +985,24 @@ pub fn run(mode: Mode) -> Result<(), String> {
             });
             read
         });
+    let (alarm_tx, alarm_rx) = mpsc::channel();
+    let mut alarm_wake = (mode == Mode::Lock)
+        .then(|| {
+            rustix::pipe::pipe_with(
+                rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+            )
+            .ok()
+        })
+        .flatten()
+        .map(|(read, write)| {
+            std::thread::spawn(move || {
+                alarms::run(&|ringing| {
+                    let _ = alarm_tx.send(ringing);
+                    let _ = rustix::io::write(&write, &[1]);
+                });
+            });
+            read
+        });
     let mut revealed = sleeping;
     let mut reported = false;
     let mut last = Instant::now();
@@ -957,6 +1011,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let mut live_size = None;
     let mut live = None;
     let mut redraw = false;
+    let mut shown_generation = 0;
     loop {
         // Outputs that arrive while locked get their own lock surface; until
         // it is drawn the compositor shows nothing of the desktop there.
@@ -979,14 +1034,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 light: false,
                 tone: legibility::Tone::uniform(startup_color),
             });
-            let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
-            std::thread::spawn(move || {
-                let _ = sender.send((
-                    index,
-                    (width, height),
-                    background::load(&wallpaper, width, height),
-                ));
-            });
+            prepare(&source, vec![vec![(index, (width, height))]]);
         }
         // A backdrop requested before a scale or size change is loaded again
         // at the surface's new size.
@@ -1000,11 +1048,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 continue;
             }
             surface.backdrop = Some(physical);
-            let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
-            std::thread::spawn(move || {
-                let (width, height) = physical;
-                let _ = sender.send((index, physical, background::load(&wallpaper, width, height)));
-            });
+            prepare(&source, vec![vec![(index, physical)]]);
         }
         if state.surfaces[initial..]
             .iter()
@@ -1087,15 +1131,40 @@ pub fn run(mode: Mode) -> Result<(), String> {
             let mut drained = [0_u8; 64];
             while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
         }
-        while let Ok((index, size, backdrop)) = backdrops.try_recv() {
-            if let Some(surface) = state
-                .surfaces
-                .get_mut(index)
-                .filter(|s| s.backdrop == Some(size))
-            {
-                let desktop = surface.images.as_ref().and_then(|i| i.desktop.clone());
+        while let Ok(prepared) = backdrops.try_recv() {
+            let current = prepared.generation == source.generation;
+            // Clock, layout and motion change with the picture, on every display at once.
+            let entering = current && shown_generation != prepared.generation;
+            let mut last_frame = None;
+            if entering {
+                shown_generation = prepared.generation;
+                ui.clock = prepared.look.clock;
+                ui.clock_24h = prepared.look.clock_24h;
+                ui.reduced_motion = prepared.look.reduced_motion;
+                ui.light = prepared.look.light;
+                live_wallpaper = prepared.look.live;
+                last_frame = live
+                    .take()
+                    .as_ref()
+                    .and_then(live_background::Live::shown)
+                    .cloned();
+                live_size = None;
+                redraw = true;
+            }
+            for (index, size, backdrop) in prepared.backdrops {
+                let Some(surface) = state
+                    .surfaces
+                    .get_mut(index)
+                    .filter(|s| s.backdrop == Some(size))
+                else {
+                    continue;
+                };
+                // The defaults stand in until the account's own picture is ready.
+                if !current && (prepared.generation != 0 || surface.backdrop_ready) {
+                    continue;
+                }
                 let images = ui::Images {
-                    desktop,
+                    desktop: surface.images.as_ref().and_then(|i| i.desktop.clone()),
                     has_clock: backdrop.has_clock,
                     has_date: false,
                     light: backdrop.light,
@@ -1103,7 +1172,21 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     wallpaper: handle(backdrop.sharp),
                     soft: handle(backdrop.soft),
                 };
-                surface.images = Some(images);
+                let previous = surface.images.replace(images);
+                if entering {
+                    surface.fade = last_frame
+                        .clone()
+                        .filter(|frame| {
+                            primary == Some(index) || !(frame.has_clock || frame.has_date)
+                        })
+                        .or(previous)
+                        .filter(|_| !ui.reduced_motion)
+                        .map(|previous| WallpaperFade {
+                            previous,
+                            last: Instant::now(),
+                            elapsed: Duration::ZERO,
+                        });
+                }
                 surface.backdrop_ready = true;
                 redraw = true;
             }
@@ -1112,14 +1195,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if selected_size != live_size {
             live_size = selected_size;
             drop(live.take());
-            live = live_size.filter(|_| use_live_wallpaper).and_then(|size| {
-                live_background::Live::start(
-                    &settings.wallpaper,
-                    &ui.clock,
-                    size,
-                    ui.reduced_motion,
-                )
-            });
+            live = live_size
+                .zip(live_wallpaper.as_ref())
+                .and_then(|(size, wallpaper)| {
+                    live_background::Live::start(wallpaper, &ui.clock, size, ui.reduced_motion)
+                });
             redraw = true;
         }
         if let Some(feed) = &mut live {
@@ -1181,6 +1261,16 @@ pub fn run(mode: Mode) -> Result<(), String> {
         }
         if media_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
             media_wake = None;
+        }
+        if alarm_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
+            alarm_wake = None;
+        }
+        while let Ok(ringing) = alarm_rx.try_recv() {
+            ui.alarm = ringing;
+            if !ui.targets().contains(&ui.target) {
+                ui.target = ui::Target::Field;
+            }
+            redraw = true;
         }
         while let Ok(playing) = media_rx.try_recv() {
             ui.media = playing;
@@ -1461,7 +1551,14 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let dt = now.saturating_duration_since(last).as_secs_f32().min(0.1);
         last = now;
         dirty |= answered.is_ok() || changed;
-        let animating = ui.tick(now, dt) || !revealed || dirty;
+        let animating = ui.tick(now, dt)
+            || std::mem::take(&mut controls_moving)
+            || !revealed
+            || dirty
+            || state
+                .surfaces
+                .iter()
+                .any(|surface| surface.fade.is_some() && !state.outputs[surface.output].removed);
         let covering = ui.covers(now);
         for index in 0..state.surfaces.len() {
             let surface = &mut state.surfaces[index];
@@ -1564,8 +1661,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     desktop: images.desktop.clone(),
                     ..frame.clone()
                 });
+            let progress = surface.fade.as_mut().map_or(1.0, |fade| fade.advance(now));
+            if progress >= 1.0 || ui.reduced_motion {
+                surface.fade = None;
+            }
             let view = ui.view(
                 live_images.as_ref().unwrap_or(images),
+                surface.fade.as_ref().map(|fade| (&fade.previous, progress)),
                 is_primary,
                 logical,
                 now,
@@ -1577,12 +1679,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 &mut target.renderer,
             );
             if is_primary {
-                update_surface_input(
+                controls_moving = update_surface_input(
                     &mut interface,
                     &events,
                     surface.cursor,
                     &mut target.renderer,
                     &mut messages,
+                    now,
                 );
             }
             interface.draw(
@@ -1693,11 +1796,31 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
         }
         forwarded.retain(|action| {
+            let ui::Message::Alarm { snooze } = *action else {
+                return true;
+            };
+            if let Some(id) = ui.alarm.take().map(|ringing| ringing.id) {
+                std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    if let Ok(runtime) = runtime
+                        && let Err(error) =
+                            runtime.block_on(enzimos_shell::alarms::reply(id, snooze))
+                    {
+                        eprintln!("enzimos-lock: {error}");
+                    }
+                });
+                ui.target = ui::Target::Field;
+            }
+            false
+        });
+        forwarded.retain(|action| {
             let ui::Message::Media(control) = action else {
                 return true;
             };
             if let Some(now) = ui.media.as_ref() {
-                let (bus, control) = (now.player.bus.clone(), *control);
+                let (bus, control) = (now.player.bus.clone(), control.clone());
                 std::thread::spawn(move || {
                     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
@@ -1727,6 +1850,23 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if let Some((requests, ..)) = &greeter {
             for action in forwarded {
                 greeter_action(&mut ui, action, requests);
+            }
+            let account = ui
+                .greeter
+                .as_ref()
+                .and_then(ui::Greeter::background_user)
+                .map(|user| (user.uid, user.name.clone()));
+            if account != source.account {
+                source.account = account;
+                source.generation += 1;
+                let surfaces = state
+                    .surfaces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.configured && !state.outputs[s.output].removed)
+                    .map(|(index, surface)| (index, surface.physical(&state.outputs)))
+                    .collect();
+                prepare(&source, vec![surfaces]);
             }
         } else if forwarded.contains(&ui::Message::SwitchUser) {
             state.held = None;
@@ -1812,6 +1952,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let frame = if redraw || state.held.is_some() {
             Duration::from_millis(8)
         } else if animating
+            || controls_moving
             || state
                 .surfaces
                 .iter()
@@ -1850,6 +1991,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
             .chain(face_wake.as_ref().map(AsFd::as_fd))
             .chain(media_wake.as_ref().map(AsFd::as_fd))
+            .chain(alarm_wake.as_ref().map(AsFd::as_fd))
             .chain(backdrop_wake.as_ref().map(AsFd::as_fd))
             .chain(
                 display_preference
@@ -1903,6 +2045,31 @@ fn hyprland_xray() -> bool {
 
 #[cfg(test)]
 mod wake_tests {
+    #[test]
+    fn wallpaper_fade_survives_a_slow_upload_and_finishes_at_normal_frame_rate() {
+        use super::{Duration, Instant, WallpaperFade, legibility, ui};
+        let now = Instant::now();
+        let image = iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]);
+        let mut fade = WallpaperFade {
+            previous: ui::Images {
+                desktop: None,
+                wallpaper: image.clone(),
+                soft: image,
+                has_clock: false,
+                has_date: false,
+                light: false,
+                tone: legibility::Tone::uniform([0; 3]),
+            },
+            last: now,
+            elapsed: Duration::ZERO,
+        };
+        let after_upload = now + Duration::from_secs(1);
+        assert_eq!(fade.advance(after_upload), 0.25);
+        for frame in 1..=6 {
+            fade.advance(after_upload + Duration::from_millis(frame * 25));
+        }
+        assert_eq!(fade.elapsed, WallpaperFade::DURATION);
+    }
 
     #[test]
     fn dismissed_prompt_keeps_the_first_character_and_consumes_only_wake_actions() {
@@ -1978,6 +2145,7 @@ mod touch_tests {
                 iced::mouse::Cursor::Unavailable,
                 &mut renderer,
                 &mut messages,
+                Instant::now(),
             );
             assert_eq!(messages.drain_messages().count(), 0);
         }
@@ -1987,6 +2155,7 @@ mod touch_tests {
             iced::mouse::Cursor::Unavailable,
             &mut renderer,
             &mut messages,
+            Instant::now(),
         );
         assert!(matches!(
             messages.drain_messages().collect::<Vec<_>>().as_slice(),

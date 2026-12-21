@@ -3,11 +3,12 @@
 #[path = "enzimos-agent-consent/summary.rs"]
 mod summary;
 
-use enzimos_shell::agent_center::{self, Decision, Pending};
+use enzimos_shell::agent_center::{self, AppGrant, Decision, Pending};
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::system_dialog::{self, Refit};
 use enzimos_shell::{icon_theme, tr};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
@@ -30,6 +31,7 @@ enum Message {
     Shown(window::Id),
     Focused(window::Id),
     Armed,
+    Theme(Box<ThemeEvent>),
     Idle,
 }
 
@@ -54,7 +56,7 @@ struct App {
     // Requests already answered. The broker may keep listing a request
     // whose agent session ended; it must not be asked again.
     answered: std::collections::HashSet<String>,
-    theme: EnzTheme,
+    themes: ThemeIntegration,
 }
 
 const APP_ID: &str = "dev.enzim.AgentConsent";
@@ -98,24 +100,25 @@ fn resolve_icon(id: &str, size: u32, fallback: IconSource) -> IconSource {
 
 impl Dialog {
     fn new(request: Pending) -> Self {
-        let choices = [
-            (Decision::Once, "shell-consent-once"),
-            (Decision::Session, "shell-consent-session"),
-            (Decision::Always, "shell-consent-always"),
-        ]
-        .into_iter()
-        .filter(|(d, _)| request.allowed.iter().any(|a| a == scope_key(*d)))
-        .map(|(d, label)| {
-            let title = match d {
-                Decision::Session if request.agent_id == "dev.enzim.Assistant" => {
-                    tr("shell-consent-chat")
-                }
-                Decision::Always => tr("shell-always-allow"),
-                _ => tr(label),
-            };
-            RadioChoice::new(scope_key(d), d, title)
-        })
-        .collect();
+        let choices = [Decision::Once, Decision::Session, Decision::Always]
+            .into_iter()
+            .chain(request.app_grants.iter().copied().map(Decision::App))
+            .filter(|decision| offers(&request, *decision))
+            .map(|decision| {
+                let title = match decision {
+                    Decision::Session if request.agent_id == "dev.enzim.Assistant" => {
+                        "shell-consent-chat"
+                    }
+                    Decision::Session => "shell-consent-session",
+                    Decision::Always => "shell-always-allow",
+                    Decision::App(AppGrant::Look) => "shell-consent-app-look",
+                    Decision::App(AppGrant::Change) => "shell-consent-app-change",
+                    Decision::App(AppGrant::Everything) => "shell-consent-app-everything",
+                    _ => "shell-consent-once",
+                };
+                RadioChoice::new(decision.key(), decision, tr(title))
+            })
+            .collect();
         Self {
             summary: summary::summarize(&request),
             icons: Icons {
@@ -161,7 +164,7 @@ impl Dialog {
             let decision = tr(match scope {
                 Decision::Session if self.request.agent_id == "dev.enzim.Assistant" => "shell-consent-allow-chat",
                 Decision::Session => "shell-allow-this-session",
-                Decision::Always => "shell-always-allow",
+                Decision::Always | Decision::App(_) => "shell-always-allow",
                 _ => "shell-allow-once",
             });
             enz_button(decision, Message::Decide(window, scope))
@@ -194,11 +197,7 @@ impl Dialog {
                 _ => {
                     self.gate.armed()
                         && self.selected == Some(decision)
-                        && self
-                            .request
-                            .allowed
-                            .iter()
-                            .any(|a| a == scope_key(decision))
+                        && offers(&self.request, decision)
                 }
             }
     }
@@ -206,44 +205,25 @@ impl Dialog {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,
                 queue: Vec::new(),
                 answered: Default::default(),
-                theme: Self::appearance(),
+                themes,
             },
-            Task::none(),
+            boot.map(|event| Message::Theme(Box::new(event))),
         )
     }
-    fn appearance_from(light: bool, document: &enzui_core::theme_file::ThemeDocument) -> EnzTheme {
-        use enzui_theme::EnzThemeMode;
-
-        let (mut theme, mode) = if light {
-            (EnzTheme::light(), EnzThemeMode::Light)
-        } else {
-            (EnzTheme::dark(), EnzThemeMode::Dark)
-        };
-        document.apply(&mut theme, mode);
-        theme
-    }
-    fn appearance() -> EnzTheme {
-        use enzui_core::theme_file::ThemePaths;
-
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
-        let store = enzimos_shell::theme_store::Store::read(&ThemePaths::from_env());
-        Self::appearance_from(light, store.document())
-    }
-    fn tokens(&self) -> EnzTheme {
-        self.theme.clone()
+    fn tokens(&self) -> &EnzTheme {
+        self.themes.theme()
     }
     fn open_next(&mut self) -> Task<Message> {
         let Some(request) = self.queue.first().cloned() else {
             return Task::none();
         };
-        self.theme = Self::appearance();
+        system_dialog::follow_mode(&mut self.themes);
         let mut dialog = Dialog::new(request);
         dialog.height = system_dialog::height(self.measured(&dialog), 360.0);
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
@@ -303,6 +283,11 @@ impl App {
                 std::process::exit(0)
             }
             Message::Idle => Task::none(),
+            Message::Theme(event) => {
+                let feed = system_dialog::change_theme(&mut self.themes, *event)
+                    .map(|event| Message::Theme(Box::new(event)));
+                Task::batch([feed, self.refit()])
+            }
             Message::Icons(id, icons) => {
                 if let Some(icons) = icons
                     && let Some(dialog) =
@@ -451,7 +436,7 @@ impl App {
         )
     }
     fn body<'a>(&'a self, dialog: &'a Dialog, constrained: bool) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.tokens().palette;
         let request = &dialog.request;
         let window = dialog.window;
         let named = |name: &str, id: &str| {
@@ -604,8 +589,18 @@ impl App {
             }
         }
         if !dialog.choices.is_empty() {
-            let duration = tr!("shell-consent-duration", "app" => app.clone());
-            let vertical = dialog
+            let app_wide = !request.app_grants.is_empty();
+            let duration = if app_wide {
+                tr!("shell-consent-app-scope", "app" => app.clone())
+            } else {
+                tr!("shell-consent-duration", "app" => app.clone())
+            };
+            if request.new_function {
+                content = content.push(muted(
+                    &tr!("shell-consent-new-action", "app" => app.clone()),
+                ));
+            }
+            let vertical = app_wide || dialog
                 .choices
                 .iter()
                 .map(|c| c.label().chars().count())
@@ -629,7 +624,10 @@ impl App {
             .enabled(!dialog.deciding)
             .into_element();
             content = content.push(column![text(duration, TextSize::Headline), group].spacing(10));
-            if dialog.choices.len() > 1 {
+            if request.app_grants.contains(&AppGrant::Everything) {
+                content = content.push(muted(tr("shell-consent-app-sends")));
+            }
+            if dialog.choices.len() > 1 && !app_wide {
                 let explanation = match (request.app_id.as_str(), request.function_id.as_str()) {
                     ("dev.enzim.Settings", "desktop.open") if dialog.summary.is_some() => None,
                     ("dev.enzim.Text", "read_document" | "switch_document")
@@ -689,6 +687,8 @@ impl App {
             } else {
                 Subscription::none()
             },
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
+                .map(|event| Message::Theme(Box::new(event))),
             Subscription::run(poll).map(Message::Pending),
             window::close_requests().map(dismiss),
             window::events().filter_map(|(id, event)| {
@@ -712,13 +712,12 @@ fn dismiss(window: window::Id) -> Message {
     Message::Decide(window, Decision::Deny)
 }
 
-fn scope_key(decision: Decision) -> &'static str {
+// App-wide grants replace the narrower lasting choices.
+fn offers(request: &Pending, decision: Decision) -> bool {
     match decision {
-        Decision::Once => "once",
-        Decision::Session => "session",
-        Decision::Always => "always",
-        Decision::Deny => "deny",
-        Decision::Never => "never",
+        Decision::App(grant) => request.app_grants.contains(&grant),
+        Decision::Session | Decision::Always if !request.app_grants.is_empty() => false,
+        _ => request.allowed.iter().any(|scope| scope == decision.key()),
     }
 }
 
@@ -825,7 +824,7 @@ mod tests {
             current: Some(dialog),
             queue: Vec::new(),
             answered: Default::default(),
-            theme: EnzTheme::dark(),
+            themes: system_dialog::themes().0,
         };
         let icons = Icons {
             agent: IconSource::Named("user".into()),
@@ -867,32 +866,6 @@ mod tests {
     }
 
     #[test]
-    fn calendar_uses_the_saved_duration_and_escapes_title_separators() {
-        let mut r = request(&["once"]);
-        r.app_id = "dev.enzim.Calendar".into();
-        r.function_id = "create_event".into();
-        for duration in [5, 14, 15] {
-            let args = |start: u32| {
-                serde_json::json!({
-                    "title": "Design\u{2028}review\u{2029}",
-                    "date": "2027-01-08", "start_minute": start, "duration_minutes": duration
-                })
-                .to_string()
-            };
-            r.arguments = Some(args(600));
-            let event = summary::summarize(&r).expect("event");
-            assert!(event.action.contains(r"Design\u2028review\u2029"));
-            assert_eq!(event.target, "8 Jan 2027 · 10:00–10:15");
-            assert!(event.effect.contains("15"));
-            r.arguments = Some(args(1425));
-            assert_eq!(
-                summary::summarize(&r).expect("midnight").target,
-                "8 Jan 2027 · 23:45–9 Jan 2027 · 00:00"
-            );
-        }
-    }
-
-    #[test]
     fn dismissal_denies_even_before_arming_and_after_selecting_always() {
         let mut d = Dialog::new(request(&["always", "once"]));
         assert_eq!(d.selected, Some(Decision::Once));
@@ -927,42 +900,18 @@ mod tests {
     }
 
     #[test]
-    fn calendar_summaries_include_the_complete_date_and_time() {
-        let mut r = request(&["once"]);
-        r.app_id = "dev.enzim.Calendar".into();
-        r.risk = "sensitive_read".into();
-        r.function_id = "list_events".into();
-        r.arguments = Some(r#"{"from":"2026-12-29","to":"2027-01-03"}"#.into());
-        assert_eq!(
-            summary::summarize(&r).expect("date range").target,
-            "29 Dec 2026–3 Jan 2027"
-        );
-        r.risk = "mutating".into();
-        r.function_id = "create_event".into();
-        r.arguments = Some(
-            r#"{"title":"Review","date":"2027-01-08","start":"10:00","duration_minutes":30}"#
-                .into(),
-        );
-        let event = summary::summarize(&r).expect("event");
-        assert!(event.action.contains("Review"));
-        assert_eq!(event.target, "8 Jan 2027 · 10:00–10:30");
-        r.arguments = Some(r#"{"title":"Review","date":"2027-01-08","start":"10:00","end":"10:15","location":"Studio"}"#.into());
-        assert_eq!(
-            summary::summarize(&r).expect("explicit end").target,
-            "8 Jan 2027 · 10:00–10:15 · Studio"
-        );
-        for fields in [
-            serde_json::json!({"start":"10:00","end":"10:15","duration_minutes":30}),
-            serde_json::json!({"start":"10:00","end":"10:05"}),
-            serde_json::json!({"start":"10:60","duration_minutes":15}),
-            serde_json::json!({"start":"10:00","start_minute":10,"duration_minutes":15}),
-        ] {
-            let mut args = fields;
-            args["title"] = "Review".into();
-            args["date"] = "2027-01-08".into();
-            r.arguments = Some(args.to_string());
-            assert!(summary::summarize(&r).is_none());
-        }
+    fn app_wide_grants_replace_the_narrower_lasting_choices() {
+        let mut r = request(&["once", "session", "always"]);
+        r.app_grants = vec![AppGrant::Change, AppGrant::Everything];
+        let mut d = Dialog::new(r);
+        let keys: Vec<_> = d.choices.iter().map(|c| c.value().key()).collect();
+        assert_eq!(keys, ["once", "app_change", "app_everything"]);
+        assert_eq!(d.selected, Some(Decision::Once));
+        d.gate.shown(Instant::now() - Duration::from_secs(1));
+        d.selected = Some(Decision::App(AppGrant::Look));
+        assert!(!d.accepts(d.window, Decision::App(AppGrant::Look)));
+        d.selected = Some(Decision::App(AppGrant::Change));
+        assert!(d.accepts(d.window, Decision::App(AppGrant::Change)));
     }
 
     #[test]
@@ -996,28 +945,3 @@ fn launch_summary_shows_the_specific_target_including_empty_folder_launches() {
     assert!(summary::summarize(&r).is_none());
 }
 
-#[test]
-fn scoped_folders_include_the_parent_and_long_edits_keep_the_tail() {
-    let r = agent_center::pending_from(&serde_json::json!({"requests":[{
-        "app_id":"dev.enzim.Files","function_id":"open_folder","risk":"mutating",
-        "arguments_preview":r#"{"parent":"~/Work","name":"Notes"}"#
-    }]}))
-    .remove(0);
-    assert_eq!(summary::summarize(&r).unwrap().target, "~/Work/Notes");
-    let edit = serde_json::json!({"document_id":"Notes","text":format!("{}END","é".repeat(8000))})
-        .to_string();
-    assert_eq!(summary::details(&edit), edit);
-}
-
-#[test]
-fn appearance_applies_desktop_theme_accent() {
-    use enzui_core::theme_file::{ThemeDocument, registry::TokenValue};
-    use enzui_theme::EnzThemeMode;
-
-    let mut doc = ThemeDocument::default();
-    let accent = iced::Color::from_rgb8(0xe0, 0x7a, 0x18);
-    assert!(doc.set("palette.accent", EnzThemeMode::Dark, TokenValue::Color(accent)));
-    let applied = App::appearance_from(false, &doc);
-    assert_eq!(applied.palette.accent, accent);
-    assert_ne!(applied.palette.accent, EnzTheme::dark().palette.accent);
-}

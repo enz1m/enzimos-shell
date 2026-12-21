@@ -71,6 +71,12 @@ pub async fn activate(
     let session = session::Target::from_environment()?;
     let connection = session.connect(Arc::new(AtomicU64::new(0))).await?;
     admitted(&live, &authority)?;
+    if origin.is_gone() {
+        return match target {
+            Some(target) => launch(root, target, token, &connection, &live, &authority).await,
+            None => Ok(()),
+        };
+    }
     origin.verify(&connection, session.unit()).await?;
     let (pid, start) = origin.process();
     let windows = compositor.search_windows().await?;

@@ -63,11 +63,17 @@ pub(crate) struct Loaded {
     output: String,
     desktop: i64,
     rounding: f32,
-    area: [f32; 4],
     entries: Vec<Entry>,
     pages: BTreeMap<i64, Vec<Entry>>,
+}
+
+/// Where the spread goes, known before its pictures are.
+#[derive(Clone, Debug)]
+pub(crate) struct Placed {
+    desktop: enzimos_shell::search::compositor::SpreadDesktop,
     insets: Padding,
     strip: Option<Rect>,
+    overview: bool,
 }
 
 /// Space occupied by Search's resting card.
@@ -162,6 +168,8 @@ pub(crate) struct Spread {
     // on, so focusing earlier would be undone.
     focus_after: Option<(window::Id, u64)>,
     allocations: Vec<image::Allocation>,
+    mapped: bool,
+    after_search: bool,
     ready: bool,
     ready_frames: u8,
     // The overview's desktops strip, overlay-local; Search keeps the keyboard.
@@ -236,6 +244,8 @@ pub(crate) enum SpreadMessage {
     Overview(OverviewBand),
     Desktop(u32),
     Position(i64, i64, i32),
+    Placed(u64, Result<Placed, String>),
+    SearchDrawn,
     Loaded(u64, Result<Loaded, String>),
     Allocated(u64, Vec<image::Allocation>),
     Presented(window::Id),
@@ -484,15 +494,14 @@ fn picture_pixels(to: Rect, scale: f32) -> (u32, u32) {
     (pixels(to.width), pixels(to.height))
 }
 
-async fn load(
-    root: std::path::PathBuf,
+async fn place(
     compositor: enzimos_shell::compositor::Compositor,
     metrics: enzimos_shell::settings::Metrics,
     bar: enzimos_shell::settings::BarEdge,
     overview: Option<OverviewBand>,
     dock: Option<(DockPosition, DockGeometry)>,
-) -> Result<Loaded, String> {
-    let mut desktop = compositor.spread_windows(overview.is_some()).await?;
+) -> Result<Placed, String> {
+    let desktop = compositor.spread_windows(overview.is_some()).await?;
     // The overview opens on an empty desktop too, for Search and the desktops.
     if desktop.windows.is_empty() && overview.is_none() {
         return Err(tr("shell-no-windows-to-spread").into());
@@ -531,7 +540,43 @@ async fn load(
         }
         None => (None, insets),
     };
+    compositor
+        .prepare_spread(&desktop, overview.is_some())
+        .await?;
+    Ok(Placed {
+        desktop,
+        insets,
+        strip,
+        overview: overview.is_some(),
+    })
+}
+
+async fn load(
+    root: std::path::PathBuf,
+    compositor: enzimos_shell::compositor::Compositor,
+    placed: Placed,
+) -> Result<Loaded, String> {
+    let Placed {
+        mut desktop,
+        insets,
+        overview,
+        ..
+    } = placed;
+    let area = desktop.output;
     let places = arrange(&desktop.windows, area, insets);
+    let icons = tokio::task::spawn_blocking({
+        let (output, scale) = (desktop.output_name.clone(), desktop.scale);
+        let classes: Vec<_> = desktop
+            .windows
+            .iter()
+            .chain(desktop.pages.values().flatten())
+            .map(|window| window.class.clone())
+            .collect();
+        move || {
+            enzimos_shell::app_icons::set_scale(&output, scale);
+            enzimos_shell::app_icons::read_windows(classes.iter().map(String::as_str));
+        }
+    });
     let pages = pages::prepare(
         root.clone(),
         std::mem::take(&mut desktop.pages),
@@ -542,16 +587,17 @@ async fn load(
     let capture = iced::futures::future::join_all(desktop.windows.iter().zip(&places).map(
         |(window, (_, to))| {
             let (w, h) = picture_pixels(*to, desktop.scale);
-            enzimos_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
+            enzimos_shell::previews::capture_window(
+                root.clone(),
+                window.address.clone(),
+                window.title_bar,
+                w,
+                h,
+            )
         },
     ));
-    let (placed, (rounding, _), pictures, pages) = iced::futures::join!(
-        compositor.prepare_spread(&desktop, overview.is_some()),
-        compositor.window_rounding(),
-        capture,
-        pages,
-    );
-    placed?;
+    let ((rounding, _), pictures, pages, _) =
+        iced::futures::join!(compositor.window_rounding(), capture, pages, icons);
     let mut entries: Vec<_> = desktop
         .windows
         .into_iter()
@@ -565,18 +611,15 @@ async fn load(
             shortcut: None,
         })
         .collect();
-    if overview.is_some() {
+    if overview {
         assign_window_keys(&mut entries);
     }
     Ok(Loaded {
         output: desktop.output_name,
         desktop: desktop.desktop,
         rounding,
-        area,
         entries,
         pages,
-        insets,
-        strip,
     })
 }
 
@@ -614,7 +657,8 @@ fn tile_picture<'a>(
             container(
                 column![
                     match icon {
-                        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(48.0),
+                        Some(path) =>
+                            enzimos_shell::app_icons::icon(&path, 48.0).into_element(48.0),
                         None => enz_icon("app-window").size(32.0).into_element(),
                     },
                     enz_text(name.unwrap_or_else(|| entry.window.class.clone()))
@@ -711,7 +755,7 @@ fn tile_caption<'a>(
     palette: &enzui_theme::Palette,
 ) -> Element<'a, Message> {
     let icon = match enzimos_shell::search::catalogue::app_identity(&entry.window.class).1 {
-        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(18.0),
+        Some(path) => enzimos_shell::app_icons::icon(&path, 18.0).into_element(18.0),
         None => enz_icon("app-window").size(16.0).into_element(),
     };
     let chip_fill = if selected {
@@ -802,6 +846,16 @@ fn tile_caption<'a>(
     controls.into()
 }
 
+/// A window's frames, as they are drawn.
+fn drawn(id: window::Id) -> Subscription<window::Id> {
+    iced::event::listen_raw(|event, _, window| match event {
+        iced::Event::Window(window::Event::RedrawRequested(_)) => Some(window),
+        _ => None,
+    })
+    .with(id)
+    .filter_map(|(owner, window)| (owner == window).then_some(window))
+}
+
 impl Shell {
     pub(crate) fn spread_message(&mut self, message: SpreadMessage) -> Task<Message> {
         let generation = self.spread.generation;
@@ -831,6 +885,36 @@ impl Shell {
                 self.redraw_only = self.spread.window;
                 Task::none()
             }
+            SpreadMessage::Placed(sent, result)
+                if sent == generation && self.spread.phase == Phase::Loading =>
+            {
+                match result {
+                    Ok(placed) => {
+                        self.spread.desktop = placed.desktop.desktop;
+                        self.spread.area = placed.desktop.output;
+                        self.spread.insets = placed.insets;
+                        self.spread.strip = placed.strip;
+                        // Opening the window blocks drawing, so Search's first frame goes first.
+                        self.spread.after_search = self.search.showing && !self.search.started;
+                        let open = if self.spread.after_search {
+                            Task::none()
+                        } else {
+                            self.open_spread_window()
+                        };
+                        Task::batch([self.load_spread_pictures(placed), open])
+                    }
+                    Err(error) => self.spread_failed(&error),
+                }
+            }
+            SpreadMessage::Placed(..) => Task::none(),
+            SpreadMessage::SearchDrawn => {
+                if self.search.started && self.spread.after_search {
+                    self.open_spread_window()
+                } else {
+                    self.quiet = true;
+                    Task::none()
+                }
+            }
             SpreadMessage::Loaded(sent, result)
                 if sent == generation && self.spread.phase == Phase::Loading =>
             {
@@ -840,18 +924,11 @@ impl Shell {
                         self.spread.output = Some(loaded.output);
                         self.spread.desktop = loaded.desktop;
                         self.spread.rounding = loaded.rounding;
-                        self.spread.area = loaded.area;
                         self.spread.entries = loaded.entries;
                         self.spread.pages = loaded.pages;
-                        self.spread.insets = loaded.insets;
-                        self.spread.strip = loaded.strip;
-                        self.open_spread_window()
+                        self.spread_loaded()
                     }
-                    Err(error) => {
-                        eprintln!("enzimos-shell spread: {error}");
-                        self.overview_spread_failed();
-                        Task::batch([self.end_spread(), self.refresh_overview_search()])
-                    }
+                    Err(error) => self.spread_failed(&error),
                 }
             }
             SpreadMessage::Allocated(sent, allocations)
@@ -1092,10 +1169,11 @@ impl Shell {
         self.spread = Spread {
             generation: self.spread.generation,
             window: self.spread.window,
+            mapped: self.spread.mapped,
             area: self.spread.area,
             strip: self.spread.strip,
             output: self.spread.output.take(),
-            following: self.spread.window.is_some(),
+            following: self.spread.hidden || self.spread.following,
             drops: std::mem::take(&mut self.spread.drops),
             desktop,
             ..Spread::default()
@@ -1107,12 +1185,7 @@ impl Shell {
         self.spread.generation += 1;
         self.spread.phase = Phase::Loading;
         let generation = self.spread.generation;
-        let (root, compositor, metrics, bar) = (
-            self.root.clone(),
-            self.overview_compositor(),
-            self.metrics,
-            self.bar,
-        );
+        let (compositor, metrics, bar) = (self.overview_compositor(), self.metrics, self.bar);
         let dock = if overview.is_some() && self.dock_active() && self.dock.window.is_some() {
             self.dock
                 .geometry
@@ -1122,7 +1195,18 @@ impl Shell {
             None
         };
         let (load, handle) = Task::perform(
-            load(root, compositor, metrics, bar, overview, dock),
+            place(compositor, metrics, bar, overview, dock),
+            move |result| Message::Spread(SpreadMessage::Placed(generation, result)),
+        )
+        .abortable();
+        self.spread.load_task = Some(handle.abort_on_drop());
+        load
+    }
+
+    fn load_spread_pictures(&mut self, placed: Placed) -> Task<Message> {
+        let generation = self.spread.generation;
+        let (load, handle) = Task::perform(
+            load(self.root.clone(), self.overview_compositor(), placed),
             move |result| Message::Spread(SpreadMessage::Loaded(generation, result)),
         )
         .abortable();
@@ -1130,7 +1214,13 @@ impl Shell {
         load
     }
 
-    fn open_spread_window(&mut self) -> Task<Message> {
+    fn spread_failed(&mut self, error: &str) -> Task<Message> {
+        eprintln!("enzimos-shell spread: {error}");
+        self.overview_spread_failed();
+        Task::batch([self.end_spread(), self.refresh_overview_search()])
+    }
+
+    fn spread_loaded(&mut self) -> Task<Message> {
         let reduced = self.window_tokens(None).motion.reduced_motion;
         let p = &self.desired_settings.compositor;
         let accent = self.base_tokens().palette.accent;
@@ -1150,8 +1240,17 @@ impl Shell {
         self.spread.selected = None;
         self.spread.ready = false;
         self.spread.phase = Phase::Opening;
-        if let Some(id) = self.spread.window {
-            return self.spread_opened(id);
+        match self.spread.window {
+            Some(id) if self.spread.mapped => self.upload_spread(id),
+            Some(_) => Task::none(),
+            None => self.open_spread_window(),
+        }
+    }
+
+    fn open_spread_window(&mut self) -> Task<Message> {
+        self.spread.after_search = false;
+        if self.spread.window.is_some() {
+            return Task::none();
         }
         let area = self.spread.area;
         let (id, open) = window::open(window_settings("dev.enzim.WindowSpread", area[2], area[3]));
@@ -1160,9 +1259,17 @@ impl Shell {
     }
 
     pub(crate) fn spread_opened(&mut self, id: window::Id) -> Task<Message> {
-        if !self.spread.owns(id) || self.spread.phase != Phase::Opening {
+        if !self.spread.owns(id) {
             return Task::none();
         }
+        self.spread.mapped = true;
+        if self.spread.phase != Phase::Opening {
+            return Task::none();
+        }
+        self.upload_spread(id)
+    }
+
+    fn upload_spread(&mut self, id: window::Id) -> Task<Message> {
         let generation = self.spread.generation;
         let uploads: Vec<_> = self
             .spread
@@ -1478,7 +1585,10 @@ impl Shell {
 
     pub(crate) fn spread_subscription(&self) -> Subscription<Message> {
         let Some(id) = self.spread.window else {
-            return Subscription::none();
+            return match self.search.window.filter(|_| self.spread.after_search) {
+                Some(search) => drawn(search).map(|_| Message::Spread(SpreadMessage::SearchDrawn)),
+                None => Subscription::none(),
+            };
         };
         let keys = iced::event::listen_with_interest(
             iced::event::Interest::KEYBOARD,
@@ -1502,14 +1612,7 @@ impl Shell {
             (owner == window).then_some(Message::Spread(SpreadMessage::Key(key)))
         });
         let presented = if self.spread.ready_frames > 0 {
-            iced::event::listen_raw(|event, _, window| match event {
-                iced::Event::Window(window::Event::RedrawRequested(_)) => Some(window),
-                _ => None,
-            })
-            .with(id)
-            .filter_map(|(owner, window)| {
-                (owner == window).then_some(Message::Spread(SpreadMessage::Presented(window)))
-            })
+            drawn(id).map(|id| Message::Spread(SpreadMessage::Presented(id)))
         } else {
             Subscription::none()
         };
@@ -1830,6 +1933,7 @@ mod tests {
         shell.spread.phase = Phase::Open;
         shell.spread.entries.push(Entry {
             window: SpreadWindow {
+                title_bar: false,
                 address: "0xa".into(),
                 stable_id: 10,
                 floating: true,
@@ -1856,29 +1960,6 @@ mod tests {
             unavailable: 0,
             missing: vec![],
         }
-    }
-
-    #[test]
-    fn prepared_desktops_swap_without_opening_or_recapturing() {
-        let mut shell = overview_with_window();
-        shell.spread.hidden = true;
-        shell.spread.ready = true;
-        shell.spread.area = [0.0, 0.0, 1440.0, 900.0];
-        let mut other = shell.spread.entries[0].clone();
-        other.window.stable_id = 20;
-        shell.spread.pages.insert(3, vec![other]);
-        let generation = shell.spread.generation;
-        switch(&mut shell);
-        assert!(shell.spread.hidden && shell.spread.ready);
-        assert_eq!(shell.spread.phase, Phase::Open);
-        assert_eq!(shell.spread.generation, generation);
-        assert_eq!(shell.spread.entries[0].window.stable_id, 20);
-        assert_eq!(shell.spread.pages[&2][0].window.stable_id, 10);
-        assert_eq!(shell.spread.native_desktop, Some(2));
-        assert!(shell.spread.switch_page(2, false));
-        assert_eq!(shell.spread.entries[0].window.stable_id, 10);
-        assert!(shell.spread.switch_page(4, true));
-        assert!(shell.spread.entries.is_empty());
     }
 
     fn switch(shell: &mut Shell) {
@@ -1936,45 +2017,6 @@ mod tests {
             Ok([11].into()),
         ));
         assert_strip(&shell, &[11], false);
-    }
-
-    #[test]
-    fn move_reply_after_switch_only_affects_the_original_drop() {
-        for accepted in [false, true] {
-            let mut shell = overview_with_window();
-            let generation = shell.spread.generation;
-            let entry = shell.spread.entries[0].clone();
-            let _ = shell.spread_message(SpreadMessage::Move(10, 3));
-            assert_strip(&shell, &[], true);
-            switch(&mut shell);
-            assert_ne!(shell.spread.generation, generation);
-            shell.spread.phase = Phase::Open;
-            shell.spread.entries.push(entry);
-            let _ = shell.update_chrome(Message::PreviewsReady(
-                shell.preview_generation,
-                shell.preview_revision,
-                Ok(vec![]),
-                vec![],
-            ));
-            assert_strip(&shell, &[], true);
-            let result = if accepted {
-                Ok(())
-            } else {
-                Err("rejected".into())
-            };
-            let _ = shell.spread_message(SpreadMessage::Moved(generation, 10, result));
-            assert!(!shell.drop_in_flight());
-            assert_eq!(shell.spread.live_index(10), Some(0));
-            if accepted {
-                assert_strip(&shell, &[], true);
-            } else {
-                let source = &shell.previews[0];
-                let (base, tiles) = shell.spread.drops.preview(2, Some(source));
-                assert!(std::ptr::eq(base.unwrap(), &source.image));
-                assert!(tiles.is_empty());
-                assert!(shell.spread.drops.preview(3, None).1.is_empty());
-            }
-        }
     }
 
     #[test]

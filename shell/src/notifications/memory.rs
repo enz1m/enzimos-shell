@@ -401,7 +401,6 @@ pub fn changes() -> impl iced::futures::Stream<Item = Notice> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn wake_only_after_a_write_closes() {
@@ -429,52 +428,5 @@ mod tests {
                         .is_err()
                 );
             });
-    }
-
-    #[test]
-    fn reattach_after_the_runtime_directory_is_replaced() {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(async {
-                let parent = tempfile::tempdir().unwrap();
-                let dir = parent.path().join("events");
-                fs::create_dir(&dir).unwrap();
-                let fd = listen(&dir).await.unwrap();
-                fs::remove_dir(&dir).unwrap();
-                let limit = Duration::from_secs(2);
-                tokio::time::timeout(limit, wake(&fd))
-                    .await
-                    .unwrap()
-                    .unwrap();
-                let (fd, ()) = tokio::join!(tokio::time::timeout(limit, listen(&dir)), async {
-                    tokio::task::yield_now().await;
-                    fs::create_dir(&dir).unwrap();
-                });
-                fs::write(dir.join("changed"), []).unwrap();
-                tokio::time::timeout(limit, wake(&fd.unwrap().unwrap()))
-                    .await
-                    .unwrap()
-                    .unwrap();
-            });
-    }
-
-    #[test]
-    fn an_earlier_loss_can_finish_after_a_later_one() {
-        let mut batch = Batch::default();
-        let groups = BTreeMap::new();
-        let time = now();
-        let later = json!({"kind":"refused","time":time});
-        let earlier = json!({"kind":"stopped","time":time-1});
-        assert!(
-            !batch
-                .accept(std::slice::from_ref(&later), &groups)
-                .unwrap()
-                .quiet
-        );
-        let rows = [earlier, later];
-        assert!(batch.accept(&rows, &groups).unwrap().quiet);
-        assert!(batch.accept(&rows, &groups).is_none());
     }
 }

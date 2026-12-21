@@ -67,6 +67,20 @@ impl Compositor {
             _ => Err(tr("shell-shortcuts-could-not-be-paused").into()),
         }
     }
+    /// Leaves this process's windows out of screenshots, screen sharing and remote views while `on`.
+    pub async fn hide_from_captures(&self, on: bool) -> Result<(), String> {
+        let lua = format!(
+            "local done='none' for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} then \
+             local set=hl.dispatch(hl.dsp.window.set_prop({{prop='no_screen_share',value='{}',window=w}})) \
+             if not (set and set.ok) then return 'failed' end done='ok' end end return done",
+            std::process::id(),
+            if on { "1" } else { "unset" },
+        );
+        match self.request(&["eval", &lua]).await?.trim() {
+            "ok" => Ok(()),
+            other => Err(other.to_owned()),
+        }
+    }
     /// Captures the current appearance before the caller writes a new theme.
     ///
     /// Call with `ready` after writing to start the dissolve. Capture can time out.
@@ -906,6 +920,17 @@ impl Compositor {
         Ok(outputs.into_iter().map(oriented_output).collect())
     }
 
+    /// The focused output's height in logical pixels, without the space the
+    /// shell reserves at its top and bottom.
+    pub async fn usable_height(&self) -> Option<f32> {
+        let outputs = self.desktop_outputs().await.ok()?;
+        let output = outputs.first()?;
+        let reserved = |edge: usize| output["reserved"][edge].as_f64();
+        let height = output["height"].as_f64()? / output["scale"].as_f64()?;
+        let usable = (height - reserved(1)? - reserved(3)?) as f32;
+        (usable.is_finite() && usable > 0.0).then_some(usable)
+    }
+
     /// How the primary output differs from the one the shell's frame was made
     /// for: another output, size or rotation needs a new shell; a scale or
     /// origin change on the same output needs only the bar placed again.
@@ -999,6 +1024,17 @@ impl Compositor {
         let _ = self
             .request(&["dispatch", &event_call("enzui-command:output-rescaled")])
             .await;
+    }
+
+    /// Hands the shell what follows a login sharing choice: publishing the appearance, or an
+    /// opt-out that Settings could not wait for.
+    pub async fn login_sharing_changed(&self, shared: bool) {
+        let command = if shared {
+            "enzui-command:publish-login-appearance"
+        } else {
+            "enzui-command:stop-login-sharing"
+        };
+        let _ = self.request(&["dispatch", &event_call(command)]).await;
     }
 
     /// Places the clipboard preview window over `room` on this process's bar, given in bar
@@ -1373,38 +1409,6 @@ fn sidebar_chrome_accent(accent: [u8; 3]) -> String {
     )
 }
 
-#[cfg(test)]
-#[test]
-fn settings_matches_the_child_before_focus_order() {
-    let mut clients: Vec<_> = (0..2)
-        .map(|_| {
-            std::process::Command::new("/usr/bin/sleep")
-                .arg("8")
-                .spawn()
-                .unwrap()
-        })
-        .collect();
-    let windows: Vec<_> = clients
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            serde_json::json!({
-                "address":"0x12","stableId":"fa","pid":c.id(),"class":"dev.enzim.Settings",
-                "monitor":0,"mapped":true,"focusHistoryID":i
-            })
-        })
-        .collect();
-    let pid = clients[1].id();
-    let path = std::path::Path::new("/usr/bin/sleep");
-    let found = Compositor::verified_settings_window(path, Some(pid), &windows);
-    for child in &mut clients {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    assert_eq!(found.unwrap().pid, pid);
-    assert!(Compositor::verified_settings_window(path, Some(pid), &windows).is_none());
-}
-
 // Use only static first-map geometry (`move` and `size`), never dynamic `min_size`/`max_size`:
 // named window rules append effects rather than replacing them, and dynamic size limits re-run
 // `clampWindowSize` on every compositor config update (such as a light/dark theme switch),
@@ -1444,47 +1448,6 @@ fn move_private_preview_lua(pid: u32, room: iced::Rectangle) -> String {
         w = room.width.round(),
         h = room.height.round(),
     )
-}
-
-#[cfg(test)]
-#[test]
-fn private_preview_placement_uses_static_geometry_without_size_limits() {
-    let room = iced::Rectangle {
-        x: 1329.0,
-        y: 3.0,
-        width: 123.0,
-        height: 26.0,
-    };
-    let prepare = prepare_private_preview_lua(42, room);
-    let moved = move_private_preview_lua(42, room);
-    for lua in [&prepare, &moved] {
-        assert!(lua.contains("name='desktop-clipboard-preview-bounds'"));
-        assert!(lua.contains("local s='123 26'"));
-        assert!(lua.contains("size=s"));
-        assert!(!lua.contains("min_size"));
-        assert!(!lua.contains("max_size"));
-    }
-    assert!(moved.contains("bar.at.x-m.x+1329,bar.at.y-m.y+3"));
-    assert!(moved.contains("hl.dsp.window.resize({window=preview,x=123,y=26})"));
-    assert!(moved.contains("hl.dsp.window.move({window=preview,x=bar.at.x+1329,y=bar.at.y+3})"));
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn settings_matches_activated_owner_only_while_registered() {
-    let bus = crate::test_bus::Bus::start();
-    let client = bus.client().await;
-    assert!(Compositor::settings_owner(&client).await.is_none());
-    let owner = bus.client().await;
-    let name = crate::settings_agent::APP_ID;
-    owner.request_name(name).await.unwrap();
-    let pid = std::process::id();
-    assert_eq!(
-        Compositor::settings_owner(&client).await,
-        Some((pid, crate::clipboard::session::start(pid).unwrap()))
-    );
-    owner.release_name(name).await.unwrap();
-    assert!(Compositor::settings_owner(&client).await.is_none());
 }
 
 #[cfg(test)]

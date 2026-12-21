@@ -8,6 +8,7 @@ pub use category::{Category, Folder, Group};
 pub use entries::ENTRIES;
 pub use search::{
     DESKTOP_GROUP_LIMIT, SearchDestination, SearchGroup, SearchRank, find_section, search_groups,
+    section_of,
 };
 pub use sections::{SECTIONS, Section};
 
@@ -93,8 +94,8 @@ pub fn category(page: &str) -> Option<Category> {
         "updates" => Category::Updates,
         "backups" => Category::Backups,
         "about" => Category::About,
-        "ai" => Category::Ai,
-        "agents" => Category::Agents,
+        // The Assistant had a page of its own.
+        "ai" | "agents" => Category::Ai,
         "apps" => Category::Apps,
         "users" => Category::Users,
         "privacy-security" => Category::PrivacySecurity,
@@ -142,7 +143,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "datetime/lock_layout" => "panels-top-left",
         "datetime/lock_font" => "type",
         "datetime/lock_weight" => "bold",
-        "datetime/lock_background" => "image",
+        "datetime/public_appearance" | "datetime/lock_background" => "image",
         "datetime/lock_size" => "scaling",
         "wallpaper/fit" => "crop",
         "sizing/frame_width" => "square-dashed",
@@ -170,11 +171,17 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "shell/sidebar" => "arrow-left-right",
         "shell/sidebar_pin_scope" => "pin",
         "appearance/islands_sidebar_behavior" => "eye",
-        "shell/assistant_enabled" | "agents/assistant" | "agents/assistant-close-on-blur" => {
-            "ai.assistant"
-        }
+        "shell/assistant_enabled" => "ai.assistant",
+        "ai/assistant-close" => "panel-top-close",
         "shell/assistant_corner" => "corner-down-right",
+        "shell/assistant_place" => "message-square",
+        "shell/assistant_full_height" => "panel-right",
         "shell/assistant_entry" => "mouse-pointer",
+        "ai/memory-limit" => "memory-stick",
+        "ai/idle-unload" => "timer",
+        "ai/threads" => "cpu",
+        "ai/context" => "text-wrap",
+        "ai/default-text-model" => "box",
         "windows/gaps_inner" => "columns-2",
         "windows/gaps_outer" => "square-dashed",
         "windows/border_size" | "windows/border_opacity" | "windows/border_inactive_opacity" => {
@@ -212,6 +219,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "notifications/width" => "move-horizontal",
         "notifications/count" => "layers",
         "notifications/images" => "image",
+        "notifications/senders" => "users",
         "notifications/history" | "quick-search/recent" => "history",
         "notifications/retention" => "calendar-clock",
         "notifications/budget" => "hard-drive",
@@ -249,6 +257,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "controllers/notify" => "bell",
         "datetime/clock_24h" => "clock-3",
         "datetime/language" => "languages",
+        "datetime/formats" => "calendar-days",
         "display/primary" | "display/bar-all-displays" => "monitor",
         "display/brightness" | "display/sdr_white" => "sun",
         "display/hdr" => "monitor",
@@ -266,6 +275,8 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "display/night_light_times" => "clock",
         "display/rounded_corners" | "display/external_corners" => "monitor",
         "display/x11_sharp" => "focus",
+        "sound/alert_sound" => "bell",
+        "sound/alert_mute" => "volume-x",
         "sound/output" => "speaker",
         "sound/input" | "sound/microphone_test" | "sound/microphone_cleanup" => "mic",
         "accessibility/color_filter" => "palette",
@@ -273,6 +284,9 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "accessibility/keyboard" => "keyboard",
         "accessibility/menu" => "accessibility",
         "accessibility/screen_reader" => "audio-lines",
+        "accessibility/sticky_keys" => "arrow-big-up",
+        "accessibility/slow_keys" => "timer",
+        "accessibility/bounce_keys" => "repeat",
         "apps/screen_time" => "hourglass",
         "backups/history" => "history",
         "backups/schedule" => "calendar-clock",
@@ -311,7 +325,7 @@ pub fn find(route: &str) -> Option<Entry> {
     all_entries().find(|entry| entry.route == route)
 }
 
-/// Preserves links saved under the former Agents routes.
+/// Preserves links saved under former routes.
 fn moved_route(route: &str) -> Option<&'static str> {
     Some(match route {
         "agents/ai-providers" | "agents/local-ai" => "ai/services",
@@ -325,10 +339,27 @@ fn moved_route(route: &str) -> Option<&'static str> {
         "agents/runtime-engine" => "ai/gpu",
         "agents/streaming-speech" => "ai/streaming-speech",
         "agents/default-speech-model" | "agents/speech-models" => "ai/speech-model",
-        "agents/online-providers" => "ai/cloud",
+        "ai/service-chat" => "ai/chat",
+        "ai/service-writing-tools" => "ai/writing-tools",
+        "ai/service-transcription" => "ai/voice-typing",
+        "ai/service-text-to-speech" => "ai/text-to-speech",
+        "ai/service-ocr" => "ai/ocr",
+        "ai/service-translation" => "ai/translation",
+        "ai/service-object-detection" => "ai/object-detection",
+        "ai/service-object-selection" => "ai/object-selection",
+        "ai/service-image-labels" => "ai/image-labels",
+        "ai/service-background-removal" => "ai/background-removal",
+        "ai/service-embeddings" => "ai/embeddings",
+        "agents/online-providers" | "ai/cloud" | "ai/agents" => "ai/accounts",
         "agents/default-ai-provider" => "ai/default-provider",
         "agents/add-ai-provider" => "ai/add-provider",
         "agents/assistant-provider" => "ai/chat-provider",
+        "agents/assistant" => "ai/chat",
+        "agents/assistant-close-on-blur" => "ai/assistant-close",
+        "agents/skills" => "ai/tools",
+        "agents/permissions" => "ai/permissions",
+        "agents/identities" => "ai/connected",
+        "agents/activity" => "ai/activity",
         "agents/voice-typing" => "ai/voice-typing",
         "agents/writing-tools" => "ai/writing-tools",
         "agents/writing-model" => "ai/writing-model",
@@ -337,7 +368,13 @@ fn moved_route(route: &str) -> Option<&'static str> {
     })
 }
 pub fn valid_route(route: &str) -> bool {
-    SearchDestination::from_id(route).is_some() || find(route).is_some()
+    SearchDestination::from_id(route).is_some()
+        || former_section(route).is_some()
+        || find(route).is_some()
+}
+/// The setting behind a link to a section of its own that it no longer has.
+pub fn former_section(id: &str) -> Option<Entry> {
+    find(id.strip_prefix("section/")?)
 }
 pub fn search(query: &str) -> Vec<Entry> {
     let query = enzui_core::palette::normalize(query);

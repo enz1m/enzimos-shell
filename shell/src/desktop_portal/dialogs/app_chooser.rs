@@ -12,6 +12,9 @@ pub struct ApplicationChoice {
     pub id: String,
     pub name: String,
     pub icon: Option<PathBuf>,
+    /// Offered by the frontend, so it opens this type. The other installed
+    /// apps may not.
+    pub opens: bool,
 }
 
 pub(super) struct AppChooser(Dialogs);
@@ -69,11 +72,7 @@ impl Choices {
 
 async fn resolve(choices: Vec<String>, mime: String) -> Vec<ApplicationChoice> {
     tokio::task::spawn_blocking(move || {
-        let wanted = choices
-            .iter()
-            .map(|id| id.trim_end_matches(".desktop"))
-            .collect();
-        let index = crate::default_apps::portal_app_index(&mime, &wanted);
+        let mut index = crate::default_apps::portal_app_index(&mime);
         let mut seen = HashSet::new();
         let mut apps: Vec<_> = choices
             .into_iter()
@@ -91,14 +90,29 @@ async fn resolve(choices: Vec<String>, mime: String) -> Vec<ApplicationChoice> {
                     return None;
                 }
                 let (name, icon, recommended) = index
-                    .get(desktop_id)
-                    .cloned()
+                    .remove(desktop_id)
                     .unwrap_or_else(|| (desktop_id.to_owned(), None, false));
-                Some((!recommended, ApplicationChoice { id, name, icon }))
+                let app = ApplicationChoice {
+                    id,
+                    name,
+                    icon,
+                    opens: true,
+                };
+                Some((!recommended, app))
             })
             .collect();
         apps.sort_by_key(|(other, _)| *other);
-        apps.into_iter().map(|(_, app)| app).collect()
+        let mut others: Vec<_> = index
+            .into_iter()
+            .map(|(id, (name, icon, _))| ApplicationChoice {
+                id,
+                name,
+                icon,
+                opens: false,
+            })
+            .collect();
+        others.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+        apps.into_iter().map(|(_, app)| app).chain(others).collect()
     })
     .await
     .unwrap_or_default()
@@ -144,6 +158,7 @@ impl AppChooser {
                 &options,
                 PortalDialogKind::OpenWith {
                     item,
+                    mime: mime.clone(),
                     choices: resolve(choices, mime).await,
                     last_choice: text(&options, "last_choice"),
                 },

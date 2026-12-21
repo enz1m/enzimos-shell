@@ -41,22 +41,16 @@ pub(crate) fn indicator(shell: &Shell) -> Element<'_, Message> {
         enz_clickable(marks, Message::ToggleOverview),
         shell.metrics,
     )
-    .aria_label(label.clone())
+    .aria_label(label)
     .id("desktop-overview".into())
     .enabled(shell.desktops.is_some())
     .into_element();
-    mouse_area(enzui_widgets::tooltip::enz_tooltip(
-        trigger,
-        label,
-        if shell.bar == enzimos_shell::settings::BarEdge::Bottom {
-            iced::widget::tooltip::Position::Top
-        } else {
-            iced::widget::tooltip::Position::Bottom
-        },
-    ))
-    .on_scroll(Message::DesktopWheel)
-    .on_right_press(Message::Command(enzimos_shell::commands::Command::ShowActivities))
-    .into()
+    mouse_area(trigger)
+        .on_scroll(Message::DesktopWheel)
+        .on_right_press(Message::Command(
+            enzimos_shell::commands::Command::ShowActivities,
+        ))
+        .into()
 }
 
 fn preview_size(image: Option<&iced::widget::image::Handle>) -> iced::Size {

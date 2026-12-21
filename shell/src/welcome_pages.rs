@@ -1,6 +1,7 @@
 //! Welcome's pages: one topic each, centred in the window.
 
 use super::*;
+use enzui_widgets::responsive_grid::{CellFn, enz_responsive_grid};
 use iced::widget::{Space, column, container, row, sensor};
 
 /// Welcome's steps, in order. Disk unlock is added only when available.
@@ -239,7 +240,9 @@ impl Welcome {
             container(probe).width(Length::Fill.max(enzui_theme::text_scale::ui_px(640.0))),
         )
         .center_x(Length::Fill);
-        let fits = self.content_height <= self.viewport + 0.5 || self.viewport <= 0.0;
+        // Content squeezed to the window measures exactly as tall as it, so an
+        // equal height counts as too tall.
+        let fits = self.content_height + 0.5 < self.viewport || self.viewport <= 0.0;
         let body: Element<'a, Message> = if fits {
             sized.height(Length::Fill).align_y(Alignment::Center).into()
         } else {
@@ -502,7 +505,7 @@ impl Welcome {
                 .into_element(),
             ShellStyle::Frame => self.frame_width_row(),
         };
-        column![row(cards).spacing(12), Self::group(vec![option])]
+        column![Self::level(cards), Self::group(vec![option])]
             .spacing(16)
             .into()
     }
@@ -593,7 +596,7 @@ impl Welcome {
             )
             .id_prefix("welcome-dock")
             .into_element();
-        column![row(cards).spacing(12), Self::group(vec![dock])]
+        column![Self::level(cards), Self::group(vec![dock])]
             .spacing(16)
             .into()
     }
@@ -668,30 +671,46 @@ impl Welcome {
             );
         }
         let mode = self.mode();
-        let styles = Style::ALL.map(|style| {
-            let scheme = Scheme {
-                style,
-                ..choices.scheme
-            };
-            self.card(
-                format!("welcome-tone-{}", style.id_str()),
-                tr!("shell-style-2", "arg0" => style.label().to_owned()),
-                choices.scheme.style == style,
-                column![
-                    Self::picture(
-                        theme_preview::tile(scheme, mode, choices.corners.rungs()[3]),
-                        theme_preview::TILE_HEIGHT * 0.75,
-                    ),
-                    enz_text(style.label())
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                ]
-                .spacing(6)
-                .align_x(Alignment::Center)
-                .into(),
-                Message::Choose(Choices { scheme, ..choices }),
-            )
-        });
+        // Larger names need a wider card than four in a narrow window leave.
+        let in_narrow = if enzui_theme::text_scale::effective().apply_px(1.0) > 1.15 {
+            2
+        } else {
+            Style::ALL.len()
+        };
+        let styles = Style::ALL
+            .map(|style| {
+                Box::new(move || {
+                    let scheme = Scheme {
+                        style,
+                        ..choices.scheme
+                    };
+                    self.card(
+                        format!("welcome-tone-{}", style.id_str()),
+                        tr!("shell-style-2", "arg0" => style.label().to_owned()),
+                        choices.scheme.style == style,
+                        column![
+                            Self::picture(
+                                theme_preview::tile(scheme, mode, choices.corners.rungs()[3]),
+                                theme_preview::TILE_HEIGHT * 0.75,
+                            ),
+                            enz_text(style.label())
+                                .weight_rung(enzui_theme::WeightRung::Semibold)
+                                .into_element(),
+                        ]
+                        .spacing(6)
+                        .align_x(Alignment::Center)
+                        .into(),
+                        Message::Choose(Choices { scheme, ..choices }),
+                    )
+                }) as CellFn<'_, Message>
+            })
+            .into();
+        let styles = enz_responsive_grid(styles)
+            .columns_wide(Style::ALL.len())
+            .columns_medium(Style::ALL.len())
+            .columns_narrow(Style::ALL.len())
+            .columns_compact(in_narrow)
+            .into_element();
         let description = match choices.scheme.style {
             Style::Neutral => {
                 tr("shell-quiet-grey-surfaces-the-colour-marks-buttons-selection-and-focus")
@@ -710,7 +729,7 @@ impl Welcome {
             .spacing(12),
             column![
                 Self::label("welcome-tone"),
-                row(styles).spacing(8),
+                styles,
                 enz_text(description)
                     .tone(TextTone::Muted)
                     .wrap(true)
@@ -762,7 +781,7 @@ impl Welcome {
                 .align(TextAlign::Center)
                 .into_element(),
         };
-        column![row(cards).spacing(12), help].spacing(18).into()
+        column![Self::level(cards), help].spacing(18).into()
     }
 
     // ---------- Keyboard ----------

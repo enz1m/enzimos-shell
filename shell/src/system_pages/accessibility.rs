@@ -209,22 +209,6 @@ impl SettingsApp {
         );
         let seeing = seeing.push(motion).push(self.screen_reader_row());
         let bar = column![typing, menu].spacing(2);
-        let link = |route: &'static str, title: &'static str, icon: &'static str| {
-            let entry =
-                enzimos_shell::settings_catalog::find(route).expect("a linked setting is registered");
-            crate::settings_app::settings_row(tr(title))
-                .icon(icon)
-                .subtitle(entry.category().title())
-                .action("", Parent::Reveal(route))
-                .id(format!("accessibility-related-{route}").into())
-                .into_element()
-        };
-        let related = column![
-            link("sizing/text_size", "shell-text-size", "a-large-small"),
-            link("appearance/style", "shell-high-contrast", "contrast"),
-            link("keyboard/shortcuts", "shell-keyboard-shortcuts", "keyboard"),
-        ]
-        .spacing(2);
         let body = body
             .push(
                 self.section_card_for("windows/zoom", seeing)
@@ -241,12 +225,6 @@ impl SettingsApp {
                 self.section_card_for("accessibility/keyboard", bar)
                     .title(tr("shell-bar-buttons"))
                     .description(tr("shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar"))
-                    .into_element(),
-            )
-            .push(
-                self.section_card(related)
-                    .title(tr("shell-related-settings"))
-                    .description(tr("shell-these-live-on-other-pages"))
                     .into_element(),
             );
         match self.desktop_status_note() {

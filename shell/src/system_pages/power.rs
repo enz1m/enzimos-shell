@@ -1,9 +1,12 @@
 use super::*;
+use crate::settings_app::row_form::RowForm;
 use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::memory_size::memory_text;
 use enzimos_shell::system_settings::{
     About, Backed, Clock, Power, critical_confirmation, critical_label, critical_risk,
     memory_detail, memory_label, profile_label,
 };
+use enzui_widgets::file_browser::format_bytes as bytes;
 use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
@@ -12,7 +15,7 @@ use enzui_widgets::{
 };
 use iced::{
     Alignment, Length,
-    widget::{Space, column, container, row},
+    widget::{Space, column, container, responsive, row},
 };
 
 fn profile_details(profile: &str) -> (&'static str, &'static str) {
@@ -50,7 +53,7 @@ fn memory_status(
     } else if running && policy.running_mode.as_deref() == Some(policy.mode.as_str()) {
         let using = policy
             .memory_bytes
-            .map(|b| tr!("shell-uses-mb-of-memory", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / 1_000_000.0))))
+            .map(|b| tr!("shell-uses-mb-of-memory", "arg0" => memory_text(b)))
             .unwrap_or_default();
         ("shield-check", tr("shell-guard-running").into(), using)
     } else if running && policy.running_mode.is_none() {
@@ -77,21 +80,6 @@ fn memory_status(
             tr("shell-guard-status-is-unconfirmed").into(),
             tr!("shell-is-chosen-the-system-has-not-confirmed-whether-the-guard-is-running", "arg0" => memory_label(&policy.mode).to_owned()),
         )
-    }
-}
-
-fn bytes(value: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut size = value as f64;
-    let mut unit = 0;
-    while size >= 1000.0 && unit + 1 < UNITS.len() {
-        size /= 1000.0;
-        unit += 1;
-    }
-    if size >= 100.0 || unit == 0 {
-        format!("{size:.0} {}", UNITS[unit])
-    } else {
-        format!("{size:.1} {}", UNITS[unit])
     }
 }
 
@@ -178,33 +166,60 @@ impl SettingsApp {
             ),
             Some(profiles) => {
                 let palette = self.tokens().palette;
-                let tiles = profiles.available.iter().map(|profile| {
-                    let selected = *profile == profiles.active;
-                    let (icon, detail) = profile_details(profile);
-                    enz_pressable(
-                        column![
-                            enz_icon(icon).size(22.0).into_element(),
-                            enz_text(profile_label(profile).to_owned()).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
-                            enz_text(detail).size(TextSize::Footnote).muted_on(palette.surface).into_element(),
-                        ]
-                        .spacing(6)
-                        .align_x(Alignment::Center)
-                        .into(),
-                        Self::request(Request::PowerProfile(profile.clone())),
-                    )
-                    .style(PressableStyle::Card)
-                    .selected(selected)
-                    .selectable(true)
-                    .aria_label(tr!("shell-power-mode-2", "arg0" => profile_label(profile).to_owned()))
-                    .id(format!("power-mode-{profile}-{selected}").into())
-                    .padding(12)
-                    .radius(enzui_theme::text_defaults::shape_radius(|shape| shape.card))
-                    .border_width(1.0)
-                    .width(Length::Fill)
-                    .enabled(self.system_writes())
-                    .into_element()
-                });
-                container(row(tiles).spacing(8)).padding([6, 10]).into()
+                let writes = self.system_writes();
+                let active = profiles.active.clone();
+                let available = profiles.available.clone();
+                // Stacked, icon beside the text, where the names would touch the borders.
+                let tiles = responsive(move |size| -> Element<'a, Parent> {
+                    let stacked = size.width < enzui_theme::text_scale::ui_px(400.0);
+                    let tiles: Vec<_> = available
+                        .iter()
+                        .map(|profile| {
+                            let selected = *profile == active;
+                            let (icon, detail) = profile_details(profile);
+                            let icon = enz_icon(icon).size(22.0).into_element();
+                            let name = enz_text(profile_label(profile).to_owned())
+                                .weight_rung(enzui_theme::WeightRung::Semibold)
+                                .into_element();
+                            let detail = enz_text(detail)
+                                .size(TextSize::Footnote)
+                                .muted_on(palette.surface)
+                                .into_element();
+                            enz_pressable(
+                                if stacked {
+                                    row![icon, column![name, detail].spacing(2)]
+                                        .spacing(12)
+                                        .align_y(Alignment::Center)
+                                        .into()
+                                } else {
+                                    column![icon, name, detail]
+                                        .spacing(6)
+                                        .align_x(Alignment::Center)
+                                        .into()
+                                },
+                                Self::request(Request::PowerProfile(profile.clone())),
+                            )
+                            .style(PressableStyle::Card)
+                            .selected(selected)
+                            .selectable(true)
+                            .aria_label(tr!("shell-power-mode-2", "arg0" => profile_label(profile).to_owned()))
+                            .id(format!("power-mode-{profile}-{selected}").into())
+                            .padding(12)
+                            .radius(enzui_theme::text_defaults::shape_radius(|shape| shape.card))
+                            .border_width(1.0)
+                            .width(Length::Fill)
+                            .enabled(writes)
+                            .into_element()
+                        })
+                        .collect();
+                    if stacked {
+                        column(tiles).spacing(8).into()
+                    } else {
+                        row(tiles).spacing(8).into()
+                    }
+                })
+                .height(Length::Shrink);
+                container(tiles).padding([6, 10]).into()
             }
         };
         self.section_card_for(route, self.mark_setting(route, content))
@@ -308,8 +323,6 @@ impl SettingsApp {
                 .description(tr("shell-what-happens-when-the-computer-is-left-alone"))
                 .into_element(),
         )
-        .push(self.memory_card(power.as_ref()))
-        .push(self.tmp_storage_card(power.as_ref()))
     }
     fn game_mode_card<'a>(&'a self, power: Option<&Power>) -> Element<'a, Parent> {
         use enzimos_shell::game_mode::preferences::OptionKey;
@@ -404,6 +417,48 @@ impl SettingsApp {
                 "shell-helps-games-run-smoothly-changes-apply-the-next-time-a-game-starts",
             ))
             .into_element()
+    }
+    fn personal_storage_card(&self) -> Element<'_, Parent> {
+        let busy = self.system.reading_storage;
+        let mut storage = column![
+            self.mark_setting(
+                "about/storage",
+                crate::settings_app::settings_row(tr("shell-personal-folder-sizes"))
+                    .icon("hard-drive")
+                    .action(
+                        if busy { tr("shell-calculating-storage") } else { tr("shell-calculate-storage") },
+                        Parent::System(Message::ReadHomeStorage)
+                    )
+                    .enabled(!busy && self.controls_live())
+                    .into_element()
+            )
+        ].spacing(2);
+        match &self.system.home_storage {
+            Some(Ok(rows)) => {
+                for (label, size) in rows {
+                    storage = storage.push(self.property_row(label.clone(), bytes(*size)));
+                }
+            }
+            Some(Err(message)) => storage = storage.push(self.caption_row(message.clone())),
+            None => {}
+        }
+        self.section_card_for("about/storage", storage)
+            .title(tr("shell-personal-storage"))
+            .description(tr("shell-personal-storage-description"))
+            .into_element()
+    }
+    /// What the Storage & Memory page shows under the disks.
+    pub(super) fn storage_cards<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let power = match self.reading(Panel::Power) {
+            Some(Reading::Power(power)) => Some(power),
+            _ => None,
+        };
+        body.push(self.personal_storage_card())
+            .push(self.tmp_storage_card(power.as_ref()))
+            .push(self.memory_card(power.as_ref()))
     }
     fn memory_card<'a>(&'a self, power: Option<&Power>) -> Element<'a, Parent> {
         let route = "power/memory";
@@ -896,23 +951,22 @@ impl SettingsApp {
             .collect();
         let can_add = self.controls_live()
             && self.settings.world_clocks.len() < enzimos_shell::world_clocks::MAX;
-        let field = if clock {
-            let unique = match matches.as_slice() {
-                [zone] if !self.settings.world_clocks.contains(zone) => Some((*zone).clone()),
-                _ => None,
-            };
-            enzui_widgets::enz_text_field("", tr("shell-search-by-city-or-region"), query, move |q| set_query(Some(q)))
-                .id("datetime-clock-search".into())
-                .submit_action_enabled(can_add && unique.is_some())
-                .submit_action(tr("shell-add-2"), Parent::System(Message::ChooseWorldClock(unique.unwrap_or_default())))
-                .submit_action_id("datetime-clock-add".into())
-                .into_element()
-        } else {
+        let mut field =
             enzui_widgets::search_field::enz_search_field(query, move |q| set_query(Some(q)))
                 .placeholder(tr("shell-search-by-city-or-region"))
-                .id("datetime-zone-search")
-                .into_element()
-        };
+                .id(if clock {
+                    "datetime-clock-search"
+                } else {
+                    "datetime-zone-search"
+                });
+        if clock
+            && can_add
+            && let [zone] = matches.as_slice()
+            && !self.settings.world_clocks.contains(zone)
+        {
+            field = field.on_submit(Parent::System(Message::ChooseWorldClock((*zone).clone())));
+        }
+        let field = field.into_element();
         let mut picker = column![
             iced::widget::row![
                 field,
@@ -988,78 +1042,70 @@ impl SettingsApp {
         let hero = container(
             row![
                 badge,
-                column![
-                    enz_text(about.hostname.clone().unwrap_or_else(unknown))
-                        .size(TextSize::Title2)
-                        .into_element(),
-                    enz_text(about.os.clone().unwrap_or_else(|| "Linux".into()))
-                    .muted_on(palette.surface)
+                enz_text(about.hostname.clone().unwrap_or_else(unknown))
+                    .size(TextSize::Title2)
                     .into_element(),
-                ]
-                .spacing(3),
             ]
             .spacing(16)
             .align_y(Alignment::Center),
         )
         .padding([12, 12]);
-        let rename: Element<'a, Parent> = match &self.system.forms.hostname {
-            None => crate::settings_app::settings_row(tr("shell-device-name"))
-                .subtitle(tr(
-                    "shell-how-this-computer-appears-to-other-devices-on-the-network",
-                ))
-                .control(
-                    enzui_widgets::button::enz_button(
-                        tr("shell-rename"),
-                        Parent::System(Message::Form(super::forms::Form::Hostname(
-                            about.hostname.clone(),
-                        ))),
-                    )
-                    .kind(enzui_widgets::button::ButtonKind::Secondary)
-                    .size(enzui_widgets::button::ButtonSize::Sm)
-                    .id("about-rename".into())
-                    .enabled(self.system_writes())
-                    .into_element(),
+        let editing = self.system.forms.hostname.as_ref();
+        let row = crate::settings_app::settings_row(tr("shell-device-name"))
+            .icon("laptop")
+            .subtitle(tr(
+                "shell-how-this-computer-appears-to-other-devices-on-the-network",
+            ))
+            .control(
+                enzui_widgets::button::enz_button(
+                    tr("shell-rename"),
+                    Parent::System(Message::Form(super::forms::Form::Hostname(
+                        about.hostname.clone(),
+                    ))),
                 )
+                .kind(enzui_widgets::button::ButtonKind::Secondary)
+                .size(enzui_widgets::button::ButtonSize::Sm)
+                .id("about-rename".into())
+                .enabled(self.system_writes() && editing.is_none())
                 .into_element(),
+            )
+            .into_element();
+        let rename: Element<'a, Parent> = match editing {
+            None => row,
             Some(name) => {
                 use super::forms::Form;
-                container(
-                    column![
-                        enzui_widgets::text_field::enz_text_field(
-                            enzimos_shell::i18n::current().text("shell-device-name"),
-                            "my-laptop",
-                            name,
-                            |t| Parent::System(Message::Form(Form::Hostname(Some(t))))
+                let saving = self.busy_with(|r| matches!(r, Request::Hostname(_)));
+                let fields = column![
+                    enzui_widgets::text_field::enz_text_field(
+                        enzimos_shell::i18n::current().text("shell-device-name"),
+                        "my-laptop",
+                        name,
+                        |t| Parent::System(Message::Form(Form::Hostname(Some(t))))
+                    )
+                    .description(
+                        enzimos_shell::i18n::current().text("shell-letters-numbers-and-hyphens")
+                    )
+                    .on_submit(Parent::System(Message::Form(Form::HostnameSave)))
+                    .id("about-hostname".into())
+                    .enabled(!saving)
+                    .into_element(),
+                ];
+                RowForm::new(row, fields)
+                    .buttons(
+                        enzui_widgets::button::enz_button(
+                            tr("shell-cancel"),
+                            Parent::System(Message::Form(Form::Hostname(None))),
                         )
-                        .description(
-                            enzimos_shell::i18n::current().text("shell-letters-numbers-and-hyphens")
+                        .id("hostname-cancel".into())
+                        .enabled(!saving),
+                        enzui_widgets::button::enz_button(
+                            enzimos_shell::i18n::tr("shell-save"),
+                            Parent::System(Message::Form(Form::HostnameSave)),
                         )
-                        .on_submit(Parent::System(Message::Form(Form::HostnameSave)))
-                        .id("about-hostname".into())
-                        .into_element(),
-                        iced::widget::row![
-                            Space::new().width(Length::Fill),
-                            enzui_widgets::button::enz_button(
-                                tr("shell-cancel"),
-                                Parent::System(Message::Form(Form::Hostname(None)))
-                            )
-                            .id("hostname-cancel".into())
-                            .kind(enzui_widgets::button::ButtonKind::Plain)
-                            .into_element(),
-                            enzui_widgets::button::enz_button(
-                                enzimos_shell::i18n::tr("shell-save"),
-                                Parent::System(Message::Form(Form::HostnameSave))
-                            )
-                            .id("about-hostname-save".into())
-                            .enabled(self.system_writes() && !name.trim().is_empty())
-                            .into_element(),
-                        ]
-                        .spacing(8),
-                    ]
-                    .spacing(8),
-                )
-                .padding([8, 12])
-                .into()
+                        .id("about-hostname-save".into())
+                        .enabled(self.system_writes() && !saving && !name.trim().is_empty()),
+                    )
+                    .view(self)
             }
         };
         let device = column![self.mark_setting("about/device", hero), rename].spacing(2);
@@ -1072,23 +1118,24 @@ impl SettingsApp {
                 )
             ),
             self.property_row(enzimos_shell::i18n::tr("shell-kernel"), about.kernel.clone().unwrap_or_else(unknown)),
-            self.property_row(
-                enzimos_shell::i18n::tr("shell-desktop"),
-                about
-                    .compositor
-                    .as_ref()
-                    .filter(|_| !about.os.as_deref().is_some_and(enzimos_shell::brand::is_enzimos))
-                    .map_or_else(|| "enzimOS".to_owned(), |c| enzimos_shell::tr!("shell-enzimos-on", "arg0" => enzimos_shell::i18n::argument(c)))
-            ),
         ]
         .spacing(2);
         let mut system = system;
+        if !about.os.as_deref().is_some_and(enzimos_shell::brand::is_enzimos) {
+            system = system.push(self.property_row(
+                enzimos_shell::i18n::tr("shell-desktop"),
+                about.compositor.as_ref().map_or_else(
+                    || "enzimOS".to_owned(),
+                    |c| enzimos_shell::tr!("shell-enzimos-on", "arg0" => enzimos_shell::i18n::argument(c)),
+                ),
+            ));
+        }
         if let Some(release) = about.os_build.as_ref().or_else(|| {
             about
                 .enzimos
                 .as_ref()
                 .and_then(|state| state.release.as_ref())
-        }) {
+        }).filter(|release| !about.os.as_deref().is_some_and(|os| os.contains(release.as_str()))) {
             system = system.push(self.property_row(tr("shell-os-build"), release.clone()));
         }
         if let Some(network) = self.network_elsewhere() {
@@ -1111,14 +1158,7 @@ impl SettingsApp {
                 }
                 system = system.push(
                     crate::settings_app::settings_row(tr("shell-technical-details"))
-                        .action(
-                            if open {
-                                tr("shell-hide")
-                            } else {
-                                tr("shell-show")
-                            },
-                            Parent::System(Message::AboutDetails(!open)),
-                        )
+                        .disclosure(open, Parent::System(Message::AboutDetails(!open)))
                         .id("about-technical-details".into())
                         .into_element(),
                 );
@@ -1132,10 +1172,11 @@ impl SettingsApp {
             (Some(cpu), None) => cpu.clone(),
             _ => unknown(),
         };
-        let memory = about.memory_kib.map_or_else(
-            unknown,
-            |kib| tr!("shell-gib-2", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", kib as f64 / 1024.0 / 1024.0))),
-        );
+        let (memory_name, memory) = match (about.installed_memory, about.memory_kib) {
+            (Some(installed), _) => ("shell-memory", memory_text(installed)),
+            (None, Some(usable)) => ("shell-usable-memory", memory_text(usable * 1024)),
+            (None, None) => ("shell-memory", unknown()),
+        };
         let graphics = if about.gpus.is_empty() {
             unknown()
         } else {
@@ -1150,34 +1191,11 @@ impl SettingsApp {
                 "about/hardware",
                 self.property_row(enzimos_shell::i18n::tr("shell-processor"), processor)
             ),
-            self.property_row(enzimos_shell::i18n::tr("shell-memory"), memory),
+            self.property_row(enzimos_shell::i18n::tr(memory_name), memory),
             self.property_row(enzimos_shell::i18n::tr("shell-graphics"), graphics),
             self.property_row(enzimos_shell::i18n::tr("shell-disk"), disk),
         ]
         .spacing(2);
-        let busy = self.system.reading_storage;
-        let mut storage = column![
-            self.mark_setting(
-                "about/storage",
-                crate::settings_app::settings_row(tr("shell-personal-folder-sizes"))
-                    .icon("hard-drive")
-                    .action(
-                        if busy { tr("shell-calculating-storage") } else { tr("shell-calculate-storage") },
-                        Parent::System(Message::ReadHomeStorage)
-                    )
-                    .enabled(!busy && self.controls_live())
-                    .into_element()
-            )
-        ].spacing(2);
-        match &self.system.home_storage {
-            Some(Ok(rows)) => {
-                for (label, size) in rows {
-                    storage = storage.push(self.property_row(label.clone(), bytes(*size)));
-                }
-            }
-            Some(Err(message)) => storage = storage.push(self.caption_row(message.clone())),
-            None => {}
-        }
         let mut problems = column![].spacing(2);
         match &about.crashes {
             None => {
@@ -1215,10 +1233,6 @@ impl SettingsApp {
         body.push(self.section_card_for("about/device", device).title(tr("shell-device")).into_element())
             .push(self.section_card_for("about/system", system).title(tr("shell-system")).into_element())
             .push(self.section_card_for("about/hardware", hardware).title(tr("shell-hardware")).into_element())
-            .push(self.section_card_for("about/storage", storage)
-                .title(tr("shell-personal-storage"))
-                .description(tr("shell-personal-storage-description"))
-                .into_element())
             .push(
                 self.section_card_for("about/problems", problems)
                     .title(tr("shell-problem-reports"))
@@ -1239,7 +1253,7 @@ impl SettingsApp {
             .subtitle(now)
             .icon("calendar");
         // With network time on, the switch above is the way to change it.
-        if edit.is_none() && !automatic {
+        if !automatic {
             row = row.control(
                 enz_button(
                     tr("shell-change"),
@@ -1248,7 +1262,7 @@ impl SettingsApp {
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
                 .id(super::forms::CLOCK_CHANGE.into())
-                .enabled(writes)
+                .enabled(writes && edit.is_none())
                 .into_element(),
             );
         }
@@ -1287,58 +1301,26 @@ impl SettingsApp {
             )
             .width(200),
             iced::widget::container(time.into_element()).width(130),
-            iced::widget::Space::new().width(Length::Fill),
-            // The buttons sit beside the field boxes, below a blank line the
-            // height of the field labels, so a refused time's hint under the
-            // time field moves nothing else.
-            iced::widget::column![
-                iced::widget::text(" ")
-                    .size(enzui_theme::text_scale::ui_px(12.0))
-                    .font(enzui_theme::text_defaults::font(
-                        enzui_theme::FontRole::Ui,
-                        enzui_theme::WeightRung::Medium,
-                    )),
-                iced::widget::container(
-                    iced::widget::row![
-                        enz_button(
-                            tr("shell-cancel"),
-                            Self::clock_form(super::forms::Form::Clock(false))
-                        )
-                        .kind(ButtonKind::Plain)
-                        .id("datetime-manual-cancel".into())
-                        .into_element(),
-                        enz_button(
-                            tr("shell-apply"),
-                            Self::clock_form(super::forms::Form::ClockSave)
-                        )
-                        .kind(ButtonKind::Accent)
-                        .id("datetime-manual-apply".into())
-                        .enabled(!saving && !edit.error)
-                        .into_element(),
-                    ]
-                    .spacing(10)
-                    .align_y(iced::Alignment::Center)
-                )
-                .height(enzui_widgets::tokens::FieldSizeTokens::MD.height)
-                .align_y(iced::Alignment::Center),
-            ]
-            .spacing(4),
         ]
         .spacing(10)
         .align_y(iced::Alignment::Start);
-        // The fields line up with the row's title, past its icon.
-        self.mark_setting(
-            "datetime/manual",
-            iced::widget::column![
-                row.into_element(),
-                iced::widget::container(editor).padding(iced::Padding {
-                    top: 2.0,
-                    right: 12.0,
-                    bottom: 10.0,
-                    left: 44.0,
-                }),
-            ],
-        )
+        let form = RowForm::new(row.into_element(), iced::widget::column![editor.wrap()])
+            .buttons(
+                enz_button(
+                    tr("shell-cancel"),
+                    Self::clock_form(super::forms::Form::Clock(false)),
+                )
+                .id("datetime-manual-cancel".into())
+                .enabled(!saving),
+                enz_button(
+                    tr("shell-apply"),
+                    Self::clock_form(super::forms::Form::ClockSave),
+                )
+                .id("datetime-manual-apply".into())
+                .enabled(!saving && !edit.error),
+            )
+            .view(self);
+        self.mark_setting("datetime/manual", form)
     }
 
     fn clock_form(form: super::forms::Form) -> Parent {

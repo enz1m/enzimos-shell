@@ -2,21 +2,28 @@ use super::{Message as ParentMessage, SettingsApp, model_downloads};
 use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::local_ai::{
-    self, Change, ChatGpt, Failure, Gateway, Inference, ModelOffer, Online, PRESETS, ProviderEdit,
-    Service,
+    self, Change, ChatGpt, Failure, Gateway, Inference, ModelOffer, PRESETS, ProviderEdit, Service,
 };
 use enzimos_shell::{tr, writing_tools};
+use enzui_security::secret::SecretText;
 use enzui_widgets::button::{ButtonKind, enz_button};
 use enzui_widgets::combo_box::enz_combo_box;
-use enzui_widgets::text_field::enz_text_field_owned;
 use iced::{Element, Task, futures::SinkExt as _, widget::column};
 use std::sync::Arc;
 use tokio::sync::Notify;
 
+#[path = "ai_accounts.rs"]
+pub(super) mod accounts;
+#[path = "ai_chat.rs"]
+mod chat;
 #[path = "ai_control.rs"]
 pub(super) mod control;
+#[path = "ai_main.rs"]
+mod main;
 #[path = "ai_page.rs"]
 mod page;
+#[path = "ai_pages.rs"]
+mod pages;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -27,7 +34,10 @@ pub(super) struct State {
     components_stale: bool,
     component_error: Option<String>,
     component_details: bool,
+    /// The page whose Advanced part is open.
+    advanced: Option<&'static str>,
     control: Option<control::Snapshot>,
+    channel: control::Channel,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
     reading: bool,
@@ -44,7 +54,7 @@ pub(super) struct State {
     recommended: enzimos_shell::ai_recommended::Plan,
     hardware: enzimos_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
-    translate: super::local_ai_translate::State,
+    agents: super::agent_account_settings::State,
     /// The model and runtime being measured.
     benchmark: Option<(String, String, Arc<Notify>, iced::task::Handle)>,
     control_download: Option<(String, Option<u8>)>,
@@ -61,7 +71,11 @@ pub(super) struct State {
     preset: usize,
     name: String,
     url: String,
-    key: String,
+    key: Option<SecretText>,
+    adding_key: bool,
+    menu: Option<accounts::Menu>,
+    /// The account being set up from Chat, which answers there once it can.
+    for_chat: Option<String>,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -94,7 +108,18 @@ pub(super) enum Message {
     Preset(usize),
     Name(String),
     Url(String),
-    Key(String),
+    Key(SecretText),
+    /// Add the service in the form, with its key.
+    AddOnline,
+    /// Open or close the form that adds a service with an API key.
+    AddKey(bool),
+    AccountMenu(String, enzui_widgets::menu_button::MenuButtonEvent),
+    /// Have new chats answered by this provider.
+    UseInChat(String),
+    /// Set up an account in Accounts, then have Chat use it.
+    SetUpForChat(String),
+    FetchForChat(String),
+    StartForChat(String),
     /// Add the provider in the form, or remove one by name.
     Edit(ProviderEdit),
     Edited(Result<(), String>),
@@ -122,7 +147,8 @@ pub(super) enum Message {
     StreamingSpeechSet(Result<(), String>),
     Fetch(String),
     /// Fetch every missing suggested model in one job.
-    FetchRecommended,
+    /// Fetch the suggested models of these services, or of all when empty.
+    FetchRecommended(Vec<ServiceId>),
     CancelDownload(String),
     RemoveModel(String),
     Queued(Result<(), String>),
@@ -132,6 +158,8 @@ pub(super) enum Message {
     ComponentConfirm,
     ComponentCancel,
     ComponentDetails(bool),
+    /// Open the Advanced part of a page, or close it.
+    Advanced(Option<&'static str>),
     RunCalibration,
     CalibrationRequested(Result<(), String>),
     ComponentChanged(Result<(), String>),
@@ -140,7 +168,7 @@ pub(super) enum Message {
     BenchmarkFinished(u64, String, String, Result<local_ai::Benchmark, String>),
     CancelBenchmark,
     Extensions(super::local_ai_extensions::Message),
-    Translate(super::local_ai_translate::Message),
+    Agents(super::agent_account_settings::Message),
     SetEnabled(bool),
     WritingEnabled(bool),
     WritingModel(Option<String>),
@@ -205,10 +233,10 @@ fn send(message: Message) -> ParentMessage {
     ParentMessage::LocalAi(message)
 }
 
-fn read(serial: u64) -> Task<ParentMessage> {
+fn read(serial: u64, channel: control::Channel) -> Task<ParentMessage> {
     Task::perform(
-        async {
-            let control = control::Client::snapshot();
+        async move {
+            let control = channel.snapshot();
             let legacy = tokio::task::spawn_blocking(|| {
                 let gateway = local_ai::read_gateway();
                 let chatgpt = gateway
@@ -217,18 +245,25 @@ fn read(serial: u64) -> Task<ParentMessage> {
                     .then(|| local_ai::chatgpt().ok())
                     .flatten();
                 let catalog = local_ai::read_model_catalog();
-                let downloads = catalog
-                    .iter()
-                    .map(|offer| offer.id.as_str())
-                    .chain([enzimos_shell::ai_recommended::BATCH])
-                    .filter_map(model_downloads::reading)
-                    .collect();
                 let enabled = local_ai::enabled();
                 let recommended = if enabled && !catalog.is_empty() {
                     enzimos_shell::ai_recommended::read_with(&catalog)
                 } else {
                     enzimos_shell::ai_recommended::Plan::default()
                 };
+                let downloads = catalog
+                    .iter()
+                    .map(|offer| offer.id.as_str())
+                    .chain(
+                        recommended
+                            .items
+                            .iter()
+                            .map(|item| item.id.as_str())
+                            .filter(|id| !catalog.iter().any(|offer| offer.id == *id)),
+                    )
+                    .chain([enzimos_shell::ai_recommended::BATCH])
+                    .filter_map(model_downloads::reading)
+                    .collect();
                 (
                     local_ai::read_inference(),
                     gateway,
@@ -318,8 +353,12 @@ fn sign_in(add: bool) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let url = url.map_err(failed)?;
+    open_page(&url)
+}
+
+pub(super) fn open_page(url: &str) -> Result<(), String> {
     std::process::Command::new("/usr/bin/xdg-open")
-        .arg(&url)
+        .arg(url)
         .current_dir("/")
         .stdin(std::process::Stdio::null())
         .spawn()
@@ -351,10 +390,19 @@ fn seconds(n: u32) -> String {
 }
 
 impl State {
+    /// Shows the settings that a page keeps in its Advanced part.
+    pub(super) fn open_advanced(&mut self, page: &'static str) {
+        self.advanced = Some(page);
+    }
+
     fn read(&mut self) -> Task<ParentMessage> {
         self.read_serial += 1;
         self.reading = true;
-        read(self.read_serial)
+        read(self.read_serial, self.channel.clone())
+    }
+
+    pub(super) fn close_channel(&self) {
+        self.channel.close();
     }
 
     fn update_account(&mut self, account: Option<ChatGpt>) -> bool {
@@ -371,6 +419,9 @@ impl State {
                 self.sign_in = SignIn::Waiting;
             } else if self.sign_in == SignIn::Waiting {
                 self.sign_in = SignIn::Idle;
+                if !status.signed_in {
+                    self.give_up_for_chat("chatgpt-login");
+                }
                 if let Some(error) = &status.error {
                     self.notice = Some((Service::Gateway, error.clone()));
                     changed = true;
@@ -400,6 +451,7 @@ impl State {
 
     pub(super) fn provider_selectable(&self, id: &str) -> bool {
         id == "local"
+            || self.agents.added().any(|added| added == id)
             || self
                 .gateway
                 .as_ref()
@@ -419,6 +471,13 @@ impl State {
     }
 }
 
+/// A change of accounts can change what the Assistant may use.
+fn reread_assistant() -> Task<ParentMessage> {
+    Task::done(ParentMessage::Assistant(
+        super::assistant_settings::Message::ConfigChanged,
+    ))
+}
+
 impl SettingsApp {
     pub(super) fn local_text_model_ids(&self) -> Vec<String> {
         self.local_ai
@@ -426,25 +485,19 @@ impl SettingsApp {
             .map_or_else(Vec::new, |inference| inference.models.clone())
     }
 
-    pub(super) fn selectable_providers(&self) -> Vec<String> {
-        let mut ids = vec!["local".to_owned()];
-        if let Some(Ok(gateway)) = &self.local_ai.gateway {
-            ids.extend(
-                gateway
-                    .providers
-                    .iter()
-                    .filter(|provider| provider.id != "local" && provider.selectable)
-                    .map(|provider| provider.id.clone()),
-            );
-        }
-        ids
+    pub(super) fn agent_accounts(&self) -> &super::agent_account_settings::State {
+        &self.local_ai.agents
     }
 
     pub(super) fn provider_title<'a>(&self, id: &'a str) -> &'a str {
         match id {
+            "" => tr("ai-chat-choose"),
             "local" => tr("shell-on-this-computer"),
             "chatgpt" | "chatgpt-login" => tr("shell-chatgpt"),
-            _ => id,
+            "openrouter" => "OpenRouter",
+            "openai" => "OpenAI",
+            "groq" => "Groq",
+            _ => enzimos_shell::agent_accounts::name(id).unwrap_or(id),
         }
     }
 
@@ -505,13 +558,17 @@ impl SettingsApp {
         let runtime = self.local_ai.enabled && inference.is_some();
         let control_runtime = self.local_ai.enabled && self.local_ai.control.is_some();
         match route {
-            "ai/local-ai-enable" | "ai/add-model" => self.model_import_offered(),
+            "ai/local-ai-enable" => self.model_import_offered(),
+            "ai/add-model" => self.local_ai.enabled && self.model_import_offered(),
             "ai/default-text-model" => {
-                self.local_ai.enabled && inference.is_some_and(|state| !state.models.is_empty())
+                self.local_ai.enabled && inference.is_some_and(|state| state.models.len() > 1)
             }
             "ai/streaming-speech" => local_ai::streaming_speech_installed(),
             "ai/add-provider" | "ai/chatgpt" | "ai/default-provider" => {
                 self.local_ai.gateway.as_ref().is_some_and(Result::is_ok)
+            }
+            "ai/codex" | "ai/claude" | "ai/antigravity" => {
+                enzimos_shell::agent_harness::installed()
             }
             "ai/memory-limit" | "ai/idle-unload" => runtime || control_runtime,
             "ai/gpu" => runtime,
@@ -551,7 +608,16 @@ impl SettingsApp {
         let state = &mut self.local_ai;
         match message {
             Message::Extensions(message) => return state.extensions.update(message, live),
-            Message::Translate(message) => return state.translate.update(message),
+            Message::Agents(message) => {
+                if state
+                    .for_chat
+                    .as_ref()
+                    .is_some_and(|agent| state.agents.gives_up(&message, agent))
+                {
+                    state.for_chat = None;
+                }
+                return state.agents.update(message, live);
+            }
             Message::Read(serial, readings) => {
                 if serial != state.read_serial {
                     return Task::none();
@@ -591,6 +657,12 @@ impl SettingsApp {
                 state.writing = writing;
                 state.hardware = hardware;
                 state.control = control;
+                if downloads
+                    .iter()
+                    .any(|it| it.stopped() && !state.downloads.contains(it))
+                {
+                    state.give_up_for_chat("local");
+                }
                 state.downloads = downloads;
                 state.recommended = recommended;
                 state.enabled = enabled;
@@ -598,7 +670,6 @@ impl SettingsApp {
                 state.offers = offers;
                 state.inference = Some(inference);
                 state.gateway = Some(gateway);
-                return super::local_ai_translate::refresh();
             }
             Message::WritingEnabled(_) | Message::WritingModel(_) => {
                 if !live {
@@ -655,6 +726,7 @@ impl SettingsApp {
                 }
             }
             Message::ComponentDetails(open) => state.component_details = open,
+            Message::Advanced(page) => state.advanced = page,
             Message::ComponentCancel => {
                 state.component_plan = None;
                 state.component_job = None;
@@ -674,6 +746,9 @@ impl SettingsApp {
                 };
                 return Task::batch([
                     task,
+                    state
+                        .agents
+                        .update(super::agent_account_settings::Message::Refresh, live),
                     iced::window::invalidate(iced::window::Invalidation::none()),
                 ]);
             }
@@ -795,12 +870,42 @@ impl SettingsApp {
                 let (name, url) = PRESETS.get(index).copied().unwrap_or(("", "https://"));
                 name.clone_into(&mut state.name);
                 url.clone_into(&mut state.url);
+                // A key belongs to the service it was typed for.
+                state.key = None;
             }
             Message::Name(text) => state.name = text,
             Message::Url(text) => state.url = text,
-            Message::Key(text) => state.key = text,
+            Message::Key(key) => state.key = Some(key),
+            Message::AddKey(open) => {
+                state.adding_key = open;
+                state.notice = None;
+                return Task::done(send(Message::Preset(0)));
+            }
+            Message::AccountMenu(id, event) => return self.account_menu_message(id, &event),
+            Message::UseInChat(id) => {
+                state.for_chat = None;
+                return self.assistant_use(id);
+            }
+            Message::FetchForChat(id) => {
+                let fetch = self.local_ai_message(Message::Fetch(id));
+                if self.local_ai.busy == Some(Service::Inference) {
+                    self.local_ai.for_chat = Some("local".to_owned());
+                }
+                return fetch;
+            }
+            Message::SetUpForChat(id) => return self.set_up_message(id),
+            Message::StartForChat(id) => return self.start_for_chat(id),
+            Message::AddOnline => {
+                let edit = ProviderEdit::AddOnline(local_ai::Online {
+                    name: state.name.clone(),
+                    base_url: state.url.clone(),
+                    key: state.typed_key().cloned(),
+                });
+                return self.local_ai_message(Message::Edit(edit));
+            }
             Message::Edit(edit) => {
-                if state.busy.is_some() || !live {
+                // Both save which services the Assistant may use.
+                if state.busy.is_some() || self.assistant.busy() || !live {
                     return Task::none();
                 }
                 state.busy = Some(Service::Gateway);
@@ -813,7 +918,8 @@ impl SettingsApp {
                     Ok(()) => {
                         state.name.clear();
                         state.url.clear();
-                        state.key.clear();
+                        state.key = None;
+                        state.adding_key = false;
                     }
                     Err(error) => state.notice = Some((Service::Gateway, error)),
                 }
@@ -821,7 +927,7 @@ impl SettingsApp {
                     async { tokio::time::sleep(std::time::Duration::from_millis(600)).await },
                     |()| ParentMessage::Noop,
                 )
-                .chain(state.read());
+                .chain(Task::batch([state.read(), reread_assistant()]));
             }
             Message::SignIn => {
                 if state.busy.is_some() || !live {
@@ -900,10 +1006,11 @@ impl SettingsApp {
                 state.sign_in = if state.sign_in == SignIn::Starting && result.is_ok() {
                     SignIn::Waiting
                 } else {
+                    state.give_up_for_chat("chatgpt-login");
                     SignIn::Idle
                 };
                 state.notice = result.err().map(|error| (Service::Gateway, error));
-                return state.read();
+                return Task::batch([state.read(), reread_assistant()]);
             }
             Message::Control(change) => {
                 if !live || !state.enabled || state.model_busy() {
@@ -1154,6 +1261,7 @@ impl SettingsApp {
                 if state.model_busy() || !live {
                     return Task::none();
                 }
+                state.give_up_for_chat("local");
                 state.busy = Some(Service::Inference);
                 state.notice = None;
                 return blocking(
@@ -1161,18 +1269,22 @@ impl SettingsApp {
                     Message::Queued,
                 );
             }
-            Message::FetchRecommended => {
+            Message::FetchRecommended(services) => {
                 if state.model_busy() || !live {
                     return Task::none();
                 }
                 state.busy = Some(Service::Inference);
                 state.notice = None;
-                return blocking(model_downloads::queue_recommended, Message::Queued);
+                return blocking(
+                    move || model_downloads::queue_recommended(&services),
+                    Message::Queued,
+                );
             }
             Message::CancelDownload(id) => {
                 if !live {
                     return Task::none();
                 }
+                state.give_up_for_chat("local");
                 return blocking(move || model_downloads::cancel(&id), Message::Queued);
             }
             Message::RemoveModel(id) => {
@@ -1190,6 +1302,9 @@ impl SettingsApp {
             }
             Message::Queued(result) => {
                 state.busy = None;
+                if result.is_err() {
+                    state.give_up_for_chat("local");
+                }
                 state.notice = result.err().map(|error| (Service::Inference, error));
                 return state.read();
             }
@@ -1236,237 +1351,9 @@ impl SettingsApp {
         .into()
     }
 
-    fn openai_row<'a>(&self, row: Element<'a, ParentMessage>) -> Element<'a, ParentMessage> {
-        use iced::widget::svg;
-        static MARK: std::sync::LazyLock<svg::Handle> = std::sync::LazyLock::new(|| {
-            svg::Handle::from_memory(include_bytes!("../../assets/brand/openai-blossom.svg"))
-        });
-        // The official artwork includes clear space equal to half its width.
-        let mark = enzui_widgets::icon::enz_icon_from_handle(MARK.clone())
-            .size((crate::settings_app::settings_row_tokens().icon_size * 2.0).round())
-            .tint(self.tokens().palette.text);
-        iced::widget::row![mark, row]
-            .align_y(iced::Alignment::Center)
-            .into()
-    }
-
-    fn gateway_rows<'a>(&self, gateway: &Gateway) -> iced::widget::Column<'a, ParentMessage> {
-        let live = gateway.persistent && self.local_ai.busy.is_none() && self.controls_live();
-        let selectable: Vec<String> = gateway
-            .providers
-            .iter()
-            .filter(|p| p.selectable)
-            .map(|p| p.id.clone())
-            .collect();
-        let selected = selectable
-            .iter()
-            .position(|id| *id == gateway.default_provider);
-        let choices = selectable.clone();
-        let control = enz_combo_box(
-            "",
-            selectable
-                .iter()
-                .map(|id| self.provider_title(id).to_owned())
-                .collect::<Vec<_>>(),
-            None,
-            |_| ParentMessage::Noop,
-        )
-        .aria_label(tr("shell-default-provider"))
-        .on_select_index(move |index| {
-            choices
-                .get(index)
-                .cloned()
-                .map_or(ParentMessage::Noop, |id| {
-                    send(Message::Set(Change::DefaultProvider(id)))
-                })
-        })
-        .selected_index(selected)
-        .enabled(live)
-        .width(220)
-        .id("local-ai-provider".into())
-        .into_element();
-        let default_row: Element<'a, ParentMessage> = self.mark_setting(
-            "ai/default-provider",
-            crate::settings_app::settings_row(tr("ai-other-apps-provider"))
-                .subtitle(tr("ai-other-apps-provider-detail"))
-                .subtitle_wrap(true)
-                .control(control)
-                .into_element(),
-        );
-        let mut rows = column![].spacing(2);
-        let editing = self.local_ai.busy.is_none() && self.controls_live();
-        let chatgpt = self.local_ai.chatgpt.clone().unwrap_or_default();
-        let account_button = |signed_in: bool| -> Element<'a, ParentMessage> {
-            if chatgpt.waiting {
-                let retry = enz_button(tr("shell-try-again"), send(Message::SignIn))
-                    .id("local-ai-chatgpt-sign-in".into())
-                    .enabled(editing)
-                    .kind(ButtonKind::Secondary)
-                    .into_element();
-                let mut actions = iced::widget::row![].spacing(8);
-                if chatgpt.authorize_url.is_some() {
-                    let label = if self.local_ai.link_copied {
-                        tr("ai-chatgpt-copied")
-                    } else {
-                        tr("ai-chatgpt-copy-link")
-                    };
-                    actions = actions.push(
-                        enz_button(label, send(Message::CopyLink))
-                            .id("local-ai-chatgpt-copy-link".into())
-                            .enabled(editing)
-                            .kind(ButtonKind::Secondary)
-                            .into_element(),
-                    );
-                }
-                return actions.push(retry).into();
-            }
-            if signed_in {
-                enz_button(tr("shell-sign-out"), send(Message::SignOut))
-                    .id("local-ai-chatgpt-sign-out".into())
-            } else {
-                enz_button(tr("shell-sign-in"), send(Message::SignIn))
-                    .id("local-ai-chatgpt-sign-in".into())
-            }
-            .kind(ButtonKind::Secondary)
-            .enabled(editing)
-            .into_element()
-        };
-        if !gateway.providers.iter().any(|p| p.kind == "chatgpt-login") {
-            let row = crate::settings_app::settings_row(tr("ai-chatgpt-sign-in"))
-                .subtitle(tr("ai-chatgpt-sign-in-detail"))
-                .subtitle_wrap(true)
-                .control(account_button(false))
-                .into_element();
-            rows = rows.push(self.mark_setting("ai/chatgpt", self.openai_row(row)));
-        }
-        let mut providers: Vec<_> = gateway.providers.iter().collect();
-        providers.sort_by_key(|provider| provider.kind != "chatgpt-login");
-        for provider in providers {
-            let state = match (provider.enabled, provider.kind.as_str()) {
-                (_, "chatgpt-login") if chatgpt.waiting => tr("ai-chatgpt-waiting").into(),
-                (_, "chatgpt-login") => match (&chatgpt.email, chatgpt.signed_in) {
-                    (Some(email), true) => tr!("shell-signed-in-as", "arg0" => email.clone()),
-                    (None, true) => tr("shell-signed-in").into(),
-                    _ => tr("shell-not-signed-in").into(),
-                },
-                (false, _) => tr("shell-off").into(),
-                (true, "local") => tr("shell-on-this-computer").into(),
-                (true, _) => tr("shell-sends-requests-over-the-internet").into(),
-            };
-            if provider.kind == "local" {
-                continue;
-            }
-            let mut row =
-                crate::settings_app::settings_row(self.provider_title(&provider.id).to_owned())
-                    .subtitle(state);
-            row = match provider.kind.as_str() {
-                "chatgpt-login" => row
-                    .subtitle_wrap(true)
-                    .control(account_button(chatgpt.signed_in)),
-                _ => row.control(
-                    enz_button(
-                        tr("shell-remove"),
-                        send(Message::Edit(ProviderEdit::Remove(provider.id.clone()))),
-                    )
-                    .id(format!("local-ai-provider-remove-{}", provider.id).into())
-                    .kind(ButtonKind::Secondary)
-                    .enabled(editing)
-                    .into_element(),
-                ),
-            };
-            rows = rows.push(if provider.kind == "chatgpt-login" {
-                self.mark_setting("ai/chatgpt", self.openai_row(row.into_element()))
-            } else if provider.id.eq_ignore_ascii_case("openai") {
-                self.openai_row(row.into_element())
-            } else {
-                row.icon("cloud").into_element()
-            });
-        }
-        rows = rows.push(self.provider_form(editing)).push(default_row);
-        if !gateway.persistent {
-            rows = rows.push(self.caption_row_text(Failure::ReadOnly.message(Service::Gateway)));
-        }
-        rows
-    }
-
-    /// Adding an OpenAI-compatible provider: a preset or another address, and its key.
-    fn provider_form<'a>(&self, editing: bool) -> Element<'a, ParentMessage> {
-        let state = &self.local_ai;
-        let mut names: Vec<String> = PRESETS.iter().map(|(name, _)| (*name).to_owned()).collect();
-        names.push(tr("shell-another-provider").into());
-        let preset = enz_combo_box("", names, None, |_| ParentMessage::Noop)
-            .id("local-ai-provider-preset".into())
-            .aria_label(tr("shell-provider"))
-            .on_select_index(|index| send(Message::Preset(index)))
-            .selected_index((!state.url.is_empty()).then_some(state.preset))
-            .enabled(editing)
-            .width(220)
-            .into_element();
-        let name =
-            enz_text_field_owned(tr("shell-name"), "openrouter", state.name.clone(), |text| {
-                send(Message::Name(text))
-            })
-            .id("ai-provider-name".into())
-            .into_element();
-        let url =
-            enz_text_field_owned(tr("shell-address"), "https://", state.url.clone(), |text| {
-                send(Message::Url(text))
-            })
-            .id("ai-provider-url".into())
-            .into_element();
-        let key = enz_text_field_owned(tr("shell-api-key"), "", state.key.clone(), |text| {
-            send(Message::Key(text))
-        })
-        .secure(true)
-        .id("ai-provider-key".into())
-        .into_element();
-        let ready = local_ai::provider_name(&state.name) && local_ai::endpoint(&state.url);
-        let edit = ProviderEdit::AddOnline(Online {
-            name: state.name.clone(),
-            base_url: state.url.clone(),
-            key: Some(state.key.clone()).filter(|k| !k.trim().is_empty()),
-        });
-        let add = enz_button(tr("shell-add"), send(Message::Edit(edit)))
-            .id("local-ai-provider-add".into())
-            .kind(ButtonKind::Secondary)
-            .enabled(editing && ready)
-            .into_element();
-        let mut form = column![
-            crate::settings_app::settings_row(tr("ai-add-api-key"))
-                .subtitle(tr("ai-add-api-key-detail"))
-                .subtitle_wrap(true)
-                .icon("plus")
-                .control(preset)
-                .into_element()
-        ]
-        .spacing(6);
-        if !state.url.is_empty() || state.preset >= PRESETS.len() {
-            form = form.push(
-                column![
-                    name,
-                    url,
-                    key,
-                    iced::widget::row![iced::widget::space().width(iced::Length::Fill), add]
-                ]
-                .spacing(6)
-                .padding([4, 16]),
-            );
-        }
-        self.mark_setting("ai/add-provider", form)
-    }
-
-    pub(super) fn translation_test_rows<'a>(&self) -> Option<Element<'a, ParentMessage>> {
-        self.local_ai.translate.rows(self.controls_live())
-    }
-
     pub(super) fn assistant_extensions_section(&self) -> Element<'_, ParentMessage> {
-        self.section_card_for(
-            "agents/skills",
-            self.mark_setting("agents/skills", self.local_ai.extensions.view(self)),
-        )
-        .title(tr("ai-assistant-extensions-title"))
-        .description(tr("ai-assistant-extensions-description"))
-        .into_element()
+        self.section_card(self.mark_setting("ai/extensions", self.local_ai.extensions.view(self)))
+            .into_element()
     }
 
     pub(super) fn model_title<'a>(&'a self, id: &'a str) -> &'a str {
@@ -1671,34 +1558,15 @@ impl SettingsApp {
             .into()
     }
 
-    fn benchmark_rows<'a>(
+    /// The models that are here, each with what it is good for.
+    fn installed_model_rows<'a>(
         &self,
         mut rows: iced::widget::Column<'a, ParentMessage>,
         models: &[String],
         speech: bool,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
-        let service = if speech {
-            ServiceId::Transcription
-        } else {
-            ServiceId::Chat
-        };
-        let mut runtimes: Vec<String> = state
-            .control
-            .as_ref()
-            .and_then(|snapshot| snapshot.services.iter().find(|row| row.id == service))
-            .map(|service| service.runtimes.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|runtime| runtime != "auto")
-            .collect();
-        if runtimes.is_empty() {
-            runtimes.push(if speech {
-                "cpu".to_owned()
-            } else {
-                state.benchmark_runtime()
-            });
-        }
+        let services = self.ai_services();
         for model in models {
             let mut row = crate::settings_app::settings_row(self.model_title(model).to_owned())
                 .icon(if speech { "mic" } else { "cpu" });
@@ -1719,35 +1587,18 @@ impl SettingsApp {
                     tr("shell-dictation-mode-accurate").to_owned()
                 };
                 row = row.subtitle(subtitle);
-            } else if let Some(details) = state
-                .inference()
-                .and_then(|inference| inference.model_details.get(model))
-            {
-                let mut parts = Vec::new();
-                if let Some(arch) = &details.architecture {
-                    parts.push(arch.clone());
+            } else {
+                let mut details = vec![Self::used_by(
+                    services
+                        .iter()
+                        .filter(|service| service.installed().any(|it| it.id == *model))
+                        .map(|service| service.id),
+                )];
+                if let Some(offer) = state.offers.iter().find(|offer| offer.id == *model) {
+                    details.extend([offer.description.clone(), offer.size.clone()]);
                 }
-                if let Some(max_ctx) = details.max_context {
-                    if let Some(active) = details.context.filter(|&c| c != max_ctx) {
-                        parts.push(format!("{}K / {}K", active / 1024, max_ctx / 1024));
-                    } else {
-                        parts.push(format!("{}K", max_ctx / 1024));
-                    }
-                } else if let Some(active) = details.context {
-                    parts.push(format!("{}K", active / 1024));
-                }
-                if details.has_chat_template == Some(true) {
-                    parts.push(tr("ai-model-chat-template").to_owned());
-                }
-                if details.supports_tools == Some(true) {
-                    parts.push(tr("ai-model-tools").to_owned());
-                }
-                if details.supports_reasoning == Some(true) {
-                    parts.push(tr("ai-model-thinking").to_owned());
-                }
-                if !parts.is_empty() {
-                    row = row.subtitle(parts.join(" · ")).subtitle_wrap(true);
-                }
+                details.retain(|detail| !detail.is_empty());
+                row = row.subtitle(details.join(" · ")).subtitle_wrap(true);
             }
             if state
                 .offers
@@ -1765,9 +1616,7 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            rows = rows
-                .push(row.into_element())
-                .push(self.benchmark_table(service, model, &runtimes));
+            rows = rows.push(row.into_element());
             if !speech
                 && let Some(inference) = state.inference()
                 && inference.preferences.default_model == *model

@@ -32,6 +32,11 @@ impl Reading {
         )
     }
 
+    /// Ended without its model.
+    pub fn stopped(&self) -> bool {
+        matches!(self.phase, Phase::Failed(_) | Phase::Cancelled)
+    }
+
     pub fn fraction(&self) -> f32 {
         match self.phase {
             Phase::Downloading { done, total } if total > 0 => done as f32 / total as f32,

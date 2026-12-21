@@ -74,6 +74,8 @@ impl SettingsApp {
             (Position::BottomLeft, tr("shell-bottom-left")),
             (Position::BottomRight, tr("shell-bottom-right")),
         ];
+        // The panel under the bell holds three rows; floating cards can be more.
+        let most: u8 = if p.position == Position::BarEnd { 3 } else { 5 };
         let appearance = column![
             self.toast_placement_preview(),
             self.choice_setting(
@@ -107,15 +109,21 @@ impl SettingsApp {
             ),
             self.number_setting(
                 "notifications/count",
-                p.maximum_toasts.into(),
+                i32::from(p.maximum_toasts.min(most)),
                 1,
-                5,
+                most.into(),
                 "",
                 |value| change(Change::MaximumToasts(value as u8))
             ),
             self.switch_setting("notifications/images", p.images, |value| change(
                 Change::Images(value)
             )),
+            self.switch_setting_noted(
+                "notifications/senders",
+                p.bar_senders,
+                tr("shell-notifications-senders-note"),
+                |value| change(Change::BarSenders(value)),
+            ),
             crate::settings_app::settings_row(tr("shell-try-it"))
                 .icon("bell-ring")
                 .subtitle(tr(

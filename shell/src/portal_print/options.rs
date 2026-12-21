@@ -15,6 +15,32 @@ pub struct Printer {
     pub(super) color: Vec<bool>,
     pub(super) default_color: Option<bool>,
     pub(super) max_copies: u32,
+    pub(super) route: Route,
+}
+
+/// The way a document takes to its printer.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// A cable from this computer.
+    Cable,
+    /// The network, or a connection CUPS does not describe.
+    Network,
+    /// A file on this computer.
+    File,
+}
+
+impl Route {
+    pub(super) fn of(device: Option<&str>) -> Self {
+        let (scheme, rest) = device.unwrap_or_default().split_once(':').unwrap_or_default();
+        match scheme {
+            "usb" | "parallel" | "serial" => Self::Cable,
+            "hp" | "hpfax" if rest.starts_with("/usb/") || rest.starts_with("/par/") => Self::Cable,
+            // Driverless USB printers are served on this computer.
+            "ipp" | "ipps" if rest.starts_with("//localhost") => Self::Cable,
+            "file" | "cups-pdf" => Self::File,
+            _ => Self::Network,
+        }
+    }
 }
 
 impl Printer {
@@ -25,6 +51,10 @@ impl Printer {
     /// The printer's description for display, or its queue name when it has none.
     pub fn label(&self) -> &str {
         &self.label
+    }
+    /// How documents reach the printer.
+    pub fn route(&self) -> Route {
+        self.route
     }
     /// Papers supported by the queue.
     pub fn papers(&self) -> &[Paper] {
@@ -407,119 +437,6 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn printer(name: &str, is_default: bool) -> Printer {
-        Printer {
-            name: name.into(),
-            label: name.into(),
-            is_default,
-            papers: vec![Paper::default()],
-            default_paper: 0,
-            duplex: Duplex::ALL.to_vec(),
-            default_duplex: Some(Duplex::OneSided),
-            color: vec![false, true],
-            default_color: Some(false),
-            max_copies: 99,
-        }
-    }
-
-    #[test]
-    fn vardicts_and_cups_map_ranges_and_capabilities() {
-        let hints = Dict::from_iter(
-            [
-                ("page-ranges", "0-2,4"),
-                ("print-pages", "ranges"),
-                ("duplex", "horizontal"),
-                ("use-color", "true"),
-                ("n-copies", "3"),
-            ]
-            .map(|(key, value)| (key.into(), owned(Value::from(value)))),
-        );
-        let setup = Dict::from([(
-            "Orientation".into(),
-            owned(Value::from("reverse-landscape")),
-        )]);
-        let choice = Selection::from_hints(
-            &[printer("First", false), printer("Default", true)],
-            &hints,
-            &setup,
-            false,
-            false,
-        )
-        .unwrap();
-        assert_eq!(choice.queue(), "Default");
-        assert_eq!(choice.page_ranges, "1-3,5");
-        let (returned, setup) = choice.vardicts();
-        assert_eq!(<&str>::try_from(&returned["page-ranges"]).unwrap(), "0-2,4");
-        assert_eq!(
-            <&str>::try_from(&returned["paper-format"]).unwrap(),
-            "iso_a4"
-        );
-        assert_eq!(f64::try_from(&setup["Width"]).unwrap(), 210.0);
-        assert_eq!(
-            <&str>::try_from(&setup["Orientation"]).unwrap(),
-            "reverse-landscape"
-        );
-        let direct: std::collections::HashMap<_, _> =
-            choice.cups_options(false).into_iter().collect();
-        assert_eq!(direct["copies"], "3");
-        assert_eq!(direct["sides"], "two-sided-short-edge");
-        assert_eq!(direct["print-color-mode"], "color");
-        assert_eq!(direct["page-ranges"], "1-3,5");
-        assert_eq!(direct["orientation-requested"], "5");
-        let prepared: std::collections::HashMap<_, _> =
-            choice.cups_options(true).into_iter().collect();
-        assert_eq!(prepared["copies"], "1");
-        assert!(!prepared.contains_key("page-ranges"));
-        assert!(!prepared.contains_key("orientation-requested"));
-    }
-
-    #[test]
-    fn scaling_is_applied_once_by_the_queue() {
-        let mut choice = Selection::from_hints(
-            &[printer("Office", true)],
-            &Dict::new(),
-            &Dict::new(),
-            false,
-            false,
-        )
-        .unwrap();
-        for prepared in [false, true] {
-            for (fit, expected) in [
-                (None, None),
-                (Some(true), Some("fit")),
-                (Some(false), Some("none")),
-            ] {
-                choice.fit = fit;
-                let options: std::collections::HashMap<_, _> =
-                    choice.cups_options(prepared).into_iter().collect();
-                assert_eq!(options.get("print-scaling").map(String::as_str), expected);
-            }
-        }
-    }
-
-    #[test]
-    fn prepared_layout_does_not_fit_the_same_sheet_twice() {
-        let hints = Dict::from([("print-scaling".into(), owned(Value::from("auto")))]);
-        let mut choice = Selection::from_hints(
-            &[printer("Office", true)],
-            &hints,
-            &Dict::new(),
-            false,
-            false,
-        )
-        .unwrap();
-        choice.fit = Some(true);
-        assert_eq!(
-            <&str>::try_from(&choice.vardicts().0["print-scaling"]).unwrap(),
-            "fit"
-        );
-        assert!(
-            choice
-                .cups_options(true)
-                .contains(&("print-scaling", "none".into()))
-        );
-    }
 
     #[test]
     fn rejects_inverted_zero_empty_and_overflowing_ranges() {

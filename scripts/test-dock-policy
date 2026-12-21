@@ -1,14 +1,14 @@
 #!/usr/bin/env lua
 local root=arg[0]:match("^(.*)/").."/../config/"
-local dock={class="dev.enzim.Dock",mapped=true,pid=7,at={x=0,y=0},size={x=1440,y=900},monitor={name="QA"}}
-local app={class="app",mapped=true,pid=8,stable_id="stable",workspace={id=2},at={x=100,y=100},size={x=400,y=300},monitor=dock.monitor,tags={}}
+local dock={address="0x1",class="dev.enzim.Dock",mapped=true,pid=7,at={x=0,y=0},size={x=1440,y=900},monitor={name="QA"}}
+local app={address="0xa",class="app",mapped=true,pid=8,stable_id="stable",workspace={id=2},at={x=100,y=100},size={x=400,y=300},monitor=dock.monitor,tags={}}
 local windows={dock,app};local warps=false;local dispatched={};local timer
 local monitor={name="QA",enabled=true,dpms_status=true,is_mirror=false,width=1440,height=900,x=0,y=0,refresh_rate=60,scale=1,transform=0,reserved={left=12,right=12,top=12,bottom=50}}
 hl={dsp={window={}}}
 function hl.get_windows()return windows end
 function hl.get_monitors()return {monitor}end
 function hl.get_active_workspace()return {id=2}end
-function hl.get_window(address)assert(address=="address:0xa");return app end
+function hl.get_window(address)for _,w in ipairs(windows)do if address=="address:"..w.address then return w end end end
 function hl.get_config(key)assert(key=="cursor.no_warps");return warps end
 function hl.config(c)warps=c.cursor.no_warps end
 function hl.monitor(c)monitor.reserved=c.reserved end
@@ -86,5 +86,13 @@ app.tags={"enzremote-guard-owner"};assert(not pcall(enzui_dock_action,"0xa",8,"s
 local dispatch=hl.dispatch;function hl.dispatch()error("Rejected")end
 assert(not pcall(enzui_dock_action,"0xa",8,"stable","focus") and not warps)
 hl.dispatch=dispatch;warps=true;enzui_dock_action("0xa",8,"stable","focus");assert(warps)
+-- A window minimizes and returns with its dialog, which was focused last.
+app.focus_history_id=1
+local dialog={class="app",mapped=true,pid=8,stable_id="dialog",address="0xb",focus_history_id=0,workspace={id=3},tags={}}
+table.insert(windows,1,dialog)
+hl.plugin={enzui_sidebar_scene={window_parent=function(address)return address=="0xb" and "0xa" or nil end}}
+enzui_dock_action("0xa",8,"stable","minimize");assert(app.workspace.id<0 and dialog.workspace.id<0)
+enzui_dock_action("0xa",8,"stable","activate");assert(app.workspace.id==2 and dialog.workspace.id==3)
+assert(dispatched[#dispatched-1].window==dialog and dispatched[#dispatched-1].kind=="focus")
 dock.mapped=false;enzui_apply_reservations(monitor,base);assert(monitor.reserved.bottom==50)
 print("Dock policy: anchored resizing, composed reservations, shape, overlap lifecycle, guarded minimize/restore and cursor preservation passed")

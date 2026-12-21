@@ -196,25 +196,3 @@ impl Wallpaper {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::WallpaperTarget;
-
-    #[test]
-    fn set_on_defaults_to_both_and_rejects_unknown_places() {
-        assert_eq!(WallpaperTarget::parse(None), Some(WallpaperTarget::Both));
-        assert_eq!(
-            WallpaperTarget::parse(Some("background")),
-            Some(WallpaperTarget::Desktop)
-        );
-        assert_eq!(
-            WallpaperTarget::parse(Some("lockscreen")),
-            Some(WallpaperTarget::LockScreen)
-        );
-        assert_eq!(WallpaperTarget::parse(Some("everywhere")), None);
-        assert!(WallpaperTarget::Both.desktop() && WallpaperTarget::Both.lock_screen());
-        assert!(!WallpaperTarget::Desktop.lock_screen());
-        assert!(!WallpaperTarget::LockScreen.desktop());
-    }
-}

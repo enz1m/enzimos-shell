@@ -809,7 +809,7 @@ impl Shell {
             CaptureAction::GetTextModel => {
                 let close = self.close_capture();
                 close.chain(Task::done(Message::SettingsPage(
-                    enzimos_shell::ai_services::ServiceId::Ocr.row_route(),
+                    enzimos_shell::ai_services::ServiceId::Ocr.section_route(),
                 )))
             }
             CaptureAction::Take => self.take_capture(id),

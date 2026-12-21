@@ -16,7 +16,7 @@ use iced::{Element, widget::column};
 
 type Rows<'a> = iced::widget::Column<'a, ParentMessage>;
 
-fn availability_text(availability: &Availability) -> String {
+pub(super) fn availability_text(availability: &Availability) -> String {
     match availability {
         Availability::Ready => tr("ai-status-ready").to_owned(),
         Availability::Downloading(Some(percent)) => {
@@ -45,6 +45,7 @@ pub(super) fn runtime_title(runtime: &str) -> String {
 /// The Graphics card choices, Automatic first: offered only when a runtime
 /// can pick between cards. Every GPU runtime lists the same card under its
 /// own device name, so the runtime is named when more than one lists cards.
+/// A line that opens a page of its own.
 fn gpu_choices(gpus: &[local_ai::Gpu]) -> Vec<(Option<String>, String)> {
     let listed = |runtime: &str| gpus.iter().filter(|gpu| gpu.runtime == runtime).count();
     if !gpus.iter().any(|gpu| listed(&gpu.runtime) > 1) {
@@ -81,7 +82,7 @@ impl State {
 
 impl SettingsApp {
     // `None` until the Assistant is set up.
-    fn assistant_provider(&self) -> Option<String> {
+    pub(super) fn assistant_provider(&self) -> Option<String> {
         match &self.assistant.config {
             Some(Ok(Some(config))) => Some(enzimos_shell::agent_harness::summary(config).provider),
             _ => None,
@@ -164,7 +165,7 @@ impl SettingsApp {
         services
     }
 
-    fn sub_heading<'a>(&self, text: &'static str) -> Element<'a, ParentMessage> {
+    pub(super) fn sub_heading<'a>(&self, text: &'static str) -> Element<'a, ParentMessage> {
         iced::widget::container(
             enzui_widgets::text::enz_text(text)
                 .size_px(self.text_px(13.0))
@@ -175,61 +176,11 @@ impl SettingsApp {
         .into()
     }
 
-    fn service_row<'a>(&self, service: &AiService) -> Element<'a, ParentMessage> {
-        let id = service.id;
-        let cloud = (id == ServiceId::Chat)
-            .then(|| self.assistant_provider())
-            .flatten()
-            .filter(|provider| provider != "local");
-        let (subtitle, status) = if let Some(provider) = &cloud {
-            (
-                tr!("ai-runs-in-the-cloud", "provider" => self.provider_title(provider).to_owned()),
-                tr("ai-status-cloud").to_owned(),
-            )
-        } else if id == ServiceId::Transcription
-            && self.local_ai.enabled
-            && self.local_ai.streaming_enabled
-            && local_ai::streaming_speech_installed()
-            && local_ai::streaming_speech_ready()
-        {
-            let mut parts = vec![tr("shell-dictation-streaming-english").to_owned()];
-            if !service.runtime.is_empty() {
-                parts.push(runtime_title(&service.runtime));
-            }
-            (parts.join(" · "), availability_text(&Availability::Ready))
-        } else if let Some(model) = &service.model {
-            let title = service
-                .models
-                .iter()
-                .find(|entry| entry.id == *model)
-                .map_or_else(|| self.model_title(model), |entry| entry.title.as_str());
-            let mut parts = vec![title.to_owned()];
-            if !service.runtime.is_empty() {
-                parts.push(runtime_title(&service.runtime));
-            }
-            (parts.join(" · "), availability_text(&service.availability))
-        } else {
-            (
-                tr(id.summary_key()).to_owned(),
-                availability_text(&service.availability),
-            )
-        };
-        self.mark_setting(
-            id.row_route(),
-            settings_row(tr(id.title_key()))
-                .subtitle(subtitle)
-                .icon(id.icon())
-                .action(status, ParentMessage::Section(id.section_route()))
-                .id(format!("ai-service-{}", id.key()).into())
-                .into_element(),
-        )
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Each Settings route supplies its label, available values, and selection callback."
     )]
-    fn choice<'a>(
+    pub(super) fn choice<'a>(
         &self,
         route: &'static str,
         title: &'static str,
@@ -248,11 +199,16 @@ impl SettingsApp {
             .width(220)
             .id(id.into())
             .into_element();
-        let row = settings_row(title)
+        let mut row = settings_row(title)
             .subtitle(subtitle)
             .subtitle_wrap(true)
-            .control(control)
-            .into_element();
+            .control(control);
+        if route.is_empty() {
+            row = row.icon("cpu");
+        } else if let Some(icon) = enzimos_shell::settings_catalog::icon(route) {
+            row = row.icon(icon);
+        }
+        let row = row.into_element();
         if route.is_empty() {
             row
         } else {
@@ -262,7 +218,6 @@ impl SettingsApp {
 
     fn control_runtime_rows<'a>(&self, mut rows: Rows<'a>, memory: &control::Memory) -> Rows<'a> {
         let live = !self.local_ai.model_busy() && self.controls_live();
-        rows = rows.push(self.sub_heading(tr("ai-runtime-title")));
         let ram = gigabytes(memory.ram.into());
         let detail = match memory.vram {
             Some(mib) => {
@@ -273,7 +228,7 @@ impl SettingsApp {
         rows = rows.push(
             settings_row(tr("ai-this-computer"))
                 .subtitle(detail)
-                .icon("memory-stick")
+                .icon("laptop")
                 .into_element(),
         );
         rows = self.acceleration_rows(rows);
@@ -343,7 +298,6 @@ impl SettingsApp {
         let p = &inference.preferences;
         let live = inference.persistent && !state.model_busy() && self.controls_live();
         let hardware = &state.hardware;
-        rows = rows.push(self.sub_heading(tr("ai-runtime-title")));
         let memory = hardware
             .memory_mib
             .map_or_else(|| "?".to_owned(), gigabytes);
@@ -357,7 +311,7 @@ impl SettingsApp {
             settings_row(tr("ai-this-computer"))
                 .subtitle(detail)
                 .subtitle_wrap(true)
-                .icon("memory-stick")
+                .icon("laptop")
                 .into_element(),
         );
         rows = self.acceleration_rows(rows);
@@ -419,6 +373,9 @@ impl SettingsApp {
             if inference.calibration_available {
                 rows = rows.push(self.calibration_row(inference));
             }
+        }
+        if let Some(inference) = self.local_ai.inference() {
+            rows = rows.push(self.gpu_row(inference));
         }
         self.component_rows(rows)
     }
@@ -720,63 +677,46 @@ impl SettingsApp {
         rows
     }
 
-    fn services_card<'a>(&'a self, services: &[AiService]) -> Element<'a, ParentMessage> {
+    /// Turns on-device AI on or off.
+    pub(super) fn local_ai_switch(&self) -> Element<'_, ParentMessage> {
         let state = &self.local_ai;
+        self.mark_setting(
+            "ai/local-ai-enable",
+            settings_row(tr("shell-model-enable-local"))
+                .icon("cpu")
+                .subtitle(tr("ai-enable-local-detail"))
+                .subtitle_wrap(true)
+                .switch(state.enabled, |enabled| send(Message::SetEnabled(enabled)))
+                .enabled(!state.model_busy() && self.controls_live())
+                .into_element(),
+        )
+    }
+
+    pub(super) fn inference_problem_row(&self, failure: &Failure) -> Element<'_, ParentMessage> {
+        let (title, subtitle) = match failure {
+            Failure::Unavailable => (
+                tr("shell-not-running"),
+                tr("shell-the-on-device-ai-service-runs-for-this-login-once-enzimos-provides-a-model").to_owned(),
+            ),
+            other => (tr("shell-not-available"), other.message(Service::Inference)),
+        };
+        settings_row(title)
+            .subtitle(subtitle)
+            .subtitle_wrap(true)
+            .icon("triangle-alert")
+            .into_element()
+    }
+
+    /// How AI runs on this computer, for people who want to change it.
+    fn advanced_page<'a>(&'a self, body: Rows<'a>, services: &[AiService]) -> Rows<'a> {
+        let state = &self.local_ai;
+        let body = body.push(self.section_card(self.local_ai_switch()).into_element());
         let mut rows = column![].spacing(2);
-        if self.model_import_offered() {
-            rows = rows.push(
-                self.mark_setting(
-                    "ai/local-ai-enable",
-                    settings_row(tr("shell-model-enable-local"))
-                        .icon("cpu")
-                        .subtitle(tr("ai-enable-local-detail"))
-                        .subtitle_wrap(true)
-                        .switch(state.enabled, |enabled| send(Message::SetEnabled(enabled)))
-                        .enabled(!state.model_busy() && self.controls_live())
-                        .into_element(),
-                ),
-            );
-        }
-        if let Some(row) = self.recommended_row() {
-            rows = rows.push(row);
-        }
-        match &state.inference {
-            None => {
-                rows = rows.push(
-                    settings_row(tr("shell-checking"))
-                        .enabled(false)
-                        .into_element(),
-                );
-            }
-            Some(Err(failure)) if state.enabled && state.control.is_none() => {
-                let (title, subtitle) = match failure {
-                    Failure::Unavailable => (
-                        tr("shell-not-running"),
-                        tr("shell-the-on-device-ai-service-runs-for-this-login-once-enzimos-provides-a-model").to_owned(),
-                    ),
-                    other => (tr("shell-not-available"), other.message(Service::Inference)),
-                };
-                rows = rows.push(
-                    settings_row(title)
-                        .subtitle(subtitle)
-                        .subtitle_wrap(true)
-                        .icon("triangle-alert")
-                        .into_element(),
-                );
-            }
-            _ => {}
-        }
-        rows = rows.push(self.mark_setting("ai/services", column![].spacing(0)));
-        for service in services {
-            rows = rows.push(self.service_row(service));
-        }
-        if self.model_import_offered() {
-            rows = rows.push(self.add_model_row());
-        }
-        if state.enabled
-            && let Some(inference) = state.inference()
+        if let Some(Err(failure)) = &state.inference
+            && state.enabled
+            && state.control.is_none()
         {
-            rows = self.loaded_row(rows, inference);
+            rows = rows.push(self.inference_problem_row(failure));
         }
         if !(state.enabled && (state.control.is_some() || state.inference().is_some())) {
             rows = self.component_rows(rows);
@@ -791,99 +731,57 @@ impl SettingsApp {
                 rows = self.runtime_rows(rows, inference);
             }
         }
-        if let Some(notice) = self.local_ai_notice(Service::Inference) {
-            rows = rows.push(notice);
+        if state.enabled
+            && let Some(inference) = state.inference()
+        {
+            rows = self.loaded_row(rows, inference);
         }
-        self.section_card_for("ai/services", rows)
-            .title(tr("ai-services-title"))
-            .description(tr("ai-services-description"))
-            .into_element()
-    }
-
-    /// One download for every feature without a model. It appears when more
-    /// than a few features need one, and stays while that download runs or
-    /// after it stopped short.
-    fn recommended_row<'a>(&self) -> Option<Element<'a, ParentMessage>> {
-        use super::model_downloads::Phase;
-        use enzimos_shell::ai_recommended::{self, BATCH};
-        let state = &self.local_ai;
-        if !state.enabled {
-            return None;
-        }
-        let plan = &state.recommended;
-        let batch = state
-            .downloads
-            .iter()
-            .find(|reading| reading.model == BATCH);
-        if let Some(reading) = batch.filter(|reading| reading.pending()) {
-            let (done, total) = match reading.phase {
-                Phase::Downloading { done, total } => (done, total),
-                _ => (0, plan.bytes()),
-            };
-            let progress = iced::widget::row![
-                iced::widget::container(
-                    enzui_widgets::progress_bar::enz_progress_bar(reading.fraction())
-                        .bar_height(4.0)
-                        .into_element(),
-                )
-                .width(140),
-                enz_button(
-                    tr("shell-cancel"),
-                    send(Message::CancelDownload(BATCH.to_owned())),
-                )
-                .id("ai-download-recommended".into())
-                .kind(ButtonKind::Secondary)
-                .enabled(self.controls_live())
+        let mut body = body.push(
+            self.section_card_for("ai/advanced", rows)
+                .title(tr("ai-speed-memory"))
                 .into_element(),
-            ]
-            .spacing(12)
-            .align_y(iced::Alignment::Center);
-            return Some(
-                settings_row(tr("ai-recommended-downloading"))
-                    .icon("download")
-                    .subtitle(tr!("ai-recommended-progress",
-                        "done" => ai_recommended::size(done),
-                        "total" => ai_recommended::size(total)))
-                    .control(progress)
-                    .into_element(),
-            );
+        );
+        let mut rows = column![].spacing(2);
+        if let Some(Ok(gateway)) = &state.gateway {
+            rows = rows.push(self.default_provider_row(gateway));
         }
-        let stopped =
-            batch.filter(|reading| matches!(reading.phase, Phase::Failed(_) | Phase::Cancelled));
-        let retry = stopped.is_some() || (plan.retry_welcome && batch.is_none());
-        if plan.items.is_empty() || (!plan.worth_offering() && !retry) {
-            return None;
-        }
-        let detail = tr!("ai-recommended-detail",
-            "count" => plan.features().len(),
-            "size" => ai_recommended::size(plan.bytes()));
-        let subtitle = match stopped.map(|reading| &reading.phase) {
-            Some(Phase::Failed(reason)) => {
-                tr!("ai-recommended-failed", "reason" => reason.clone()) + "\n" + &detail
+        let search = services.iter().find(|it| it.id == ServiceId::Embeddings);
+        if let Some(service) = search {
+            rows = rows.push(self.mark_setting("ai/embeddings", self.feature_rows(service)));
+            if service.installed().next().is_some() {
+                rows = self.runs_on_rows(rows, service, tr("ai-processing-unit"));
             }
-            _ => detail,
+        }
+        rows = rows.push(self.mark_setting("ai/assistant-service", self.assistant_service_row()));
+        let line = |icon, title, route| {
+            settings_row(tr(title))
+                .icon(icon)
+                .action(String::new(), ParentMessage::Section(route))
+                .id(format!("{route}-open").into())
+                .into_element()
         };
-        Some(
-            settings_row(tr("ai-recommended-title"))
-                .icon("download")
-                .subtitle(subtitle)
-                .subtitle_wrap(true)
-                .control(
-                    enz_button(
-                        tr(if retry {
-                            "shell-retry"
-                        } else {
-                            "ai-recommended-download"
-                        }),
-                        send(Message::FetchRecommended),
-                    )
-                    .id("ai-download-recommended".into())
-                    .kind(ButtonKind::Accent)
-                    .enabled(!state.model_busy() && self.controls_live())
+        body = body.push(
+            self.section_card(
+                column![
+                    line("plug", "ai-tools-title", "ai/tools"),
+                    line("key-round", "ai-connected-title", "ai/connected"),
+                ]
+                .spacing(2),
+            )
+            .title(tr("ai-extra-tools-title"))
+            .into_element(),
+        );
+        body = body
+            .push(
+                self.section_card(rows)
+                    .title(tr("ai-other-apps-title"))
                     .into_element(),
-                )
-                .into_element(),
-        )
+            )
+            .push(self.assistant_error());
+        match search {
+            Some(service) => self.speed_cards(body, service),
+            None => body,
+        }
     }
 
     fn loaded_row<'a>(&self, rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
@@ -928,7 +826,7 @@ impl SettingsApp {
         rows
     }
 
-    fn add_model_row<'a>(&self) -> Element<'a, ParentMessage> {
+    pub(super) fn add_model_row<'a>(&self) -> Element<'a, ParentMessage> {
         let state = &self.local_ai;
         let enabled = !state.model_busy() && self.controls_live();
         let buttons = iced::widget::row![
@@ -995,7 +893,11 @@ impl SettingsApp {
         ))
     }
 
-    fn service_runtime_row<'a>(&self, service: &AiService) -> Option<Element<'a, ParentMessage>> {
+    pub(super) fn service_runtime_row<'a>(
+        &self,
+        service: &AiService,
+        title: &'static str,
+    ) -> Option<Element<'a, ParentMessage>> {
         let id = service.id;
         let use_control = self
             .local_ai
@@ -1006,28 +908,16 @@ impl SettingsApp {
             return None;
         }
         let follows = self.processing_unit_offered() && service.runtimes.len() > 1;
-        let mut subtitle = String::new();
-        if follows {
-            subtitle.push_str(tr("ai-runtime-follows-detail"));
-        } else if service.runtimes.len() == 1 {
-            subtitle.push_str(
-                &tr!("ai-runtime-only", "runtime" => runtime_title(&service.runtimes[0])),
-            );
-        } else if service.id == ServiceId::Writing {
-            subtitle.push_str(tr(
-                "shell-automatic-picks-the-qualified-one-for-this-computer",
-            ));
-            if !subtitle.ends_with('.') {
-                subtitle.push('.');
-            }
-        } else {
-            subtitle.push_str(tr("ai-runtime-detail"));
+        let mut notes = Vec::new();
+        if let [only] = service.runtimes.as_slice() {
+            notes.push(tr!("ai-runtime-only", "runtime" => runtime_title(only)));
         }
-        for other in &service.runtime_shared_with {
-            subtitle.push(' ');
-            subtitle
-                .push_str(&tr!("ai-runtime-shared", "service" => tr(other.title_key()).to_owned()));
-        }
+        notes.extend(
+            service.runtime_shared_with.iter().map(
+                |other| tr!("ai-runtime-shared", "service" => tr(other.title_key()).to_owned()),
+            ),
+        );
+        let subtitle = notes.join(" ");
         let runtimes = service.runtimes.clone();
         let live = (use_control
             || (id != ServiceId::Transcription
@@ -1041,7 +931,7 @@ impl SettingsApp {
         Some(
             self.choice(
                 "",
-                tr("ai-runtime"),
+                title,
                 subtitle,
                 match service.id {
                     ServiceId::Writing => "ai-runtime-writing-tools",
@@ -1053,7 +943,7 @@ impl SettingsApp {
                     .iter()
                     .map(|r| {
                         if follows && r == "auto" {
-                            tr("ai-runtime-follows").to_owned()
+                            tr("ai-runs-on-same").to_owned()
                         } else {
                             runtime_title(r)
                         }
@@ -1079,7 +969,7 @@ impl SettingsApp {
         )
     }
 
-    fn service_unavailable_row<'a>(
+    pub(super) fn service_unavailable_row<'a>(
         &self,
         service: &AiService,
     ) -> Option<Element<'a, ParentMessage>> {
@@ -1096,13 +986,26 @@ impl SettingsApp {
                     .into_element(),
             );
         }
+        if service.availability == Availability::Off {
+            return Some(
+                settings_row(tr("ai-local-off-title"))
+                    .icon("power")
+                    .control(
+                        enz_button(tr("shell-turn-on"), send(Message::SetEnabled(true)))
+                            .id("local-ai-turn-on".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(!self.local_ai.model_busy() && self.controls_live())
+                            .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
         let (title, detail, icon) = match service.availability {
             Availability::NeedsUpdate => (
                 "ai-needs-update-title",
                 "ai-needs-update-detail",
                 "download",
             ),
-            Availability::Off => ("ai-local-off-title", "ai-local-off-detail", "power"),
             Availability::Unsupported => (
                 "ai-status-unsupported",
                 "ai-unsupported-detail",
@@ -1119,125 +1022,63 @@ impl SettingsApp {
         )
     }
 
-    fn local_only_row<'a>(&self) -> Element<'a, ParentMessage> {
-        settings_row(tr("ai-where-it-runs"))
-            .subtitle(tr("ai-local-only"))
-            .subtitle_wrap(true)
-            .icon("shield-check")
-            .into_element()
-    }
-
-    fn chat_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
-        let state = &self.local_ai;
-        let mut rows = self.assistant_provider_rows();
-        match self.assistant_provider() {
-            Some(provider) if provider != "local" => rows = rows.push(self.cloud_notice_row()),
-            Some(_) => {}
-            None => rows = rows.push(self.local_only_row()),
-        }
-        if let Some(row) = self.service_unavailable_row(service) {
-            rows = rows.push(row);
-        }
-        if let Some(inference) = state.inference()
-            && state.enabled
-        {
-            let p = &inference.preferences;
-            let live = inference.persistent && !state.model_busy() && self.controls_live();
-            if !inference.models.is_empty() {
-                let models = inference.models.clone();
-                let has_control = state.control.is_some();
-                rows = rows.push(
-                    self.choice(
-                        "ai/default-text-model",
-                        tr("shell-model-default-text"),
-                        tr("shell-used-when-an-app-or-the-assistant-does-not-ask-for-one")
-                            .to_owned(),
-                        "local-ai-model",
-                        models
-                            .iter()
-                            .map(|m| self.model_title(m).to_owned())
-                            .collect(),
-                        models.iter().position(|m| *m == p.default_model),
-                        live,
-                        move |index| {
-                            models.get(index).cloned().map(|model| {
-                                if has_control {
-                                    Message::Control(ControlChange::Select(ServiceId::Chat, model))
-                                } else {
-                                    Message::Set(Change::DefaultModel(model))
-                                }
-                            })
-                        },
-                    ),
-                );
-            }
-            let limits = inference.default_limits;
-            // A service that does not report the model's limits accepts at
-            // most 8192 tokens.
-            let offered = local_ai::CONTEXT_CHOICES
-                .into_iter()
-                .filter(|tokens| match limits {
-                    Some(limits) => {
-                        u64::from(*tokens) <= limits.max_context
-                            && limits.fits(*tokens, p.memory_mib)
+    /// How much text one conversation can hold.
+    pub(super) fn context_row<'a>(&self, inference: &Inference) -> Element<'a, ParentMessage> {
+        let p = &inference.preferences;
+        let live = inference.persistent && !self.local_ai.model_busy() && self.controls_live();
+        let limits = inference.default_limits;
+        // A service that does not report the model's limits accepts at
+        // most 8192 tokens.
+        let offered = local_ai::CONTEXT_CHOICES
+            .into_iter()
+            .filter(|tokens| match limits {
+                Some(limits) => {
+                    u64::from(*tokens) <= limits.max_context && limits.fits(*tokens, p.memory_mib)
+                }
+                None => *tokens <= 8192,
+            })
+            .collect::<Vec<_>>();
+        let context = std::iter::once(None)
+            .chain(
+                super::presets(p.context.unwrap_or(8192), &offered)
+                    .into_iter()
+                    .map(Some),
+            )
+            .collect::<Vec<_>>();
+        self.choice(
+            "ai/context",
+            tr("ai-conversation-length"),
+            tr("shell-how-much-text-a-request-can-carry-longer-uses-more-memory").to_owned(),
+            "local-ai-context",
+            context
+                .iter()
+                .map(|c| match (c, inference.default_context) {
+                    (Some(tokens), _) => match limits {
+                        Some(limits) => tr!(
+                            "shell-tokens-memory",
+                            "tokens" => tokens.to_string(),
+                            "memory" => gigabytes(limits.cache_mib(*tokens))
+                        ),
+                        None => tr!("shell-tokens", "arg0" => tokens.to_string()),
+                    },
+                    (None, Some(tokens)) if p.context.is_none() => {
+                        tr!("shell-assistant-automatic-context", "tokens" => tokens.to_string())
                     }
-                    None => *tokens <= 8192,
+                    (None, _) => tr("shell-automatic").to_owned(),
                 })
-                .collect::<Vec<_>>();
-            let context = std::iter::once(None)
-                .chain(
-                    super::presets(p.context.unwrap_or(8192), &offered)
-                        .into_iter()
-                        .map(Some),
-                )
-                .collect::<Vec<_>>();
-            rows = rows.push(self.choice(
-                "ai/context",
-                tr("shell-context-length"),
-                tr("shell-how-much-text-a-request-can-carry-longer-uses-more-memory").to_owned(),
-                "local-ai-context",
+                .collect(),
+            context.iter().position(|c| *c == p.context),
+            live,
+            move |index| {
                 context
-                    .iter()
-                    .map(|c| match (c, inference.default_context) {
-                        (Some(tokens), _) => match limits {
-                            Some(limits) => tr!(
-                                "shell-tokens-memory",
-                                "tokens" => tokens.to_string(),
-                                "memory" => gigabytes(limits.cache_mib(*tokens))
-                            ),
-                            None => tr!("shell-tokens", "arg0" => tokens.to_string()),
-                        },
-                        (None, Some(tokens)) if p.context.is_none() => {
-                            tr!("shell-assistant-automatic-context", "tokens" => tokens.to_string())
-                        }
-                        (None, _) => tr("shell-automatic").to_owned(),
-                    })
-                    .collect(),
-                context.iter().position(|c| *c == p.context),
-                live,
-                move |index| context.get(index).copied().map(|c| Message::Set(Change::Context(c))),
-            ));
-            if let Some(row) = self.service_runtime_row(service) {
-                rows = rows.push(row);
-            }
-            if let Some(row) = self.gpu_row(inference) {
-                rows = rows.push(row);
-            }
-            rows = rows.push(self.sub_heading(tr("ai-models-title")));
-            rows = self.benchmark_rows(rows, &inference.models, false);
-        }
-        if state.enabled {
-            rows = self.available_model_rows(rows, false, "local-ai-model-fetch");
-            rows = self.accelerator_rows(rows, service);
-            rows = self.catalog_retry_row(rows);
-        }
-        self.section_card_for("ai/chat", rows)
-            .title(tr("ai-service-chat"))
-            .description(tr("ai-service-chat-summary"))
-            .into_element()
+                    .get(index)
+                    .copied()
+                    .map(|c| Message::Set(Change::Context(c)))
+            },
+        )
     }
 
-    fn catalog_retry_row<'a>(&self, rows: Rows<'a>) -> Rows<'a> {
+    pub(super) fn catalog_retry_row<'a>(&self, rows: Rows<'a>) -> Rows<'a> {
         let state = &self.local_ai;
         if state.offers.iter().any(|offer| !offer.added) {
             return rows;
@@ -1296,10 +1137,9 @@ impl SettingsApp {
         if let Some(row) = self.service_unavailable_row(service) {
             rows = rows.push(row);
         } else {
-            rows = rows.push(self.local_only_row());
             if state.enabled {
                 if independent {
-                    rows = self.control_model_rows(rows, service);
+                    rows = rows.push(self.feature_rows(service));
                 } else if matches!(
                     service.availability,
                     Availability::NotInstalled | Availability::Downloading(_)
@@ -1312,8 +1152,6 @@ impl SettingsApp {
                             .into_element(),
                     );
                     rows = self.available_model_rows(rows, false, "writing-model-fetch");
-                } else if let Some(row) = self.service_runtime_row(service) {
-                    rows = rows.push(row);
                 }
             }
         }
@@ -1321,9 +1159,26 @@ impl SettingsApp {
             rows = rows.push(self.caption_row_text(error.clone()));
         }
         self.section_card_for("ai/writing-tools", rows)
-            .title(tr("writing-tools"))
-            .description(tr("writing-settings-description"))
+            .description(tr("ai-local-only"))
             .into_element()
+    }
+
+    /// Whether the models that write as the person speaks are here.
+    fn streaming_ready(&self) -> bool {
+        let offers = &self.local_ai.offers;
+        local_ai::streaming_speech_installed()
+            && (offers
+                .iter()
+                .filter(|offer| offer.streaming && offer.added)
+                .count()
+                == 2
+                || (offers.iter().all(|offer| !offer.streaming)
+                    && local_ai::streaming_speech_ready()))
+    }
+
+    /// Whether dictation writes as the person speaks.
+    pub(super) fn streaming_dictation(&self) -> bool {
+        self.local_ai.enabled && self.local_ai.streaming_enabled && self.streaming_ready()
     }
 
     fn voice_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
@@ -1333,6 +1188,7 @@ impl SettingsApp {
             self.mark_setting(
                 "ai/voice-typing",
                 settings_row(tr("shell-ai-dictation-shortcut"))
+                    .icon("keyboard")
                     .subtitle(tr("shell-model-voice-description"))
                     .subtitle_wrap(true)
                     .control(
@@ -1351,45 +1207,31 @@ impl SettingsApp {
         .spacing(2);
         if let Some(row) = self.service_unavailable_row(service) {
             rows = rows.push(row);
-        } else {
-            rows = rows.push(self.local_only_row());
         }
         let streaming_installed = local_ai::streaming_speech_installed();
-        let streaming_ready = streaming_installed
-            && (state
-                .offers
-                .iter()
-                .filter(|offer| offer.streaming && offer.added)
-                .count()
-                == 2
-                || (state.offers.iter().all(|offer| !offer.streaming)
-                    && local_ai::streaming_speech_ready()));
-        let streaming_active = streaming_ready && state.streaming_enabled;
+        let streaming_ready = self.streaming_ready();
+        let streaming_active = self.streaming_dictation();
+        let mut chosen = false;
         if let Some(inference) = state.inference()
             && state.enabled
         {
             let voice = inference.voice_model();
             let mut choices: Vec<(Option<String>, String)> = Vec::new();
             if streaming_ready {
-                choices.push((
-                    None,
-                    format!(
-                        "{} — {}",
-                        tr("shell-dictation-kroko-title"),
-                        tr("shell-dictation-mode-streaming")
-                    ),
-                ));
+                choices.push((None, tr("ai-dictation-live").to_owned()));
             }
             for id in &inference.speech_models {
+                let after = tr("ai-dictation-after");
                 choices.push((
                     Some(id.clone()),
-                    format!(
-                        "{} — {}",
-                        self.model_title(id),
-                        tr("shell-dictation-mode-accurate")
-                    ),
+                    if inference.speech_models.len() > 1 {
+                        format!("{after} · {}", self.model_title(id))
+                    } else {
+                        after.to_owned()
+                    },
                 ));
             }
+            chosen = !choices.is_empty();
             let selected = if streaming_active {
                 Some(0)
             } else {
@@ -1399,52 +1241,27 @@ impl SettingsApp {
                         .position(|(id, _)| id.as_deref() == Some(active))
                 })
             };
-            let subtitle = if streaming_active {
-                tr("shell-dictation-active-streaming").to_owned()
-            } else if voice.is_some() {
-                tr("shell-dictation-active-accurate").to_owned()
-            } else {
-                tr("shell-model-voice-choose").to_owned()
-            };
-            let mut row = settings_row(tr("shell-speech-model"))
-                .subtitle(subtitle)
-                .subtitle_wrap(true)
-                .icon("mic");
-            if !choices.is_empty() {
+            if chosen {
                 let ids: Vec<Option<String>> = choices.iter().map(|(id, _)| id.clone()).collect();
                 let labels: Vec<String> = choices.into_iter().map(|(_, label)| label).collect();
-                row = row.control(
-                    enz_combo_box("", labels, None, |_| ParentMessage::Noop)
-                        .id("local-ai-speech-model".into())
-                        .aria_label(tr("shell-speech-model"))
-                        .on_select_index(move |index| match ids.get(index) {
-                            Some(None) => send(Message::StreamingSpeech(true)),
-                            Some(Some(id)) => send(Message::SelectVoiceModel(id.clone())),
-                            None => ParentMessage::Noop,
-                        })
-                        .selected_index(selected)
-                        .enabled(live)
-                        .width(260)
-                        .into_element(),
-                );
+                let row = settings_row(tr("ai-dictation-when"))
+                    .icon("text-cursor-input")
+                    .control(
+                        enz_combo_box("", labels, None, |_| ParentMessage::Noop)
+                            .id("local-ai-speech-model".into())
+                            .aria_label(tr("ai-dictation-when"))
+                            .on_select_index(move |index| match ids.get(index) {
+                                Some(None) => send(Message::StreamingSpeech(true)),
+                                Some(Some(id)) => send(Message::SelectVoiceModel(id.clone())),
+                                None => ParentMessage::Noop,
+                            })
+                            .selected_index(selected)
+                            .enabled(live)
+                            .width(260)
+                            .into_element(),
+                    );
+                rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
             }
-            rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
-            if streaming_active {
-                let cpu = runtime_title("cpu");
-                rows = rows.push(self.choice(
-                    "",
-                    tr("ai-runtime"),
-                    tr!("ai-runtime-only", "runtime" => cpu.clone()),
-                    "ai-runtime-transcription",
-                    vec![cpu],
-                    Some(0),
-                    false,
-                    |_| None,
-                ));
-            } else if let Some(row) = self.service_runtime_row(service) {
-                rows = rows.push(row);
-            }
-            rows = rows.push(self.sub_heading(tr("ai-models-title")));
             if streaming_installed {
                 let kroko_offer = state
                     .offers
@@ -1470,7 +1287,7 @@ impl SettingsApp {
                 } else {
                     tr("shell-dictation-streaming-download-description").to_owned()
                 };
-                let mut kroko_row = settings_row(tr("shell-dictation-kroko-title"))
+                let mut kroko_row = settings_row(tr("ai-dictation-live"))
                     .subtitle(status)
                     .subtitle_wrap(true)
                     .icon("mic");
@@ -1512,19 +1329,23 @@ impl SettingsApp {
                 rows =
                     rows.push(self.mark_setting("ai/streaming-speech", kroko_row.into_element()));
             }
-            rows = self.benchmark_rows(rows, &inference.speech_models, true);
+            rows = self.installed_model_rows(rows, &inference.speech_models, true);
         }
         if state.enabled {
-            rows = self.available_model_rows(rows, true, "local-ai-model-fetch");
-            rows = self.accelerator_rows(rows, service);
+            let more = |rows| self.available_model_rows(rows, true, "local-ai-model-fetch");
+            // Without a model, choosing one means downloading it.
+            rows = if chosen {
+                more(rows)
+            } else {
+                rows.push(self.mark_setting("ai/speech-model", more(column![].spacing(2))))
+            };
         }
         self.section_card_for("ai/voice-typing", rows)
-            .title(tr("ai-service-transcription"))
-            .description(tr("ai-service-transcription-summary"))
+            .description(tr("ai-local-only"))
             .into_element()
     }
 
-    fn accelerator_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
+    pub(super) fn accelerator_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
         let live = self.controls_live() && !self.local_ai.model_busy();
         for model in service
             .models
@@ -1557,161 +1378,6 @@ impl SettingsApp {
         rows
     }
 
-    fn control_model_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
-        let live = self.controls_live() && !self.local_ai.model_busy();
-        if let Some(row) = self.service_runtime_row(service) {
-            rows = rows.push(row);
-        }
-        let installed = service
-            .installed()
-            .map(|model| (model.id.clone(), model.title.clone()))
-            .collect::<Vec<_>>();
-        let id = service.id;
-        if !installed.is_empty() {
-            rows = rows.push(
-                self.choice(
-                    "",
-                    tr("ai-current-model"),
-                    String::new(),
-                    service.id.section_route(),
-                    installed.iter().map(|(_, title)| title.clone()).collect(),
-                    installed
-                        .iter()
-                        .position(|(id, _)| Some(id) == service.model.as_ref()),
-                    live,
-                    move |index| {
-                        installed.get(index).map(|(model, _)| {
-                            Message::Control(ControlChange::Select(id, model.clone()))
-                        })
-                    },
-                ),
-            );
-        }
-        for model in &service.models {
-            let mut row = settings_row(model.title.clone()).icon(service.id.icon());
-            let mut details = model
-                .description
-                .iter()
-                .chain(model.size.iter())
-                .cloned()
-                .collect::<Vec<_>>();
-            let mut table = None;
-            if model.installed {
-                if model.removable {
-                    row = row.control(
-                        enz_button(
-                            tr("shell-remove"),
-                            send(Message::Control(ControlChange::Remove(model.id.clone()))),
-                        )
-                        .kind(ButtonKind::Secondary)
-                        .enabled(live)
-                        .into_element(),
-                    );
-                }
-                let mut runtimes = service
-                    .runtimes
-                    .iter()
-                    .filter(|runtime| runtime.as_str() != "auto")
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if runtimes.is_empty() {
-                    runtimes.push(service.runtime.clone());
-                }
-                table = Some(self.benchmark_table(service.id, &model.id, &runtimes));
-            } else if let Some((downloading, percent)) = &self.local_ai.control_download
-                && model.id == *downloading
-            {
-                details.push(availability_text(&Availability::Downloading(*percent)));
-            } else if !model.needs_runtime {
-                row = row.control(
-                    enz_button(
-                        tr("shell-download"),
-                        send(Message::Control(ControlChange::Install(model.id.clone()))),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .enabled(live)
-                    .into_element(),
-                );
-            }
-            rows = rows.push(
-                row.subtitle(details.join("\n"))
-                    .subtitle_wrap(true)
-                    .into_element(),
-            );
-            if let Some(table) = table {
-                rows = rows.push(table);
-            }
-        }
-        rows
-    }
-
-    fn other_service_section<'a>(&self, service: &AiService) -> Element<'a, ParentMessage> {
-        let mut rows = column![].spacing(2);
-        if let Some(row) = self.service_unavailable_row(service) {
-            rows = rows.push(row);
-        }
-        if service.availability != Availability::NeedsUpdate {
-            rows = rows.push(self.local_only_row());
-        }
-        if self.local_ai.enabled {
-            rows = self.control_model_rows(rows, service);
-            if service.id == ServiceId::Translation
-                && let Some(test) = self.translation_test_rows()
-            {
-                rows = rows.push(test);
-            }
-        }
-        self.section_card_for(service.id.section_route(), rows)
-            .title(tr(service.id.title_key()))
-            .description(tr(service.id.summary_key()))
-            .into_element()
-    }
-
-    pub(super) fn cloud_notice_row<'a>(&self) -> Element<'a, ParentMessage> {
-        settings_row(tr("ai-cloud-notice-title"))
-            .subtitle(tr("ai-cloud-notice"))
-            .subtitle_wrap(true)
-            .icon("cloud-upload")
-            .into_element()
-    }
-
-    fn cloud_card<'a>(&'a self) -> Element<'a, ParentMessage> {
-        let state = &self.local_ai;
-        let mut rows = column![self.cloud_notice_row()].spacing(2);
-        match &state.gateway {
-            None => {
-                rows = rows.push(
-                    settings_row(tr("shell-checking"))
-                        .enabled(false)
-                        .into_element(),
-                );
-            }
-            Some(Err(failure)) => {
-                let subtitle = match failure {
-                    Failure::Unavailable => {
-                        tr("shell-the-ai-provider-service-is-not-running-for-this-login").to_owned()
-                    }
-                    other => other.message(Service::Gateway),
-                };
-                rows = rows.push(
-                    settings_row(tr("shell-not-running"))
-                        .subtitle(subtitle)
-                        .subtitle_wrap(true)
-                        .icon("cloud")
-                        .into_element(),
-                );
-            }
-            Some(Ok(gateway)) => rows = rows.push(self.gateway_rows(gateway)),
-        }
-        if let Some(notice) = self.local_ai_notice(Service::Gateway) {
-            rows = rows.push(notice);
-        }
-        self.section_card_for("ai/cloud", rows)
-            .title(tr("ai-cloud-title"))
-            .description(tr("ai-cloud-description"))
-            .into_element()
-    }
-
     /// Apps the person chose to always allow, each with a way to make it ask again.
     fn apps_card<'a>(&'a self) -> Element<'a, ParentMessage> {
         let grants = self
@@ -1733,7 +1399,7 @@ impl SettingsApp {
             let services = app
                 .services
                 .iter()
-                .map(|service| tr(service.title_key()))
+                .map(|service| Self::feature_name(*service))
                 .collect::<Vec<_>>()
                 .join(", ");
             rows = rows.push(
@@ -1755,22 +1421,65 @@ impl SettingsApp {
             );
         }
         self.section_card_for("ai/apps", rows)
-            .title(tr("ai-apps-title"))
             .description(tr("ai-apps-description"))
             .into_element()
     }
 
-    pub(crate) fn ai_page<'a>(&'a self, body: Rows<'a>) -> Rows<'a> {
+    pub(crate) fn ai_page<'a>(&'a self, mut body: Rows<'a>) -> Rows<'a> {
         let services = self.ai_services();
-        let mut body = body.push(self.services_card(&services));
-        for service in &services {
-            body = body.push(match service.id {
-                ServiceId::Chat => self.chat_section(service),
-                ServiceId::Writing => self.writing_section(service),
-                ServiceId::Transcription => self.voice_section(service),
-                _ => self.other_service_section(service),
-            });
+        let service = |id: ServiceId| services.iter().find(move |service| service.id == id);
+        let Some(subpage) = self.subpage() else {
+            return self.ai_main_page(body, &services);
+        };
+        if subpage != "ai/accounts"
+            && let Some(notice) = self.local_ai_notice(Service::Inference)
+        {
+            body = body.push(self.section_card(notice).into_element());
         }
-        body.push(self.apps_card()).push(self.cloud_card())
+        match subpage {
+            "ai/accounts" => self.accounts_page(body),
+            "ai/apps" => body.push(self.apps_card()),
+            "ai/advanced" => self.advanced_page(body, &services),
+            "ai/permissions" => self.permissions_page(body),
+            "ai/activity" => self.activity_page(body),
+            "ai/assistant-window" => self.assistant_window_page(body),
+            "ai/tools" => self.tools_page(body),
+            "ai/connected" => self.connected_page(body),
+            "ai/space" => self.space_page(body, &services),
+            "ai/photos" => {
+                let features: Vec<_> = super::main::PHOTOS
+                    .into_iter()
+                    .filter_map(service)
+                    .collect();
+                let body = self.feature_page(body, &features);
+                self.advanced_part(body, subpage, &features, column![])
+            }
+            "ai/models" => match service(ServiceId::Chat) {
+                Some(chat) => self.models_page(body, chat),
+                None => body,
+            },
+            "ai/chat" => match service(ServiceId::Chat) {
+                Some(_) => self.chat_page(body),
+                None => body,
+            },
+            "ai/writing-tools" => {
+                let writing = service(ServiceId::Writing);
+                let body = body.push(writing.map(|it| self.writing_section(it)));
+                self.advanced_part(body, subpage, writing.as_slice(), column![])
+            }
+            "ai/voice-typing" => {
+                let dictation = service(ServiceId::Transcription);
+                let body = body.push(dictation.map(|it| self.voice_section(it)));
+                self.advanced_part(body, subpage, dictation.as_slice(), column![])
+            }
+            route => {
+                let features: Vec<_> = services
+                    .iter()
+                    .filter(|service| service.id.section_route() == route)
+                    .collect();
+                let body = self.feature_page(body, &features);
+                self.advanced_part(body, subpage, &features, column![])
+            }
+        }
     }
 }

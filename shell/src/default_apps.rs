@@ -274,13 +274,13 @@ fn entries() -> Vec<Entry> {
     found
 }
 
+/// Every installed app by its ID without `.desktop`: its name, its icon and
+/// whether it lists `mime`.
 pub(crate) fn portal_app_index(
     mime: &str,
-    choices: &std::collections::HashSet<&str>,
 ) -> std::collections::HashMap<String, (String, Option<PathBuf>, bool)> {
     entries()
         .into_iter()
-        .filter(|entry| choices.contains(entry.app.id.trim_end_matches(".desktop")))
         .map(|entry| {
             let id = entry.app.id.trim_end_matches(".desktop").to_owned();
             let icon = entry
@@ -409,6 +409,17 @@ pub fn identity(path: &std::path::Path) -> (Option<String>, Option<PathBuf>) {
         ),
         None => (None, None),
     }
+}
+
+/// The desktop entry an app ID names.
+pub(crate) fn entry_path(id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || id.contains('/') || id.starts_with('.') {
+        return None;
+    }
+    directories()
+        .into_iter()
+        .map(|directory| directory.join(format!("{id}.desktop")))
+        .find(|path| path.is_file())
 }
 
 /// The `Name` of an installed desktop entry, by ID with or without `.desktop`.

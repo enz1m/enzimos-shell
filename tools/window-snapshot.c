@@ -228,7 +228,9 @@ int main(int argc, char **argv) {
     wl_callback_add_listener(s.sync, &sync_listener, &s);
     if (!dispatch_until(&s, now_ms() + 2000) || !s.shm || !s.manager) goto cleanup;
     s.done = false;
-    s.frame = hyprland_toplevel_export_manager_v1_capture_toplevel(s.manager, 0, (uint32_t)address);
+    // The compositor reads bit 1 of overlay_cursor as "include the title bar it draws".
+    int32_t options = getenv("ENZUI_SNAPSHOT_TITLE_BAR") ? 2 : 0;
+    s.frame = hyprland_toplevel_export_manager_v1_capture_toplevel(s.manager, options, (uint32_t)address);
     hyprland_toplevel_export_frame_v1_add_listener(s.frame, &frame_listener, &s);
     if (!dispatch_until(&s, now_ms() + 3000)) goto cleanup;
     const char *raw = getenv("ENZUI_SNAPSHOT_RGBA");

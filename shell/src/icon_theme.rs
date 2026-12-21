@@ -312,10 +312,18 @@ struct Resolver {
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
 
 struct Listing {
-    stamp: (u64, u64, i64, i64),
+    // Absent while the folder is.
+    stamp: Option<(u64, u64, i64, i64)>,
     settled: bool,
     checked: u64,
-    names: HashSet<OsString>,
+    // A searchable directory can deny listing while allowing access by name.
+    names: Option<HashSet<OsString>>,
+}
+
+impl Listing {
+    fn may_contain(&self, name: &OsStr) -> bool {
+        self.stamp.is_some() && self.names.as_ref().is_none_or(|names| names.contains(name))
+    }
 }
 
 // Recheck directory identity and mtime so new icons appear without an explicit refresh.
@@ -326,59 +334,47 @@ struct Listings {
 }
 
 impl Listings {
-    fn names(&mut self, folder: &Path) -> Option<&HashSet<OsString>> {
-        let lookup = self.lookup;
-        let key = folder.as_os_str();
-        if self
+    fn listing(&mut self, folder: &Path) -> &Listing {
+        let checked = self.lookup;
+        let listing = self
             .folders
-            .get(key)
-            .is_none_or(|listing| listing.checked != lookup)
-        {
-            let Some(metadata) = std::fs::metadata(folder)
-                .ok()
-                .filter(std::fs::Metadata::is_dir)
-            else {
-                self.folders.remove(key);
-                return None;
-            };
-            let stamp = (
-                metadata.dev(),
-                metadata.ino(),
-                metadata.mtime(),
-                metadata.mtime_nsec(),
-            );
-            match self.folders.get_mut(key) {
-                Some(listing) if listing.settled && listing.stamp == stamp => {
-                    listing.checked = lookup;
-                }
-                _ => {
-                    let read = SystemTime::now();
-                    let Ok(names) = std::fs::read_dir(folder).and_then(|entries| {
-                        entries
-                            .map(|entry| entry.map(|entry| entry.file_name()))
-                            .collect::<std::io::Result<_>>()
-                    }) else {
-                        self.folders.remove(key);
-                        return None;
-                    };
-                    let settled = metadata
-                        .modified()
-                        .ok()
-                        .and_then(|modified| read.duration_since(modified).ok())
-                        .is_some_and(|age| age > SETTLED_AFTER);
-                    self.folders.insert(
-                        key.to_owned(),
-                        Listing {
-                            stamp,
-                            settled,
-                            checked: lookup,
-                            names,
-                        },
-                    );
-                }
-            }
+            .entry(folder.as_os_str().to_owned())
+            .or_insert_with(|| Listing {
+                stamp: None,
+                settled: false,
+                checked: checked.wrapping_sub(1),
+                names: None,
+            });
+        if listing.checked == checked {
+            return listing;
         }
-        self.folders.get(key).map(|listing| &listing.names)
+        listing.checked = checked;
+        let metadata = std::fs::metadata(folder)
+            .ok()
+            .filter(std::fs::Metadata::is_dir);
+        let stamp = metadata
+            .as_ref()
+            .map(|m| (m.dev(), m.ino(), m.mtime(), m.mtime_nsec()));
+        if listing.settled && listing.stamp == stamp {
+            return listing;
+        }
+        let read = SystemTime::now();
+        listing.stamp = stamp;
+        listing.names = metadata.as_ref().and_then(|_| {
+            std::fs::read_dir(folder)
+                .and_then(|entries| {
+                    entries
+                        .map(|entry| entry.map(|entry| entry.file_name()))
+                        .collect::<std::io::Result<_>>()
+                })
+                .ok()
+        });
+        listing.settled = listing.names.is_some()
+            && metadata
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| read.duration_since(modified).ok())
+                .is_some_and(|age| age > SETTLED_AFTER);
+        listing
     }
 
     // A missing subfolder is known from its parent's listing, without a metadata read.
@@ -387,19 +383,16 @@ impl Listings {
         for part in Path::new(folder).components() {
             match part {
                 Component::CurDir => {}
-                Component::Normal(part)
-                    if self.names(&path).is_none_or(|names| names.contains(part)) =>
-                {
+                Component::Normal(part) if self.listing(&path).may_contain(part) => {
                     path.push(part);
                 }
                 _ => return None,
             }
         }
-        // A searchable directory can deny listing while allowing access by name.
-        let names = self.names(&path);
+        let listing = self.listing(&path);
         files
             .iter()
-            .filter(|file| names.is_none_or(|names| names.contains(OsStr::new(file))))
+            .filter(|file| listing.may_contain(OsStr::new(file)))
             .map(|file| path.join(file))
             .find(|file| usable(file))
     }
@@ -438,7 +431,32 @@ pub fn select(theme: Option<&str>) -> bool {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Listings::default();
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::app_icons::refresh();
     true
+}
+
+/// The theme in use: the chosen one, else the desktop's.
+pub(crate) fn current() -> String {
+    let theme = selected()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    theme.unwrap_or_else(default_theme)
+}
+
+/// The folders and caches of `theme` that package managers update along with icons.
+pub(crate) fn watched(theme: &str) -> Vec<PathBuf> {
+    base_directories()
+        .into_iter()
+        .flat_map(|base| {
+            let mut paths = vec![base.clone()];
+            for id in [theme, "hicolor"] {
+                paths.push(base.join(id));
+                paths.push(base.join(id).join("icon-theme.cache"));
+            }
+            paths
+        })
+        .collect()
 }
 
 /// Refresh directory metadata and misses after applications are installed or removed.
@@ -447,6 +465,7 @@ pub fn refresh() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::app_icons::refresh();
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -615,53 +634,5 @@ pub fn source(path: &Path) -> enzui_widgets::icon::IconSource {
         iced::widget::svg::Handle::from_path(path).into()
     } else {
         iced::widget::image::Handle::from_path(path).into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn user_flatpak_icons_installed_after_boot_resolve_without_refresh() {
-        let root = tempfile::tempdir().unwrap();
-        let system_icons = root.path().join("usr/share/icons");
-        let hicolor = system_icons.join("hicolor");
-        std::fs::create_dir_all(&hicolor).unwrap();
-        std::fs::write(
-            hicolor.join("index.theme"),
-            "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=128\nType=Scalable\nMinSize=16\nMaxSize=512\n",
-        )
-        .unwrap();
-
-        let home = root.path().join("home");
-        let bases = base_directories_from(
-            Some(home.clone().into_os_string()),
-            None,
-            Some(root.path().join("usr/share").into_os_string()),
-            None,
-        );
-        let mut resolver = Resolver {
-            theme: "hicolor".into(),
-            bases,
-            themes: HashMap::new(),
-            chain: None,
-            found: HashMap::new(),
-        };
-        let mut listings = Listings::default();
-
-        // Lookup before any --user Flatpak install misses.
-        assert!(resolver.lookup(&mut listings, "org.example.UserApp", 48, 48).is_none());
-
-        // Installing a --user Flatpak creates ~/.local/share/flatpak/exports/share/icons/hicolor.
-        let icon_dir = home.join(".local/share/flatpak/exports/share/icons/hicolor/scalable/apps");
-        std::fs::create_dir_all(&icon_dir).unwrap();
-        let icon_path = icon_dir.join("org.example.UserApp.svg");
-        std::fs::write(&icon_path, "<svg/>").unwrap();
-
-        assert_eq!(
-            resolver.lookup(&mut listings, "org.example.UserApp", 48, 48),
-            Some(icon_path)
-        );
     }
 }

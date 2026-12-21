@@ -8,7 +8,7 @@ local window = {
     monitor = {name = "WAYLAND-1", x = 0, y = 0, width = 1440, height = 900, scale = 1, transform = 0,
         reserved = {top = 36, bottom = 0, left = 0, right = 0}},
 }
-local binding, closed, pressed_at
+local binding, touch, closed, pressed_at
 local active_window = window
 local windows = {window}
 local old_popen = io.popen
@@ -32,6 +32,7 @@ hl = {
     config = function(values) assert(values.binds.drag_threshold == 6) end,
     on = function(event, fn)
         if event == "enzui.pointer_button" then binding = fn
+        elseif event == "enzui.window_touch" then touch = fn
         elseif event == "window.close" then closed = fn
         else error(event) end
         return {remove = function() end}
@@ -250,6 +251,22 @@ expect(preview_count == 2, "moving to another output's same edge refreshes the p
 release(); step(4)
 hl.get_monitors = nil
 window.monitor = primary
+
+windows = {window}; window.title_bar = 40
+for _, by_touch in ipairs({false, true}) do
+    window.at = {x = 300, y = 200}; window.size = {x = 700, y = 520}
+    if by_touch then
+        pointer = {x = 700, y = 450}
+        touch("down", 350, 180); window.at = {x = -48, y = 420}; touch("motion", 2, 400); touch("up", 0, 0)
+    else
+        pointer = {x = 350, y = 180}
+        press(); move(2, 400); release()
+    end
+    step(4)
+    expect(window.at.x == 14 and window.at.y == 36 + 14 + 40 and window.at.y + window.size.y == 900 - 14,
+        "a compositor title bar snaps inside the work area")
+end
+window.title_bar = nil
 
 io.popen = old_popen
 print("drag-maximize: maximize, edge snap, clamp, repeated grow/restore, quick reverse, cancel and click OK")

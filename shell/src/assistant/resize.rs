@@ -1,5 +1,5 @@
 use enzimos_shell::{
-    reveal::Attachment,
+    compositor::Spot,
     settings::{Change, MAX_ASSISTANT_WIDTH, MIN_ASSISTANT_WIDTH},
 };
 use iced::{Subscription, Task, mouse, window};
@@ -8,6 +8,8 @@ use super::{Message as Assistant, message};
 use crate::{Message as ShellMessage, Shell};
 
 const WIDTH_STEP: i16 = 40;
+/// The quick question card's width.
+const QUICK_WIDTH: f32 = 336.0;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
@@ -54,8 +56,18 @@ pub(super) fn subscription() -> Subscription<ShellMessage> {
 }
 
 impl Shell {
+    /// The side the panel keeps to; a full-height panel can stand opposite
+    /// its corner.
+    pub(super) fn assistant_on_right(&self) -> bool {
+        self.assistant.panel.as_ref().map_or_else(
+            || self.desired_settings.assistant_corner.right(),
+            |pane| pane.layout.side == iced::alignment::Horizontal::Right,
+        )
+    }
+
+    /// The body's width with the room its joins need.
     pub(super) fn assistant_body_width(&self) -> f32 {
-        let right = self.desired_settings.assistant_corner.right();
+        let right = self.assistant_on_right();
         let width = self
             .assistant
             .drag
@@ -63,19 +75,25 @@ impl Shell {
             .map_or(self.desired_settings.assistant_width, |drag| {
                 drag.width(right)
             });
-        let join = if self.metrics.islands.is_none() {
-            2.0 * f32::from(self.metrics.radius)
-        } else {
-            0.0
-        };
         self.assistant.panel.as_ref().map_or_else(
             || f32::from(width),
-            |pane| (f32::from(width) + join).min(pane.geometry.width),
+            |pane| {
+                let (left, right) = pane
+                    .layout
+                    .attachment
+                    .insets(f32::from(self.metrics.radius));
+                let width = match pane.spot {
+                    Spot::Bar => pane.layout.body.width,
+                    Spot::Corner { .. } if self.assistant.quick => QUICK_WIDTH + left + right,
+                    Spot::Corner { .. } => f32::from(width) + left + right,
+                };
+                width.min(pane.layout.body.width)
+            },
         )
     }
 
     pub(super) fn assistant_resize(&mut self, event: Message) -> Task<ShellMessage> {
-        let corner = self.desired_settings.assistant_corner;
+        let on_right = self.assistant_on_right();
         let Some(pane) = self.assistant.panel.as_ref().filter(|pane| pane.visible) else {
             self.assistant.drag = None;
             return Task::none();
@@ -84,13 +102,12 @@ impl Shell {
         let preferred = self.desired_settings.assistant_width;
         let next = match event {
             Message::Start => {
-                let join = if matches!(pane.geometry.attachment, Attachment::Bar) {
-                    2.0 * f32::from(self.metrics.radius)
-                } else {
-                    0.0
-                };
+                let (left, right) = pane
+                    .layout
+                    .attachment
+                    .insets(f32::from(self.metrics.radius));
                 self.assistant.drag = Some(Drag {
-                    width: (width - join).round() as u16,
+                    width: (width - left - right).round() as u16,
                     start: None,
                     current: 0.0,
                 });
@@ -113,7 +130,7 @@ impl Shell {
                 {
                     return Task::none();
                 }
-                drag.width(corner.right())
+                drag.width(on_right)
             }
             Message::Step(wide) if self.assistant.drag.is_none() => preferred
                 .saturating_add_signed(if wide { WIDTH_STEP } else { -WIDTH_STEP })

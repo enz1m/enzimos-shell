@@ -127,6 +127,7 @@ pub fn ink(style: MaterialStyle, adaptive: Option<&AdaptiveInk>) -> Option<f32> 
     match style.ink() {
         GlassInk::Adaptive => adaptive.and_then(AdaptiveInk::ink),
         GlassInk::Light => Some(1.0),
+        GlassInk::Dark => Some(0.0),
         GlassInk::Theme => None,
     }
 }

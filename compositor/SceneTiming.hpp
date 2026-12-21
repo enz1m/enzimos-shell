@@ -9,6 +9,25 @@ inline double panelDimProgress(double from, double goal, double seconds) {
     const auto remaining = 1 - t;
     return from + (goal - from) * (1 - remaining * remaining * remaining);
 }
+// A spring this close to its goal is less than a pixel away.
+inline constexpr double springRest = 0.001, springRestVelocity = 0.05;
+// The desktop-move spring. A reversal keeps its speed. The damping ratio
+// arrives without a slow tail and overshoots by about 0.06% of the distance.
+inline bool settle(double &value, double &velocity, double goal, double frequency, double seconds) {
+    constexpr double ratio = 0.92;
+    const auto damping = ratio * frequency;
+    const auto rate = frequency * std::sqrt(1 - ratio * ratio);
+    const auto distance = value - goal;
+    const auto decay = std::exp(-damping * seconds);
+    const auto sine = std::sin(rate * seconds), cosine = std::cos(rate * seconds);
+    value = goal + decay * (distance * cosine + (velocity + damping * distance) / rate * sine);
+    velocity = decay * (velocity * cosine - (damping * velocity + frequency * frequency * distance) / rate * sine);
+    if (std::abs(value - goal) > springRest || std::abs(velocity) > springRestVelocity)
+        return false;
+    value = goal;
+    velocity = 0;
+    return true;
+}
 inline double railOffset(double width, double frame, double progress) {
     return width - frame - std::round((width - frame) * std::clamp(progress, 0.0, 1.0));
 }

@@ -1,6 +1,7 @@
 //! The network share (NAS) copy of encrypted backups: its row, the set-up
-//! dialog, testing and removal.
+//! form, testing and removal.
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use enzui_core::form::SecretText;
 use enzui_core::menu_model::{MenuEntryModel, MenuModel, MenuState};
 use enzimos_shell::i18n::tr;
@@ -8,7 +9,6 @@ use enzimos_shell::system_settings::backup_remote::{self, RemoteShare, ShareInpu
 use enzimos_shell::system_settings::files_shares::{self, FilesShare};
 use enzui_widgets::banner::{BannerTone, enz_banner};
 use enzui_widgets::menu_button::{MenuButtonEvent, apply_event, enz_kebab_menu_button};
-use enzui_widgets::modal_host::ModalHostEvent;
 use enzui_widgets::secure_field::enz_secure_field;
 use iced::widget::column;
 
@@ -106,7 +106,6 @@ pub(in crate::settings_app) enum ShareMessage {
     Submit,
     Done(Result<String, String>),
     Close,
-    Host(ModalHostEvent),
     Test,
     Tested(Result<Tested, String>),
     Menu(MenuButtonEvent),
@@ -135,8 +134,8 @@ fn demo_files() -> Vec<FilesShare> {
     vec![
         FilesShare {
             id: "net-demo-downloads".into(),
-            label: "Downloads on 192.168.2.86".into(),
-            server: "192.168.2.86".into(),
+            label: "Downloads on 192.168.1.20".into(),
+            server: "192.168.1.20".into(),
             share: "Downloads".into(),
             user: "alice".into(),
             ..FilesShare::default()
@@ -240,10 +239,7 @@ impl SettingsApp {
                     picked: None,
                     password_from_files: false,
                 });
-                return Task::batch([
-                    iced::widget::operation::focus(iced::widget::Id::new("backup-share-server")),
-                    self.backup_files_read(),
-                ]);
+                return self.backup_files_read();
             }
             ShareMessage::Field(field, text) => {
                 if let Some(form) = share.form.as_mut().filter(|form| !form.working) {
@@ -336,14 +332,10 @@ impl SettingsApp {
                 }
                 return self.read_system(true);
             }
-            ShareMessage::Close | ShareMessage::Host(ModalHostEvent::Dismissed(_)) => {
+            ShareMessage::Close => {
                 if !share.form.as_ref().is_some_and(|form| form.working) {
                     share.form = None;
                 }
-            }
-            ShareMessage::Host(event) => {
-                return enzui_widgets::modal_host::focus_wrap_operation(event)
-                    .map_or_else(Task::none, iced::advanced::widget::operate);
             }
             ShareMessage::Test => {
                 if share.busy() {
@@ -397,6 +389,7 @@ impl SettingsApp {
             }
             ShareMessage::OpenFor(id) => {
                 share.pending_pick = Some(id);
+                self.select_tab("backups/destination");
                 return self.backup_share_resume();
             }
             ShareMessage::Pick(id) => {
@@ -506,7 +499,7 @@ impl SettingsApp {
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
                 .id(id.into())
-                .enabled(writes && !share.busy())
+                .enabled(writes && !share.busy() && share.form.is_none())
                 .into_element()
         };
         let mut rows = column![].spacing(2);
@@ -515,7 +508,7 @@ impl SettingsApp {
                 let menu = enz_kebab_menu_button(&share.menu, &share.menu_state, |event| {
                     send(ShareMessage::Menu(event))
                 })
-                .enabled(writes && !share.busy())
+                .enabled(writes && !share.busy() && share.form.is_none())
                 .alignment(enzui_core::placement::Alignment::End)
                 .menu_id("backup-share-menu".into())
                 .into_element();
@@ -573,7 +566,10 @@ impl SettingsApp {
                 ))
                 .into_element(),
         };
-        rows = rows.push(row);
+        rows = rows.push(match &share.form {
+            Some(form) => self.backup_share_editor(row, form),
+            None => row,
+        });
         if remote.configured()
             && let Some(files) = share.files_match(remote)
             && !files.connects_automatically()
@@ -598,7 +594,7 @@ impl SettingsApp {
             rows = rows.push(
                 iced::widget::container(self.info_row(icon, title, detail)).padding(
                     iced::Padding {
-                        left: 34.0,
+                        left: crate::settings_app::row_form::nested_inset(),
                         ..iced::Padding::ZERO
                     },
                 ),
@@ -644,7 +640,7 @@ impl SettingsApp {
                     top: 2.0,
                     right: 10.0,
                     bottom: 6.0,
-                    left: 44.0,
+                    left: crate::settings_app::row_form::text_inset(),
                 }),
             );
         }
@@ -710,7 +706,7 @@ impl SettingsApp {
             let picked = form.picked.as_deref() == Some(files.id.as_str());
             let address = backup_remote::address(&files.server, &files.share, &files.folder);
             list = list.push(
-                crate::settings_app::settings_row(files.label.clone())
+                form_row(files.label.clone())
                     .subtitle(format!("{address} · {}", files_state(files)))
                     .icon(if picked { "circle-check" } else { "network" })
                     .id_prefix(format!("backup-files-{}", files.id))
@@ -767,14 +763,25 @@ impl SettingsApp {
         Some(list.into())
     }
 
-    /// The set-up dialog, while open.
-    pub(in crate::settings_app) fn backup_share_dialog<'a>(
-        &'a self,
-    ) -> Option<Element<'a, Parent>> {
-        if self.page != Category::Backups {
-            return None;
-        }
+    pub(super) fn backup_share_form(&self) -> Option<OpenForm> {
         let form = self.system.backups.share.form.as_ref()?;
+        Some(OpenForm {
+            name: "share".into(),
+            opener: if form.change {
+                "backup-share-menu".into()
+            } else {
+                "backup-share-setup".into()
+            },
+            busy: form.working,
+            close: send(ShareMessage::Close),
+        })
+    }
+
+    fn backup_share_editor<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        form: &'a Form,
+    ) -> Element<'a, Parent> {
         let current = enzimos_shell::i18n::current();
         let enabled = !form.working;
         let field =
@@ -791,12 +798,7 @@ impl SettingsApp {
                 enabled,
             )
         };
-        let mut body = column![self.caption(if form.needs_repository {
-            tr("shell-share-note-own-password")
-        } else {
-            tr("shell-share-note")
-        })]
-        .spacing(12);
+        let mut body = column![];
         if let Some(files) = self.backup_files_picker(form) {
             body = body.push(files);
         }
@@ -930,62 +932,28 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        let close = send(ShareMessage::Close);
-        let header = enz_text(if form.change {
-            tr("shell-share-change-title")
-        } else {
-            tr("shell-share-set-up-title")
-        })
-        .size_px(self.text_px(18.0))
-        .weight_rung(enzui_theme::WeightRung::Semibold)
-        .into_element();
-        let footer: Element<'a, Parent> = row![
-            iced::widget::space::horizontal(),
-            enz_button(tr("shell-cancel"), close.clone())
-                .id("backup-share-form-cancel".into())
-                .kind(ButtonKind::Secondary)
-                .enabled(!form.working)
-                .into_element(),
-            enz_button(
-                if form.working {
-                    tr("shell-share-setting-up")
-                } else {
-                    tr("shell-share-set-up-button")
-                },
-                send(ShareMessage::Submit),
+        RowForm::new(opener, body)
+            .lead(if form.needs_repository {
+                tr("shell-share-note-own-password")
+            } else {
+                tr("shell-share-note")
+            })
+            .buttons(
+                enz_button(tr("shell-cancel"), send(ShareMessage::Close))
+                    .id("backup-share-form-cancel".into())
+                    .enabled(!form.working),
+                enz_button(
+                    if form.working {
+                        tr("shell-share-setting-up")
+                    } else {
+                        tr("shell-share-set-up-button")
+                    },
+                    send(ShareMessage::Submit),
+                )
+                .id("backup-share-submit".into())
+                .enabled(self.system_writes() && form.ready()),
             )
-            .kind(ButtonKind::Primary)
-            .id("backup-share-submit".into())
-            .enabled(self.system_writes() && form.ready())
-            .into_element(),
-        ]
-        .spacing(8)
-        .into();
-        let scroll = enzui_widgets::scroll_view::enz_scroll_view(Element::from(
-            iced::widget::container(body).padding(iced::Padding {
-                right: 12.0,
-                ..iced::Padding::ZERO
-            }),
-        ))
-        .id("backup-share-body".into())
-        .scrollbar_tokens(self.tokens().scrollbar)
-        .into_element();
-        let content = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
-            vec![header],
-            scroll,
-            vec![footer],
-            16.0,
-            (self.viewport_height - 64.0).clamp(160.0, 720.0),
-        )
-        .into_element();
-        Some(
-            enzui_widgets::modal_surface::enz_modal_surface(content)
-                .width(520.0)
-                .padding(20.0)
-                .on_dismiss(move || close.clone())
-                .close_label(tr("shell-cancel"))
-                .into_element(),
-        )
+            .view(self)
     }
 }
 

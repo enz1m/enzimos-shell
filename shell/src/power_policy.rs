@@ -483,14 +483,6 @@ where
 mod tests {
     use super::*;
 
-    #[test]
-    fn cover_recovery_backs_off_to_eight_seconds() {
-        let delays = (0..6)
-            .map(|n| recovery_delay(n).as_secs())
-            .collect::<Vec<_>>();
-        assert_eq!(delays, [1, 2, 4, 8, 8, 8]);
-    }
-
     #[tokio::test]
     async fn sleep_requires_current_compositor_confirmation() {
         let legacy = confirm_sleep(

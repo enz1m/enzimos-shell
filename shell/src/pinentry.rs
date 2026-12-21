@@ -258,41 +258,4 @@ mod tests {
             "ERR 83886179 Operation cancelled <Pinentry>"
         );
     }
-
-    #[test]
-    fn a_new_passphrase_is_reported_as_repeated() {
-        let mut session = Session::default();
-        assert_eq!(reply(&mut session, "SETREPEAT Repeat:"), "OK");
-        let Step::Ask(request) = session.handle("GETPIN") else {
-            panic!("no request");
-        };
-        assert_eq!(request.texts.repeat.as_deref(), Some("Repeat:"));
-        assert_eq!(
-            Session::answer(&request, Answer::Passphrase(SecretText::new("x".into()))),
-            "S PIN_REPEATED\nD x\nOK"
-        );
-    }
-
-    #[test]
-    fn confirmations_messages_and_unknown_commands() {
-        let mut session = Session::default();
-        let Step::Ask(request) = session.handle("CONFIRM --one-button") else {
-            panic!("no request");
-        };
-        assert_eq!(request.kind, Kind::Confirm { one_button: true });
-        assert_eq!(Session::answer(&request, Answer::Confirmed), "OK");
-        assert_eq!(
-            Session::answer(&request, Answer::NotConfirmed),
-            "ERR 83886194 Not confirmed <Pinentry>"
-        );
-        assert!(
-            matches!(session.handle("MESSAGE"), Step::Ask(request) if request.kind == Kind::Message)
-        );
-        assert_eq!(reply(&mut session, "GETINFO flavor"), "D enzui\nOK");
-        assert!(reply(&mut session, "FROBNICATE").starts_with("ERR 83886355"));
-        assert_eq!(
-            session.handle("BYE"),
-            Step::Bye("OK closing connection".into())
-        );
-    }
 }

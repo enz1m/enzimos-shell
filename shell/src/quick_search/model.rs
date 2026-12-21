@@ -52,10 +52,9 @@ pub(crate) struct State {
     pub configured: bool,
     pub model: Model,
     pub preferences: Preferences,
-    pub(super) browse_all_apps: bool,
-    /// The recommended apps, kept above the full list while it is open.
-    pub(super) top_apps: Vec<enzimos_shell::search::Item>,
-    pub(super) app_scroll_carry: f32,
+    pub(super) launcher: super::launcher::Launcher,
+    /// How far the results are scrolled.
+    pub(super) results_offset: f32,
     pub(super) epoch: u64,
     pub(super) focus_revision: u64,
     pub(super) source_revision: u64,
@@ -71,7 +70,6 @@ pub(crate) struct State {
     pub(super) height_hold: Option<f32>,
     pub(super) height_due: Option<Instant>,
     pub(super) height_epoch: u64,
-    pub(super) pending_browse_collapse: bool,
     pub(super) layout_busy: bool,
     pub(super) layout_revision: u64,
     pub(super) preedit: Option<String>,
@@ -90,15 +88,14 @@ pub(crate) struct State {
     pub(super) file_built: Option<FileKey>,
     pub(super) file_busy: bool,
     pub(super) file_cancel: Option<Arc<AtomicBool>>,
-    pub(super) file_index: Option<files::Index>,
-    pub(super) file_query_busy: bool,
-    pub(super) file_query: Option<(String, Option<Category>)>,
-    pub(super) file_results: Vec<Item>,
+    pub(super) file_index: Option<Arc<files::Index>>,
+    pub(super) file_read: Option<Instant>,
     pub(super) file_error: Option<String>,
     pub clipboard: search_clipboard::State,
     pub(super) action_busy: bool,
-    /// Results chosen while shown, recorded as used once the card is parked.
-    pub(super) pending_uses: Vec<String>,
+    /// Results chosen while shown and what was typed for them, recorded as used
+    /// once the card is parked.
+    pub(super) pending_uses: Vec<(String, String)>,
     pub(super) copy_epoch: Option<u64>,
     pub(super) alias: Option<(String, String)>,
     pub(super) alias_draft: String,
@@ -106,6 +103,10 @@ pub(crate) struct State {
     pub(super) context: Option<(bool, bool, bool)>,
     pub(super) providers: Vec<super::providers::Provider>,
     pub(super) provider_results: Vec<Item>,
+    /// The app being searched, shown in the field.
+    pub(super) tag: Option<super::tags::Tag>,
+    /// Stops the read of the files' dates.
+    pub(super) dating: Option<Arc<AtomicBool>>,
     // Raised for every query; answers carry the value they were asked with.
     pub(super) provider_generation: Arc<std::sync::atomic::AtomicU64>,
     pub(super) provider_strikes: std::collections::HashMap<String, u8>,
@@ -126,9 +127,26 @@ impl State {
             && self.model.query.is_empty()
             && self.preedit.is_none()
             && self.model.category.is_none()
-            && !self.browse_all_apps
+            && self.launcher.at.is_none()
             && self.alias.is_none()
             && !self.action_busy
+    }
+
+    /// Whether what is typed can be taken to the Assistant or the web.
+    pub(super) fn can_go_elsewhere(&self) -> bool {
+        self.showing
+            && !self.model.query.trim().is_empty()
+            && self.preedit.is_none()
+            && self.alias.is_none()
+            && !self.writing()
+    }
+
+    /// Whether Backspace in the empty field takes the category away.
+    pub(super) fn can_step_back(&self) -> bool {
+        self.model.query.is_empty()
+            && self.model.category.is_some()
+            && self.preedit.is_none()
+            && self.alias.is_none()
     }
 
     /// Whether the blank card offers apps. The overview's card keeps to the
@@ -166,10 +184,12 @@ pub(crate) enum Message {
         text: Option<String>,
     },
     Category(Option<Category>),
-    BrowseApps(bool),
-    ScrollApps(f32),
+    Launcher(super::launcher::Event),
     Navigate(isize),
+    Scrolled(f32),
     Activate(Ticket),
+    /// Open the folder a file result is in.
+    ShowInFiles(String),
     Key(
         window::Id,
         u64,
@@ -179,8 +199,7 @@ pub(crate) enum Message {
     ),
     Apps(u64, Result<Inventory, String>),
     Windows(u64, Result<Windows, String>),
-    Indexed(FileKey, Result<files::Index, String>),
-    FileQuery(FileKey, String, Option<Category>, Result<Vec<Item>, String>),
+    Indexed(FileKey, Result<Arc<files::Index>, String>),
     Provided(
         u64,
         String,
@@ -215,8 +234,21 @@ pub(crate) enum Message {
     /// An app, window or Settings page chosen in a Search that has closed.
     Opened(Result<(), String>),
     Copied(u64, bool),
+    /// Icons or apps changed outside.
     Refresh,
-    Favorite(Ticket),
+    /// Runs one of an app's own actions.
+    Action(String, String),
+    Ask,
+    /// Searches the web for what is typed.
+    Web,
+    /// Makes the next or previous action of the selected result the active one.
+    Step(isize),
+    /// Searches inside the app with this result id.
+    Tag(String),
+    StepBack,
+    Dated(Option<Arc<files::Dated>>),
+    ThisMonth,
+    FileKind(files::Kind),
     Alias(Ticket),
     AliasDraft(String),
     AliasSave,

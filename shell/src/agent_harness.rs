@@ -334,6 +334,9 @@ pub enum Edit {
     /// Add an explicitly selected provider from the gateway to the allowlist.
     ApproveProvider(String),
     Provider(String),
+    /// Offer an agent account beside the default provider.
+    AddAgent(String),
+    RemoveAgent(String),
     Model(String),
     AddRoot(String),
     RemoveRoot(String),
@@ -476,6 +479,35 @@ fn strings<'a>(value: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>, St
         .ok_or_else(|| tr("shell-invalid-configuration").to_owned())
 }
 
+/// Leaves no provider chosen, so a new chat asks for one. Another service never
+/// takes over by itself.
+fn choose_none(config: &mut Value) {
+    config["default_provider"] = json!("");
+    config["enzui"]["model"] = json!("");
+}
+
+/// Lists the gateway's providers `names`, and keeps the agent programs, which the
+/// gateway doesn't know. Returns whether the configuration changed.
+pub(crate) fn follow_gateway(config: &mut Value, names: impl Iterator<Item = String>) -> bool {
+    let mut providers: Vec<Value> = names.map(Value::from).collect();
+    providers.extend(
+        config["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|id| id.as_str().and_then(crate::agent_accounts::name).is_some())
+            .cloned(),
+    );
+    if config["providers"] == json!(providers) {
+        return false;
+    }
+    if !providers.contains(&config["default_provider"]) {
+        choose_none(config);
+    }
+    config["providers"] = json!(providers);
+    true
+}
+
 pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
     match edit {
         Edit::ApproveProvider(name) => {
@@ -490,6 +522,18 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
                 providers.push(json!(name));
             }
             return apply(config, &Edit::Provider(name.clone()));
+        }
+        Edit::AddAgent(name) | Edit::RemoveAgent(name) => {
+            if crate::agent_accounts::name(name).is_none() {
+                return Err(tr("shell-that-provider-is-not-approved-in-this-configuration").into());
+            }
+            let providers = strings(config, "providers")?;
+            providers.retain(|provider| provider.as_str() != Some(name));
+            if matches!(edit, Edit::AddAgent(_)) {
+                providers.push(json!(name));
+            } else if config["default_provider"].as_str() == Some(name) {
+                choose_none(config);
+            }
         }
         Edit::Provider(name) => {
             if !config["providers"]
@@ -685,6 +729,15 @@ pub fn ensure_starter_config() -> Result<(), String> {
     ensure_config_at(&path, &home, &starter())
 }
 
+/// Has new chats answered by `provider`, creating the configuration if needed.
+pub fn use_provider(provider: &str) -> Result<(), String> {
+    ensure_starter_config()?;
+    let before = load()?;
+    let mut config = before.clone().unwrap_or_else(starter);
+    apply(&mut config, &Edit::ApproveProvider(provider.to_owned()))?;
+    save(&config, before.as_ref())
+}
+
 async fn ensure_start_prerequisites() -> Result<(), String> {
     tokio::task::spawn_blocking(|| {
         ensure_starter_config()?;
@@ -720,6 +773,20 @@ pub async fn start_on_demand() -> Result<(), String> {
     }
     ensure_start_prerequisites().await?;
     change_running(true).await
+}
+
+/// Starts the service if it is not running and waits until it answers.
+pub async fn ready() -> Result<(), String> {
+    if !running().await {
+        start_on_demand().await?;
+    }
+    for _ in 0..100 {
+        if connect().is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(tr("shell-the-assistant-service-is-not-running").into())
 }
 
 async fn change_running(on: bool) -> Result<(), String> {
@@ -783,7 +850,10 @@ pub fn connect() -> Result<UnixStream, String> {
 }
 
 /// Localized recovery guidance for actionable turn failures.
-pub fn turn_error(code: &str) -> Option<&'static str> {
+pub fn turn_error(code: &str) -> Option<String> {
+    if let Some(text) = crate::agent_accounts::error(code) {
+        return Some(text);
+    }
     let key = match code {
         "gateway-unavailable" => "shell-assistant-gateway-unavailable",
         "local-models-unavailable" => "shell-assistant-local-models-unavailable",
@@ -802,7 +872,7 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
         "stale-turn-revision" => "shell-assistant-stale-revision",
         _ => return None,
     };
-    Some(tr(key))
+    Some(tr(key).to_owned())
 }
 
 /// The Settings page that resolves a turn failure shown as `text`: the
@@ -810,6 +880,9 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
 /// own, so Try again stays its only action.
 #[must_use]
 pub fn turn_error_settings(text: &str) -> Option<&'static str> {
+    if crate::agent_accounts::needs_account(text) {
+        return Some("ai/accounts");
+    }
     [
         "shell-assistant-local-models-unavailable",
         "shell-assistant-local-model-missing",
@@ -938,7 +1011,7 @@ pub fn request(method: &str, fields: Value) -> Result<Value, String> {
         .map_err(|_| tr("shell-the-service-answered-in-an-unknown-form"))?;
     match reply["ok"].as_bool() {
         Some(true) => Ok(reply["result"].clone()),
-        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-service-refused-the-request").to_owned(), |error| tr!("shell-the-service-refused", "arg0" => error.chars().take(160).collect::<String>()))),
+        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-service-refused-the-request").to_owned(), |error| crate::agent_accounts::error(error).unwrap_or_else(|| tr!("shell-the-service-refused", "arg0" => error.chars().take(160).collect::<String>())))),
     }
 }
 
@@ -1030,6 +1103,8 @@ pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
 pub struct ChatModel {
     pub id: String,
     pub name: Option<String>,
+    /// What the provider says the model is for.
+    pub description: Option<String>,
     pub default: bool,
     pub levels: Vec<String>,
     pub default_level: Option<String>,
@@ -1062,13 +1137,16 @@ impl ChatModel {
             .as_str()
             .filter(|v| levels.iter().any(|l| l == v))
             .map(str::to_owned);
+        let text = |value: &Value| {
+            value
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+                .map(str::to_owned)
+        };
         Some(Self {
             id: id.to_owned(),
-            name: model["display_name"]
-                .as_str()
-                .or_else(|| model["name"].as_str())
-                .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
-                .map(str::to_owned),
+            name: text(&model["display_name"]).or_else(|| text(&model["name"])),
+            description: text(&model["description"]),
             default: model["default"] == true,
             levels,
             default_level,
@@ -1078,6 +1156,17 @@ impl ChatModel {
 
 pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, String> {
     use std::fmt::Write as _;
+    if crate::agent_accounts::name(provider).is_some() {
+        let listed = request("agents.models", json!({"agent": provider}))?;
+        let mut models: Vec<_> = listed["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(ChatModel::parse)
+            .collect();
+        models.sort_by_key(|model| !model.default);
+        return Ok(models);
+    }
     let mut query = String::new();
     for byte in provider.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -1096,6 +1185,35 @@ pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_online_account_keeps_the_programs_and_never_picks_another_ai() {
+        let mut config = starter();
+        config["providers"] = json!(["local", "openai", "agent-codex"]);
+        config["default_provider"] = json!("agent-codex");
+        config["enzui"]["model"] = json!("model-a");
+        let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+
+        assert!(follow_gateway(
+            &mut config,
+            names(&["groq", "local", "openai"]).into_iter()
+        ));
+        assert_eq!(
+            config["providers"],
+            json!(["groq", "local", "openai", "agent-codex"])
+        );
+        assert_eq!(config["default_provider"], "agent-codex");
+        assert_eq!(config["enzui"]["model"], "model-a");
+
+        apply(&mut config, &Edit::Provider("openai".into())).unwrap();
+        config["enzui"]["model"] = json!("model-b");
+        assert!(follow_gateway(
+            &mut config,
+            names(&["groq", "local"]).into_iter()
+        ));
+        assert_eq!(config["default_provider"], "");
+        assert_eq!(config["enzui"]["model"], "");
+    }
 
     #[test]
     fn concurrent_ensure_config_at_treats_racing_first_write_as_success() {

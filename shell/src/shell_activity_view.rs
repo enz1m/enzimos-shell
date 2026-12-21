@@ -1,29 +1,24 @@
-//! The bar's activity item and its panel.
+//! Background work in the panel under the clock, a row for each job.
 //!
-//! The bar item is quiet, like the bell beside it: a plain symbolic icon, a
-//! 44 px hairline meter and a muted figure. Step work shows its finished
-//! stages as blocks and the stage in progress as a softer, breathing block.
-//! The panel lists every job in one inset group, with text actions.
+//! Step work shows its finished stages as blocks and the stage in progress as
+//! a softer, breathing block.
 
-use super::{ActivityMessage, Message, Shell, activity_trigger, percent};
+use super::{ActivityMessage, Message, Shell, percent};
 use enzimos_shell::activity::{self, Job, Request};
-use enzimos_shell::activity_panel::{self, Action, Bar, Figure, Meter, Phase, Row};
+use enzimos_shell::activity_panel::{self, Action, Figure, Meter, Phase, Row};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzui_core::semantics::{Role, Semantics};
 use enzui_theme::WeightRung;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::icon::enz_icon;
-use enzui_widgets::scroll_view::enz_scroll_view;
 use enzui_widgets::semantics_container::SemanticsContainer;
 use enzui_widgets::text::{enz_text, line_box_px};
 use iced::widget::canvas::{self, Canvas, Frame, Path, Program};
-use iced::widget::{column, container, mouse_area, row, space};
-use iced::{Alignment, Border, Color, Element, Length, Point, Rectangle, Size, mouse, window};
+use iced::widget::{column, container, row, space};
+use iced::{Alignment, Color, Element, Length, Point, Rectangle, Size, mouse, window};
 use std::time::Instant;
 
-/// The bar meter's width; the figure beside it keeps the item steady.
-const BAR_METER: f32 = 44.0;
 /// Fill easing time constant: about 110 ms to settle most of the way.
 const EASE_S: f32 = 0.11;
 /// One indeterminate sweep.
@@ -33,18 +28,18 @@ const BREATHE_S: f32 = 1.8;
 /// The panel's width.
 pub(super) const PANEL_WIDTH: f32 = 380.0;
 
-struct Look {
-    text: f32,
-    icon: f32,
-    fg: Color,
-    muted: Color,
-    accent: Color,
-    ok: Color,
-    err: Color,
-    track: Color,
-    group: Color,
-    divider: Color,
-    reduced: bool,
+pub(super) struct Look {
+    pub(super) text: f32,
+    pub(super) icon: f32,
+    pub(super) fg: Color,
+    pub(super) muted: Color,
+    pub(super) accent: Color,
+    pub(super) ok: Color,
+    pub(super) err: Color,
+    pub(super) track: Color,
+    pub(super) group: Color,
+    pub(super) divider: Color,
+    pub(super) reduced: bool,
 }
 
 fn alpha(color: Color, a: f32) -> Color {
@@ -55,7 +50,7 @@ fn alpha(color: Color, a: f32) -> Color {
 }
 
 impl Shell {
-    fn activity_look(&self) -> Look {
+    pub(super) fn activity_look(&self) -> Look {
         let tokens = self.tokens();
         let p = tokens.palette;
         let c = p.surface;
@@ -75,7 +70,7 @@ impl Shell {
         }
     }
 
-    fn panel_metrics(&self) -> activity_panel::Metrics {
+    pub(super) fn panel_metrics(&self) -> activity_panel::Metrics {
         let text = f32::from(self.metrics.text);
         activity_panel::Metrics {
             body: line_box_px(text),
@@ -86,180 +81,7 @@ impl Shell {
         }
     }
 
-    pub(crate) fn activity_panel_size(&self) -> iced::Size {
-        let rows = self.activity_rows();
-        iced::Size::new(
-            PANEL_WIDTH,
-            activity_panel::panel_height(&rows, self.panel_metrics()),
-        )
-    }
-
-    pub(crate) fn activity_item(&self) -> Option<Element<'_, Message>> {
-        use crate::notification_panel::Message as Panel;
-        let rows = self.activity_rows();
-        let bar = activity_panel::bar(&rows)?;
-        let lk = self.activity_look();
-        let icon_px = (lk.icon - 1.0).max(12.0);
-        let value_px = lk.text - 0.5;
-        let lead = match &bar {
-            Bar::Running { lead, .. } | Bar::Done(lead) | Bar::Failed(lead) => *lead,
-        };
-        let content: Element<'_, Message> = match &bar {
-            Bar::Failed(_) | Bar::Done(_) => {
-                let failed = matches!(bar, Bar::Failed(_));
-                let tint = if failed { lk.err } else { lk.ok };
-                row![
-                    enz_icon(if failed {
-                        "circle-alert"
-                    } else {
-                        "circle-check"
-                    })
-                    .size(icon_px)
-                    .tint(tint)
-                    .into_element(),
-                    figure_text(
-                        tr(if failed { "shell-failed" } else { "shell-done" }),
-                        value_px,
-                        if failed { lk.err } else { lk.fg },
-                    ),
-                ]
-                .spacing(7)
-                .align_y(Alignment::Center)
-                .into()
-            }
-            Bar::Running {
-                lead,
-                tracks,
-                count,
-            } => {
-                let multi = *count > 1;
-                let single_steps = matches!(tracks.first(), Some(Meter::Steps { .. })) && !multi;
-                let style = MeterStyle {
-                    fill: lk.accent,
-                    track: lk.track,
-                    thickness: if multi {
-                        2.0
-                    } else if single_steps {
-                        4.0
-                    } else {
-                        3.0
-                    },
-                    gap: 2.0,
-                    step_gap: 2.0,
-                };
-                let mut content = row![
-                    symbol(lead, icon_px, lk.fg),
-                    meter(tracks.clone(), style, lk.reduced, BAR_METER, 16.0),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center);
-                let figure = if multi {
-                    Some(count.to_string())
-                } else {
-                    activity_panel::figure(lead).map(short_figure)
-                };
-                if let Some(figure) = figure {
-                    content = content.push(figure_text(figure, value_px, lk.muted));
-                }
-                content.into()
-            }
-        };
-        let snapshot_received = self.activity.snapshot.as_ref().map(|s| s.received);
-        let status = snapshot_received
-            .and_then(|received| activity::status(lead, received, Instant::now()))
-            .map(|state| format!(", {state}"))
-            .unwrap_or_default();
-        let measure = activity_panel::figure(lead)
-            .map(|figure| format!(", {}", long_figure(figure)))
-            .unwrap_or_default();
-        let others = match &bar {
-            Bar::Running { count, .. } if *count > 1 => {
-                tr!("shell-and-more", "arg0" => (count - 1).to_string())
-            }
-            _ => String::new(),
-        };
-        let trigger = activity_trigger(
-            content,
-            self.metrics,
-            tr!("shell-open-live-activity", "arg0" => lead.work.label.clone(), "arg1" => measure, "arg2" => status, "arg3" => others),
-        );
-        Some(
-            mouse_area(trigger)
-                .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
-                .on_exit(Message::Notification(Panel::ActivityTriggerHover(false)))
-                .into(),
-        )
-    }
-
-    pub(crate) fn activity_view(&self) -> Element<'_, Message> {
-        let lk = self.activity_look();
-        let m = self.panel_metrics();
-        let rows = self.activity_rows();
-        let mut header = row![
-            enz_text(tr("shell-background-tasks"))
-                .size_px(enzimos_shell::panel_style::title_px(lk.text))
-                .weight_rung(WeightRung::Semibold)
-                .heading(enzui_core::semantics::HeadingLevel::Section)
-                .color(lk.fg)
-                .into_element(),
-            space().width(Length::Fill),
-        ]
-        .height(activity_panel::HEADER)
-        .align_y(Alignment::Center);
-        if rows.iter().any(|row| row.phase != Phase::Running) {
-            header = header.push(
-                enz_button(tr("shell-clear"), Message::Activity(ActivityMessage::Clear))
-                    .kind(ButtonKind::Ghost)
-                    .size(ButtonSize::Sm)
-                    .aria_label(tr("shell-clear-finished-tasks"))
-                    .into_element(),
-            );
-        }
-        let body: Element<'_, Message> = if rows.is_empty() {
-            container(
-                enz_text(tr("shell-no-live-activity"))
-                    .size_px(lk.text)
-                    .color(lk.muted)
-                    .into_element(),
-            )
-            .height(m.body)
-            .into()
-        } else {
-            let received = self.activity.snapshot.as_ref().map(|s| s.received);
-            let mut group = column![].width(Length::Fill);
-            for (index, row) in rows.iter().enumerate() {
-                if index > 0 {
-                    group = group.push(divider(lk.divider));
-                }
-                group = group.push(self.activity_row(row, &lk, received));
-            }
-            let fill = lk.group;
-            SemanticsContainer::new(
-                container(group)
-                    .width(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(fill.into()),
-                        border: Border {
-                            radius: 14.0.into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    }),
-                Semantics::new(Role::Group).label(tr("shell-background-tasks")),
-            )
-            .into()
-        };
-        column![
-            header,
-            enz_scroll_view(body).height(Length::Fill).into_element()
-        ]
-        .spacing(m.gap)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
-    }
-
-    fn activity_row<'a>(
+    pub(super) fn activity_row<'a>(
         &'a self,
         row: &Row<'a>,
         lk: &Look,
@@ -353,7 +175,7 @@ impl Shell {
                                     job.id.clone(),
                                 )),
                             )
-                            .kind(ButtonKind::Ghost)
+                            .kind(ButtonKind::Secondary)
                             .size(ButtonSize::Sm)
                             .aria_label(tr!("shell-cancel-task", "arg0" => label.clone()))
                             .into_element(),
@@ -365,7 +187,7 @@ impl Shell {
                                 tr("shell-cancelling"),
                                 Message::Activity(ActivityMessage::Tick),
                             )
-                            .kind(ButtonKind::Ghost)
+                            .kind(ButtonKind::Secondary)
                             .size(ButtonSize::Sm)
                             .enabled(false)
                             .into_element(),
@@ -471,7 +293,7 @@ impl Shell {
     }
 }
 
-fn divider<'a>(color: Color) -> Element<'a, Message> {
+pub(super) fn divider<'a>(color: Color) -> Element<'a, Message> {
     container(
         container(space().height(1))
             .width(Length::Fill)
@@ -488,7 +310,11 @@ fn divider<'a>(color: Color) -> Element<'a, Message> {
     .into()
 }
 
-fn figure_text<'a>(text: impl Into<String>, px: f32, color: Color) -> Element<'a, Message> {
+pub(super) fn figure_text<'a>(
+    text: impl Into<String>,
+    px: f32,
+    color: Color,
+) -> Element<'a, Message> {
     enz_text(text.into())
         .size_px(px)
         .weight_rung(WeightRung::Medium)
@@ -498,7 +324,7 @@ fn figure_text<'a>(text: impl Into<String>, px: f32, color: Color) -> Element<'a
 }
 
 /// The publisher's symbolic icon when the icon set knows it, else a generic glyph.
-fn symbol<'a>(job: &Job, size: f32, tint: Color) -> Element<'a, Message> {
+pub(super) fn symbol<'a>(job: &Job, size: f32, tint: Color) -> Element<'a, Message> {
     let name = job
         .work
         .symbol
@@ -506,15 +332,6 @@ fn symbol<'a>(job: &Job, size: f32, tint: Color) -> Element<'a, Message> {
         .and_then(enzui_icons::canonical_icon_name)
         .unwrap_or("activity");
     enz_icon(name).size(size).tint(tint).into_element()
-}
-
-fn short_figure(figure: Figure) -> String {
-    match figure {
-        Figure::Percent(value) => percent(f32::from(value) / 100.0),
-        Figure::Step { current, total } => {
-            tr!("shell-activity-step-short", "arg0" => current.to_string(), "arg1" => total.to_string())
-        }
-    }
 }
 
 fn long_figure(figure: Figure) -> String {

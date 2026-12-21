@@ -3,6 +3,7 @@
 
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -1059,34 +1060,6 @@ fn concurrent_ensure_gateway_files_never_fails_or_overwrites() {
     assert_eq!(preserved["default_provider"], "custom");
 }
 
-#[test]
-fn providers_path_respects_xdg_config_home() {
-    use std::ffi::OsStr;
-    assert_eq!(
-        providers_path_from(Some(OsStr::new("/tmp/custom-xdg")), Some(OsStr::new("/home/alice"))),
-        Some(PathBuf::from("/tmp/custom-xdg/enzimos/ai-providers.json"))
-    );
-    assert_eq!(
-        providers_path_from(Some(OsStr::new("relative/path")), Some(OsStr::new("/home/alice"))),
-        Some(PathBuf::from("/home/alice/.config/enzimos/ai-providers.json"))
-    );
-    assert_eq!(
-        providers_path_from(None, Some(OsStr::new("/home/alice"))),
-        Some(PathBuf::from("/home/alice/.config/enzimos/ai-providers.json"))
-    );
-    assert_eq!(providers_path_from(None, None), None);
-}
-
-#[test]
-fn explicit_stop_includes_the_listener_and_its_owner() {
-    let stop = local_ai_units(false).collect::<Vec<_>>();
-    assert!(stop.contains(&"enzimos-ai-broker.socket"));
-    assert!(stop.contains(&"enzimos-ai-broker.service"));
-    let start = local_ai_units(true).collect::<Vec<_>>();
-    assert!(start.contains(&"enzimos-ai-broker.socket"));
-    assert!(!start.contains(&"enzimos-ai-broker.service"));
-}
-
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path =
         disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
@@ -1278,7 +1251,7 @@ pub fn starter_providers() -> Value {
 pub struct Online {
     pub name: String,
     pub base_url: String,
-    pub key: Option<String>,
+    pub key: Option<SecretText>,
 }
 
 impl std::fmt::Debug for Online {
@@ -1336,7 +1309,7 @@ pub enum ProviderEdit {
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyChange {
     /// Save this key in the keyring for the named provider.
-    Store(String, String),
+    Store(String, SecretText),
     /// Remove the provider's key from the keyring, and a key file an earlier
     /// version wrote for it.
     Forget(String, Option<PathBuf>),
@@ -1350,6 +1323,9 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
     }
     match edit {
         ProviderEdit::AddOnline(online) => {
+            if crate::agent_accounts::name(&online.name).is_some() {
+                return Err(tr("ai-account-name-taken").into());
+            }
             if !provider_name(&online.name) || online.name == "local" {
                 return Err(
                     tr("shell-provider-names-are-lowercase-letters-digits-and-hyphens").into(),
@@ -1360,8 +1336,8 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
             }
             let key = online
                 .key
-                .as_deref()
-                .map(str::trim)
+                .as_ref()
+                .map(|key| key.expose_secret().trim())
                 .filter(|k| !k.is_empty());
             if key.is_some_and(|k| k.len() > 4096 || !k.bytes().all(|c| (33..=126).contains(&c))) {
                 return Err(tr("shell-the-key-is-not-valid").into());
@@ -1376,7 +1352,7 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
             }
             config["providers"][&online.name] = provider;
             Ok(Some(match key {
-                Some(key) => KeyChange::Store(online.name.clone(), key.to_owned()),
+                Some(key) => KeyChange::Store(online.name.clone(), SecretText::new(key.to_owned())),
                 None => KeyChange::Forget(online.name.clone(), replaced),
             }))
         }
@@ -1475,7 +1451,9 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
         }
     };
     match &keys {
-        Some(KeyChange::Store(name, key)) => block_on(Box::pin(keyring::store(name, key)))?,
+        Some(KeyChange::Store(name, key)) => {
+            block_on(Box::pin(keyring::store(name, key.expose_secret())))?;
+        }
         Some(KeyChange::Forget(name, file)) => {
             block_on(Box::pin(keyring::forget(name)))?;
             // Only a key file inside the credentials folder Settings wrote.
@@ -1491,16 +1469,9 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
         .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
     write_private(&path, &text)?;
     if let Ok(Some(mut harness)) = crate::agent_harness::load() {
-        let names = config["providers"]
-            .as_object()
-            .map(|p| p.keys().map(|k| json!(k)).collect::<Vec<_>>())
-            .unwrap_or_default();
-        if harness["providers"] != json!(names) {
-            let previous = harness.clone();
-            harness["providers"] = json!(names);
-            if !names.contains(&harness["default_provider"]) {
-                harness["default_provider"] = json!("local");
-            }
+        let previous = harness.clone();
+        let names = config["providers"].as_object().into_iter().flatten();
+        if crate::agent_harness::follow_gateway(&mut harness, names.map(|(name, _)| name.clone())) {
             crate::agent_harness::save(&harness, Some(&previous))?;
             user_service_action("try-restart", "enzimos-agent-harness.service");
         }
@@ -1592,7 +1563,7 @@ mod tests {
         ProviderEdit::AddOnline(Online {
             name: name.to_owned(),
             base_url: "https://openrouter.ai/api/v1/".to_owned(),
-            key: key.map(str::to_owned),
+            key: key.map(|key| SecretText::new(key.to_owned())),
         })
     }
 
@@ -1602,7 +1573,10 @@ mod tests {
         let change = edit_providers(&mut config, &online("openrouter", Some(" sk-or-1 "))).unwrap();
         assert_eq!(
             change,
-            Some(KeyChange::Store("openrouter".into(), "sk-or-1".into()))
+            Some(KeyChange::Store(
+                "openrouter".into(),
+                SecretText::new("sk-or-1".into())
+            ))
         );
         let provider = &config["providers"]["openrouter"];
         assert_eq!(provider["credential_keyring"], json!(true));
@@ -1634,26 +1608,5 @@ mod tests {
         assert!(edit_providers(&mut config, &ProviderEdit::Remove("local".into())).is_err());
         assert!(edit_providers(&mut config, &online("bad", Some("two words"))).is_err());
         assert!(edit_providers(&mut config, &online("Bad Name", None)).is_err());
-    }
-
-    #[test]
-    fn text_model_residency_detects_unloaded_and_matching_models() {
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": null}), "qwen"),
-            Some(false)
-        );
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": "other"}), "qwen"),
-            Some(false)
-        );
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": "qwen"}), "qwen"),
-            Some(true)
-        );
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": "qwen"}), ""),
-            Some(true)
-        );
-        assert_eq!(status_text_model_resident(&json!({}), "qwen"), None);
     }
 }

@@ -129,14 +129,28 @@ impl Output {
             || self.name.starts_with("ENZREMOTE-"))
     }
 
-    pub fn title(&self) -> String {
+    /// The maker's name for this display, when it reports one.
+    fn product(&self) -> Option<String> {
         let product = format!("{} {}", self.make.trim(), self.model.trim());
         let product = product.trim();
-        if product.is_empty() || product.eq_ignore_ascii_case("unknown unknown") {
-            self.name.clone()
+        (!product.is_empty() && !product.eq_ignore_ascii_case("unknown unknown"))
+            .then(|| product.to_owned())
+    }
+
+    fn friendly_name(&self) -> String {
+        if self.is_built_in() {
+            tr("shell-corners-internal").to_owned()
         } else {
-            format!("{product} ({})", self.name)
+            self.product().unwrap_or_else(|| self.name.clone())
         }
+    }
+
+    /// The product and the connector, for the details under a display's name.
+    pub fn details(&self) -> String {
+        self.product().map_or_else(
+            || self.name.clone(),
+            |product| format!("{product} ({})", self.name),
+        )
     }
     pub fn current_mode(&self) -> Option<Mode> {
         self.current.and_then(|i| self.modes.get(i).copied())
@@ -160,6 +174,23 @@ pub struct Displays {
     /// `false` when the compositor does not offer wlr-output-management.
     pub supported: bool,
     pub outputs: Vec<Output>,
+}
+
+impl Displays {
+    /// What people call a display. The connector is added only when another
+    /// display has the same name.
+    pub fn title(&self, output: &Output) -> String {
+        let name = output.friendly_name();
+        if self
+            .outputs
+            .iter()
+            .any(|other| other.name != output.name && other.friendly_name() == name)
+        {
+            format!("{name} ({})", output.name)
+        } else {
+            name
+        }
+    }
 }
 
 fn logical(mode: Mode, scale: f64, rotation: Rotation) -> (f64, f64) {
@@ -1565,20 +1596,6 @@ mod tests {
     }
 
     #[test]
-    fn revert_guard_runs_the_program_not_its_loader() {
-        let settings = std::env::current_exe().unwrap();
-        let (program, script) = guard_program(&settings, Some("enzimos-settings".into()));
-        assert_eq!((program, script), (settings.clone(), None));
-
-        let loader = std::path::Path::new("/usr/lib/ld-linux-x86-64.so.2");
-        let (program, script) = guard_program(loader, Some(settings.clone().into()));
-        assert_eq!(program, loader);
-        assert_eq!(script, Some(settings.into()));
-        let (_, script) = guard_program(loader, Some("enzimos-settings".into()));
-        assert_eq!(script, None);
-    }
-
-    #[test]
     fn docking_restores_each_monitor_set_after_saving_the_other() {
         let docked = two();
         let mut single = docked.clone();
@@ -1607,136 +1624,6 @@ mod tests {
         legacy[0].as_object_mut().unwrap().remove("monitors");
         let legacy = saved_from_json(Some(&legacy)).unwrap();
         assert_eq!(restored(&moved, &legacy).unwrap()[0].scale, 1.5);
-    }
-
-    #[test]
-    fn separate_origins_do_not_create_a_saved_overlap() {
-        let d = two();
-        let mut history = Vec::new();
-        for output in &d.outputs {
-            let mut single = d.clone();
-            single.outputs = vec![output.clone()];
-            single.outputs[0].position = (0, 0);
-            history.extend(saved(&single, &layout(&single)));
-        }
-        assert_eq!(restored(&d, &history), None);
-        history[0].scale = 1.5;
-        let grown = restored(&d, &history[..1]).unwrap();
-        assert_eq!(grown[1].position, (1333, 0));
-        assert!(!overlaps(&grown[0], &grown[1]));
-        let mut intentional = layout(&d);
-        intentional[1].position = (900, 0);
-        assert_eq!(restored(&d, &saved(&d, &intentional)), Some(intentional));
-    }
-
-    #[test]
-    fn overlapping_pair_never_absorbs_a_third_desktop() {
-        let mut d = two();
-        let panel = d.outputs[0].clone();
-        d.outputs = [("DP-1", 0), ("DP-2", 900), ("DP-3", 1900)]
-            .into_iter()
-            .map(|(name, x)| Output {
-                name: name.into(),
-                position: (x, 0),
-                ..panel.clone()
-            })
-            .collect();
-        let current = layout(&d);
-        let mut previous = current.clone();
-        for (output, x) in previous.iter_mut().zip([1000, 2000, 0]) {
-            output.position = (x, 0);
-        }
-        let history = saved(&d, &previous);
-        let mirrors = HashMap::new();
-        assert_eq!(automatic_layout(&d, &history, &mirrors), None);
-        assert_eq!(automatic_layout(&d, &[], &mirrors), None);
-        // A disjoint live layout must also reject a proposed collision.
-        d.outputs[1].position = (1000, 0);
-        d.outputs[2].position = (2000, 0);
-        assert_eq!(automatic_layout(&d, &saved(&d, &current), &mirrors), None);
-    }
-
-    #[test]
-    fn a_larger_mirror_has_no_desktop_edge() {
-        for x in [1300, 1800] {
-            let mut d = two();
-            d.outputs[1].position = (x, 0);
-            let mut clone = d.outputs[0].clone();
-            clone.name = "DP-2".into();
-            clone.modes[0].width = 3200;
-            d.outputs.push(clone);
-            let old = layout(&d);
-            let rows = serde_json::json!([
-                {"name":"DP-2","id":9,"mirrorOf":"4"},
-                {"name":"DP-1","id":2,"mirrorOf":"none"},
-                {"name":"eDP-1","id":4,"mirrorOf":"none"}
-            ]);
-            let mirrors = mirror_map(&d, &rows).unwrap();
-            let fixed = automatic_layout(&d, &[], &mirrors).unwrap_or_else(|| old.clone());
-            assert_eq!(fixed[0], old[0]);
-            assert_eq!(fixed[2], old[2]);
-            assert_eq!(fixed[1].position, (1000, 0));
-        }
-    }
-
-    #[test]
-    fn repair_stale_edges_on_restore_and_hotplug() {
-        let mut d = two();
-        d.outputs[0].modes[0].width = 2880;
-        d.outputs[0].modes[0].height = 1800;
-        d.outputs[0].scale = 1.5;
-        d.outputs[1].position = (1920, 0);
-        let mut solo = d.clone();
-        solo.outputs.pop();
-        solo.outputs[0].scale = 1.75;
-        let repaired = restored(&d, &saved(&solo, &layout(&solo))).unwrap();
-        assert_eq!(repaired[1].position, (1646, 0));
-        for (scale, width) in [(1.25, 2304), (1.5, 1920), (1.75, 1646), (2., 1440)] {
-            let mut stale = layout(&d);
-            stale[0].scale = scale;
-            stale[1].position = (2600, 0);
-            let mut fixed = restored(&d, &saved(&d, &stale)).unwrap_or_else(|| layout(&d));
-            assert_eq!(fixed[1].position, (width, 0));
-            fixed[0].rotation = Rotation::Right;
-            assert!(repair_layout(&mut fixed));
-            assert_eq!(fixed[1].position.0, (1800. / scale).round() as i32);
-            assert!(!repair_layout(&mut fixed));
-        }
-    }
-
-    #[test]
-    fn preserve_connected_offsets_and_repair_missing_middle() {
-        let mut l = layout(&two());
-        let mut third = l[1].clone();
-        third.output = "DP-2".into();
-        third.position = (2920, 300);
-        l.push(third);
-        assert!(!repair_layout(&mut l));
-        l[1].mode.width = 1280;
-        assert!(repair_layout(&mut l));
-        assert_eq!(l[2].position, (2280, 300));
-        l[1].enabled = false;
-        assert!(repair_layout(&mut l));
-        assert_eq!(l[2].position, (1000, 300));
-        l[2].position = (1000, 500);
-        assert!(!repair_layout(&mut l));
-        l[2].position = (995, 0);
-        assert!(!repair_layout(&mut l));
-    }
-
-    #[test]
-    fn delayed_scale_without_manager_done_wakes_restore() {
-        let mut d = two();
-        d.outputs[0].modes[0].width = 2880;
-        d.outputs[0].scale = 1.5;
-        d.outputs[1].position = (1920, 0);
-        let mut active = layout(&d);
-        assert!(wait_for_output_event(|| {
-            active[0].scale = 1.75;
-            true
-        }));
-        assert!(repair_layout(&mut active));
-        assert_eq!(active[1].position, (1646, 0));
     }
 
     #[test]

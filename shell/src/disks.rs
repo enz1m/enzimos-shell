@@ -636,29 +636,14 @@ pub async fn erase(expected: &Disk, disk: &str, table: &str) -> Result<(), Strin
     call::<_, ()>(disk, "Block", "Format", &(table, options())).await
 }
 
-/// Size text, base 10 like drive makers print it.
-#[must_use]
-pub fn size_text(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["MB", "GB", "TB", "PB"];
-    let mut value = bytes as f64 / 1_000_000.0;
-    let mut unit = 0;
-    while value >= 1000.0 && unit + 1 < UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
-    }
-    let number = if value >= 10.0 {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.1}")
-    };
-    format!("{} {}", enzimos_shell::i18n::number(number), UNITS[unit])
-}
+pub use enzui_widgets::file_browser::format_bytes as size_text;
 
 /// Sample data for the Settings preview.
 #[must_use]
 pub fn demo() -> Vec<Disk> {
     let gb = 1_000_000_000u64;
-    let part = |n: u32,
+    let part = |disk: &str,
+                n: u32,
                 offset: u64,
                 size: u64,
                 content: &str,
@@ -666,7 +651,7 @@ pub fn demo() -> Vec<Disk> {
                 kind: &str,
                 mounts: &[&str],
                 system: bool| Partition {
-        path: format!("/demo/{n}"),
+        path: format!("/demo/{disk}{n}"),
         number: n,
         offset,
         size,
@@ -690,8 +675,19 @@ pub fn demo() -> Vec<Disk> {
             read_only: false,
             system: true,
             partitions: vec![
-                part(1, MIB, gb, "vfat", "EFI", "EFI System", &["/efi"], true),
                 part(
+                    "nvme0n1p",
+                    1,
+                    MIB,
+                    gb,
+                    "vfat",
+                    "EFI",
+                    "EFI System",
+                    &["/efi"],
+                    true,
+                ),
+                part(
+                    "nvme0n1p",
                     2,
                     MIB + gb,
                     1999 * gb - 2 * MIB,
@@ -717,6 +713,7 @@ pub fn demo() -> Vec<Disk> {
             read_only: false,
             system: false,
             partitions: vec![part(
+                "sda",
                 1,
                 MIB,
                 600 * gb,
@@ -744,6 +741,7 @@ pub fn demo() -> Vec<Disk> {
             read_only: false,
             system: false,
             partitions: vec![part(
+                "sdb",
                 1,
                 MIB,
                 32 * gb - MIB,

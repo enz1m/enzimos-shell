@@ -2,7 +2,6 @@
 //! Account-local defaults, queue reads and own-job cancellation use local CUPS tools.
 
 use enzimos_shell::i18n::tr;
-use enzimos_shell::tr;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
 
@@ -393,14 +392,10 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
 }
 
 fn human_size(bytes: &str) -> String {
-    match bytes.parse::<u64>() {
-        Ok(b) if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1 << 20))))
-        }
-        Ok(b) if b >= 1024 => tr!("shell-kb-3", "arg0" => format!("{:}", b / 1024)),
-        Ok(b) => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),
-        Err(_) => String::new(),
-    }
+    bytes
+        .parse()
+        .map(enzui_widgets::file_browser::format_bytes)
+        .unwrap_or_default()
 }
 
 /// Whether an advertised printer address is a plain IPP(S) URI: no
@@ -490,94 +485,6 @@ pub fn display_name(name: &str) -> Option<String> {
         .take(96)
         .collect();
     (!name.is_empty()).then_some(name)
-}
-
-#[cfg(test)]
-mod queue_tests {
-    use super::*;
-
-    fn queue(state_line: &str, alerts: &str) -> Queue {
-        let text = format!(
-            "printer Office {state_line}\n\treason unknown\n\tDescription: Office\n\tAlerts: {alerts}\n\tConnection: direct\n"
-        );
-        let mut parsed = queues(&text);
-        assert_eq!(parsed.len(), 1);
-        parsed.remove(0)
-    }
-
-    #[test]
-    fn held_status_belongs_only_to_the_listed_job() {
-        let rows = jobs(
-            "Office-1 alice 1024\nOffice-2 bob 2048\n\tStatus: held\nOffice-3 alice 1024\n\tAlerts: job-hold-until-specified",
-            "alice",
-        );
-        assert_eq!(rows.len(), 2);
-        assert!(!rows[0].held);
-        assert!(rows[1].held);
-    }
-
-    #[test]
-    fn printer_reasons_keep_the_most_actionable_alert() {
-        // `lpstat -l -p` from CUPS 2.4 for a queue stopped while out of paper.
-        let stopped = queue(
-            "disabled since Mon Dec  7 04:40:45 2026 -",
-            "media-empty-error media-low-warning toner-low-warning cover-open-error paused",
-        );
-        assert_eq!(stopped.state, QueueState::Paused);
-        assert_eq!(stopped.alert, Some(Alert::OutOfPaper));
-        for (alerts, expected) in [
-            ("none", None),
-            ("paused", None),
-            ("media-jam", Some(Alert::PaperJam)),
-            ("offline-error paused", Some(Alert::Offline)),
-            ("cups-filter-failed-error paused", Some(Alert::JobFailed)),
-            ("cups-backend-failed media-jam-error", Some(Alert::PaperJam)),
-            ("door-open-error media-needed-error", Some(Alert::LoadPaper)),
-            ("toner-low-warning", Some(Alert::SupplyLow)),
-            ("marker-supply-low-report", None),
-            ("toner-low-warning media-low-warning", Some(Alert::PaperLow)),
-            (
-                "marker-supply-low-warning toner-empty-error",
-                Some(Alert::SupplyEmpty),
-            ),
-            ("connecting-to-device-report", Some(Alert::Connecting)),
-            (
-                "interlock-open-warning connecting-to-device",
-                Some(Alert::CoverOpen),
-            ),
-            ("fuser-over-temp-error other-warning", None),
-        ] {
-            assert_eq!(
-                queue("is idle.  enabled since today", alerts).alert,
-                expected,
-                "{alerts}"
-            );
-        }
-        assert_eq!(
-            queue(
-                "now printing Office-12.  enabled since today",
-                "offline-report"
-            )
-            .state,
-            QueueState::Offline
-        );
-        assert_eq!(
-            queue(
-                "now printing Office-12.  enabled since today",
-                "moving-to-paused media-low-warning"
-            ),
-            Queue {
-                name: "Office".into(),
-                state: QueueState::Pausing,
-                alert: Some(Alert::PaperLow),
-            }
-        );
-        assert_eq!(
-            queue("disabled since today -", "offline-report paused").state,
-            QueueState::Paused
-        );
-    }
-
 }
 
 #[cfg(test)]

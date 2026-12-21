@@ -1,3 +1,4 @@
+use super::row_form::{FIELDS, FORM};
 use super::{Message, SettingsApp};
 use enzimos_shell::settings_catalog::{Category, SECTIONS, Section};
 use iced::{
@@ -129,6 +130,8 @@ impl SettingsApp {
                     )
             })
             .filter(|s| s.route != "dock/enabled" || self.dock_route_shown("enabled"))
+            .filter(|s| s.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
+            .filter(|s| s.route != "disks/list" || !self.route_refused(s.route))
             .filter(|s| s.route != "wallpaper/source" || self.wallpaper.supported)
             .filter(|s| {
                 s.route != "sizing/frame_width"
@@ -156,8 +159,9 @@ impl SettingsApp {
         let Some(section) = enzimos_shell::settings_catalog::find_section(route) else {
             return Task::none();
         };
-        if !self.section_available(section) {
-            return Task::none();
+        let unread = route == "privacy-security/disk-unlock" && !self.disk_unlock_settled();
+        if !unread && !self.section_available(section) {
+            return self.update(Message::Page(section.category));
         }
         self.record_history(section.category, Some(section.route));
         self.file_chooser_leave();
@@ -180,13 +184,16 @@ impl SettingsApp {
         self.highlighted = None;
         self.reveal_pending = false;
         self.restore_view = None;
-        let entering = self.page != section.category;
+        let entering = self.page != section.category
+            || self.subpage() != super::tabs::subpage_of(section.route);
         if entering {
             self.navigation.reset_scroll();
         }
+        self.leave_page_error(section.category);
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
-        self.navigation.request(route);
+        self.show_route_section(route);
+        let shown = self.go_to_section(route, false);
         let ai = if section.category == Category::Ai {
             self.local_ai_read()
         } else {
@@ -203,6 +210,7 @@ impl SettingsApp {
             },
             self.read_users(),
             ai,
+            shown,
         ])
     }
     pub(super) fn observe_scrolled_section(&mut self) -> Task<Message> {
@@ -222,8 +230,39 @@ impl SettingsApp {
             .map(move |route| Message::SectionObserved(revision, route))
     }
 
+    /// Brings the open form into view and puts the cursor in its first field.
+    pub(super) fn show_form(&mut self) -> Task<Message> {
+        let Some(window) = self.window else {
+            return Task::none();
+        };
+        self.navigation.cancel();
+        self.navigation.locating = true;
+        let epoch = self.navigation.epoch;
+        Task::batch([
+            iced_runtime::task::widget_in(window, Locate::form())
+                .map(move |position| Message::SectionLocated(epoch, position)),
+            enzui_core::app_runtime::window_operation_task(window, Box::new(FormFocus::default())),
+        ])
+    }
+
+    /// Focuses the control that opened a form, unless the focus is elsewhere.
+    pub(super) fn focus_after_form(&self, opener: &str) -> Task<Message> {
+        self.window.map_or_else(Task::none, |window| {
+            enzui_core::app_runtime::window_operation_task(
+                window,
+                Box::new(FocusUnless {
+                    target: opener.to_owned().into(),
+                    focused: false,
+                }),
+            )
+        })
+    }
+
     pub(super) fn reveal_route(&mut self, route: &'static str) -> Task<Message> {
         self.navigation.request(route);
+        if let Some(section) = enzimos_shell::settings_catalog::section_of(route) {
+            self.navigation.selected = Some(section.route);
+        }
         self.navigation_frame()
     }
 
@@ -275,12 +314,21 @@ impl SettingsApp {
             .take()
             .unwrap_or_else(|| self.current_location());
         if from.page == target_page
-            && (target_section.is_none() || from.section == target_section)
+            && (from.section == target_section
+                || target_section.is_none()
+                    && from.section.and_then(super::tabs::subpage_of).is_none())
             && from.scroll_y <= 2.0
         {
             return;
         }
         self.navigation.push_back(from);
+    }
+
+    /// A failed change is reported on the page it was made on.
+    pub(super) fn leave_page_error(&mut self, target: Category) {
+        if target != self.page {
+            self.error = None;
+        }
     }
 
     /// Activates a titlebar history button. Keyboard traversal continues from
@@ -329,10 +377,12 @@ impl SettingsApp {
             }
             self.navigation.forward.push(current);
         }
+        self.leave_page_error(target.page);
         self.prewarm = None;
         self.file_chooser_leave();
         self.startup.close();
         self.sandbox_leave();
+        self.removal = None;
         self.developer_leave();
         self.remote_leave();
         self.phone_leave();
@@ -412,7 +462,6 @@ pub(super) struct Navigation {
     pub selected: Option<&'static str>,
     pending: Option<&'static str>,
     locating: bool,
-    reanchoring: bool,
     search_jump: bool,
     pub epoch: u64,
     pub spy_revision: u64,
@@ -450,7 +499,6 @@ impl Navigation {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending = None;
         self.locating = false;
-        self.reanchoring = false;
         self.search_jump = false;
         self.motion = None;
         self.held = None;
@@ -472,20 +520,18 @@ impl Navigation {
         self.interrupt();
         self.spy_revision = self.spy_revision.wrapping_add(1);
     }
-    fn request(&mut self, route: &'static str) {
+    pub(super) fn request(&mut self, route: &'static str) {
         self.cancel();
         self.selected = Some(route);
         self.pending = Some(route);
     }
-    pub(super) fn reanchor_text_size(&mut self) {
-        if self.selected == Some("sizing/text_size") && !self.moving() {
-            self.request("sizing/text_size");
-            self.reanchoring = true;
-        }
-    }
     pub(super) fn request_search_section(&mut self, route: &'static str) {
         self.request(route);
         self.search_jump = true;
+    }
+    /// Lets a pending jump outlast resizes and focus changes.
+    pub(super) fn keep_jump(&mut self) {
+        self.search_jump = self.pending.is_some();
     }
     pub(super) fn interrupt_scroll(&mut self, reason: Interruption) {
         let relocate = self.search_jump
@@ -508,11 +554,6 @@ impl Navigation {
             return;
         }
         self.locating = false;
-        let duration = if std::mem::take(&mut self.reanchoring) {
-            Duration::ZERO
-        } else {
-            duration
-        };
         self.motion = position.map(|position| ScrollMotion {
             position,
             began: Instant::now(),
@@ -658,6 +699,8 @@ impl Operation<Option<(&'static str, f32)>> for ViewportSections {
 }
 
 struct Locate {
+    /// Move no further than needed to show the whole target.
+    whole: bool,
     target: Id,
     section: Id,
     anchor: Option<Rectangle>,
@@ -666,8 +709,16 @@ struct Locate {
     ambiguous: bool,
 }
 impl Locate {
+    fn form() -> Self {
+        Self {
+            whole: true,
+            target: FORM.into(),
+            ..Self::new(FORM)
+        }
+    }
     fn new(route: &str) -> Self {
         Self {
+            whole: false,
             target: format!("setting-{route}").into(),
             section: format!("section-{route}").into(),
             anchor: None,
@@ -710,7 +761,14 @@ impl Operation<Option<Position>> for Locate {
             .filter(|_| !self.ambiguous)
             .and_then(|((view, content, translation), target)| {
                 let maximum = (content.height - view.height).max(0.0);
-                let to = (target.y - view.y - 16.0).clamp(0.0, maximum);
+                let top = target.y - view.y - 16.0;
+                let bottom = top + target.height + 32.0 - view.height;
+                let to = if self.whole {
+                    translation.y.max(bottom).min(top)
+                } else {
+                    top
+                }
+                .clamp(0.0, maximum);
                 [to, translation.y, maximum]
                     .into_iter()
                     .all(f32::is_finite)
@@ -806,13 +864,86 @@ impl Operation for SearchFocusOrder {
         Outcome::Chain(Box::new(FocusAt {
             target: order[target],
             index: 0,
+            reveal: true,
         }))
+    }
+}
+
+/// Finds the open form's first text field, or its first control without one.
+#[derive(Default)]
+struct FormFocus {
+    entering: bool,
+    inside: bool,
+    total: usize,
+    control: Option<usize>,
+    text: Option<usize>,
+}
+
+impl Operation for FormFocus {
+    fn container(&mut self, id: Option<&Id>, _: Rectangle, _: &Rectangle) {
+        self.entering = id == Some(&Id::new(FIELDS));
+    }
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let outside = self.inside;
+        self.inside |= std::mem::take(&mut self.entering);
+        visit(self);
+        self.inside = outside;
+    }
+    fn text_input(
+        &mut self,
+        _: Option<&Id>,
+        _: Rectangle,
+        _: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        // A text input reports itself here just before it does as focusable.
+        if self.inside {
+            self.text.get_or_insert(self.total);
+        }
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, _: &mut dyn Focusable) {
+        if self.inside {
+            self.control.get_or_insert(self.total);
+        }
+        self.total += 1;
+    }
+    fn finish(&self) -> Outcome<()> {
+        self.text.or(self.control).map_or(Outcome::None, |target| {
+            Outcome::Chain(Box::new(FocusAt {
+                target,
+                index: 0,
+                reveal: false,
+            }))
+        })
+    }
+}
+
+struct FocusUnless {
+    target: Id,
+    focused: bool,
+}
+
+impl Operation for FocusUnless {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        self.focused |= state.is_focused();
+    }
+    fn finish(&self) -> Outcome<()> {
+        if self.focused {
+            Outcome::None
+        } else {
+            Outcome::Chain(Box::new(
+                iced::advanced::widget::operation::focusable::focus(self.target.clone()),
+            ))
+        }
     }
 }
 
 struct FocusAt {
     target: usize,
     index: usize,
+    reveal: bool,
 }
 
 impl Operation for FocusAt {
@@ -832,7 +963,11 @@ impl Operation for FocusAt {
     }
 
     fn finish(&self) -> Outcome<()> {
-        Outcome::Chain(enzui_core::focus::reveal_focused_all())
+        if self.reveal {
+            Outcome::Chain(enzui_core::focus::reveal_focused_all())
+        } else {
+            Outcome::None
+        }
     }
 }
 
@@ -984,35 +1119,5 @@ pub(super) fn locate_rendered(app: &SettingsApp, route: &str) -> Option<Position
     match locate.0.finish() {
         Outcome::Some(position) => position,
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod reflow_tests {
-    use super::*;
-
-    #[test]
-    fn text_reflow_relocates_only_the_active_section_and_respects_scroll_input() {
-        let mut nav = Navigation {
-            selected: Some("wallpaper/source"),
-            ..Default::default()
-        };
-        nav.reanchor_text_size();
-        assert!(!nav.moving());
-        nav.selected = Some("sizing/text_size");
-        nav.reanchor_text_size();
-        assert_eq!(nav.pending.take(), nav.selected);
-        let epoch = nav.epoch;
-        let position = Some(Position {
-            from: 50.,
-            to: 150.,
-        });
-        nav.located(epoch, position, Duration::from_secs(1));
-        assert_eq!(nav.sample(Instant::now()), Some(150.));
-        nav.reanchor_text_size();
-        let epoch = nav.epoch;
-        nav.interrupt_scroll(Interruption::User);
-        nav.located(epoch, position, Duration::ZERO);
-        assert!(!nav.moving());
     }
 }

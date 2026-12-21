@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::OpenForm;
 use enzimos_shell::system_settings::{
     Discovered, Eap, Enterprise, InnerAuth, Ipv6, Ipv6Field, Ipv6Method, ManualIpv4, Secret,
     ServerCheck, Wired8021x, WiredField,
@@ -93,6 +94,8 @@ pub(super) struct HotspotEdit {
 #[derive(Default)]
 pub(super) struct Join {
     pub ssid: String,
+    /// The network as listed when the form opened.
+    pub point: Option<enzimos_shell::system_settings::AccessPoint>,
     pub password: String,
     pub revealed: bool,
     /// A network that does not broadcast its name; the SSID is typed in.
@@ -447,9 +450,6 @@ impl SettingsApp {
                     ssid: "enzimOS".into(),
                     password: Secret(String::new()),
                 });
-                if open {
-                    return iced::widget::operation::focus("network-hotspot-name");
-                }
             }
             Form::HotspotName(ssid) => {
                 if let Some(hotspot) = &mut forms.hotspot {
@@ -475,13 +475,15 @@ impl SettingsApp {
             }
             Form::Join(target) => {
                 forms.join = target.map(|(ssid, hidden)| {
-                    let enterprise = network.as_ref().is_some_and(|n| {
-                        n.access_points
-                            .iter()
-                            .any(|p| p.ssid == ssid && p.enterprise)
-                    });
+                    let point = network
+                        .as_ref()
+                        .filter(|_| !hidden)
+                        .and_then(|n| n.access_points.iter().find(|p| p.ssid == ssid))
+                        .cloned();
+                    let enterprise = point.as_ref().is_some_and(|p| p.enterprise);
                     Join {
                         ssid,
+                        point,
                         hidden,
                         security: if enterprise {
                             Security::Enterprise
@@ -491,16 +493,6 @@ impl SettingsApp {
                         ..Join::default()
                     }
                 });
-                let focus = match forms.join.as_ref() {
-                    Some(j) if j.hidden => "network-join-ssid",
-                    Some(j) if j.enterprise() => "network-join-identity",
-                    _ => "network-join-password",
-                };
-                return if forms.join.is_some() {
-                    iced::widget::operation::focus(focus)
-                } else {
-                    Task::none()
-                };
             }
             Form::JoinSsid(ssid) => {
                 if let Some(join) = forms.join.as_mut() {
@@ -637,11 +629,6 @@ impl SettingsApp {
             }
             Form::Dns(edit) => {
                 forms.dns = edit;
-                return if forms.dns.is_some() {
-                    iced::widget::operation::focus("network-dns")
-                } else {
-                    Task::none()
-                };
             }
             Form::DnsEdit(text) => {
                 if let Some((_, value)) = forms.dns.as_mut() {
@@ -824,9 +811,6 @@ impl SettingsApp {
                 forms.wired = target.map(|(device, connection)| {
                     WiredEdit::new(device, connection, stored.as_ref())
                 });
-                if forms.wired.is_some() {
-                    return iced::widget::operation::focus("network-wired-identity");
-                }
             }
             Form::WiredEnabled(on) => {
                 if let Some(edit) = forms.wired.as_mut() {
@@ -918,11 +902,6 @@ impl SettingsApp {
             },
             Form::VpnPath(path) => {
                 forms.vpn_path = path;
-                return if forms.vpn_path.is_some() {
-                    iced::widget::operation::focus("network-vpn-submit")
-                } else {
-                    Task::none()
-                };
             }
             Form::VpnOpen(uuid) => {
                 forms.vpn_open = uuid;
@@ -1051,9 +1030,6 @@ impl SettingsApp {
             }
             Form::ManualPrinter(open) => {
                 forms.printer_address = open.then(|| (String::new(), String::new()));
-                if open {
-                    return iced::widget::operation::focus("printer-manual-name");
-                }
             }
             Form::PrinterAddress(address, value) => {
                 if let Some((name, uri)) = &mut forms.printer_address {
@@ -1098,13 +1074,7 @@ impl SettingsApp {
                 };
             }
             Form::Hostname(name) => {
-                let opened = forms.hostname.is_none() && name.is_some();
                 forms.hostname = name.map(|n| n.chars().take(63).collect());
-                return if opened {
-                    iced::widget::operation::focus("about-hostname")
-                } else {
-                    Task::none()
-                };
             }
             Form::Pin(pin) => {
                 forms.pin = pin.chars().filter(char::is_ascii_digit).take(16).collect();
@@ -1120,13 +1090,6 @@ impl SettingsApp {
                 forms.clock = open
                     .then(|| ClockEdit::new(chrono::Local::now().naive_local(), &clock_format))
                     .flatten();
-                // The Change button leaves with the editor, so keyboard focus
-                // moves into it and comes back when it closes.
-                let target = match forms.clock.as_ref() {
-                    Some(edit) => edit.picker.trigger_id(),
-                    None => iced::widget::Id::new(CLOCK_CHANGE),
-                };
-                return iced::widget::operation::focus(target);
             }
             Form::ClockDate(event) => {
                 use enzui_widgets::date_picker::DatePickerEvent;
@@ -1313,6 +1276,153 @@ impl SettingsApp {
 }
 
 impl SettingsApp {
+    /// The forms open on the current page.
+    pub(in crate::settings_app) fn system_forms(&self) -> Vec<OpenForm> {
+        match self.page {
+            Category::Network => self.network_forms(),
+            Category::Disks => self.disk_open_form().into_iter().collect(),
+            Category::Remote => self
+                .remote_open_form()
+                .into_iter()
+                .chain(self.mesh_open_form())
+                .collect(),
+            Category::Backups => self.backup_forms(),
+            Category::PrivacySecurity => self.disk_unlock_form().into_iter().collect(),
+            _ => self.device_forms(),
+        }
+    }
+
+    fn network_forms(&self) -> Vec<OpenForm> {
+        let forms = &self.system.forms;
+        let form =
+            |name: String, opener: String, busy: fn(&Request) -> bool, close: Form| OpenForm {
+                name,
+                opener,
+                busy: self.busy_with(busy),
+                close: Parent::System(Message::Form(close)),
+            };
+        let mut open = Vec::new();
+        if let Some(join) = &forms.join {
+            // The name of a hidden network is typed in the form itself.
+            let (name, opener) = if join.hidden {
+                ("join-hidden".into(), "network-join-hidden".into())
+            } else {
+                (
+                    format!("join/{}", join.ssid),
+                    format!("wifi-connect-{}", join.ssid),
+                )
+            };
+            open.push(form(
+                name,
+                opener,
+                |r| matches!(r, Request::WifiJoin { .. }),
+                Form::Join(None),
+            ));
+        }
+        if let Some((connection, _)) = &forms.dns {
+            open.push(form(
+                format!("dns/{connection}"),
+                format!("network-dns-edit-{connection}"),
+                |r| matches!(r, Request::Dns { .. }),
+                Form::Dns(None),
+            ));
+        }
+        if let Some(edit) = &forms.ipv4 {
+            open.push(form(
+                format!("ipv4/{}", edit.connection),
+                format!("network-ipv4-edit-{}", edit.connection),
+                |r| matches!(r, Request::Ipv4 { .. }),
+                Form::Ipv4(None),
+            ));
+        }
+        if let Some(edit) = &forms.ipv6 {
+            open.push(form(
+                format!("ipv6/{}", edit.connection),
+                format!("network-ipv6-edit-{}", edit.connection),
+                |r| matches!(r, Request::Ipv6 { .. }),
+                Form::Ipv6(None),
+            ));
+        }
+        if let Some(edit) = &forms.wired {
+            open.push(form(
+                format!("wired/{}", edit.device),
+                format!("network-wired-edit-{}", edit.device),
+                |r| matches!(r, Request::Wired8021x { .. }),
+                Form::Wired(None),
+            ));
+        }
+        if forms.proxy.is_some() {
+            open.push(form(
+                "proxy".into(),
+                "network-proxy-edit".into(),
+                |r| matches!(r, Request::Proxy(_)),
+                Form::ProxyEdit(false),
+            ));
+        }
+        if forms.hotspot.is_some() {
+            open.push(form(
+                "hotspot".into(),
+                "network-hotspot-edit".into(),
+                |r| matches!(r, Request::HotspotStart { .. }),
+                Form::HotspotEdit(false),
+            ));
+        }
+        if forms.vpn_path.is_some() {
+            open.push(form(
+                "vpn-import".into(),
+                "network-vpn-import".into(),
+                |r| matches!(r, Request::VpnImport(_)),
+                Form::VpnPath(None),
+            ));
+        }
+        if forms.vpn_manual.is_some() {
+            open.push(form(
+                "vpn-manual".into(),
+                "network-vpn-manual".into(),
+                |r| matches!(r, Request::VpnAdd(_)),
+                Form::VpnManual(false),
+            ));
+        }
+        open
+    }
+
+    /// The printer, device name and clock forms.
+    fn device_forms(&self) -> Vec<OpenForm> {
+        let forms = &self.system.forms;
+        let (open, name, opener, busy, close): (_, &str, &str, _, _) = match self.page {
+            Category::Printers => (
+                forms.printer_address.is_some(),
+                "printer",
+                "printer-manual-add",
+                self.busy_with(|r| matches!(r, Request::PrinterAdd(_))),
+                Form::ManualPrinter(false),
+            ),
+            Category::About => (
+                forms.hostname.is_some(),
+                "hostname",
+                "about-rename",
+                self.busy_with(|r| matches!(r, Request::Hostname(_))),
+                Form::Hostname(None),
+            ),
+            Category::DateTime => (
+                forms.clock.is_some(),
+                "clock",
+                CLOCK_CHANGE,
+                self.busy_with(|r| matches!(r, Request::SetTime(_))),
+                Form::Clock(false),
+            ),
+            _ => return Vec::new(),
+        };
+        open.then(|| OpenForm {
+            name: name.into(),
+            opener: opener.into(),
+            busy,
+            close: Parent::System(Message::Form(close)),
+        })
+        .into_iter()
+        .collect()
+    }
+
     /// The hint for a refused time, with an example in the chosen clock format.
     pub(super) fn time_example_hint(&self) -> String {
         let example = enzui_core::time_of_day::TimeOfDay::hm(20, 0)
@@ -1335,5 +1445,31 @@ impl SettingsApp {
             localizer.text("enzui-time-am"),
             localizer.text("enzui-time-pm"),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_form_is_open_and_escape_keeps_a_sent_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = enzimos_shell::settings::Store::at(directory.path().join("settings.json"));
+        let mut app = SettingsApp::model(store.unwrap());
+        app.page = Category::Network;
+        let form = |form| Parent::System(Message::Form(form));
+        let _ = app.update(form(Form::Join(Some((String::new(), true)))));
+        let _ = app.update(form(Form::JoinSsid("Cafe".into())));
+        let _ = app.update(form(Form::VpnPath(Some("/tmp/office.ovpn".into()))));
+        assert!(app.system.forms.join.is_none());
+        assert!(app.system.forms.vpn_path.is_some());
+
+        app.system.current = Some(Request::VpnImport("/tmp/office.ovpn".into()));
+        let _ = app.update(Parent::Escape);
+        assert!(app.system.forms.vpn_path.is_some());
+        app.system.current = None;
+        let _ = app.update(Parent::Escape);
+        assert!(app.system.forms.vpn_path.is_none());
     }
 }

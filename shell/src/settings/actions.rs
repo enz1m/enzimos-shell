@@ -86,6 +86,28 @@ impl QuickAction {
             Self::StayAwake => tr("shell-stay-awake"),
         }
     }
+    /// A shorter label for a tile too small for the full one, in the languages
+    /// that have one.
+    pub fn short_label(self) -> Option<&'static str> {
+        crate::i18n::tr_own(match self {
+            Self::Bluetooth => "shell-bluetooth-short",
+            Self::Appearance => "shell-dark-mode-short",
+            Self::Brightness => "shell-brightness-short",
+            Self::Dnd => "shell-do-not-disturb-short",
+            Self::Screenshot => "shell-screenshot-short",
+            Self::Power => "shell-power-menu-short",
+            Self::NightLight => "shell-night-light-short",
+            Self::PowerMode => "shell-power-mode-short",
+            Self::Keyboard => "shell-keyboard-short",
+            Self::GameMode => "shell-game-mode-short",
+            Self::Dictation => "shell-dictation-short",
+            Self::Phone => "shell-phone-link-short",
+            Self::StayAwake => "shell-stay-awake-short",
+            Self::Network | Self::Tiling | Self::Volume | Self::Lock | Self::Drives => {
+                return None;
+            }
+        })
+    }
     pub(super) fn bit(self) -> u32 {
         1 << (self as u32)
     }

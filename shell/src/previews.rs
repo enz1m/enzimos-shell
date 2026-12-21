@@ -8,6 +8,7 @@ use raster::{
 use std::{
     collections::BTreeMap,
     io::{BufReader, Read},
+    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
@@ -104,14 +105,50 @@ fn candidate(value: &serde_json::Value, monitor: i64) -> Option<Candidate> {
         size,
     })
 }
-fn cache_root() -> Result<PathBuf, String> {
-    std::env::var_os("XDG_CACHE_HOME")
+/// Where captures are written until they are read: in memory, for this user only.
+fn capture_root() -> Result<PathBuf, String> {
+    let root = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("enzimos-shell-previews"))
+        .ok_or_else(|| tr("shell-no-preview-cache-directory-is-configured"))?;
+    match std::fs::DirBuilder::new().mode(0o700).create(&root) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(tr("shell-cannot-create-preview-cache").into());
+        }
+        _ => {}
+    }
+    root.symlink_metadata()
+        .ok()
+        .filter(|metadata| metadata.is_dir() && metadata.mode() & 0o777 == 0o700)
+        .ok_or_else(|| tr("shell-cannot-create-preview-cache"))?;
+    Ok(root)
+}
+
+/// Removes captures that an earlier Shell left behind, also from the cache folder that older
+/// versions used. Call it before the first capture.
+pub fn remove_leftovers() {
+    let old = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
         .filter(|p| p.is_absolute())
-        .map(|p| p.join("enzimos-shell/previews"))
-        .ok_or_else(|| tr("shell-no-preview-cache-directory-is-configured").into())
+        .map(|p| p.join("enzimos-shell/previews"));
+    for root in capture_root().ok().into_iter().chain(old) {
+        if !root.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if ["window-", "capture-"]
+                .iter()
+                .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+        let _ = std::fs::remove_dir(&root);
+    }
 }
 fn read_image(path: &Path) -> Result<RgbaImage, String> {
     let metadata = path
@@ -175,10 +212,12 @@ fn snapshot_helper(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.join(".build/window-snapshot/window-snapshot"))
 }
 
-/// One window's picture, scaled to fit `width` × `height` pixels.
+/// One window's picture, scaled to fit `width` × `height` pixels, with the title bar the
+/// compositor draws for it when `title_bar` is set.
 pub async fn capture_window(
     root: PathBuf,
     address: String,
+    title_bar: bool,
     width: u32,
     height: u32,
 ) -> Result<Handle, String> {
@@ -191,11 +230,9 @@ pub async fn capture_window(
     if !valid || !(1..=8192).contains(&width) || !(1..=8192).contains(&height) {
         return Err(tr("shell-invalid-window-picture-request").into());
     }
-    let cache = cache_root()?;
-    std::fs::create_dir_all(&cache).map_err(|_| tr("shell-cannot-create-preview-cache"))?;
     let temporary = tempfile::Builder::new()
         .prefix("window-")
-        .tempdir_in(cache)
+        .tempdir_in(capture_root()?)
         .map_err(|_| tr("shell-cannot-create-private-preview-directory"))?;
     let path = temporary.path().join("window.png");
     let helper = snapshot_helper(&root);
@@ -213,6 +250,7 @@ pub async fn capture_window(
             ])
             .env(SNAPSHOT_FIT, format!("{width}x{height}"))
             .env("ENZUI_SNAPSHOT_RGBA", "1")
+            .envs(title_bar.then_some(("ENZUI_SNAPSHOT_TITLE_BAR", "1")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -436,11 +474,9 @@ pub async fn capture(
     ];
     let thumb_width = 320_u32;
     let thumb_height = (320.0 * height / width).round().clamp(64.0, 640.0) as u32;
-    let cache = cache_root()?;
-    std::fs::create_dir_all(&cache).map_err(|_| tr("shell-cannot-create-preview-cache"))?;
     let temporary = tempfile::Builder::new()
         .prefix("capture-")
-        .tempdir_in(cache)
+        .tempdir_in(capture_root()?)
         .map_err(|_| tr("shell-cannot-create-private-preview-directory"))?;
     let backdrop_root = root.clone();
     let backdrop_directory = temporary.path().to_owned();

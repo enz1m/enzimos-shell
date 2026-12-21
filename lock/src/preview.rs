@@ -432,9 +432,10 @@ impl Preview {
                             &settings.session.lock_clock,
                             settings.light,
                         );
-                        let (theme, light_theme, reduced) = crate::appearance::theme();
+                        let (theme, palettes, reduced) = crate::appearance::theme();
                         self.theme = theme;
-                        self.ui.light_theme = light_theme;
+                        self.ui.palettes = palettes;
+                        self.ui.light = Some(settings.light);
                         self.ui.reduced_motion = reduced || !settings.compositor.animations;
                         self.ui.high_contrast = crate::appearance::high_contrast(&settings);
                         let policy = (
@@ -561,7 +562,7 @@ impl Preview {
             };
             let base = self
                 .ui
-                .view(images, true, size, Instant::now())
+                .view(images, None, true, size, Instant::now())
                 .map(Message::Control);
             if !self.lens_probe
                 || self.ui.last_input.is_some()
@@ -675,6 +676,7 @@ fn fixture() -> ui::Ui {
         .unwrap_or_default();
     let mut ui = ui::Ui::new(tr("shell-alex-morgan").into(), settings.session.clock_24h);
     ui.high_contrast = crate::appearance::high_contrast(&settings);
+    ui.light = Some(settings.light);
     ui.clock = settings.session.lock_clock;
     ui.greeter = Some(ui::Greeter {
         choosing: std::env::var_os("ENZUI_GREETER_PREVIEW_STATE").is_none(),

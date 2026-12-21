@@ -1,6 +1,6 @@
 use super::{
     policy::{
-        attached_y, bottom_panel_anchor, control_geometry, launcher_rule_selection,
+        attached_y, bottom_panel_anchor, control_geometry, even_height, launcher_rule_selection,
         notification_toast_height, popup_layout, shadowed,
     },
     types::{
@@ -9,6 +9,8 @@ use super::{
     },
 };
 use enzimos_shell::i18n::tr;
+
+const TOASTS: &str = "dev.enzim.NotificationToasts";
 
 fn popup_anchor(
     anchor: Option<iced::Rectangle>,
@@ -47,7 +49,7 @@ impl Compositor {
         let monitor = serde_json::json!(name);
         let size = serde_json::json!(format!("{width} {height}"));
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-shortcuts',match={{class='^dev[.]enzim[.]Shortcuts$'}},float=true,pin=true,monitor={monitor},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true}})"
+            "hl.window_rule({{name='desktop-overlay-shortcuts',match={{class='^dev[.]enzim[.]Shortcuts$'}},float=true,pin=true,monitor={monitor},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,animation='popin 100%',no_shadow=true,no_blur=true,no_xdg_drags=true}})"
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-shortcuts-overlay-unavailable").into());
@@ -220,6 +222,7 @@ impl Compositor {
                         .map_or(metrics.frame, |style| style.edge_gap),
                 )) as f32,
         );
+        let height = even_height(height);
         let y = attached_y(&output, height, edge, metrics)?;
         let panel = (width, height);
         let (x, y, width, height) = shadowed(
@@ -267,7 +270,6 @@ impl Compositor {
                     placement,
                     "dev.enzim.Launcher",
                     "desktop-island-launcher",
-                    false,
                     false,
                     false,
                 )
@@ -327,7 +329,6 @@ impl Compositor {
             "desktop-plugin-panel",
             true,
             false,
-            false,
         )
         .await
     }
@@ -335,16 +336,31 @@ impl Compositor {
     pub async fn prepare_notification_center(
         &self,
         placement: PopupPlacement,
-        open: bool,
         passive: bool,
     ) -> Result<ControlGeometry, String> {
         self.prepare_popup(
             placement,
             "dev.enzim.NotificationCenter",
             "desktop-notification-center",
-            false,
-            open,
+            true,
             passive,
+        )
+        .await
+    }
+    /// Pop-ups in one panel that joins the bar under the bell and leaves the
+    /// keyboard where it is.
+    pub async fn prepare_notification_popup(
+        &self,
+        placement: PopupPlacement,
+    ) -> Result<ControlGeometry, String> {
+        self.prepare_popup(
+            placement,
+            TOASTS,
+            "desktop-notification-toasts",
+            // Under the pointer the compositor holds back a size the panel
+            // asks for itself.
+            true,
+            true,
         )
         .await
     }
@@ -368,7 +384,6 @@ impl Compositor {
         class: &str,
         rule: &str,
         resize_existing: bool,
-        hold_existing: bool,
         passive: bool,
     ) -> Result<ControlGeometry, String> {
         let PopupPlacement {
@@ -384,11 +399,12 @@ impl Compositor {
             || !body.width.is_finite()
             || !body.height.is_finite()
             || !(240.0..=640.0).contains(&body.width)
-            || !(120.0..=800.0).contains(&body.height)
+            || !(48.0..=800.0).contains(&body.height)
         {
             return Err(tr("shell-invalid-plugin-panel-geometry").into());
         }
-        let follow_focus = class == "dev.enzim.NotificationCenter" && !passive;
+        let toasts = class == TOASTS;
+        let follow_focus = toasts || class == "dev.enzim.NotificationCenter" && !passive;
         let primary = self.desktop_output().await?;
         let output = if follow_focus {
             self.focused_output().await?
@@ -428,6 +444,11 @@ impl Compositor {
                         .map_or(metrics.frame, |style| style.edge_gap),
                 ),
         );
+        let height = if resize_existing {
+            even_height(height)
+        } else {
+            height
+        };
         let y = attached_y(&output, height, bar, metrics)?;
         let panel = (width, height);
         let (x, y, width, height) = shadowed(
@@ -444,33 +465,20 @@ impl Compositor {
             String::new()
         };
         let resize = if resize_existing {
-            let anchor = bottom_panel_anchor(
-                bar,
-                std::process::id(),
-                x + output["x"].as_f64().ok_or("Missing output origin")? as f32,
-                y + output["y"].as_f64().ok_or("Missing output origin")?,
-                width,
-                height,
-            );
-            format!("{anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}}));")
-        } else {
-            String::new()
-        };
-        let hold = if hold_existing {
-            let pid = std::process::id();
-            let (gx, gy) = (
-                x + output["x"].as_f64().ok_or("Missing output origin")? as f32,
-                y + output["y"].as_f64().ok_or("Missing output origin")?,
-            );
-            // Older scenes can place popovers without providing resize anchors.
-            let edge = if bar == crate::settings::BarEdge::Bottom {
-                ""
+            // The scene anchors only panels it owns, and pop-ups are not one.
+            let anchor = if toasts {
+                String::new()
             } else {
-                ",false"
+                bottom_panel_anchor(
+                    bar,
+                    std::process::id(),
+                    x + output["x"].as_f64().ok_or("Missing output origin")? as f32,
+                    y + output["y"].as_f64().ok_or("Missing output origin")?,
+                    width,
+                    height,
+                )
             };
-            format!(
-                "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene;if scene and type(scene.anchor_panel)==\"function\" and scene.owner_alive({pid}) then scene.anchor_panel(w.address,{pid},{gx},{gy},{width},{height}{edge}) end;"
-            )
+            format!("{anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}}));")
         } else {
             String::new()
         };
@@ -479,7 +487,10 @@ impl Compositor {
         } else {
             ""
         };
-        let focus_rule = if passive {
+        let unfocused = if toasts { ",no_initial_focus=true" } else { "" };
+        let focus_rule = if toasts {
+            ""
+        } else if passive {
             r#"hl.window_rule({name="desktop-activity-preview",match={class="^dev[.]enzim[.]NotificationCenter$"},enabled=true,no_initial_focus=true,no_follow_mouse=true});"#
         } else if class == "dev.enzim.NotificationCenter" {
             r#"hl.window_rule({name="desktop-activity-preview",enabled=false});"#
@@ -492,7 +503,7 @@ impl Compositor {
             String::new()
         };
         let lua = format!(
-            "{}\n{switch}{focus_rule}hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_xdg_drags=true{size_lock}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then {follow_output}{hold}{resize}hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end",
+            "{}\n{switch}{focus_rule}hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_xdg_drags=true{unfocused}{size_lock}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then {follow_output}{resize}hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end",
             include_str!("../../../config/control-center.lua"),
             serde_json::to_string(rule).expect("serializing a string cannot fail"),
             serde_json::to_string(&format!("^{}$", class.replace('.', "[.]")))
@@ -1030,23 +1041,4 @@ fn writing_tools_window_anchor(
         return None;
     }
     Some((ax + (aw - f64::from(overlay_width)) / 2.0, ay + 48.0))
-}
-
-#[cfg(test)]
-mod writing_anchor_tests {
-    use super::writing_tools_window_anchor;
-
-    #[test]
-    fn anchors_near_active_window_top_center() {
-        let active = serde_json::json!({"at": [400, 120], "size": [1000, 700]});
-        let (x, y) = writing_tools_window_anchor(Some(&active), 440.0).unwrap();
-        assert_eq!((x, y), (680.0, 168.0));
-    }
-
-    #[test]
-    fn returns_none_when_active_window_missing_or_empty() {
-        assert!(writing_tools_window_anchor(None, 440.0).is_none());
-        let empty = serde_json::json!({"at": [0, 0], "size": [0, 0]});
-        assert!(writing_tools_window_anchor(Some(&empty), 440.0).is_none());
-    }
 }

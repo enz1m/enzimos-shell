@@ -253,6 +253,8 @@ impl Shell {
             Message::Escape(id) if Some(id) == self.control_center => {
                 if self.control_details_open {
                     self.update(Message::ControlDetails(None))
+                } else if super::control_center::tray_page_shown(self) {
+                    self.tray_update(crate::shell_tray::TrayMessage::Back)
                 } else {
                     self.close_controls()
                 }

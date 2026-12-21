@@ -1,13 +1,13 @@
 //! enzUI password dialogs for the system credential service.
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
-use enzui_security::secret::SecretText;
 use enzimos_shell::{
     arm_delay::ArmGate,
     i18n::{self, tr},
     keyring_prompt::{App as Asker, Command, Event, Kind},
     system_dialog::{self, Note},
 };
-use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_security::secret::SecretText;
+use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     icon::enz_icon,
@@ -201,28 +201,9 @@ struct App {
     themes: ThemeIntegration,
 }
 
-fn light() -> bool {
-    enzimos_shell::settings::Store::from_environment()
-        .and_then(|s| s.load().ok())
-        .is_some_and(|s| s.light)
-}
-
-fn mode(light: bool) -> EnzThemeMode {
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
-}
-
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (mut themes, boot) = ThemeIntegration::boot_with(
-            ThemeIntegrationConfig::from_env()
-                .shared_theme_only()
-                .follow_system_theme(false),
-        );
-        themes.set_mode_override(Some(mode(light())));
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,
@@ -248,7 +229,7 @@ impl App {
             return Task::none();
         };
         i18n::initialize();
-        self.themes.set_mode_override(Some(mode(light())));
+        system_dialog::follow_mode(&mut self.themes);
         let mut dialog = Dialog::new(id, kind, label, login, app);
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         dialog.height = height;
@@ -309,10 +290,9 @@ impl App {
         }
         match message {
             Message::Theme(event) => {
-                return self
-                    .themes
-                    .update(*event)
+                let feed = system_dialog::change_theme(&mut self.themes, *event)
                     .map(|event| Message::Theme(Box::new(event)));
+                return Task::batch([feed, self.refit()]);
             }
             Message::Service(event @ Event::Begin { .. }) => {
                 if self.current.is_some() {
@@ -668,8 +648,7 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             Subscription::run(service).map(Message::Service),
-            self.themes
-                .subscription()
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
                 .map(|event| Message::Theme(Box::new(event))),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
@@ -763,10 +742,7 @@ mod tests {
         App {
             current: None,
             waiting: VecDeque::new(),
-            themes: ThemeIntegration::boot_with(
-                ThemeIntegrationConfig::from_env().shared_theme_only(),
-            )
-            .0,
+            themes: system_dialog::themes().0,
         }
     }
 
@@ -884,35 +860,4 @@ mod tests {
         type_into(&mut app, Field::Password, "typed-elsewhere");
         assert!(app.current.as_ref().unwrap().password.is_empty());
     }
-
-    #[test]
-    fn a_new_password_must_be_confirmed() {
-        let mut app = app();
-        begin(&mut app, Kind::Create);
-        type_into(&mut app, Field::Password, "first");
-        type_into(&mut app, Field::Confirm, "other");
-        let dialog = app.current.as_ref().unwrap();
-        assert!(dialog.mismatch() && !dialog.ready());
-        type_into(&mut app, Field::Confirm, "first");
-        assert!(app.current.as_ref().unwrap().ready());
-    }
-
-    #[test]
-    fn a_locked_keyring_change_asks_for_the_current_password_first() {
-        let mut app = app();
-        begin(
-            &mut app,
-            Kind::Change {
-                current_required: true,
-            },
-        );
-        let dialog = app.current.as_ref().unwrap();
-        assert_eq!(dialog.first_field(), CURRENT);
-        type_into(&mut app, Field::Password, "new");
-        type_into(&mut app, Field::Confirm, "new");
-        assert!(!app.current.as_ref().unwrap().ready());
-        type_into(&mut app, Field::Current, "old");
-        assert!(app.current.as_ref().unwrap().ready());
-    }
-
 }

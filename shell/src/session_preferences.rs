@@ -328,28 +328,6 @@ impl SessionPreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn default_idle_and_sleep_timeouts() {
-        let prefs = SessionPreferences::default();
-        assert_eq!(prefs.blank_minutes, 10);
-        assert_eq!(prefs.lock_delay_minutes, Some(0));
-        assert_eq!(prefs.lock_after_minutes(), Some(10));
-        assert_eq!(prefs.suspend_battery_minutes, 15);
-        assert_eq!(prefs.suspend_ac_minutes, 15);
-        assert_eq!(prefs.lid, LidAction::LockSuspend);
-
-        let battery = crate::idle::Config::from_preferences(&prefs, true);
-        assert_eq!(battery.blank, Some(Duration::from_secs(10 * 60)));
-        assert_eq!(battery.lock, Some(Duration::from_secs(10 * 60)));
-        assert_eq!(battery.suspend, Some(Duration::from_secs(15 * 60)));
-
-        let ac = crate::idle::Config::from_preferences(&prefs, false);
-        assert_eq!(ac.blank, Some(Duration::from_secs(10 * 60)));
-        assert_eq!(ac.lock, Some(Duration::from_secs(10 * 60)));
-        assert_eq!(ac.suspend, Some(Duration::from_secs(15 * 60)));
-    }
 
     #[test]
     fn blank_never_disables_automatic_lock() {

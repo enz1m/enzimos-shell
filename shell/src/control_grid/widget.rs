@@ -134,7 +134,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                     .find(|p| p.action == detail.action)
                     .map(|p| Rectangle {
                         x: 0.0,
-                        y: p.bounds.y + self.height,
+                        y: p.bounds.y + p.bounds.height,
                         width,
                         height: detail_height,
                     })
@@ -273,7 +273,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
         if state.drag.as_ref().is_some_and(|drag| {
             drag.origin != bounds.position()
                 || drag.width != bounds.width
-                || drag.initial.height != self.height
+                || drag.row_height != self.height
         }) {
             state.cancel();
             shell.invalidate_layout();
@@ -330,7 +330,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                 })
         {
             let resize = self.keys[index] != QuickAction::Volume && resize_hit(rect, point);
-            let disclosure = self.disclosures[index] && rect.width > rect.height + 24.0;
+            let disclosure = self.disclosures[index] && rect.width > self.height + 24.0;
             if resize || !disclosure || point.x < rect.x + rect.width - 28.0 {
                 state.swallow = false;
                 state.settling = None;
@@ -353,6 +353,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                     origin: bounds.position(),
                     width: bounds.width,
                     initial: rect,
+                    row_height: self.height,
                     resize,
                     started: false,
                     preview: (*self.model).clone(),
@@ -631,7 +632,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                                         border: iced::Border {
                                             color: self.accent,
                                             width: 2.0,
-                                            radius: (rect.height / 2.0).into(),
+                                            radius: (self.height / 2.0).into(),
                                         },
                                         ..Default::default()
                                     },

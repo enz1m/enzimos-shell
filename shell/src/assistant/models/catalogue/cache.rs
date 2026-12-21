@@ -109,6 +109,7 @@ pub(super) fn load() -> Option<(Snapshot, super::Index)> {
             .iter()
             .map(|v| (v.id.clone(), v.kind.clone()))
             .collect(),
+        offline: None,
     };
     Some((saved, index))
 }
@@ -200,6 +201,7 @@ mod tests {
                 models: vec![ChatModel {
                     id: "org/name".into(),
                     name: Some("Test model".into()),
+                    description: Some("For tests".into()),
                     default: true,
                     levels: vec!["low".into()],
                     default_level: Some("low".into()),
@@ -236,6 +238,7 @@ mod tests {
                     model: String::new(),
                 },
                 providers: vec![("local".into(), "local".into())],
+                offline: None,
             },
         );
         assert_eq!(restored.default_choice().model, "org/name");

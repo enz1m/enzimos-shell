@@ -167,6 +167,13 @@ pub(super) fn shadowed(
     )
 }
 
+/// The height of a panel that changes size while it is attached. The
+/// compositor steps through a rule's earlier sizes around their center, so an
+/// odd step would leave the panel off the bar.
+pub(super) fn even_height(height: f32) -> f32 {
+    (height / 2.0).ceil() * 2.0
+}
+
 pub(super) fn attached_y(
     output: &serde_json::Value,
     height: f32,

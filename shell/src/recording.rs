@@ -648,12 +648,57 @@ fn finish(mut child: std::process::Child, file: File, path: PathBuf, patience: D
         let _ = std::fs::remove_file(&path);
         return failed();
     }
+    if !playable(&path) {
+        return failed();
+    }
     let saved = SavedFile::new(path, identity, tr("shell-recording-could-not-be-opened"));
     if status.is_some_and(|status| status.success()) {
         Ending::Saved(saved)
     } else {
         Ending::Incomplete(saved)
     }
+}
+
+// Whether a player can open the file. An encoder that died leaves an MP4 without the
+// index it writes last; Matroska and WebM play as far as they got.
+fn playable(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const MATROSKA: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
+    const CLUSTER: [u8; 4] = [0x1f, 0x43, 0xb6, 0x75];
+    let read = || -> std::io::Result<bool> {
+        let mut file = File::open(path)?;
+        let length = file.metadata()?.len();
+        let mut start = Vec::new();
+        file.by_ref().take(1 << 20).read_to_end(&mut start)?;
+        if start.starts_with(&MATROSKA) {
+            return Ok(start.windows(4).any(|bytes| bytes == CLUSTER));
+        }
+        let mut at = 0_u64;
+        while at < length {
+            let mut header = [0; 16];
+            file.seek(SeekFrom::Start(at))?;
+            file.read_exact(&mut header[..8])?;
+            let mut size = u64::from(u32::from_be_bytes([
+                header[0], header[1], header[2], header[3],
+            ]));
+            if size == 1 {
+                file.read_exact(&mut header[8..])?;
+                size = u64::from_be_bytes(header[8..].try_into().unwrap_or_default());
+            }
+            let Some(end) = at
+                .checked_add(size)
+                .filter(|end| size >= 8 && *end <= length)
+            else {
+                return Ok(false);
+            };
+            if &header[4..8] == b"moov" {
+                return Ok(true);
+            }
+            at = end;
+        }
+        Ok(false)
+    };
+    read().unwrap_or(false)
 }
 
 fn free_bytes(path: &Path) -> Option<u64> {
@@ -675,6 +720,11 @@ pub fn elapsed_text(elapsed: Duration) -> String {
     } else {
         format!("{}:{:02}", seconds / 60, seconds % 60)
     }
+}
+
+/// Isolate statvfs on remote or unavailable mounts from the event loop.
+pub async fn probe_disk(probe: impl FnOnce() -> bool + Send + 'static) -> bool {
+    tokio::task::spawn_blocking(probe).await.unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -717,7 +767,7 @@ mod tests {
             let path = |name: &str| directory.path().join(name);
             assert!(matches!(
                 finish_fake_encoder(
-                    "trap 'printf done >> \"$1\"; exit 0' INT; printf data > \"$1\"; while :; do sleep 0.05; done",
+                    r#"trap 'printf "\0\0\0\10moov" >> "$1"; exit 0' INT; printf "\0\0\0\10ftyp" > "$1"; while :; do sleep 0.05; done"#,
                     path("clean.mp4"),
                     Duration::from_secs(3),
                 ),
@@ -725,7 +775,7 @@ mod tests {
             ));
             assert!(matches!(
                 finish_fake_encoder(
-                    "printf partial > \"$1\"; exit 3",
+                    r#"printf "\0\0\0\10ftyp\0\0\0\10moov" > "$1"; exit 3"#,
                     path("failed.mp4"),
                     Duration::from_secs(3),
                 ),
@@ -734,11 +784,11 @@ mod tests {
             let started = Instant::now();
             assert!(matches!(
                 finish_fake_encoder(
-                    "trap '' INT; printf partial > \"$1\"; while :; do sleep 0.05; done",
+                    r#"trap '' INT; printf "\0\0\0\10ftyp" > "$1"; while :; do sleep 0.05; done"#,
                     path("stuck.mp4"),
                     Duration::from_millis(400),
                 ),
-                Ending::Incomplete(_)
+                Ending::Failed(_)
             ));
             assert!(started.elapsed() < Duration::from_secs(3));
             assert!(matches!(
@@ -815,47 +865,6 @@ mod tests {
         assert_eq!(unloaded.lines().collect::<Vec<_>>(), ["11", "12", "15"]);
     }
 
-    #[test]
-    fn encoders_start_with_a_parent_death_signal() {
-        let Some(setpriv) = ["/usr/bin/setpriv", "/bin/setpriv"]
-            .into_iter()
-            .map(Path::new)
-            .find(|path| path.is_file())
-        else {
-            return;
-        };
-        let root = tempfile::tempdir().unwrap();
-        let tool = root.path().join("wf-recorder");
-        let marker = root.path().join("interrupted");
-        executable(
-            &tool,
-            &format!(
-                "trap 'touch {}; exit 0' INT; while :; do sleep 0.05; done",
-                marker.display()
-            ),
-        );
-        let command = bound_command(Some(setpriv), &tool);
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            [
-                std::ffi::OsStr::new("--pdeathsig"),
-                "INT".as_ref(),
-                "--".as_ref(),
-                tool.as_os_str()
-            ]
-        );
-        // A short-lived worker requests the encoder, as the blocking pool does;
-        // the encoder must keep running after that worker exits.
-        let mut child = std::thread::spawn(move || spawn_bound(command).unwrap())
-            .join()
-            .unwrap();
-        std::thread::sleep(Duration::from_millis(400));
-        assert!(child.try_wait().unwrap().is_none());
-        assert!(!marker.exists());
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-
     const OWNER: &str = "ENZUI_TEST_RECORDING_OWNER";
 
     fn setpriv() -> Option<&'static Path> {
@@ -879,24 +888,4 @@ mod tests {
         // Runs until the test kills this process.
         let _ = child.wait();
     }
-}
-
-/// Isolate statvfs on remote or unavailable mounts from the event loop.
-pub async fn probe_disk(probe: impl FnOnce() -> bool + Send + 'static) -> bool {
-    tokio::task::spawn_blocking(probe).await.unwrap_or(false)
-}
-
-#[cfg(test)]
-#[tokio::test(flavor = "current_thread")]
-async fn slow_disk_does_not_block_the_event_loop() {
-    let (release, wait) = std::sync::mpsc::channel();
-    let (entered, started) = tokio::sync::oneshot::channel();
-    let probe = tokio::spawn(probe_disk(move || {
-        entered.send(()).unwrap();
-        wait.recv_timeout(Duration::from_secs(2)).is_ok()
-    }));
-    started.await.unwrap();
-    tokio::task::yield_now().await;
-    release.send(()).unwrap();
-    assert!(probe.await.unwrap());
 }

@@ -1,5 +1,6 @@
 use super::forms::Form;
 use super::*;
+use crate::settings_app::row_form::RowForm;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::{Bluetooth, PrinterState, Printers};
 use enzimos_shell::tr;
@@ -131,7 +132,7 @@ impl SettingsApp {
                 .into_element(),
         )
         // Lines the row up with the device name above it.
-        .padding(iced::Padding::default().left(34.0))
+        .padding(iced::Padding::default().left(crate::settings_app::row_form::nested_inset()))
         .into()
     }
     pub(super) fn bluetooth_page<'a>(
@@ -237,10 +238,15 @@ impl SettingsApp {
                                 .into_element(),
                                 enzui_widgets::toolbar_icon::enz_toolbar_icon(
                                     "x",
-                                    Self::request(Request::BluetoothRemove(device.address.clone()))
+                                    crate::settings_app::removal::forget(
+                                        &device.name,
+                                        tr("shell-forget-device-loss"),
+                                        format!("bluetooth-remove-{index}"),
+                                        Self::request(Request::BluetoothRemove(device.address.clone())),
+                                    )
                                 )
                                 .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => enzimos_shell::i18n::argument(&(device.name))))
-                                .tooltip(tr("shell-forget-device"))
+                                .tooltip("")
                                 .id(format!("bluetooth-remove-{index}").into())
                                 .enabled(self.system_writes())
                                 .into_element(),
@@ -405,20 +411,21 @@ impl SettingsApp {
                             if paused { enzimos_shell::i18n::tr("shell-resume") } else { enzimos_shell::i18n::tr("shell-a11y-pause") },
                             printer.name
                         ))
-                        .tooltip(if paused {
-                            tr("shell-resume-printing")
-                        } else {
-                            tr("shell-pause-printing")
-                        })
+                        .tooltip("")
                         .id(format!("printer-pause-{index}").into())
                         .enabled(self.system_writes() && enzimos_shell::cups_admin::pause_available())
                         .into_element(),
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "trash-2",
-                            Self::request(Request::PrinterRemove(printer.name.clone()))
+                            crate::settings_app::removal::remove(
+                                &printer.name.replace('_', " "),
+                                tr("shell-remove-printer-loss"),
+                                format!("printer-remove-{index}"),
+                                Self::request(Request::PrinterRemove(printer.name.clone())),
+                            )
                         )
                         .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
-                        .tooltip(tr("shell-remove-printer"))
+                        .tooltip("")
                         .id(format!("printer-remove-{index}").into())
                         .enabled(self.system_writes() && p.admin)
                         .into_element(),
@@ -576,10 +583,14 @@ impl SettingsApp {
                 .into_element()
         ]
         .spacing(2);
+        let opener = crate::settings_app::settings_row(tr("shell-printer-manual-add"))
+            .icon("printer")
+            .id("printer-manual-add".into());
         let manual: Element<'a, Parent> = if let Some((name, address)) = &forms.printer_address {
+            let adding = self.busy_with(|r| matches!(r, Request::PrinterAdd(_)));
             let valid = enzimos_shell::cups_admin::display_name(name).is_some()
                 && enzimos_shell::cups_admin::manual_uri(address).is_some();
-            column![
+            let fields = column![
                 enzui_widgets::text_field::enz_text_field(
                     tr("shell-printer-manual-name"),
                     "",
@@ -587,7 +598,7 @@ impl SettingsApp {
                     |value| form(Form::PrinterAddress(false, value))
                 )
                 .id("printer-manual-name".into())
-                .enabled(writes)
+                .enabled(writes && !adding)
                 .into_element(),
                 enzui_widgets::text_field::enz_text_field(
                     tr("shell-printer-address"),
@@ -596,29 +607,28 @@ impl SettingsApp {
                     |value| form(Form::PrinterAddress(true, value))
                 )
                 .description(tr("shell-printer-address-help"))
-                .enabled(writes)
+                .on_submit(form(Form::AddManualPrinter))
+                .id("printer-manual-address".into())
+                .enabled(writes && !adding)
                 .into_element(),
-                iced::widget::row![
-                    iced::widget::Space::new().width(iced::Length::Fill),
-                    enz_button(tr("shell-cancel"), form(Form::ManualPrinter(false)))
-                        .kind(ButtonKind::Secondary)
-                        .into_element(),
-                    enz_button(tr("shell-add-a-printer"), form(Form::AddManualPrinter))
-                        .enabled(
-                            writes
-                                && valid
-                                && !self.busy_with(|r| matches!(r, Request::PrinterAdd(_)))
-                        )
-                        .into_element(),
-                ]
-                .spacing(8)
-            ]
-            .spacing(8)
-            .padding([8, 12])
-            .into()
+            ];
+            RowForm::new(
+                opener
+                    .disclosure(true, form(Form::ManualPrinter(false)))
+                    .into_element(),
+                fields,
+            )
+            .buttons(
+                enz_button(tr("shell-cancel"), form(Form::ManualPrinter(false)))
+                    .id("printer-manual-cancel".into())
+                    .enabled(!adding),
+                enz_button(tr("shell-add-a-printer"), form(Form::AddManualPrinter))
+                    .id("printer-manual-save".into())
+                    .enabled(writes && valid && !adding),
+            )
+            .view(self)
         } else {
-            crate::settings_app::settings_row(tr("shell-printer-manual-add"))
-                .icon("printer")
+            opener
                 .action(tr("shell-printer-address"), form(Form::ManualPrinter(true)))
                 .enabled(writes)
                 .into_element()

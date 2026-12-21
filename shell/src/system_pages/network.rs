@@ -1,12 +1,13 @@
 use super::forms::{CertificateFor, Form, Security};
 use super::*;
+use crate::settings_app::row_form::{RowForm, form_row};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::{
     AccessPoint, Details, Eap, InnerAuth, Interface, InterfaceKind, Ipv6Field, Ipv6Method,
     LinkState, Network, WiredField,
 };
 use enzimos_shell::tr;
-use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+use enzui_widgets::button::{ButtonKind, ButtonSize, EnzButton, enz_button};
 use enzui_widgets::icon::enz_icon;
 use enzui_widgets::text::enz_text;
 use enzui_widgets::text_field::enz_text_field;
@@ -61,7 +62,7 @@ impl SettingsApp {
             }
         }
         container(rows)
-            .padding(iced::Padding::default().left(34.0).bottom(6.0))
+            .padding(iced::Padding::default().left(crate::settings_app::row_form::nested_inset()).bottom(6.0))
             .into()
     }
     fn connection_panel<'a>(
@@ -104,38 +105,68 @@ impl SettingsApp {
                 .enabled(writes && !uuid.is_empty())
                 .into_element()
         };
-        let dns: Element<'a, Parent> = match &self.system.forms.dns {
-            Some((target, text)) if *target == connection => container(
-                column![
-                    enz_text_field(enzimos_shell::i18n::current().text("shell-dns-servers"), "1.1.1.1, 9.9.9.9", text, |t| form(Form::DnsEdit(t)))
-                        .description(enzimos_shell::i18n::current().text("shell-separate-addresses-with-commas-leave-empty-to-use-the-network-s-own-servers"))
+        let dns: Element<'a, Parent> = {
+            let edit = self
+                .system
+                .forms
+                .dns
+                .as_ref()
+                .filter(|(target, _)| *target == connection);
+            let current = if profile.dns.is_empty() {
+                tr("shell-automatic").to_owned()
+            } else {
+                profile.dns.join(", ")
+            };
+            let row = crate::settings_app::settings_row(tr("shell-dns-servers"))
+                .subtitle(current)
+                .control(
+                    enz_button(
+                        tr("shell-edit"),
+                        form(Form::Dns(Some((
+                            connection.clone(),
+                            profile.dns.join(", "),
+                        )))),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id(format!("network-dns-edit-{connection}").into())
+                    .enabled(writes && edit.is_none())
+                    .into_element(),
+                )
+                .into_element();
+            match edit {
+                None => row,
+                Some((_, text)) => {
+                    let saving = self.busy_with(|r| matches!(r, Request::Dns { .. }));
+                    let locale = enzimos_shell::i18n::current();
+                    let fields = column![
+                        enz_text_field(
+                            locale.text("shell-dns-servers"),
+                            "1.1.1.1, 9.9.9.9",
+                            text,
+                            |t| form(Form::DnsEdit(t))
+                        )
+                        .description(locale.text(
+                            "shell-separate-addresses-with-commas-leave-empty-to-use-the-network-s-own-servers"
+                        ))
                         .on_submit(form(Form::DnsSave))
                         .id("network-dns".into())
-                        .into_element(),
-                    row![
-                        iced::widget::Space::new().width(Length::Fill),
-                        enz_button(tr("shell-cancel"), form(Form::Dns(None))).id("network-dns-cancel".into()).kind(ButtonKind::Plain).into_element(),
-                        enz_button(enzimos_shell::i18n::tr("shell-save"), form(Form::DnsSave)).id("network-dns-save".into()).enabled(writes).into_element(),
-                    ]
-                    .spacing(8),
-                ]
-                .spacing(8),
-            )
-            .padding([8, 12])
-            .into(),
-            _ => {
-                let current = if profile.dns.is_empty() { tr("shell-automatic").to_owned() } else { profile.dns.join(", ") };
-                crate::settings_app::settings_row(tr("shell-dns-servers"))
-                    .subtitle(current)
-                    .control(
-                        enz_button(tr("shell-edit"), form(Form::Dns(Some((connection.clone(), profile.dns.join(", "))))))
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .id(format!("network-dns-edit-{connection}").into())
-                            .enabled(writes)
-                            .into_element(),
-                    )
-                    .into_element()
+                        .enabled(!saving)
+                        .into_element()
+                    ];
+                    let (cancel, save) = self.form_buttons(
+                        form(Form::Dns(None)),
+                        form(Form::DnsSave),
+                        "network-dns",
+                        saving,
+                        writes,
+                        false,
+                    );
+                    RowForm::new(row, fields)
+                        .plain()
+                        .buttons(cancel, save)
+                        .view(self)
+                }
             }
         };
         let ipv4 = self.ipv4_editor(&connection, &profile, writes);
@@ -190,7 +221,12 @@ impl SettingsApp {
             actions = actions.push(
                 enz_button(
                     tr("shell-forget-network"),
-                    Self::request(Request::Forget(connection.clone())),
+                    crate::settings_app::removal::forget(
+                        &connection,
+                        tr("shell-forget-network-loss"),
+                        "network-forget",
+                        Self::request(Request::Forget(connection.clone())),
+                    ),
                 )
                 .kind(ButtonKind::Destructive)
                 .size(ButtonSize::Sm)
@@ -222,40 +258,41 @@ impl SettingsApp {
         profile: &enzimos_shell::system_settings::Profile,
         writes: bool,
     ) -> Element<'a, Parent> {
-        let Some(edit) = self
+        let edit = self
             .system
             .forms
             .ipv4
             .as_ref()
-            .filter(|e| e.connection == connection)
-        else {
-            let current = match &profile.ipv4 {
-                None => enzimos_shell::i18n::tr("shell-automatic-dhcp").to_owned(),
-                Some(m) if m.gateway.is_empty() => {
-                    tr!("shell-manual", "arg0" => m.address.clone())
-                }
-                Some(m) => {
-                    tr!("shell-manual-via", "arg0" => m.address.clone(), "arg1" => m.gateway.clone())
-                }
-            };
-            return crate::settings_app::settings_row(tr("shell-ip-address"))
-                .subtitle(current)
-                .control(
-                    enz_button(
-                        tr("shell-edit"),
-                        form(Form::Ipv4(Some(connection.to_owned()))),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(format!("network-ipv4-edit-{connection}").into())
-                    .enabled(writes)
-                    .into_element(),
+            .filter(|e| e.connection == connection);
+        let current = match &profile.ipv4 {
+            None => enzimos_shell::i18n::tr("shell-automatic-dhcp").to_owned(),
+            Some(m) if m.gateway.is_empty() => {
+                tr!("shell-manual", "arg0" => m.address.clone())
+            }
+            Some(m) => {
+                tr!("shell-manual-via", "arg0" => m.address.clone(), "arg1" => m.gateway.clone())
+            }
+        };
+        let row = crate::settings_app::settings_row(tr("shell-ip-address"))
+            .subtitle(current)
+            .control(
+                enz_button(
+                    tr("shell-edit"),
+                    form(Form::Ipv4(Some(connection.to_owned()))),
                 )
-                .into_element();
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(format!("network-ipv4-edit-{connection}").into())
+                .enabled(writes && edit.is_none())
+                .into_element(),
+            )
+            .into_element();
+        let Some(edit) = edit else {
+            return row;
         };
         let saving = self.busy_with(|r| matches!(r, Request::Ipv4 { .. }));
         let mut fields = column![
-            crate::settings_app::settings_row(tr("shell-set-the-address-manually"))
+            form_row(tr("shell-set-the-address-manually"))
                 .subtitle(if edit.manual {
                     tr("shell-enter-the-address-this-network-assigned-to-you")
                 } else {
@@ -310,29 +347,18 @@ impl SettingsApp {
         } else if let Some(error) = &edit.error {
             fields = fields.push(self.caption(error.clone()));
         }
-        fields = fields.push(
-            row![
-                iced::widget::Space::new().width(Length::Fill),
-                enz_button(tr("shell-cancel"), form(Form::Ipv4(None)))
-                    .id("network-ipv4-cancel".into())
-                    .kind(ButtonKind::Plain)
-                    .enabled(!saving)
-                    .into_element(),
-                enz_button(
-                    if saving {
-                        enzimos_shell::i18n::tr("shell-applying")
-                    } else {
-                        enzimos_shell::i18n::tr("shell-apply")
-                    },
-                    form(Form::Ipv4Save)
-                )
-                .id("network-ipv4-save".into())
-                .enabled(writes && !saving)
-                .into_element(),
-            ]
-            .spacing(8),
+        let (cancel, save) = self.form_buttons(
+            form(Form::Ipv4(None)),
+            form(Form::Ipv4Save),
+            "network-ipv4",
+            saving,
+            writes,
+            false,
         );
-        container(fields).padding([8, 12]).into()
+        RowForm::new(row, fields)
+            .plain()
+            .buttons(cancel, save)
+            .view(self)
     }
     fn ipv6_editor<'a>(
         &'a self,
@@ -340,32 +366,33 @@ impl SettingsApp {
         profile: &enzimos_shell::system_settings::Profile,
         writes: bool,
     ) -> Element<'a, Parent> {
-        let Some(edit) = self
+        let edit = self
             .system
             .forms
             .ipv6
             .as_ref()
-            .filter(|e| e.connection == connection)
-        else {
-            return crate::settings_app::settings_row(tr("shell-ipv6"))
-                .subtitle(profile.ipv6.summary())
-                .control(
-                    enz_button(tr("shell-edit"), form(Form::Ipv6(Some(connection.to_owned()))))
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .id(format!("network-ipv6-edit-{connection}").into())
-                        .enabled(writes)
-                        .into_element(),
+            .filter(|e| e.connection == connection);
+        let row = crate::settings_app::settings_row(tr("shell-ipv6"))
+            .subtitle(profile.ipv6.summary())
+            .control(
+                enz_button(
+                    tr("shell-edit"),
+                    form(Form::Ipv6(Some(connection.to_owned()))),
                 )
-                .into_element();
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(format!("network-ipv6-edit-{connection}").into())
+                .enabled(writes && edit.is_none())
+                .into_element(),
+            )
+            .into_element();
+        let Some(edit) = edit else {
+            return row;
         };
         let saving = self.busy_with(|r| matches!(r, Request::Ipv6 { .. }));
         let menu = "network/ipv6-method";
-        let mut tokens = crate::settings_app::settings_row_tokens();
-        tokens.padding_x = 0.0;
         let mut fields = column![
-            crate::settings_app::settings_row(tr("shell-ipv6"))
-                .tokens(tokens)
+            form_row(tr("shell-ipv6-method"))
                 .subtitle(tr(match edit.method {
                     Ipv6Method::Automatic => "shell-ipv6-automatic-detail",
                     Ipv6Method::Manual => "shell-ipv6-manual-detail",
@@ -444,17 +471,20 @@ impl SettingsApp {
         } else if let Some((_, error)) = &edit.error {
             fields = fields.push(self.caption(error.clone()));
         }
-        fields = fields.push(self.form_buttons(
+        let (cancel, save) = self.form_buttons(
             form(Form::Ipv6(None)),
             form(Form::Ipv6Save),
             "network-ipv6",
             saving,
             writes,
             false,
-        ));
-        container(fields).padding([8, 12]).into()
+        );
+        RowForm::new(row, fields)
+            .plain()
+            .buttons(cancel, save)
+            .view(self)
     }
-    /// Cancel and Apply under an inline form; `connect` names the second
+    /// Cancel and Apply of a form; `connect` names the second
     /// button after the activation it starts.
     fn form_buttons<'a>(
         &self,
@@ -464,28 +494,21 @@ impl SettingsApp {
         busy: bool,
         writes: bool,
         connect: bool,
-    ) -> Element<'a, Parent> {
+    ) -> (EnzButton<'a, Parent>, EnzButton<'a, Parent>) {
         let label = match (busy, connect) {
             (true, true) => tr("shell-connecting"),
             (true, false) => tr("shell-applying"),
             (false, true) => tr("shell-connect"),
             (false, false) => tr("shell-apply"),
         };
-        row![
-            iced::widget::Space::new().width(Length::Fill),
+        (
             enz_button(tr("shell-cancel"), cancel)
                 .id(format!("{id}-cancel").into())
-                .kind(ButtonKind::Plain)
-                .enabled(!busy)
-                .into_element(),
+                .enabled(!busy),
             enz_button(label, save)
                 .id(format!("{id}-save").into())
-                .enabled(writes && !busy)
-                .into_element(),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+                .enabled(writes && !busy),
+        )
     }
     fn eap_menus(
         &self,
@@ -494,17 +517,14 @@ impl SettingsApp {
         wired: bool,
         active: bool,
     ) -> Element<'static, Parent> {
-        let mut tokens = crate::settings_app::settings_row_tokens();
-        tokens.padding_x = 0.0;
-        let mut fields = column![].spacing(8);
+        let mut fields = column![].spacing(12);
         let menu = if wired {
             "network/wired-eap"
         } else {
             "network/join-eap"
         };
         fields = fields.push(
-            crate::settings_app::settings_row(tr("shell-wired-authentication"))
-                .tokens(tokens)
+            form_row(tr("shell-wired-authentication"))
                 .id_prefix(if wired {
                     "network-wired-eap"
                 } else {
@@ -542,8 +562,7 @@ impl SettingsApp {
                 "network/join-inner"
             };
             fields = fields.push(
-                crate::settings_app::settings_row(tr("shell-wired-inner-authentication"))
-                    .tokens(tokens)
+                form_row(tr("shell-wired-inner-authentication"))
                     .id_prefix(if wired {
                         "network-wired-inner"
                     } else {
@@ -588,36 +607,41 @@ impl SettingsApp {
             .profile
             .as_ref()
             .and_then(|p| p.wired_security.as_ref());
-        let Some(edit) = self
+        let edit = self
             .system
             .forms
             .wired
             .as_ref()
-            .filter(|e| e.device == device)
-        else {
-            let target = Some((device.clone(), interface.connection_uuid.clone()));
-            return crate::settings_app::settings_row(tr("shell-wired-8021x"))
-                .subtitle(stored.map_or_else(|| tr("shell-off").to_owned(), enzimos_shell::system_settings::Wired8021x::summary))
-                .control(
-                    enz_button(
-                        if stored.is_some() { tr("shell-edit") } else { tr("shell-wired-set-up") },
-                        form(Form::Wired(target)),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(format!("network-wired-edit-{device}").into())
-                    .enabled(writes)
-                    .into_element(),
+            .filter(|e| e.device == device);
+        let target = Some((device.clone(), interface.connection_uuid.clone()));
+        let row = crate::settings_app::settings_row(tr("shell-wired-8021x"))
+            .subtitle(stored.map_or_else(
+                || tr("shell-off").to_owned(),
+                enzimos_shell::system_settings::Wired8021x::summary,
+            ))
+            .control(
+                enz_button(
+                    if stored.is_some() {
+                        tr("shell-edit")
+                    } else {
+                        tr("shell-wired-set-up")
+                    },
+                    form(Form::Wired(target)),
                 )
-                .into_element();
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(format!("network-wired-edit-{device}").into())
+                .enabled(writes && edit.is_none())
+                .into_element(),
+            )
+            .into_element();
+        let Some(edit) = edit else {
+            return row;
         };
         let saving = self.busy_with(|r| matches!(r, Request::Wired8021x { .. }));
         let active = !saving;
-        let mut tokens = crate::settings_app::settings_row_tokens();
-        tokens.padding_x = 0.0;
         let mut fields = column![
-            crate::settings_app::settings_row(tr("shell-wired-sign-in-with-8021x"))
-                .tokens(tokens)
+            form_row(tr("shell-wired-sign-in-with-8021x"))
                 .subtitle(tr("shell-wired-sign-in-with-8021x-detail"))
                 .id_prefix("network-wired-enabled")
                 .switch(edit.enabled, |on| form(Form::WiredEnabled(on)))
@@ -648,7 +672,7 @@ impl SettingsApp {
                         enz_toolbar_icon("folder-open", form(Form::ChooseCertificate(CertificateFor::Wired(field))))
                             .id(format!("{id}-choose").into())
                             .aria_label(tr("shell-choose-file"))
-                            .tooltip(tr("shell-choose-file"))
+                            .tooltip("")
                             .enabled(active)
                             .into_element(),
                     )
@@ -698,6 +722,7 @@ impl SettingsApp {
                             } else {
                                 tr("shell-show-password")
                             })
+                            .tooltip("")
                             .into_element(),
                     )
                     .id("network-wired-password".into())
@@ -734,15 +759,18 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        fields = fields.push(self.form_buttons(
+        let (cancel, save) = self.form_buttons(
             form(Form::Wired(None)),
             form(Form::WiredSave),
             "network-wired",
             saving,
             writes,
             true,
-        ));
-        container(fields).padding([8, 12]).into()
+        );
+        RowForm::new(row, fields)
+            .plain()
+            .buttons(cancel, save)
+            .view(self)
     }
     fn trust_prompt<'a>(&self, ssid: &str) -> Element<'a, Parent> {
         let palette = self.tokens().palette;
@@ -775,9 +803,9 @@ impl SettingsApp {
         })
         .into()
     }
-    fn join_form<'a>(&'a self) -> Element<'a, Parent> {
+    fn join_form<'a>(&'a self, opener: Element<'a, Parent>) -> Element<'a, Parent> {
         let Some(join) = &self.system.forms.join else {
-            return iced::widget::Space::new().into();
+            return opener;
         };
         let joining = self.busy_with(|r| matches!(r, Request::WifiJoin { .. }));
         let mut fields = column![].spacing(8);
@@ -800,12 +828,8 @@ impl SettingsApp {
             }
             fields = fields.push(name.into_element());
             let menu = "network/join-security";
-            // The row lines up with the text fields around it.
-            let mut tokens = crate::settings_app::settings_row_tokens();
-            tokens.padding_x = 0.0;
             fields = fields.push(
-                crate::settings_app::settings_row(tr("shell-wi-fi-security"))
-                    .tokens(tokens)
+                form_row(tr("shell-wi-fi-security"))
                     .id_prefix("network-join-security")
                     .accessory_width(crate::settings_app::components::value_menu_width(
                         Security::ALL.map(security_label),
@@ -873,7 +897,7 @@ impl SettingsApp {
                         )
                         .id(format!("{id}-choose").into())
                         .aria_label(tr("shell-choose-file"))
-                        .tooltip(tr("shell-choose-file"))
+                        .tooltip("")
                         .enabled(!joining)
                         .into_element(),
                     )
@@ -910,6 +934,7 @@ impl SettingsApp {
             } else {
                 enzimos_shell::i18n::current().text("shell-show-password")
             })
+            .tooltip("")
             .into_element(),
         )
         .on_submit(form(Form::JoinSubmit))
@@ -932,32 +957,22 @@ impl SettingsApp {
                 (None, None),
             ));
         }
-        fields = fields.push(
-            row![
-                iced::widget::Space::new().width(Length::Fill),
-                enz_button(tr("shell-cancel"), form(Form::Join(None)))
-                    .id("network-join-cancel".into())
-                    .kind(ButtonKind::Plain)
-                    .enabled(!joining)
-                    .into_element(),
-                enz_button(
-                    if joining {
-                        enzimos_shell::i18n::tr("shell-connecting")
-                    } else {
-                        enzimos_shell::i18n::tr("shell-connect")
-                    },
-                    form(Form::JoinSubmit)
-                )
-                .id("network-join-submit".into())
-                .enabled(ready && self.system_writes())
-                .into_element(),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        );
-        container(fields)
-            .padding(iced::Padding::from([8, 12]).left(56.0))
-            .into()
+        let cancel = enz_button(tr("shell-cancel"), form(Form::Join(None)))
+            .id("network-join-cancel".into())
+            .enabled(!joining);
+        let connect = enz_button(
+            if joining {
+                tr("shell-connecting")
+            } else {
+                tr("shell-connect")
+            },
+            form(Form::JoinSubmit),
+        )
+        .id("network-join-submit".into())
+        .enabled(ready && self.system_writes());
+        RowForm::new(opener, fields)
+            .buttons(cancel, connect)
+            .view(self)
     }
     /// How an 802.1X sign-in recognises the server, shared by enterprise
     /// Wi-Fi and wired 802.1X: `target` picks the messages and ids, and
@@ -1011,7 +1026,7 @@ impl SettingsApp {
             enz_toolbar_icon("folder-open", form(Form::ChooseCertificate(target)))
                 .id(format!("{prefix}-authority-choose").into())
                 .aria_label(tr("shell-choose-certificate-authority"))
-                .tooltip(tr("shell-choose-file"))
+                .tooltip("")
                 .enabled(checked)
                 .into_element(),
         )
@@ -1040,7 +1055,7 @@ impl SettingsApp {
             )
             .into_element(),
         ]
-        .spacing(8);
+        .spacing(12);
         if unchecked {
             fields = fields.push(
                 enz_banner(tr("shell-unchecked-sign-in-server-warning"))
@@ -1051,6 +1066,15 @@ impl SettingsApp {
             );
         }
         fields.into()
+    }
+    /// The listed network whose form is open.
+    fn joining_network(&self) -> Option<&str> {
+        self.system
+            .forms
+            .join
+            .as_ref()
+            .filter(|join| !join.hidden)
+            .map(|join| join.ssid.as_str())
     }
     fn network_row<'a>(&self, point: &AccessPoint) -> Element<'a, Parent> {
         let subtitle = match (point.active, point.saved, point.secure) {
@@ -1065,6 +1089,7 @@ impl SettingsApp {
         };
         let joining =
             self.busy_with(|r| matches!(r, Request::WifiJoin { ssid, .. } if *ssid == point.ssid));
+        let asking = self.joining_network() == Some(point.ssid.as_str());
         let trailing: Element<'a, Parent> = if point.active {
             let open = self.system.forms.details.as_deref() == Some(point.ssid.as_str());
             row![
@@ -1078,7 +1103,7 @@ impl SettingsApp {
                 } else {
                     tr("shell-show-network-details")
                 })
-                .tooltip(enzimos_shell::i18n::tr("shell-details"))
+                .tooltip("")
                 .id(format!("wifi-details-{}", point.ssid).into())
                 .into_element(),
             ]
@@ -1110,20 +1135,32 @@ impl SettingsApp {
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
                 .id(format!("wifi-connect-{}", point.ssid).into())
-                .enabled(self.system_writes() && !joining)
+                .enabled(self.system_writes() && !joining && !asking)
                 .into_element(),
             );
             if point.saved {
                 trailing = trailing.push(
-                    enz_toolbar_icon("x", Self::request(Request::Forget(point.ssid.clone())))
-                        .id(format!("wifi-forget-{}", point.ssid).into())
-                        .aria_label(tr!("shell-forget-2", "arg0" => point.ssid.clone()))
-                        .tooltip(tr("shell-forget"))
-                        .enabled(self.system_writes())
-                        .into_element(),
+                    enz_toolbar_icon(
+                        "x",
+                        crate::settings_app::removal::forget(
+                            &point.ssid,
+                            if point.secure {
+                                tr("shell-forget-network-loss")
+                            } else {
+                                tr("shell-forget-open-network-loss")
+                            },
+                            format!("wifi-forget-{}", point.ssid),
+                            Self::request(Request::Forget(point.ssid.clone())),
+                        ),
+                    )
+                    .id(format!("wifi-forget-{}", point.ssid).into())
+                    .aria_label(tr!("shell-forget-2", "arg0" => point.ssid.clone()))
+                    .tooltip("")
+                    .enabled(self.system_writes())
+                    .into_element(),
                 );
             } else {
-                trailing = trailing.push(iced::widget::Space::new().width(28.0));
+                trailing = trailing.push(iced::widget::Space::new().width(enzui_widgets::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_control_size()));
             }
             trailing.into()
         };
@@ -1183,13 +1220,7 @@ impl SettingsApp {
                         ));
                     }
                     const WIFI_INITIAL_OTHER: usize = 8;
-                    let joining_ssid = self
-                        .system
-                        .forms
-                        .join
-                        .as_ref()
-                        .filter(|j| !j.hidden)
-                        .map(|j| j.ssid.as_str());
+                    let joining_ssid = self.joining_network();
                     let (compact, hidden) =
                         network.visible_access_points(WIFI_INITIAL_OTHER, joining_ssid);
                     let visible: Vec<&AccessPoint> = if self.system.all_wifi {
@@ -1197,17 +1228,28 @@ impl SettingsApp {
                     } else {
                         compact
                     };
-                    for point in visible {
-                        rows = rows.push(self.network_row(point));
-                        let joining_here = self
-                            .system
-                            .forms
-                            .join
-                            .as_ref()
-                            .is_some_and(|j| !j.hidden && j.ssid == point.ssid);
-                        if joining_here {
-                            rows = rows.push(self.join_form());
-                        }
+                    // A scan can drop the network while its password is typed.
+                    let lost = self
+                        .system
+                        .forms
+                        .join
+                        .as_ref()
+                        .and_then(|join| join.point.as_ref())
+                        .filter(|point| {
+                            !network.access_points.iter().any(|p| p.ssid == point.ssid)
+                        });
+                    // Networks keep their row, and a form its cursor, as the list is reordered.
+                    let mut list: Vec<(String, Element<'a, Parent>)> = Vec::new();
+                    for point in visible.into_iter().chain(lost) {
+                        let row = self.network_row(point);
+                        list.push((
+                            point.ssid.clone(),
+                            if joining_ssid == Some(point.ssid.as_str()) {
+                                self.join_form(row)
+                            } else {
+                                row
+                            },
+                        ));
                         if point.active
                             && self.system.forms.details.as_deref() == Some(point.ssid.as_str())
                         {
@@ -1215,10 +1257,19 @@ impl SettingsApp {
                                 i.kind == InterfaceKind::Wifi && i.state == LinkState::Connected
                             });
                             if let Some(interface) = wifi {
-                                rows = rows.push(self.connection_panel(interface, true));
+                                list.push((
+                                    format!("{}/details", point.ssid),
+                                    self.connection_panel(interface, true),
+                                ));
                             }
                         }
                     }
+                    rows = rows.push(
+                        enzui_widgets::keyed_row::keyed_column(list)
+                            .allow_duplicate_keys()
+                            .width(Length::Fill)
+                            .spacing(2.0),
+                    );
                     if hidden > 0 {
                         let expand = !self.system.all_wifi;
                         rows = rows.push(
@@ -1232,18 +1283,20 @@ impl SettingsApp {
                             .into_element(),
                         );
                     }
-                    if self.system.forms.join.as_ref().is_some_and(|j| j.hidden) {
-                        rows = rows.push(self.join_form());
-                    } else {
-                        rows = rows.push(
-                            crate::settings_app::settings_row(tr("shell-join-a-hidden-network"))
-                                .icon("plus")
-                                .action("", form(Form::Join(Some((String::new(), true)))))
-                                .id("network-join-hidden".into())
+                    let row = crate::settings_app::settings_row(tr("shell-join-a-hidden-network"))
+                        .icon("plus")
+                        .id("network-join-hidden".into());
+                    rows = rows.push(
+                        if self.system.forms.join.as_ref().is_some_and(|j| j.hidden) {
+                            self.join_form(
+                                row.disclosure(true, form(Form::Join(None))).into_element(),
+                            )
+                        } else {
+                            row.action("", form(Form::Join(Some((String::new(), true)))))
                                 .enabled(self.system_writes())
-                                .into_element(),
-                        );
-                    }
+                                .into_element()
+                        },
+                    );
                 }
             }
         }
@@ -1312,7 +1365,7 @@ impl SettingsApp {
                     } else {
                         tr("shell-show-connection-details")
                     })
-                    .tooltip(tr("shell-details"))
+                    .tooltip("")
                     .id(format!("wired-details-{index}").into())
                     .into_element(),
                 );
@@ -1329,8 +1382,6 @@ impl SettingsApp {
             });
             if open {
                 rows = rows.push(self.connection_panel(interface, false));
-            } else if let Some(details) = interface.details.as_ref() {
-                rows = rows.push(self.details_rows(details));
             }
             // A network that requires 802.1X never connects without it, so
             // the sign-in is offered on a plugged-in link as well.
@@ -1429,7 +1480,7 @@ impl SettingsApp {
                                 )
                                 .id(format!("vpn-settings-{}", vpn.uuid).into())
                                 .aria_label(enzimos_shell::tr!("shell-a11y-options-for", "arg0" => enzimos_shell::i18n::argument(&(vpn.name))))
-                                .tooltip(enzimos_shell::i18n::tr("shell-options"))
+                                .tooltip("")
                                 .into_element(),
                                 {
                                     let toggle =
@@ -1509,7 +1560,7 @@ impl SettingsApp {
                             row![
                                 if vpn.active { self.caption(tr("shell-turn-the-vpn-off-to-remove-it")) } else { iced::widget::Space::new().into() },
                                 iced::widget::Space::new().width(Length::Fill),
-                                enz_button(tr("shell-remove-vpn"), Self::request(Request::VpnRemove(vpn.uuid.clone())))
+                                enz_button(tr("shell-remove-vpn"), crate::settings_app::removal::remove(&vpn.name, tr("shell-remove-vpn-loss"), format!("vpn-remove-{}", vpn.uuid), Self::request(Request::VpnRemove(vpn.uuid.clone()))))
                                     .id(format!("vpn-remove-{}", vpn.uuid).into())
                                     .kind(ButtonKind::DestructiveOutlined)
                                     .size(ButtonSize::Sm)
@@ -1555,47 +1606,43 @@ impl SettingsApp {
                     });
                 }
                 rows = rows.push(self.vpn_manual_form(writes));
+                let import = crate::settings_app::settings_row(tr("shell-import-a-vpn-profile"))
+                    .icon("plus")
+                    .id("network-vpn-import".into());
                 rows = rows.push(match &self.system.forms.vpn_path {
-                    None => crate::settings_app::settings_row(tr("shell-import-a-vpn-profile"))
-                        .icon("plus")
+                    None => import
                         .action(
                             "",
                             Parent::FileChooser(
                                 super::super::settings_file_chooser::Message::OpenVpn,
                             ),
                         )
-                        .id("network-vpn-import".into())
                         .enabled(writes)
                         .into_element(),
                     Some(path) => {
                         let importing = self.busy_with(|r| matches!(r, Request::VpnImport(_)));
-                        container(
-                            column![
-                                enz_text(path).into_element(),
-                                row![
-                                    iced::widget::Space::new().width(Length::Fill),
-                                    enz_button(tr("shell-cancel"), form(Form::VpnPath(None)))
-                                        .id("network-vpn-path-cancel".into())
-                                        .kind(ButtonKind::Plain)
-                                        .into_element(),
-                                    enz_button(
-                                        if importing {
-                                            enzimos_shell::i18n::tr("shell-importing")
-                                        } else {
-                                            enzimos_shell::i18n::tr("shell-import")
-                                        },
-                                        form(Form::VpnSubmit)
-                                    )
-                                    .id("network-vpn-submit".into())
-                                    .enabled(writes && !importing && !path.trim().is_empty())
-                                    .into_element(),
-                                ]
-                                .spacing(8),
-                            ]
-                            .spacing(8),
+                        RowForm::new(
+                            import
+                                .disclosure(true, form(Form::VpnPath(None)))
+                                .into_element(),
+                            column![enz_text(path).wrap(true).into_element()],
                         )
-                        .padding([8, 12])
-                        .into()
+                        .buttons(
+                            enz_button(tr("shell-cancel"), form(Form::VpnPath(None)))
+                                .id("network-vpn-path-cancel".into())
+                                .enabled(!importing),
+                            enz_button(
+                                if importing {
+                                    tr("shell-importing")
+                                } else {
+                                    tr("shell-import")
+                                },
+                                form(Form::VpnSubmit),
+                            )
+                            .id("network-vpn-submit".into())
+                            .enabled(writes && !importing && !path.trim().is_empty()),
+                        )
+                        .view(self)
                     }
                 });
             }
@@ -1608,12 +1655,13 @@ impl SettingsApp {
     fn vpn_manual_form<'a>(&'a self, writes: bool) -> Element<'a, Parent> {
         use super::forms::VpnField;
         use enzimos_shell::vpn_manual::Kind;
+        let opener = crate::settings_app::settings_row(tr("shell-vpn-add-manually"))
+            .subtitle(tr("shell-vpn-add-manually-detail"))
+            .icon("plus")
+            .id("network-vpn-manual".into());
         let Some(spec) = &self.system.forms.vpn_manual else {
-            return crate::settings_app::settings_row(tr("shell-vpn-add-manually"))
-                .subtitle(tr("shell-vpn-add-manually-detail"))
-                .icon("plus")
+            return opener
                 .action("", form(Form::VpnManual(true)))
-                .id("network-vpn-manual".into())
                 .enabled(writes)
                 .into_element();
         };
@@ -1624,8 +1672,20 @@ impl SettingsApp {
             .into_iter()
             .map(|kind| (kind.label().to_owned(), form(Form::VpnManualKind(kind))))
             .collect();
+        let text = |field: VpnField,
+                    label: &'static str,
+                    placeholder: &'static str,
+                    value: &'a str,
+                    id: &'static str| {
+            enz_text_field(label, placeholder, value, move |t| {
+                form(Form::VpnManualField(field, t))
+            })
+            .on_submit(form(Form::VpnManualSubmit))
+            .id(id.into())
+            .enabled(!adding)
+        };
         let mut rows = column![
-            crate::settings_app::settings_row(tr("shell-vpn-type"))
+            form_row(tr("shell-vpn-type"))
                 .subtitle(match spec.kind {
                     Kind::Pptp => tr("shell-vpn-pptp-warning"),
                     Kind::AnyConnect | Kind::GlobalProtect | Kind::Fortinet | Kind::Pulse =>
@@ -1635,7 +1695,6 @@ impl SettingsApp {
                     Kind::Vpnc => tr("shell-vpn-vpnc-detail"),
                 })
                 .subtitle_wrap(true)
-                .icon("shield")
                 .value_menu(
                     spec.kind.label().to_owned(),
                     self.menu.as_deref() == Some(route),
@@ -1643,49 +1702,57 @@ impl SettingsApp {
                     Parent::Menu(route.into(), false),
                     choices
                 )
+                .enabled(!adding)
                 .into_element(),
-            crate::settings_app::settings_row(tr("shell-vpn-name"))
-                .icon("tag")
-                .entry(&spec.name, tr("shell-vpn-name-placeholder"), |t| form(
-                    Form::VpnManualField(VpnField::Name, t)
-                ))
-                .into_element(),
-            crate::settings_app::settings_row(tr("shell-vpn-server"))
-                .icon("server")
-                .entry(&spec.gateway, tr("shell-vpn-server-placeholder"), |t| form(
-                    Form::VpnManualField(VpnField::Server, t)
-                ))
-                .into_element(),
-        ]
-        .spacing(2);
+            text(
+                VpnField::Name,
+                tr("shell-vpn-name"),
+                tr("shell-vpn-name-placeholder"),
+                &spec.name,
+                "network-vpn-manual-name",
+            )
+            .into_element(),
+            text(
+                VpnField::Server,
+                tr("shell-vpn-server"),
+                tr("shell-vpn-server-placeholder"),
+                &spec.gateway,
+                "network-vpn-manual-server",
+            )
+            .into_element(),
+        ];
         if fields.method {
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-vpn-ikev2-psk"))
+                form_row(tr("shell-vpn-ikev2-psk"))
                     .subtitle(tr("shell-vpn-ikev2-psk-detail"))
-                    .icon("key-round")
                     .switch(spec.psk, |on| form(Form::VpnManualPsk(on)))
+                    .enabled(!adding)
                     .into_element(),
             );
         }
         if fields.group {
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-vpn-group"))
-                    .icon("users")
-                    .entry(&spec.group, tr("shell-vpn-group-placeholder"), |t| {
-                        form(Form::VpnManualField(VpnField::Group, t))
-                    })
-                    .into_element(),
+                text(
+                    VpnField::Group,
+                    tr("shell-vpn-group"),
+                    tr("shell-vpn-group-placeholder"),
+                    &spec.group,
+                    "network-vpn-manual-group",
+                )
+                .into_element(),
             );
         }
         if fields.user && !(spec.kind == Kind::Ikev2 && spec.psk) {
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-vpn-user"))
-                    .subtitle(tr("shell-vpn-password-asked"))
-                    .icon("user")
-                    .entry(&spec.user, "", |t| {
-                        form(Form::VpnManualField(VpnField::User, t))
-                    })
-                    .into_element(),
+                text(
+                    VpnField::User,
+                    tr("shell-vpn-user"),
+                    "",
+                    &spec.user,
+                    "network-vpn-manual-user",
+                )
+                .description(tr("shell-vpn-password-asked"))
+                .into_element(),
             );
         }
         let secret = match fields.secret {
@@ -1695,60 +1762,58 @@ impl SettingsApp {
             None => None,
         };
         if let Some(label) = secret {
+            let revealed = self.system.forms.vpn_manual_reveal;
             rows = rows.push(
-                crate::settings_app::settings_row(label)
-                    .icon("key-round")
-                    .password(
-                        &spec.secret,
-                        "",
-                        self.system.forms.vpn_manual_reveal,
-                        |t| form(Form::VpnManualField(VpnField::Secret, t)),
+                text(
+                    VpnField::Secret,
+                    label,
+                    "",
+                    &spec.secret,
+                    "network-vpn-manual-secret",
+                )
+                .secure(!revealed)
+                .trailing(
+                    enz_toolbar_icon(
+                        if revealed { "eye-off" } else { "eye" },
                         form(Form::VpnManualReveal),
                     )
+                    .id("network-vpn-manual-reveal".into())
+                    .aria_label(if revealed {
+                        tr("shell-hide-password")
+                    } else {
+                        tr("shell-show-password")
+                    })
+                    .tooltip("")
                     .into_element(),
+                )
+                .into_element(),
             );
         }
         if let Some(problem) = self.system.forms.vpn_manual_error {
             rows = rows.push(enz_banner(problem).tone(BannerTone::Danger).into_element());
         }
-        rows = rows.push(
-            row![
-                iced::widget::Space::new().width(Length::Fill),
-                enz_button(tr("shell-cancel"), form(Form::VpnManual(false)))
-                    .id("network-vpn-manual-cancel".into())
-                    .kind(ButtonKind::Plain)
-                    .into_element(),
-                enz_button(
-                    if adding {
-                        tr("shell-vpn-adding")
-                    } else {
-                        tr("shell-vpn-add")
-                    },
-                    form(Form::VpnManualSubmit)
-                )
-                .kind(ButtonKind::Accent)
-                .id("network-vpn-manual-submit".into())
-                .enabled(writes && !adding)
+        RowForm::new(
+            opener
+                .disclosure(true, form(Form::VpnManual(false)))
                 .into_element(),
-            ]
-            .spacing(8)
-            .padding([6, 12]),
-        );
-        container(rows)
-            .padding(4)
-            .style({
-                let palette = self.tokens().palette;
-                move |_| container::Style {
-                    background: Some(palette.surface_alt.into()),
-                    border: iced::Border {
-                        radius: 10.0.into(),
-                        width: 1.0,
-                        color: palette.border_strong,
-                    },
-                    ..Default::default()
-                }
-            })
-            .into()
+            rows,
+        )
+        .buttons(
+            enz_button(tr("shell-cancel"), form(Form::VpnManual(false)))
+                .id("network-vpn-manual-cancel".into())
+                .enabled(!adding),
+            enz_button(
+                if adding {
+                    tr("shell-vpn-adding")
+                } else {
+                    tr("shell-vpn-add")
+                },
+                form(Form::VpnManualSubmit),
+            )
+            .id("network-vpn-manual-submit".into())
+            .enabled(writes && !adding),
+        )
+        .view(self)
     }
     fn internet_card<'a>(&'a self, network: Option<&Network>) -> Element<'a, Parent> {
         use enzimos_shell::network_connectivity::State;

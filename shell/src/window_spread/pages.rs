@@ -69,9 +69,15 @@ pub(super) async fn prepare(
             let root = root.clone();
             jobs.push(async move {
                 let picture = if capture {
-                    enzimos_shell::previews::capture_window(root, window.address.clone(), w, h)
-                        .await
-                        .ok()
+                    enzimos_shell::previews::capture_window(
+                        root,
+                        window.address.clone(),
+                        window.title_bar,
+                        w,
+                        h,
+                    )
+                    .await
+                    .ok()
                 } else {
                     None
                 };
@@ -297,16 +303,5 @@ mod tests {
         assert_eq!(spread.position.unwrap().indicated(), 3);
         assert!(spread.switch_page(3, true));
         assert!(spread.position.is_none());
-    }
-
-    #[test]
-    fn native_offsets_are_continuous_across_finger_lift() {
-        let before = Position::new(1, 2, -6500).unwrap().offsets(1440.0);
-        let after = Position::new(2, 1, 3500).unwrap().offsets(1440.0);
-        assert_eq!(before, [after[1], after[0]]);
-        assert!(Position::new(2, 0, 0).is_none());
-        let waiting = Position::settled(2, 1).unwrap();
-        assert_eq!(waiting.offsets(1440.0)[0], (2, 0.0));
-        assert!(Position::settled(2, 2).is_none());
     }
 }

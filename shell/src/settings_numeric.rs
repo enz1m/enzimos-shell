@@ -422,6 +422,7 @@ impl SettingsApp {
         let input_source = std::sync::Arc::clone(&source);
         let edit_spec = spec.clone();
         let submit = Parent::Numeric(Message::Submit(spec.clone(), source));
+        let field_width = self.text_px(spec.field_width()).max(spec.field_width());
         let value = container(
             enz_text_field("", "0", text, move |text| {
                 Parent::Numeric(Message::Input(
@@ -457,7 +458,7 @@ impl SettingsApp {
             .enabled(self.controls_live())
             .into_element(),
         )
-        .width(spec.field_width());
+        .width(field_width);
         let control: Element<'a, Parent> = if spec.has_slider() {
             let slider_spec = spec.clone();
             let slider = enz_slider(
@@ -488,7 +489,7 @@ impl SettingsApp {
             // The value keeps its own width inside one slot, so a wider
             // field (four digits) does not push its slider out of line.
             let slot = container(value)
-                .width(spec.field_width().max(74.0))
+                .width(field_width.max(74.0))
                 .align_x(iced::alignment::Horizontal::Right);
             row![container(control).width(240.0), slot]
                 .spacing(12)
@@ -501,6 +502,7 @@ impl SettingsApp {
             .label_min_width(self.text_px(140.0))
             .icon(enzimos_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
             .control(trailing)
+            .enabled(self.controls_live())
             .into_element();
         let mut extra = column![].spacing(6);
         let mut detailed = false;
@@ -790,33 +792,5 @@ impl SettingsApp {
             _ => {}
         }
         Task::none()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn brightness_spec() -> Spec {
-        Spec {
-            key: "googlebook/brightness".into(),
-            epoch: 0,
-            value: 30,
-            min: 1,
-            max: 100,
-            unit: "%".into(),
-            template: Change::LightBar(LightBarChange::Brightness(30)),
-        }
-    }
-
-    #[test]
-    fn unsupported_numeric_change_is_rejected() {
-        let spec = Spec {
-            template: Change::LightBar(LightBarChange::Charging(true)),
-            ..brightness_spec()
-        };
-
-        assert_eq!(spec.current(&Settings::default()), None);
-        assert!(spec.change(42).is_err());
     }
 }

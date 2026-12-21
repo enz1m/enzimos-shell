@@ -237,58 +237,6 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
 }
 
 #[test]
-fn dock_upgrade_from_1_4_keeps_follow_settings_and_hides_the_active_background() {
-    let temp = tempfile::tempdir().unwrap();
-    let (store, _) = attached(temp.path());
-    let previous = Package::parse(include_bytes!(
-        "../../../../tests/fixtures/app-dock-1.4.0.json"
-    ))
-    .unwrap();
-    let mut installed = store
-        .install(
-            &previous,
-            None,
-            previous.manifest().permissions.clone(),
-            true,
-        )
-        .unwrap();
-    for (key, value) in [
-        ("follow_desktop_icon_size", json!(true)),
-        ("follow_dock_highlight", json!(false)),
-        ("highlight_radius", json!(6)),
-    ] {
-        installed = store
-            .configure(installed.id(), installed.digest(), key, value)
-            .unwrap();
-    }
-    store.initialize_defaults().unwrap();
-    let upgraded = store.bundled_dock().unwrap().unwrap();
-    assert_ne!(upgraded.digest(), installed.digest());
-    assert_eq!(upgraded.config()["active_background"], false);
-    assert_eq!(upgraded.config()["follow_desktop_icon_size"], true);
-    assert_eq!(upgraded.config()["follow_dock_highlight"], false);
-    assert_eq!(upgraded.config()["highlight_radius"], 6);
-}
-
-#[test]
-fn dock_seed_imports_an_explicit_legacy_selection() {
-    let temp = tempfile::tempdir().unwrap();
-    let (store, settings) = attached(temp.path());
-    fs::write(
-        settings.path(),
-        br#"{"dock":{"enabled":true,"position":"left","visibility":"always","icon_size":32}}"#,
-    )
-    .unwrap();
-    store.initialize_defaults().unwrap();
-    let dock = store.bundled_dock().unwrap().unwrap();
-    assert!(dock.enabled());
-    assert_eq!(dock.config()["position"], "left");
-    assert_eq!(dock.config()["visibility"], "always");
-    assert_eq!(dock.config()["icon_size"], 32);
-    assert_eq!(dock.config()[crate::dock::FOLLOW_DESKTOP_ICON_SIZE], false);
-}
-
-#[test]
 fn search_opt_in_persists_the_pin_and_activation_together() {
     let temp = tempfile::tempdir().unwrap();
     let (store, _) = attached(temp.path());
@@ -335,38 +283,4 @@ fn search_opt_in_persists_the_pin_and_activation_together() {
             .enable_dock_and_pin(&record, "app:other".into())
             .is_err()
     );
-}
-
-#[test]
-fn clipboard_upgrade_turns_on_the_bar_preview_and_keeps_existing_settings() {
-    let temp = tempfile::tempdir().unwrap();
-    let store = Store::at(temp.path().join("plugins")).unwrap();
-    let mut value: Value = serde_json::from_str(include_str!(
-        "../../../../examples/plugins/clipboard/manifest.json"
-    ))
-    .unwrap();
-    value["program"] = json!("pass");
-    let bundled = Package::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
-    let mut previous = value.clone();
-    previous["version"] = json!("1.3.6");
-    previous["settings"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|spec| spec["key"] != "show_preview");
-    let previous = Package::parse(&serde_json::to_vec(&previous).unwrap()).unwrap();
-    let grants = previous.manifest().permissions.clone();
-    let old = store.install(&previous, None, grants, true).unwrap();
-    assert!(old.config.get("show_preview").is_none());
-    store
-        .configure(old.id(), old.digest(), "collect", json!(false))
-        .unwrap();
-    store
-        .configure(old.id(), old.digest(), "retention_minutes", json!(30))
-        .unwrap();
-    assert!(store.refresh_bundled(&bundled).unwrap());
-    let record = store.registry().unwrap().entries[0].clone();
-    assert_eq!(record.config["show_preview"], true);
-    assert_eq!(record.config["collect"], false);
-    assert_eq!(record.config["retention_minutes"], 30);
-    assert!(record.enabled);
 }

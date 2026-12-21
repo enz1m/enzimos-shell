@@ -59,7 +59,13 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let image = dir.path().join("running");
-        std::fs::copy("/proc/self/exe", &image).unwrap();
+        // A child copies it, so no process another test starts can hold it open for writing.
+        let copied = std::process::Command::new("install")
+            .arg(std::env::current_exe().unwrap())
+            .arg(&image)
+            .status()
+            .unwrap();
+        assert!(copied.success());
         std::fs::hard_link(&image, dir.path().join("alias")).unwrap();
         std::fs::copy("/usr/bin/true", dir.path().join("update")).unwrap();
         let status = std::process::Command::new(image)

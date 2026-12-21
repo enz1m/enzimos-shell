@@ -67,7 +67,7 @@ impl Image {
         self.preview = preview;
         self
     }
-    pub(super) fn preview(&self) -> bool {
+    pub fn preview(&self) -> bool {
         self.preview
     }
     fn from_hint(value: OwnedValue) -> Result<Self, String> {
@@ -134,7 +134,11 @@ pub struct Draft {
     pub timeout_ms: i32,
     /// The `value` hint: progress or a level, 0 to 100.
     pub value: Option<u8>,
+    /// The `category` hint says that this is a call in progress.
+    pub on_call: bool,
     pub(crate) saved_file: Option<super::capture::SavedFile>,
+    /// A ringing alarm. It shows until it is answered, whatever else is going on.
+    pub(crate) ringing: bool,
 }
 pub fn text(value: &str, max: usize, multiline: bool) -> Result<String, String> {
     if value.len() > max * 4 || value.chars().count() > max {
@@ -248,6 +252,10 @@ impl Draft {
                 .or_else(|| u8::try_from(value).ok().map(i32::from))
                 .map(|n| n.clamp(0, 100) as u8)
         });
+        let on_call = hints
+            .get("category")
+            .and_then(|value| <&str>::try_from(value).ok())
+            == Some("call.ongoing");
         let transient = boolean("transient");
         let suppress_sound = boolean("suppress-sound");
         let urgency = match hints
@@ -289,7 +297,9 @@ impl Draft {
             transient,
             timeout_ms,
             value,
+            on_call,
             saved_file: None,
+            ringing: false,
         })
     }
     pub fn permits_action(&self, key: &str) -> bool {
@@ -360,6 +370,13 @@ mod tests {
             assert_eq!(value(Value::from(-5_i32)), Some(0));
             assert_eq!(value(Value::from(7_u32)), Some(7));
             assert_eq!(Draft::parse(args()).unwrap().value, None);
+            let mut input = args();
+            input.6 = HashMap::from([(
+                "category".to_owned(),
+                OwnedValue::try_from(Value::from("call.ongoing")).unwrap(),
+            )]);
+            assert!(Draft::parse(input).unwrap().on_call);
+            assert!(!Draft::parse(args()).unwrap().on_call);
         }
         {
             let image = |w: i32, h: i32, stride: i32, channels: i32, bytes: Vec<u8>| {

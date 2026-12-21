@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "c57e09bd000b996a3294ff47f287ec1e482f79fa",
+    "revision": "e5ab9d82518356aabd032a5facc936dd51bae3c0",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -23,16 +23,16 @@
   },
   "framework": {
     "url": "https://github.com/enz1m/enzui.git",
-    "revision": "c72a06dd2c2f95974c459d07745d0fa2f5eb1ac2"
+    "revision": "e2cfd1b1d884b2b58cd27ecce78496332d8cf5a8"
   },
   "iced": {
     "url": "https://github.com/enz1m/enzim-iced.git",
-    "revision": "2857313c6471d819067157bf516a7635365e187e",
+    "revision": "3f564841500cb3e173945f6c4ff51b62b5dabe4c",
     "destination": "vendor/iced"
   },
   "winit": {
     "url": "https://github.com/enz1m/enzim-winit.git",
-    "revision": "405e1caca89357f6da20eafe7ed8abc686567092"
+    "revision": "9919d098658acbe02ed73bea87019152ff535650"
   },
   "enzwall": {
     "url": "https://github.com/enz1m/enzwall.git",

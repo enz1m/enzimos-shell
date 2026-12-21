@@ -311,7 +311,7 @@ fn initial() -> State {
                 available: vec!["balanced".into(), "responsive".into(), "off".into()],
                 active_state: "active".into(),
                 running_mode: Some("balanced".into()),
-                memory_bytes: Some(1_530_000),
+                memory_bytes: Some(1_572_864),
                 protected_names: Some(vec![
                     "Hyprland".into(),
                     "enzimos-shell".into(),
@@ -321,7 +321,7 @@ fn initial() -> State {
             }),
         },
         agents: {
-            use crate::agent_center::{Activity, Credential, Permission};
+            use crate::agent_center::{Activity, AppGrant, Credential, Permission};
             let at = 1_790_700_000_000;
             let credential = |id: &str, name: &str, kind: &str| Credential {
                 id: id.into(),
@@ -338,6 +338,8 @@ fn initial() -> State {
                 function_id: function.into(),
                 allowed,
                 updated_unix_ms: at,
+                app_grant: None,
+                available_grants: Vec::new(),
             };
             let event = |id, function: &str, outcome: &str| Activity {
                 id,
@@ -358,6 +360,16 @@ fn initial() -> State {
                     credential("dev.enzim.Mail", "Mail", "app"),
                 ],
                 permissions: vec![
+                    Permission {
+                        app_name: Some("Calendar".into()),
+                        app_grant: Some(AppGrant::Change),
+                        available_grants: vec![
+                            AppGrant::Look,
+                            AppGrant::Change,
+                            AppGrant::Everything,
+                        ],
+                        ..permission("agent.claude-code", "dev.enzim.Calendar", "*change", true)
+                    },
                     permission(
                         "agent.claude-code",
                         "dev.enzim.Mail",
@@ -518,7 +530,8 @@ pub(super) fn reading(panel: Panel) -> Reading {
             kernel: Some("6.18.2-enzim".into()),
             cpu: Some("AMD Ryzen 7 8840U".into()),
             threads: Some(16),
-            memory_kib: Some(32 * 1024 * 1024),
+            memory_kib: Some(32_716_000),
+            installed_memory: Some(32 << 30),
             gpus: vec!["AMD Radeon 780M".into()],
             disk: Some((1_000_000_000_000, 612_000_000_000)),
             enzimos: Some(s.updates.clone()),
@@ -618,7 +631,7 @@ pub(super) fn long_job(job: LongJob) {
                         time,
                         place: backups::Place::Local,
                         complete: true,
-                        size: Some(18 << 30),
+                        size: Some(18_000_000_000),
                     },
                 );
             }
@@ -776,10 +789,10 @@ fn demo_safety() -> enzimos::Safety {
         snapshot(11, 170, SnapshotKind::Before, "Before update enzimos-2"),
     ];
     let points = vec![
-        point(3, 5, Place::Both, 21 << 30),
-        point(2, 29, Place::Local, 21 << 30),
-        point(1, 53, Place::Both, 20 << 30),
-        point(9, 24 * 9, Place::Remote, 19 << 30),
+        point(3, 5, Place::Both, 21_000_000_000),
+        point(2, 29, Place::Local, 21_000_000_000),
+        point(1, 53, Place::Both, 20_000_000_000),
+        point(9, 24 * 9, Place::Remote, 19_000_000_000),
     ];
     let mut safety = enzimos::Safety {
         home_history: true,
@@ -811,8 +824,8 @@ fn demo_safety() -> enzimos::Safety {
         }),
         next_run: Some(ago(-19)),
         destination_label: Some("Samsung T7 Shield".into()),
-        destination_free: Some(612 << 30),
-        repository_bytes: Some(212 << 30),
+        destination_free: Some(612_000_000_000),
+        repository_bytes: Some(212_000_000_000),
         lists: Some((system, home)),
         points_error: None,
         points: Some(points),
@@ -848,7 +861,7 @@ fn demo_safety() -> enzimos::Safety {
                 },
         ),
         run_code: None,
-        repository_measured: Some(212 << 30),
+        repository_measured: Some(212_000_000_000),
         budget_over: false,
         pending_removals: 1,
         destination_available: std::env::var_os("ENZUI_DEMO_BACKUP_WAITING").is_none(),

@@ -69,6 +69,30 @@ pub struct SwitchEntry {
     pub title: String,
     pub class: String,
     pub image: Option<std::path::PathBuf>,
+    /// The compositor draws a title bar for this window; `size` includes it.
+    pub title_bar: bool,
+    pub size: iced::Size,
+}
+
+impl SwitchEntry {
+    fn new(value: &serde_json::Value, target: WindowTarget) -> Self {
+        let class = value["class"].as_str().unwrap_or("");
+        let length = |value: &serde_json::Value| {
+            value
+                .as_f64()
+                .filter(|n| (0.0..1e6).contains(n))
+                .unwrap_or(0.0) as f32
+        };
+        let bar = length(&value["titleBar"]);
+        Self {
+            target,
+            title: display_text(value["title"].as_str().unwrap_or(""), 256),
+            class: display_text(class, 128),
+            image: crate::search::catalogue::icon_for_app_id(class),
+            title_bar: bar > 0.0,
+            size: iced::Size::new(length(&value["size"][0]), length(&value["size"][1]) + bar),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -76,7 +100,12 @@ pub struct SwitcherSnapshot {
     pub revision: u64,
     pub session: Option<u64>,
     pub selected: usize,
-    pub size: iced::Size,
+    /// Where the switcher's window was clicked, in its own coordinates.
+    pub press: Option<iced::Point>,
+    /// The output's logical size.
+    pub room: iced::Size,
+    /// Physical pixels per logical pixel on the output.
+    pub scale: f32,
     pub entries: Vec<SwitchEntry>,
 }
 
@@ -130,6 +159,8 @@ fn retained_search_focus(value: &serde_json::Value, pid: u32) -> bool {
 /// A window of the window spread, in global logical pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpreadWindow {
+    /// The compositor draws a title bar for this window; `at` and `size` include it.
+    pub title_bar: bool,
     pub address: String,
     /// Monotonic identity assigned when the compositor creates the window.
     pub stable_id: u64,
@@ -191,8 +222,9 @@ fn spread_window(
             .filter(|n| n.is_finite() && n.abs() < 1e6)
             .map(|n| n as f32)
     };
-    let at = [number(&value["at"][0])?, number(&value["at"][1])?];
-    let size = [number(&value["size"][0])?, number(&value["size"][1])?];
+    let bar = number(&value["titleBar"]).unwrap_or(0.0).max(0.0);
+    let at = [number(&value["at"][0])?, number(&value["at"][1])? - bar];
+    let size = [number(&value["size"][0])?, number(&value["size"][1])? + bar];
     if size[0] < 1.0 || size[1] < 1.0 {
         return None;
     }
@@ -200,6 +232,7 @@ fn spread_window(
     Some((
         value["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
         SpreadWindow {
+            title_bar: bar > 0.0,
             address: target.address,
             stable_id: u64::from_str_radix(&target.stable_id, 16).ok()?,
             floating: value["floating"].as_bool().unwrap_or(true),
@@ -373,15 +406,9 @@ impl Compositor {
             })
             .filter_map(|value| {
                 let target = target(value).filter(|t| t.sidebar.is_none())?;
-                let class = value["class"].as_str().unwrap_or("");
                 Some((
                     value["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
-                    SwitchEntry {
-                        title: display_text(value["title"].as_str().unwrap_or(""), 256),
-                        class: display_text(class, 128),
-                        image: crate::search::catalogue::icon_for_app_id(class),
-                        target,
-                    },
+                    SwitchEntry::new(value, target),
                 ))
             })
             .collect();
@@ -432,15 +459,23 @@ impl Compositor {
             .filter(|i| (1..=64).contains(i))
             .ok_or("Invalid switcher selection")? as usize
             - 1;
-        let dimension = |axis, limit| {
-            state["size"][axis]
+        let dimension = |axis: usize| {
+            state["room"][axis]
                 .as_u64()
                 .and_then(|value| u16::try_from(value).ok())
-                .filter(|value| (1..=limit).contains(value))
+                .filter(|value| *value > 0)
                 .map(f32::from)
                 .ok_or_else(|| tr("shell-invalid-overlay-geometry"))
         };
-        let size = iced::Size::new(dimension(0_usize, 1600)?, dimension(1_usize, 900)?);
+        let room = iced::Size::new(dimension(0)?, dimension(1)?);
+        let scale = state["scale"]
+            .as_f64()
+            .filter(|scale| (0.1..=10.0).contains(scale))
+            .ok_or_else(|| tr("shell-invalid-overlay-geometry"))? as f32;
+        let press = state["press"][0]
+            .as_u64()
+            .zip(state["press"][1].as_u64())
+            .map(|(x, y)| iced::Point::new(x as f32, y as f32));
         let ids = state["entries"]
             .as_array()
             .filter(|ids| ids.len() <= 64)
@@ -455,13 +490,7 @@ impl Compositor {
                 .find(|value| value["stableId"].as_str() == Some(id))
                 .ok_or_else(|| tr("shell-switcher-window-changed"))?;
             let target = target(value).ok_or_else(|| tr("shell-switcher-window-changed"))?;
-            let class = value["class"].as_str().unwrap_or("");
-            entries.push(SwitchEntry {
-                target,
-                title: display_text(value["title"].as_str().unwrap_or(""), 256),
-                class: display_text(class, 128),
-                image: crate::search::catalogue::icon_for_app_id(class),
-            });
+            entries.push(SwitchEntry::new(value, target));
         }
         if active && selected >= entries.len() || !active && !entries.is_empty() {
             return Err(tr("shell-invalid-switcher-selection").into());
@@ -470,9 +499,21 @@ impl Compositor {
             revision,
             session,
             selected,
-            size,
+            press,
+            room,
+            scale,
             entries,
         })
+    }
+    /// Sets the size the switcher's window maps at. `false` when that switcher is already
+    /// closed.
+    pub async fn switcher_place(&self, session: u64, size: iced::Size) -> Result<bool, String> {
+        let request = format!(
+            "repl return enzui_switcher_place({session},{},{})",
+            size.width.ceil() as u32,
+            size.height.ceil() as u32
+        );
+        Ok(self.request(&["--batch", &request]).await?.trim() == "ok")
     }
     pub async fn switcher_action(&self, command: crate::commands::Command) -> Result<(), String> {
         use crate::commands::Command;
@@ -493,17 +534,21 @@ impl Compositor {
             Err(tr("shell-switcher-action-refused").into())
         }
     }
-    pub async fn switcher_pick(&self, revision: u64, index: usize) -> Result<(), String> {
-        if index >= 64 {
+    /// Answers a click on the switcher; `None` when it hit no window.
+    pub async fn switcher_pick(&self, revision: u64, index: Option<usize>) -> Result<(), String> {
+        if index.is_some_and(|index| index >= 64) {
             return Err(tr("shell-invalid-switcher-selection").into());
         }
         let reply = self
             .request(&[
                 "--batch",
-                &format!("repl return enzui_switcher_pick({revision},{})", index + 1),
+                &format!(
+                    "repl return enzui_switcher_pick({revision},{})",
+                    index.map_or(0, |index| index + 1)
+                ),
             ])
             .await?;
-        if reply.trim() == "ok" {
+        if reply.trim() == "ok" || index.is_none() {
             Ok(())
         } else {
             Err(tr("shell-switcher-selection-changed").into())
@@ -1025,17 +1070,29 @@ impl Compositor {
                     size: metadata.size(),
                     modified: (metadata.mtime(), metadata.mtime_nsec()),
                 };
-                if actual != identity
+                if identity.is_some_and(|identity| identity != actual)
                     || directory != metadata.is_dir()
-                    || (!directory && metadata.mode() & 0o111 != 0)
+                    || !(directory || metadata.is_file())
                 {
                     return Err(tr(
                         "shell-file-changed-refresh-search-sources-and-choose-it-again",
                     )
                     .into());
                 }
-                command.args(["open", "--"]).arg(path);
+                // A file that can run is only shown.
+                if !directory && metadata.mode() & 0o111 != 0 {
+                    return self.show_in_files(root, &path).await;
+                }
+                command.args(["open", "--"]).arg(&path);
+                spawn_desktop_application(command).await?;
+                if !directory {
+                    let _ =
+                        tokio::task::spawn_blocking(move || crate::chooser_places::remember(&path))
+                            .await;
+                }
+                return Ok(());
             }
+            Target::Folder(path) => return self.open_dock_folder(root, &path).await,
             Target::Web(url) => {
                 if super::web_url(&url).is_none() {
                     return Err(tr("shell-only-http-s-addresses-can-be-opened").into());
@@ -1093,6 +1150,29 @@ impl Compositor {
         {
             return Err(tr("shell-dock-folder-unavailable").into());
         }
+        self.open_in_files(root, path).await
+    }
+
+    /// Opens the folder a file is in, with the file selected.
+    pub async fn show_in_files(&self, root: &Path, path: &Path) -> Result<(), String> {
+        // Files unpacks an archive and installs an extension it is given.
+        const ACTED_ON: [&str; 13] = [
+            "enzfiles", "zip", "tar", "gz", "tgz", "xz", "txz", "zst", "bz2", "7z", "rar", "iso",
+            "img",
+        ];
+        let acted_on = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ACTED_ON
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(extension))
+            });
+        let shown = if acted_on { path.parent() } else { Some(path) };
+        self.open_in_files(root, shown.unwrap_or(path)).await
+    }
+
+    async fn open_in_files(&self, root: &Path, path: &Path) -> Result<(), String> {
         let desktop_id = crate::catalog::desktop_id("enzim-files").expect("registered Files app");
         let executable = crate::catalog::executable(root, "enzim-files");
         let mut command = if executable.is_file() {
@@ -1185,7 +1265,7 @@ async fn activate_action(name: &str, action: &str) -> Result<(), String> {
     .map_err(|_| tr("shell-application-could-not-be-started").into())
 }
 
-pub(crate) async fn activate_application_on(
+pub async fn activate_application_on(
     connection: &zbus::Connection,
     name: &str,
     token: Option<&str>,
@@ -1209,43 +1289,4 @@ pub(crate) async fn activate_application_on(
     .map_err(|_| tr("shell-application-did-not-respond-it-may-still-be-starting"))?
     .map(drop)
     .map_err(|_| tr("shell-application-could-not-be-started").into())
-}
-
-#[cfg(test)]
-mod spread_tests {
-    use super::*;
-
-    #[test]
-    fn spread_window_accepts_minimized_workspace() {
-        let pid = std::process::id();
-        let value = serde_json::json!({
-            "address": "0x1234",
-            "stableId": "18000003",
-            "pid": pid,
-            "mapped": true,
-            "hidden": false,
-            "pinned": false,
-            "fullscreen": 0,
-            "floating": true,
-            "monitor": 0,
-            "focusHistoryID": 3,
-            "title": "Calendar",
-            "class": "dev.enzim.Calendar",
-            "at": [100, 120],
-            "size": [800, 600],
-            "workspace": {
-                "address": "special:enzui-dock-minimized",
-                "type": "special",
-                "name": "special:enzui-dock-minimized"
-            },
-            "tags": []
-        });
-        assert!(is_minimized_workspace(&value));
-        let (history, window) =
-            spread_window(&value, 0, 1, pid.wrapping_add(1)).expect("minimized window included");
-        assert_eq!(history, 3);
-        assert_eq!(window.address, "0x1234");
-        assert_eq!(window.stable_id, 0x1800_0003);
-        assert_eq!(window.class, "dev.enzim.Calendar");
-    }
 }

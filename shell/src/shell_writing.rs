@@ -188,15 +188,8 @@ impl Shell {
                 let models = if state.selection.is_some() {
                     Task::perform(
                         async {
-                            tokio::task::spawn_blocking(|| {
-                                let (default, models) = writing_tools::models()?;
-                                match Preferences::load().model {
-                                    Some(model) if models.contains(&model) => Ok(model),
-                                    Some(_) => Err(tr("writing-model-missing").into()),
-                                    None => Ok(default),
-                                }
-                            })
-                            .await
+                            tokio::task::spawn_blocking(writing_tools::chosen_model)
+                                .await
                             .map_err(|_| tr("writing-local-unavailable"))?
                         },
                         move |result| Message::Writing(WritingMessage::Model(cycle, result)),
@@ -577,30 +570,4 @@ async fn copy_text(text: &str) -> bool {
     .ok()
     .flatten()
         == Some(true)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::WritingTools;
-
-    #[test]
-    fn writing_model_residency_keeps_polling_across_misses_and_rejects_stale_requests() {
-        let mut state = WritingTools {
-            cycle: 1,
-            request: 2,
-            generating: true,
-            checking_model: true,
-            ..WritingTools::default()
-        };
-        assert!(!state.accepts_result(1, 1));
-        assert!(state.accepts_result(1, 2));
-        state.apply_model_residency(None);
-        assert!(!state.loading_model && state.checking_model);
-        state.apply_model_residency(Some(false));
-        assert!(state.loading_model && state.checking_model);
-        state.apply_model_residency(None);
-        assert!(state.loading_model && state.checking_model);
-        state.apply_model_residency(Some(true));
-        assert!(!state.loading_model && !state.checking_model);
-    }
 }

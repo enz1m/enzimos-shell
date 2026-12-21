@@ -52,6 +52,10 @@ pub enum Command {
     OutputRescaling,
     /// Settings has applied that change, or failed to.
     OutputRescaled,
+    /// Settings turned on sharing with the login screen.
+    PublishLoginAppearance,
+    /// Settings closed before the service confirmed that sharing is off.
+    StopLoginSharing,
     /// Super was pressed and released alone on a floating desktop.
     Activities,
     /// Super was pressed and released alone on a tiling desktop, where the
@@ -62,7 +66,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 48] = [
+    const ALL: [(Self, &'static str); 50] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -107,6 +111,8 @@ impl Command {
         (Self::PointerPress, "pointer-press"),
         (Self::OutputRescaling, "output-rescaling"),
         (Self::OutputRescaled, "output-rescaled"),
+        (Self::PublishLoginAppearance, "publish-login-appearance"),
+        (Self::StopLoginSharing, "stop-login-sharing"),
         (Self::Activities, "activities"),
         (Self::ActivitiesSearch, "activities-search"),
         (Self::ShowActivities, "show-activities"),
@@ -161,6 +167,10 @@ pub enum EdgeContact {
     Enter,
     Leave,
     Tap,
+    /// A window now lies over the Assistant's resting button.
+    Covered,
+    /// The desktop around the Assistant's button is free again.
+    Clear,
 }
 
 /// Input from the compositor's event socket.
@@ -190,6 +200,8 @@ impl Event {
                 "enter" => EdgeContact::Enter,
                 "leave" => EdgeContact::Leave,
                 "tap" => EdgeContact::Tap,
+                "covered" => EdgeContact::Covered,
+                "clear" => EdgeContact::Clear,
                 _ => return None,
             };
             return match edge {

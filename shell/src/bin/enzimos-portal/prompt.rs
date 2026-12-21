@@ -6,24 +6,25 @@ use enzimos_shell::desktop_portal::{
 use enzimos_shell::{i18n::tr, tr};
 use enzui_theme::{EnzTheme, WeightRung};
 use enzui_widgets::{
+    app_chooser::{AppChoice, AppChooserEvent, AppChooserState, enz_app_chooser, file_kind},
     button::{ButtonKind, enz_button},
     checkbox::enz_checkbox,
-    icon::IconSource,
-    search_field::enz_search_field,
-    sidebar_row::enz_sidebar_row,
     text::enz_text,
     text_field::enz_text_field,
 };
 use iced::widget::{Space, column, container, image, row, svg};
-use iced::{Alignment, Element, Length, window};
+use iced::{Alignment, Element, Length, Task, window};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
+const APPS_ID: &str = "portal-apps";
+// Keeps the whole prompt under the highest a dialog may be.
+const APPS_HEIGHT: f32 = 330.0;
+
 #[derive(Clone, Debug)]
 pub(super) enum Action {
-    Search(String),
-    Select(String),
+    Apps(AppChooserEvent),
     Rename(String),
     Toggle(String, bool),
     Accept,
@@ -35,8 +36,8 @@ pub(super) struct Prompt {
     pub parent: Option<Arc<ParentLease>>,
     pub awaiting_token: bool,
     reply: oneshot::Sender<PortalDialogAnswer>,
-    query: String,
-    selected: Option<String>,
+    /// OpenWith: the apps, the search and the selection.
+    apps: AppChooserState,
     /// UseDevices: the device IDs still ticked.
     devices: Vec<String>,
 }
@@ -49,53 +50,46 @@ impl Prompt {
             gate: ArmGate::default(),
             parent: None,
             awaiting_token: false,
-            query: String::new(),
-            selected: None,
+            apps: AppChooserState::new("", Vec::new()),
             devices: Vec::new(),
         };
-        if let PortalDialogKind::UseDevices { devices } = &prompt.request.kind {
-            prompt.devices = devices.iter().map(|device| device.id.clone()).collect();
+        match &prompt.request.kind {
+            PortalDialogKind::UseDevices { devices } => {
+                prompt.devices = devices.iter().map(|device| device.id.clone()).collect();
+            }
+            PortalDialogKind::OpenWith {
+                item,
+                mime,
+                choices,
+                last_choice,
+            } => {
+                let apps = offer(choices, last_choice.as_deref());
+                prompt.apps = AppChooserState::new(file_kind(mime, item), apps);
+            }
+            _ => {}
         }
-        prompt.select_available();
         prompt
     }
 
-    fn select_available(&mut self) {
-        let PortalDialogKind::OpenWith {
+    pub(super) fn replace_choices(&mut self, replacement: Vec<ApplicationChoice>) {
+        if let PortalDialogKind::OpenWith {
             choices,
             last_choice,
             ..
-        } = &self.request.kind
-        else {
-            return;
-        };
-        if !choices
-            .iter()
-            .any(|choice| self.selected.as_ref() == Some(&choice.id))
+        } = &mut self.request.kind
         {
-            self.selected = choices
-                .iter()
-                .find(|choice| {
-                    last_choice.as_deref().is_some_and(|last| {
-                        choice.id.trim_end_matches(".desktop") == last.trim_end_matches(".desktop")
-                    })
-                })
-                .or_else(|| choices.first())
-                .map(|choice| choice.id.clone());
-        }
-    }
-
-    pub(super) fn replace_choices(&mut self, replacement: Vec<ApplicationChoice>) {
-        if let PortalDialogKind::OpenWith { choices, .. } = &mut self.request.kind {
             *choices = replacement;
-            self.select_available();
+            self.apps.replace(offer(choices, last_choice.as_deref()));
         }
     }
 
-    pub(super) fn edit(&mut self, action: Action) {
+    /// Applies `action`. Returns whether it accepts the prompt, and a task.
+    pub(super) fn edit(&mut self, action: Action) -> (bool, Task<Message>) {
         match action {
-            Action::Search(query) => self.query = query,
-            Action::Select(id) => self.selected = Some(id),
+            Action::Apps(event) => {
+                let (open, task) = self.apps.update(event, APPS_ID);
+                return (open.is_some(), task);
+            }
             Action::Rename(next) => {
                 if let PortalDialogKind::Install {
                     name,
@@ -118,28 +112,13 @@ impl Prompt {
             }
             Action::Accept => {}
         }
-    }
-
-    fn matches_query(&self, choice: &ApplicationChoice) -> bool {
-        let query = self.query.to_lowercase();
-        choice.name.to_lowercase().contains(&query) || choice.id.to_lowercase().contains(&query)
-    }
-
-    fn chosen(&self) -> Option<String> {
-        let PortalDialogKind::OpenWith { choices, .. } = &self.request.kind else {
-            return None;
-        };
-        let selected = self.selected.as_ref()?;
-        choices
-            .iter()
-            .any(|choice| choice.id == *selected && self.matches_query(choice))
-            .then(|| selected.clone())
+        (false, Task::none())
     }
 
     pub(super) fn answer(&self, token: Option<String>) -> Option<PortalDialogAnswer> {
         match &self.request.kind {
             PortalDialogKind::OpenWith { .. } => Some(PortalDialogAnswer::Application {
-                id: self.chosen()?,
+                id: self.apps.selected()?.id.clone(),
                 activation_token: token,
             }),
             PortalDialogKind::Install { name, .. } => {
@@ -162,9 +141,17 @@ impl Prompt {
         let _ = self.reply.send(answer);
     }
 
-    pub(super) fn title(&self) -> &'static str {
-        match &self.request.kind {
-            PortalDialogKind::OpenWith { .. } => tr("shell-portal-open-with"),
+    pub(super) fn title(&self) -> String {
+        let title = match &self.request.kind {
+            PortalDialogKind::OpenWith { item, mime, .. } => {
+                return if is_link(mime) {
+                    tr("shell-portal-open-link").to_owned()
+                } else if item.is_empty() || item == mime {
+                    tr("shell-portal-open-with").to_owned()
+                } else {
+                    tr!("shell-portal-open-item", "name" => item.clone())
+                };
+            }
             PortalDialogKind::Install {
                 target: Some(_), ..
             } => tr("shell-portal-install-web-app"),
@@ -172,11 +159,12 @@ impl Prompt {
             PortalDialogKind::ShareAccount { .. } => tr("shell-portal-share-account"),
             PortalDialogKind::SetWallpaper { .. } => tr("shell-portal-set-wallpaper"),
             PortalDialogKind::UseDevices { .. } => tr("shell-portal-use-usb"),
-        }
+        };
+        title.to_owned()
     }
 
-    // The app list and the wallpaper preview take the window's fixed height;
-    // the other prompts open at the height their content needs.
+    // The wallpaper preview takes the window's fixed height and the app list
+    // scrolls by itself; the other prompts scroll when they don't fit.
     pub(super) fn fits(&self) -> bool {
         !matches!(
             self.request.kind,
@@ -208,44 +196,37 @@ impl Prompt {
                 .into_element()
         };
         let (content, accept): (Element<'_, Message>, _) = match &self.request.kind {
-            PortalDialogKind::OpenWith { item, choices, .. } => {
-                let mut list = column![].spacing(6).width(Length::Fill);
-                let mut count = 0;
-                for choice in choices.iter().filter(|choice| self.matches_query(choice)) {
-                    count += 1;
-                    let id = choice.id.clone();
-                    let mut app_row =
-                        enz_sidebar_row(choice.name.clone(), action(Action::Select(id.clone())))
-                            .id(format!("portal-app-{id}").into())
-                            .selected(self.selected.as_ref() == Some(&choice.id))
-                            .icon("app-window");
-                    if let Some(icon) = &choice.icon {
-                        let source = if icon.extension().is_some_and(|extension| extension == "svg")
-                        {
-                            IconSource::from(svg::Handle::from_path(icon))
-                        } else {
-                            IconSource::from(image::Handle::from_path(icon))
-                        };
-                        app_row = app_row.icon_source(source);
-                    }
-                    list = list.push(app_row.into_element());
+            PortalDialogKind::OpenWith {
+                item,
+                mime,
+                choices,
+                ..
+            } => {
+                let mut intro = if choices.iter().any(|choice| choice.opens) {
+                    tr("shell-portal-open-search").to_owned()
+                } else {
+                    tr!("shell-portal-open-none", "kind" => self.apps.kind().to_owned())
+                };
+                if !self.request.app.is_empty() {
+                    let asked = tr!("shell-portal-asked-by", "app" => self.request.app.clone());
+                    intro = format!("{asked} {intro}");
                 }
-                if count == 0 {
-                    list = list.push(label(tr("shell-no-matching-applications").into()));
+                let mut details = column![].spacing(12);
+                // The whole address is what tells a link's destination.
+                if is_link(mime) {
+                    details = details.push(
+                        enz_text(item.clone())
+                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                            .into_element(),
+                    );
                 }
-                let search =
-                    enz_search_field(&self.query, move |query| action(Action::Search(query)))
-                        .placeholder(tr("shell-search-apps"))
-                        .on_clear(action(Action::Search(String::new())))
-                        .into_element();
+                let apps = enz_app_chooser(APPS_ID, &self.apps, move |event| {
+                    action(Action::Apps(event))
+                })
+                .max_height(APPS_HEIGHT)
+                .into_element();
                 (
-                    column![
-                        label(item.clone()),
-                        search,
-                        enzui_widgets::scrollable(list).height(Length::Fill),
-                    ]
-                    .spacing(12)
-                    .into(),
+                    details.push(label(intro)).push(apps).into(),
                     tr("shell-open"),
                 )
             }
@@ -406,12 +387,43 @@ impl Prompt {
                 .kind(ButtonKind::Secondary)
                 .into_element(),
             enz_button(accept, action(Action::Accept))
+                .kind(if matches!(self.request.kind, PortalDialogKind::OpenWith { .. }) {
+                    ButtonKind::Accent
+                } else {
+                    ButtonKind::Primary
+                })
                 .enabled(self.gate.armed() && !self.awaiting_token && self.answer(None).is_some())
                 .into_element(),
         ]
         .spacing(8);
         (content, footer.into())
     }
+}
+
+fn is_link(mime: &str) -> bool {
+    mime.starts_with("x-scheme-handler/")
+}
+
+// The apps with the one used last at the top, among those that open the type
+// even if it doesn't list it.
+fn offer(choices: &[ApplicationChoice], last: Option<&str>) -> Vec<AppChoice> {
+    let last = last.map(|id| id.trim_end_matches(".desktop"));
+    let any_opens = choices.iter().any(|choice| choice.opens);
+    let mut apps: Vec<_> = choices
+        .iter()
+        .map(|choice| {
+            let used = last == Some(choice.id.trim_end_matches(".desktop"));
+            AppChoice {
+                id: choice.id.clone(),
+                name: choice.name.clone(),
+                icon: choice.icon.clone(),
+                opens: choice.opens || (used && any_opens),
+                note: used.then(|| tr("shell-portal-used-last").to_owned()),
+            }
+        })
+        .collect();
+    apps.sort_by_key(|app| app.note.is_none());
+    apps
 }
 
 fn picture<'a>(path: Option<&Path>, size: f32) -> Option<Element<'a, Message>> {

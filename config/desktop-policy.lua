@@ -317,6 +317,7 @@ function enzui_spread_restore(focus)
                 end
             end
             checked(hl.dsp.window.alter_zorder({ mode = "top", window = target }))
+            if enzui_dock_restore_family then enzui_dock_restore_family(target) end
             checked(hl.dsp.focus({ window = target }))
         end)
         hl.config({ cursor = { no_warps = no_warps } })

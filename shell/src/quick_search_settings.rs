@@ -40,7 +40,7 @@ const INLINE_PROVIDERS: usize = 4;
 fn provider_apps() -> Vec<(String, String, bool)> {
     use enzimos_shell::search::providers;
     let dirs = providers::data_dirs();
-    let mut apps: Vec<(String, String, bool)> = providers::discover(&dirs)
+    let mut apps: Vec<(String, String, bool)> = providers::installed()
         .into_iter()
         .filter_map(|declaration| {
             let name = providers::app_name(&declaration.desktop_id, &dirs)?;
@@ -173,7 +173,11 @@ impl SettingsApp {
                     return Task::none();
                 }
                 let p = &self.settings.quick_search;
-                let listed = if excluded { &p.exclusions } else { &p.roots };
+                let listed = if excluded {
+                    p.exclusions.clone()
+                } else {
+                    p.search_folders()
+                };
                 if listed.contains(&path) {
                     return Task::none();
                 }
@@ -386,13 +390,13 @@ impl SettingsApp {
             (
                 false,
                 tr("shell-search-these-folders"),
-                &p.roots,
+                p.search_folders(),
                 "quick-search/roots",
             ),
             (
                 true,
                 tr("shell-leave-these-folders-out"),
-                &p.exclusions,
+                p.exclusions.clone(),
                 "quick-search/exclusions",
             ),
         ] {
@@ -413,7 +417,7 @@ impl SettingsApp {
                 })
                 .into(),
             )];
-            for path in roots {
+            for path in &roots {
                 let removal = if excluded {
                     Change::ExcludedRoot(path.clone(), false)
                 } else {
@@ -432,7 +436,7 @@ impl SettingsApp {
                                 enzui_widgets::toolbar_icon::enz_toolbar_icon("x", change(removal))
                                     .id(format!("quick-search-root-remove-{path}").into())
                                     .aria_label(tr!("shell-remove-3", "arg0" => path.clone()))
-                                    .tooltip(tr("shell-remove"))
+                                    .tooltip("")
                                     .enabled(self.controls_live())
                                     .into_element(),
                             )
@@ -529,7 +533,7 @@ impl SettingsApp {
                         )
                         .id(format!("quick-search-alias-remove-{key}").into())
                         .aria_label(tr!("shell-remove-3", "arg0" => target.clone()))
-                        .tooltip(tr("shell-remove"))
+                        .tooltip("")
                         .enabled(enabled)
                         .into_element(),
                     )
@@ -549,7 +553,7 @@ impl SettingsApp {
                         )
                         .id(format!("quick-search-favorite-remove-{target}").into())
                         .aria_label(tr!("shell-remove-3", "arg0" => target.clone()))
-                        .tooltip(tr("shell-remove"))
+                        .tooltip("")
                         .enabled(enabled)
                         .into_element(),
                     )

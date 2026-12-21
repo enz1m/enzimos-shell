@@ -21,6 +21,7 @@ impl Message {
             Self::GlassBound(..) => "GlassBound",
             Self::GlassBackdrop(..) => "GlassBackdrop",
             Self::Media(..) => "Media",
+            Self::Live(..) => "Live",
             Self::LightBarTick
             | Self::LightBarRetry
             | Self::LightBarPower(..)
@@ -98,6 +99,7 @@ impl Message {
             Self::TilingFollowDefault => "TilingFollowDefault",
             Self::ControlMenuOpen(..) => "ControlMenuOpen",
             Self::ControlMenu(..) => "ControlMenu",
+            Self::Tray(..) => "Tray",
             Self::QuickSetting(..) => "QuickSetting",
             Self::SwitchLayout(..) => "SwitchLayout",
             Self::LayoutSwitched(..) => "LayoutSwitched",

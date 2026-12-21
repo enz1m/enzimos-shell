@@ -1,6 +1,8 @@
 use enzimos_shell::{agent_harness, i18n::tr, local_ai, welcome};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::{
-    icon::enz_icon,
+    icon::{IconSource, enz_icon},
+    menu_row::{enz_menu_row, enz_menu_separator},
     popover::enz_popover,
     pressable::{PressableStyle, enz_pressable},
     text::enz_text,
@@ -9,7 +11,7 @@ use enzui_widgets::{
 };
 use iced::{
     Alignment, Element, Length, Task,
-    widget::{column, container, row, space},
+    widget::{column, container, row},
 };
 
 use super::{COMPOSER, Message as Assistant, message, perform};
@@ -40,6 +42,7 @@ pub(crate) enum Message {
     Restored(Option<(catalogue::cache::Snapshot, catalogue::Index)>),
     Account(u64, bool, Result<Option<String>, String>),
     Index(Result<catalogue::Index, String>),
+    Default(Option<Choice>),
     Loaded(u64, Result<catalogue::Contents, String>),
     Search(String),
     Provider(Option<String>),
@@ -52,9 +55,11 @@ pub(crate) enum Message {
 #[derive(Default)]
 pub(super) struct State {
     pub selected: Option<Choice>,
+    /// `selected` stands in for the default of Settings; nobody picked it.
+    kept: bool,
     blocked: Option<String>,
     pub open: bool,
-    effort_open: bool,
+    pub effort_open: bool,
     provider: Option<String>,
     query: String,
     catalogue: Catalogue,
@@ -66,7 +71,14 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn needs_choice(&self) -> bool {
-        self.blocked.is_some()
+        self.blocked.is_some() || (self.selected.is_none() && self.default_is_empty())
+    }
+
+    /// Settings holds no AI for Chat, for example after its account was removed.
+    fn default_is_empty(&self) -> bool {
+        self.catalogue
+            .configured()
+            .is_some_and(|c| c.provider.is_empty())
     }
 
     pub(super) fn can_switch_to_default(&self, current: &Choice) -> bool {
@@ -93,6 +105,13 @@ impl State {
         if self.needs_choice() {
             return None;
         }
+        // Settings has not been read yet: the worker that opens the chat asks it.
+        if self.selected.is_none() && self.catalogue.configured().is_none() {
+            return Some(Choice {
+                provider: String::new(),
+                model: String::new(),
+            });
+        }
         // Keep automatic local routing, but bind it to the displayed provider.
         if self.selected.is_none()
             && self.draft_effort().is_none()
@@ -103,6 +122,63 @@ impl State {
             return Some(c.clone());
         }
         Some(self.draft())
+    }
+
+    /// Whether the person picked the AI here. Until then the window follows Settings.
+    pub(super) fn picked(&self) -> bool {
+        self.selected.is_some() && !self.kept
+    }
+
+    /// The AI for a question asked before this window read Settings again: a
+    /// model picked here, else empty, so the worker that opens the chat asks
+    /// Settings at that moment.
+    pub(super) fn ask_choice(&self) -> Option<Choice> {
+        let gone = self.blocked.as_ref().is_some_and(|blocked| {
+            self.catalogue
+                .configured()
+                .is_none_or(|settings| settings.provider != *blocked)
+        });
+        if gone || self.picked() {
+            return self.send_choice();
+        }
+        Some(Choice {
+            provider: String::new(),
+            model: String::new(),
+        })
+    }
+
+    /// The AI a new chat would use, once it is known.
+    pub(super) fn known_provider(&self) -> Option<String> {
+        self.selected
+            .as_ref()
+            .or_else(|| self.catalogue.configured())
+            .map(|choice| choice.provider.clone())
+            .filter(|provider| !provider.is_empty())
+    }
+
+    /// Follow a new choice in Settings, but never instead of a model picked here.
+    fn adopt(&mut self, index: &catalogue::Index) {
+        self.release();
+        let old = self.catalogue.configured().map(|c| &c.provider);
+        if old.is_some_and(|old| {
+            *old != index.default.provider && (old.is_empty() || self.blocked.as_ref() == Some(old))
+        }) {
+            self.blocked = None;
+        }
+    }
+
+    /// The person picked `choice` here. When it goes away they are asked again.
+    fn pick(&mut self, choice: Choice) {
+        self.blocked = None;
+        self.kept = false;
+        self.selected = Some(choice);
+    }
+
+    /// Lets go of a model that nobody picked.
+    fn release(&mut self) {
+        if std::mem::take(&mut self.kept) {
+            self.selected = None;
+        }
     }
 
     fn reconcile(&mut self) {
@@ -133,6 +209,9 @@ impl State {
                 provider: v.id.clone(),
                 model: only.id.clone(),
             });
+            self.kept = catalogue
+                .configured()
+                .is_some_and(|c| Some(&c.provider) == self.blocked.as_ref());
             self.blocked = None;
         }
         let c = self.draft();
@@ -140,12 +219,17 @@ impl State {
             return;
         }
         if catalogue.removed(&c.provider) {
+            if self.kept {
+                self.release();
+                return self.reconcile();
+            }
             self.blocked = Some(c.provider);
             self.selected = None;
         } else if let Some(v) = catalogue.provider(&c.provider)
             && v.confirmed
             && !v.data.models.iter().any(|m| m.id == c.model)
         {
+            self.kept |= self.selected.is_none();
             self.selected = v
                 .data
                 .fallback
@@ -169,6 +253,18 @@ impl State {
     pub(super) fn refresh(&mut self) -> Task<ShellMessage> {
         self.catalogue.refresh()
     }
+    /// Looks for a new choice in Settings.
+    pub(super) fn recheck() -> Task<ShellMessage> {
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(catalogue::configured_default)
+                    .await
+                    .ok()
+                    .flatten()
+            },
+            |default| event(Message::Default(default)),
+        )
+    }
     fn model(&self, c: &Choice) -> Option<&agent_harness::ChatModel> {
         self.catalogue
             .provider(&c.provider)?
@@ -176,6 +272,12 @@ impl State {
             .models
             .iter()
             .find(|m| m.id == c.model)
+    }
+    /// Agent programs name their models for people; the other providers' IDs are the names.
+    fn shown<'a>(&'a self, c: &'a Choice) -> &'a str {
+        enzimos_shell::agent_accounts::name(&c.provider)
+            .and_then(|_| self.model(c)?.name.as_deref())
+            .unwrap_or_else(|| short_name(&c.model))
     }
     fn effort<'a>(&'a self, c: &Choice, active: bool) -> Option<(&'a [String], Option<&'a str>)> {
         let m = self.model(c)?;
@@ -236,6 +338,8 @@ fn level_name(level: &str) -> &str {
         "low" => tr("shell-assistant-effort-low"),
         "medium" => tr("shell-medium"),
         "high" => tr("shell-assistant-effort-high"),
+        "xhigh" => tr("shell-assistant-effort-xhigh"),
+        "max" => tr("shell-assistant-effort-max"),
         _ => level,
     }
 }
@@ -256,6 +360,15 @@ impl Shell {
         let current = self.assistant.current_choice();
         let state = &mut self.assistant.model_picker;
         match event {
+            Message::Default(default) => {
+                if default
+                    .is_some_and(|new| state.catalogue.configured().is_some_and(|old| *old != new))
+                {
+                    state.refresh()
+                } else {
+                    Task::none()
+                }
+            }
             Message::Open
                 if !state.open
                     && self.assistant.running.is_none()
@@ -286,16 +399,8 @@ impl Shell {
             Message::Index(_) | Message::Loaded(..) | Message::Account(..) => {
                 let task = match event {
                     Message::Index(result) => {
-                        // A settings change must not redirect an existing draft.
-                        if let Ok(index) = &result
-                            && state.selected.is_none()
-                            && !state.needs_choice()
-                            && state
-                                .catalogue
-                                .configured()
-                                .is_some_and(|c| c.provider != index.default.provider)
-                        {
-                            state.selected = Some(state.draft());
+                        if let Ok(index) = &result {
+                            state.adopt(index);
                         }
                         state.catalogue.update(result)
                     }
@@ -354,9 +459,7 @@ impl Shell {
                         .is_some_and(|m| m.levels.contains(&level)) =>
             {
                 state.close();
-                state
-                    .draft_levels
-                    .insert(current.clone(), level.clone());
+                state.draft_levels.insert(current.clone(), level.clone());
                 state
                     .catalogue
                     .effort_by_model
@@ -435,8 +538,7 @@ impl Shell {
                     state.close();
                     return iced::widget::operation::focus(COMPOSER);
                 }
-                state.blocked = None;
-                state.selected = Some(choice);
+                state.pick(choice);
                 state.close();
                 if self.assistant.session.is_some() {
                     self.assistant_message(Assistant::NewChat)
@@ -454,8 +556,7 @@ impl Shell {
                 if state.model(&default).is_none() {
                     return Task::none();
                 }
-                state.blocked = None;
-                state.selected = Some(default);
+                state.pick(default);
                 state.close();
                 self.assistant.error = None;
                 self.assistant_message(Assistant::NewChat)
@@ -464,16 +565,29 @@ impl Shell {
         }
     }
 
+    /// The width of a picker with a thinking level, without the model's name.
+    pub(super) fn assistant_split_picker(&self) -> Option<f32> {
+        let s = &self.assistant.model_picker;
+        let current = self.assistant.current_choice();
+        let (_, level) = s.effort(&current, self.assistant.session.is_some())?;
+        let title = level.map_or_else(|| tr("shell-default"), level_name);
+        Some(ui_px(90. + (title.chars().count() as f32 * 7.2).min(62.)))
+    }
+
     pub(super) fn assistant_model_picker(&self) -> Element<'_, ShellMessage> {
         let p = self.tokens().palette;
         let s = &self.assistant.model_picker;
         let c = self.assistant.current_choice();
+        // What Settings has isn't known in the first moment after opening.
+        let unknown = self.assistant.session.is_none() && s.known_provider().is_none();
         let short = if s.needs_choice() && self.assistant.session.is_none() {
             tr("shell-assistant-choose-model")
+        } else if unknown {
+            tr("shell-checking")
         } else if c.model.is_empty() {
             tr("shell-default")
         } else {
-            short_name(&c.model)
+            s.shown(&c)
         };
         let effort = s.effort(&c, self.assistant.session.is_some());
         let has = effort.is_some();
@@ -482,32 +596,47 @@ impl Shell {
             .catalogue
             .provider(&c.provider)
             .map_or(c.provider.as_str(), catalogue::Provider::label);
+        let full = if self.assistant.agent().is_some() {
+            s.shown(&c)
+        } else {
+            c.model.as_str()
+        };
         let description = format!(
-            "{} · {provider} · {}",
-            tr("shell-assistant-choose-model"),
-            c.model
+            "{} · {provider} · {full}",
+            tr("shell-assistant-choose-model")
         );
         let line = row![
-            s.mark(&c.provider, 15., p.text),
+            (!unknown).then(|| s
+                .mark(&c.provider)
+                .into_slot_element(ui_px(15.), |icon| icon.tint(p.text))),
             enz_text(short)
-                .size_px(12.)
+                .size_px(ui_px(12.))
                 .single_line_elided()
-                .text_max_width(if has { 84. } else { 118. })
+                .text_max_width(
+                    self.assistant_split_picker()
+                        .map_or_else(|| ui_px(118.), |rest| self.assistant_model_name_width(rest))
+                )
                 .into_element(),
             enz_icon(if s.open { "chevron-up" } else { "chevron-down" })
-                .size(10.)
+                .size(ui_px(10.))
                 .tint(p.text_muted)
                 .into_element()
         ]
         .align_y(Alignment::Center)
         .spacing(6);
-        let bg = if s.open { p.accent_soft } else { p.surface_alt };
+        let bg = if s.open {
+            p.accent_soft
+        } else {
+            iced::Color::TRANSPARENT
+        };
+        // With a level, both parts sit inside one pill, three pixels from its edge.
+        let height = ui_px(if has { 22. } else { 28. });
 
         let main = enz_pressable(
             container(line)
-                .padding([0, 9])
-                .center_y(28)
-                .style(move |_| paint(bg, 14.))
+                .padding([0., if has { 7. } else { 9. }])
+                .center_y(height)
+                .style(move |_| paint(bg, height / 2.))
                 .into(),
             event(if s.open {
                 Message::Close
@@ -519,7 +648,8 @@ impl Shell {
         .aria_label(description)
         .enabled(enabled)
         .style(PressableStyle::Plain)
-        .radius(14.)
+        .min_hit(height)
+        .radius(height / 2.)
         .width(Length::Shrink)
         .into_element();
         let main = if s.open || s.effort_open {
@@ -527,11 +657,11 @@ impl Shell {
         } else {
             enzui_widgets::tooltip::enz_tooltip(
                 main,
-                c.model.clone(),
+                full.to_owned(),
                 iced::widget::tooltip::Position::Top,
             )
         };
-        let mut group = row![main].align_y(Alignment::Center).spacing(0);
+        let mut group = row![main].align_y(Alignment::Center).spacing(2);
         if let Some((_, level)) = effort {
             let title = level.map_or_else(|| tr("shell-default"), level_name);
             let arrow = enz_icon(if s.effort_open {
@@ -539,14 +669,14 @@ impl Shell {
             } else {
                 "chevron-down"
             })
-            .size(10.)
+            .size(ui_px(10.))
             .tint(p.text_muted)
             .into_element();
             let line = row![
                 enz_text(title)
-                    .size_px(12.)
+                    .size_px(ui_px(12.))
                     .single_line_elided()
-                    .text_max_width(62.)
+                    .text_max_width(ui_px(62.))
                     .into_element(),
                 arrow
             ]
@@ -555,13 +685,13 @@ impl Shell {
             let fill = if s.effort_open {
                 p.accent_soft
             } else {
-                p.surface_elevated
+                p.field
             };
             let button = enz_pressable(
                 container(line)
-                    .center_y(22)
+                    .center_y(ui_px(22.))
                     .padding([0, 8])
-                    .style(move |_| paint(fill, 14.))
+                    .style(move |_| paint(fill, ui_px(11.)))
                     .into(),
                 event(Message::Effort),
             )
@@ -569,16 +699,33 @@ impl Shell {
             .enabled(enabled)
             .aria_label(format!("{}, {title}", tr("shell-assistant-effort")))
             .width(Length::Shrink)
-            .min_hit(22.)
-            .radius(14.)
+            .min_hit(ui_px(22.))
+            .radius(ui_px(11.))
             .style(PressableStyle::Plain)
             .into_element();
-            group = group.push(button);
+            group = group.push(if s.open || s.effort_open {
+                button
+            } else {
+                enzui_widgets::tooltip::enz_tooltip(
+                    button,
+                    tr("shell-assistant-effort").to_owned(),
+                    iced::widget::tooltip::Position::Top,
+                )
+            });
         }
         let shell = container(group)
             .padding(if has { [0, 3] } else { [0, 0] })
-            .center_y(28)
-            .style(move |_| paint(if has { bg } else { iced::Color::TRANSPARENT }, 14.));
+            .center_y(ui_px(28.))
+            .style(move |_| {
+                paint(
+                    if has {
+                        p.surface_alt
+                    } else {
+                        iced::Color::TRANSPARENT
+                    },
+                    ui_px(14.),
+                )
+            });
         let trigger = container(shell);
         let panel = if s.effort_open {
             Some(self.assistant_effort_menu())
@@ -595,9 +742,10 @@ impl Shell {
             .width(if s.effort_open {
                 178.
             } else {
-                (self.assistant_body_width() - 32.).clamp(150., 300.)
+                // The picker ends beside the send button.
+                (self.assistant_body_width() - 80.).clamp(150., 320.)
             })
-            .padding(10.)
+            .padding(6.)
             .into_element()
     }
     fn assistant_effort_menu(&self) -> Element<'_, ShellMessage> {
@@ -606,55 +754,29 @@ impl Shell {
         let mut list = column![
             container(
                 enz_text(tr("shell-assistant-effort"))
-                    .size_px(12.)
+                    .size_px(ui_px(12.))
                     .weight(iced::font::Weight::Semibold)
                     .color(p.text_muted)
                     .into_element()
             )
-            .padding([2, 8])
-        ]
-        .spacing(3);
+            .padding([4, 12])
+        ];
         let current = self.assistant.current_choice();
         let Some((levels, level)) = s.effort(&current, self.assistant.session.is_some()) else {
             return list.into();
         };
         for (i, value) in levels.iter().enumerate() {
             let chosen = level == Some(value.as_str());
-            let label = level_name(value);
-            let mut cell = row![
-                enz_text(label).size_px(13.).into_element(),
-                space().width(Length::Fill)
-            ]
-            .align_y(Alignment::Center);
-            if chosen {
-                cell = cell.push(enz_icon("check").size(14.).tint(p.accent).into_element());
-            }
-            let body = container(cell)
-                .padding([0, 8])
-                .center_y(34)
-                .style(move |_| {
-                    paint(
-                        if chosen {
-                            p.accent_soft
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                        7.,
-                    )
-                });
             list = list.push(
-                enz_pressable(body.into(), event(Message::Level(value.clone())))
+                enz_menu_row(level_name(value), event(Message::Level(value.clone())))
+                    .checkable(true)
+                    .radio(true)
+                    .selected(chosen)
                     .id(if chosen || (level.is_none() && i == 0) {
                         FIRST_LEVEL.into()
                     } else {
                         format!("effort-{value}").into()
                     })
-                    .aria_label(if chosen {
-                        format!("{label}, {}", tr("shell-selected"))
-                    } else {
-                        label.to_owned()
-                    })
-                    .style(PressableStyle::Plain)
                     .into_element(),
             );
         }
@@ -676,124 +798,56 @@ impl Shell {
         let providers = &s.catalogue.providers;
         let mixed = providers.len() > 1;
         let mut single = None;
-        let mut menu = column![].spacing(7);
+        let mut menu = column![];
         let mut list = Vec::new();
 
         let browse = query.is_empty() && mixed && s.provider.is_none();
-        let divider = || {
-            container(space())
-                .width(Length::Fill)
-                .height(1)
-                .style(move |_| paint(p.border, 0.))
-        };
-        let model_row = |c: Choice, detail: Option<String>| {
-            let chosen = c == current;
-            let primary = c == default;
-            let name = c.model.clone();
-            let mut line = row![s.mark(&c.provider, 16., p.text)]
-                .align_y(Alignment::Center)
-                .spacing(8);
-            let text = enz_text(name.clone())
-                .size_px(13.)
-                .weight(if chosen {
-                    Weight::Semibold
-                } else {
-                    Weight::Normal
-                })
-                .wrap(true)
-                .into_element();
-            let mut label = column![text].spacing(1);
+        // The second line says where a model comes from, or what it is for.
+        let model_row = |c: Choice, from: Option<&str>| {
+            let model = s.model(&c);
+            let detail = from
+                .map(str::to_owned)
+                .or_else(|| model?.description.clone())
+                .or_else(|| c.model.contains('/').then(|| c.model.clone()));
+            let mut line = enz_menu_row(s.shown(&c), event(Message::Choose(c.clone())))
+                .icon_source(s.mark(&c.provider))
+                .checkable(true)
+                .radio(true)
+                .selected(c == current)
+                .id(format!("model-{}:{}", c.provider, c.model).into());
             if let Some(detail) = detail {
-                label = label.push(
-                    enz_text(detail)
-                        .size_px(11.)
-                        .color(p.text_muted)
-                        .into_element(),
-                );
+                line = line.description(detail);
             }
-            line = line.push(container(label).width(Length::Fill));
-            if primary {
-                let badge = container(
-                    enz_text(tr("shell-default"))
-                        .weight(Weight::Semibold)
-                        .size_px(11.)
-                        .color(p.text)
-                        .into_element(),
-                )
-                .padding([2, 6])
-                .style(move |_| {
-                    paint(
-                        if chosen {
-                            p.surface_elevated
-                        } else {
-                            p.surface_alt
-                        },
-                        10.,
-                    )
-                });
-                line = line.push(badge);
+            if c == default {
+                line = line.trailing(tr("shell-default"));
             }
-            if chosen {
-                line = line.push(enz_icon("check").size(14.).tint(p.accent).into_element());
-            }
-            let h = if !query.is_empty() && mixed || name.len() > 34 {
-                48
-            } else {
-                38
-            };
-            let body = container(line)
-                .padding([0, 9])
-                .width(Length::Fill)
-                .center_y(h)
-                .style(move |_| {
-                    paint(
-                        if chosen {
-                            p.accent_soft
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                        8.,
-                    )
-                });
-            enz_pressable(body.into(), event(Message::Choose(c.clone())))
-                .id(format!("model-{}:{}", c.provider, c.model).into())
-                .aria_label(format!(
-                    "{} · {name}{}{}",
-                    c.provider,
-                    if primary {
-                        format!(", {}", tr("shell-default"))
-                    } else {
-                        String::new()
-                    },
-                    if chosen {
-                        format!(", {}", tr("shell-selected"))
-                    } else {
-                        String::new()
-                    }
-                ))
-                .style(PressableStyle::Plain)
-                .radius(8.)
-                .into_element()
+            line.into_element()
         };
         if let Some(v) = providers
             .iter()
             .find(|v| Some(&v.id) == s.provider.as_ref())
             .filter(|_| query.is_empty())
         {
+            // The arrow and the name stand over the icons and names of the rows.
             menu = menu.push(
-                row![
-                    enz_toolbar_icon("arrow-left", event(Message::Provider(None)))
-                        .aria_label(tr("shell-assistant-model-providers"))
-                        .id("assistant-model-providers".into())
-                        .into_element(),
-                    s.mark(&v.id, 16., p.text),
-                    enz_text(v.label().to_owned())
-                        .weight(Weight::Semibold)
-                        .size_px(13.)
-                        .into_element()
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
+                container(
+                    row![
+                        enz_toolbar_icon("arrow-left", event(Message::Provider(None)))
+                            .aria_label(tr("shell-assistant-model-providers"))
+                            .tooltip("")
+                            .id("assistant-model-providers".into())
+                            .into_element(),
+                        enz_text(v.label().to_owned())
+                            .weight(Weight::Semibold)
+                            .size_px(ui_px(13.))
+                            .single_line_elided()
+                            .full_width()
+                            .into_element()
+                    ]
+                    .spacing(2)
+                    .align_y(Alignment::Center),
+                )
+                .padding(iced::Padding::ZERO.left(6)),
             );
         }
         if browse {
@@ -802,45 +856,28 @@ impl Shell {
                 .flatten()
             {
                 if s.model(choice).is_some() {
-                    menu = menu.push(model_row(choice.clone(), None));
+                    let from = s.catalogue.provider(&choice.provider);
+                    menu = menu.push(model_row(
+                        choice.clone(),
+                        from.map(catalogue::Provider::label),
+                    ));
                 }
             }
             if s.model(&default).is_some() || s.model(&current).is_some() {
-                menu = menu.push(divider());
+                menu = menu.push(enz_menu_separator());
             }
         }
         for v in providers {
             if browse {
-                let mut line = row![
-                    s.mark(&v.id, 16., p.text),
-                    enz_text(v.label().to_owned()).size_px(13.).into_element(),
-                    space().width(Length::Fill)
-                ]
-                .align_y(Alignment::Center)
-                .spacing(8);
-                let count_text = v.data.models.len().to_string();
-                line = line
-                    .push(
-                        enz_text(count_text)
-                            .size_px(12.)
-                            .color(p.text_muted)
-                            .into_element(),
-                    )
-                    .push(
-                        enz_icon("chevron-right")
-                            .size(13.)
-                            .tint(p.text_muted)
-                            .into_element(),
-                    );
-                let content = container(line).padding([0, 9]).center_y(36);
-                list.push((
-                    format!("provider:{}", v.id),
-                    enz_pressable(content.into(), event(Message::Provider(Some(v.id.clone()))))
-                        .id(format!("provider-{}", v.id).into())
-                        .aria_label(format!("{}, {}", v.label(), v.data.models.len()))
-                        .style(PressableStyle::Plain)
-                        .into_element(),
-                ));
+                let line = enz_menu_row(v.label(), event(Message::Provider(Some(v.id.clone()))))
+                    .icon_source(s.mark(&v.id))
+                    .id(format!("provider-{}", v.id).into());
+                let line = if v.data.models.is_empty() && v.error.is_some() {
+                    line.trailing(tr("shell-unavailable"))
+                } else {
+                    line.submenu_indicator(true)
+                };
+                list.push((format!("provider:{}", v.id), line.into_element()));
                 continue;
             }
             if query.is_empty() && s.provider.as_ref().is_some_and(|id| id != &v.id) {
@@ -865,10 +902,7 @@ impl Shell {
                 single = Some(Message::Choose(c.clone()));
                 list.push((
                     format!("model:{}:{}", v.id, name),
-                    model_row(
-                        c,
-                        (!query.is_empty() && mixed).then(|| v.label().to_owned()),
-                    ),
+                    model_row(c, (!query.is_empty() && mixed).then(|| v.label())),
                 ));
             }
             if s.download.is_none() {
@@ -879,27 +913,14 @@ impl Shell {
                     {
                         continue;
                     }
-                    let label = format!("{} · {}", offer.title, offer.size);
                     let action = Message::Download(offer.id.clone());
-                    let line = row![
-                        enz_icon("download").size(16.).into_element(),
-                        enz_text(label.clone())
-                            .size_px(13.)
-                            .wrap(true)
-                            .into_element()
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center);
                     list.push((
                         format!("download:{}", offer.id),
-                        enz_pressable(
-                            container(line).padding([0, 9]).center_y(38).into(),
-                            event(action.clone()),
-                        )
-                        .id(format!("download-{}", offer.id).into())
-                        .aria_label(format!("{} {label}", tr("shell-download")))
-                        .style(PressableStyle::Plain)
-                        .into_element(),
+                        enz_menu_row(offer.title.clone(), event(action.clone()))
+                            .icon("download")
+                            .description(format!("{} · {}", tr("shell-download"), offer.size))
+                            .id(format!("download-{}", offer.id).into())
+                            .into_element(),
                     ));
                     single = Some(action);
                 }
@@ -915,37 +936,33 @@ impl Shell {
                 "empty".into(),
                 container(
                     enz_text(s.catalogue.empty_message(s.provider.as_deref()))
-                        .size_px(13.)
+                        .size_px(ui_px(13.))
                         .color(p.text_muted)
+                        .wrap(true)
                         .into_element(),
                 )
-                .center_x(Length::Fill)
-                .center_y(54)
+                .width(Length::Fill)
+                .padding([10, 12])
                 .into(),
             ));
         }
         // Provider completions may insert earlier results while a row owns focus.
         let list = enzui_widgets::keyed_column::keyed_column(list)
-            .spacing(2.)
+            .spacing(0.)
             .width(Length::Fill);
         let results = enzui_widgets::max_height::MaxHeight::new(
             enzui_widgets::scrollable(list)
                 .id(LIST)
+                .width(Length::Fill)
                 .height(Length::Shrink),
-            278.,
+            300.,
         );
         let results = enzui_widgets::keyed_column::keyed_column(vec![
             ("header".into(), menu.into()),
             ("scroll".into(), results.into()),
         ])
-        .spacing(if browse || (s.provider.is_some() && query.is_empty()) {
-            7.
-        } else {
-            0.
-        });
-        column![results, divider(), search.into_element()]
-            .spacing(7)
-            .into()
+        .spacing(0.);
+        column![results, enz_menu_separator(), search.into_element()].into()
     }
 }
 fn paint(color: iced::Color, r: f32) -> iced::widget::container::Style {
@@ -956,14 +973,15 @@ fn paint(color: iced::Color, r: f32) -> iced::widget::container::Style {
     }
 }
 impl State {
-    fn mark(&self, id: &str, size: f32, ink: iced::Color) -> Element<'static, ShellMessage> {
+    fn mark(&self, id: &str) -> IconSource {
         let brand = match self.catalogue.provider(id).map(|p| p.kind.as_str()) {
             Some("chatgpt-login") => "chatgpt",
             Some("local") => "local",
             _ => id,
         };
-        let glyph = match brand {
-            "local" => enz_icon("cpu"),
+        match brand {
+            "local" => "cpu".into(),
+            _ if enzimos_shell::agent_accounts::name(brand).is_some() => "bot".into(),
             "openai" | "chatgpt" => {
                 static LOGO: std::sync::LazyLock<iced::widget::svg::Handle> =
                     std::sync::LazyLock::new(|| {
@@ -971,7 +989,7 @@ impl State {
                             .replace("0 0 716 716", "179 179 358 358");
                         iced::widget::svg::Handle::from_memory(svg.into_bytes())
                     });
-                enzui_widgets::icon::enz_icon_from_handle(LOGO.clone())
+                IconSource::SymbolicSvg(LOGO.clone())
             }
             "openrouter" => {
                 static LOGO: std::sync::LazyLock<iced::widget::svg::Handle> =
@@ -980,7 +998,7 @@ impl State {
                             "../../../assets/brand/openrouter.svg"
                         ))
                     });
-                enzui_widgets::icon::enz_icon_from_handle(LOGO.clone())
+                IconSource::SymbolicSvg(LOGO.clone())
             }
             "groq" => {
                 static LOGO: std::sync::LazyLock<iced::widget::svg::Handle> =
@@ -989,11 +1007,10 @@ impl State {
                             "../../../assets/brand/groq.svg"
                         ))
                     });
-                enzui_widgets::icon::enz_icon_from_handle(LOGO.clone())
+                IconSource::SymbolicSvg(LOGO.clone())
             }
-            _ => enz_icon("cloud"),
-        };
-        glyph.size(size).tint(ink).into_element()
+            _ => "cloud".into(),
+        }
     }
 }
 #[cfg(test)]

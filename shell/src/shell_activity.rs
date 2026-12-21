@@ -1,5 +1,9 @@
+#[path = "shell_live.rs"]
+mod live;
 #[path = "shell_activity_view.rs"]
 mod view;
+
+pub(crate) use live::{Live, LiveMessage, recording_dot};
 
 use super::{Message, Shell};
 use enzimos_shell::activity::{self, Event, Request, Requests, Snapshot, Windows};
@@ -89,15 +93,16 @@ impl Shell {
     }
 
     pub(crate) fn activity_subscription(&self) -> Subscription<Message> {
+        let tick = self.live_tick().map_or_else(Subscription::none, |period| {
+            iced::time::every(period).map(|_| Message::Activity(ActivityMessage::Tick))
+        });
+        Subscription::batch([self.background_work_subscription(), tick])
+    }
+
+    fn background_work_subscription(&self) -> Subscription<Message> {
         let Some(endpoint) = activity::endpoint().filter(|_| self.activity_enabled()) else {
             return Subscription::none();
         };
-        let counting = self.activity_panel_window().is_some()
-            && self
-                .activity
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| activity::counting(&self.activity.visible(snapshot)));
         let needs_focus = self.activity.snapshot.as_ref().is_some_and(|snapshot| {
             snapshot
                 .jobs
@@ -111,12 +116,6 @@ impl Shell {
                 self.compositor
                     .focus_changes()
                     .map(|()| Message::Activity(ActivityMessage::Focus))
-            } else {
-                Subscription::none()
-            },
-            if counting {
-                iced::time::every(std::time::Duration::from_secs(1))
-                    .map(|_| Message::Activity(ActivityMessage::Tick))
             } else {
                 Subscription::none()
             },
@@ -214,8 +213,7 @@ impl Shell {
                 Task::batch([next, self.sync_activity_panel()])
             }
             ActivityMessage::Tick => {
-                self.redraw_only = self.activity_panel_window();
-                self.quiet = self.redraw_only.is_none();
+                self.live_ticked();
                 Task::none()
             }
             ActivityMessage::Ask(request, id) => {
@@ -294,11 +292,7 @@ impl Shell {
             .unwrap_or_default()
     }
 
-    pub(crate) fn has_visible_activity(&self) -> bool {
-        !self.activity_rows().is_empty()
-    }
-
-    /// The rows the bar item and panel show.
+    /// The background work the bar and its panel show.
     fn activity_rows(&self) -> Vec<activity_panel::Row<'_>> {
         if !self.activity_enabled() {
             return Vec::new();

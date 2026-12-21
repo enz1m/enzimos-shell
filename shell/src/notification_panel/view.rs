@@ -10,7 +10,7 @@ use enzimos_shell::{
     compositor::ControlGeometry,
     notifications::{
         card,
-        model::{Archived, Notification},
+        model::Notification,
         presentation::announcement_label,
     },
 };
@@ -18,24 +18,18 @@ use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     clickable::{ClickableTokens, enz_clickable},
     keyed_column::keyed_column,
-    scroll_view::enz_scroll_view,
-    section_header::enz_section_header,
     semantics_container::SemanticsContainer,
-    status_page::{StatusPageVariant, enz_status_page},
     surface::enz_surface,
-    text::enz_text,
     text_field::enz_text_field,
-    toggle::enz_toggle,
     toolbar_icon::enz_toolbar_icon,
-    view_switcher::{SwitcherPage, enz_view_switcher},
 };
 use iced::{
     Element, Length,
-    widget::{column, container, row},
+    widget::{container, row},
     window,
 };
 
-fn visible_actions(
+pub(super) fn visible_actions(
     entry: &Notification,
     toast: bool,
 ) -> impl Iterator<Item = &enzimos_shell::notifications::payload::Action> {
@@ -64,6 +58,15 @@ impl Shell {
                     message(Message::Hidden(id)),
                 ),
             ));
+        }
+        if self.notification.bell
+            && let Some(pane) = self
+                .notification
+                .toast
+                .as_ref()
+                .filter(|pane| pane.window == id)
+        {
+            return Some(self.popup_view(pane));
         }
         if self
             .notification
@@ -209,7 +212,7 @@ impl Shell {
             self.desired_settings.notifications.position,
             Position::TopLeft | Position::BottomLeft
         );
-        let travel = f32::from(self.desired_settings.notifications.width)
+        let travel = self.notification_width()
             + 2.0 * enzimos_shell::notifications::card::SHADOW_MARGIN;
         let timing = self.toast_timing();
         let (open, progress) = match self
@@ -243,19 +246,23 @@ impl Shell {
         let card = self.notification_card(entry, surface, true, palette);
         enzimos_shell::glass_rows::shifted_with_gap(card, dx, open, gap)
     }
-    fn toast_reply_row<'a>(&'a self, entry: &'a Notification) -> Element<'a, ShellMessage> {
+    pub(super) fn toast_reply_row<'a>(
+        &'a self,
+        entry: &'a Notification,
+        popup: bool,
+    ) -> Element<'a, ShellMessage> {
         let text = self
             .notification
             .reply
             .as_ref()
             .map_or("", |reply| reply.text.as_str());
-        container(self.reply_field(entry.key, Some(entry), text, "notification-toast-reply"))
+        container(self.reply_field(entry.key, Some(entry), text, if popup { "notification-toast-reply" } else { "notification-reply" }))
             .height(enzimos_shell::notifications::card::REPLY_ROW)
             .align_y(iced::Alignment::Center)
             .width(Length::Fill)
             .into()
     }
-    fn reply_field<'a>(
+    pub(super) fn reply_field<'a>(
         &'a self,
         key: enzimos_shell::notifications::model::Key,
         entry: Option<&'a Notification>,
@@ -270,6 +277,7 @@ impl Shell {
                 || enzimos_shell::i18n::tr("shell-send"),
                 |o| o.submit.as_str(),
             ))
+            .tooltip("")
             .id(format!("{id}-send").into())
             .enabled(
                 !pending && entry.is_some() && !text.trim().is_empty() && self.notification.ready(),
@@ -278,6 +286,7 @@ impl Shell {
         let cancel = enz_toolbar_icon("x", message(Message::DiscardReply))
             .size(26.0, 15.0)
             .aria_label(tr("shell-cancel-reply"))
+            .tooltip("")
             .id(format!("{id}-cancel").into())
             .enabled(!pending)
             .into_element();
@@ -381,7 +390,7 @@ impl Shell {
     }
     pub(super) fn notification_card_height(&self, entry: &Notification) -> f32 {
         let style = self.desired_settings.notifications.style;
-        let width = f32::from(self.desired_settings.notifications.width);
+        let width = self.notification_width();
         let labels = visible_actions(entry, true)
             .map(|action| (action.label.as_str(), ()))
             .chain(entry.draft.reply.as_ref().map(|_| (tr("shell-reply"), ())));
@@ -449,7 +458,7 @@ impl Shell {
         }
         let text = f32::from(self.metrics.text);
         let style = self.desired_settings.notifications.style;
-        let mut width = f32::from(self.desired_settings.notifications.width);
+        let mut width = self.notification_width();
         if !toast && let Some(center) = &self.notification.center {
             let padding =
                 center_padding(&center.geometry, self.bar, f32::from(self.metrics.radius));
@@ -499,7 +508,7 @@ impl Shell {
             );
         }
         let actions = if toast && self.toast_replying(key) {
-            vec![vec![self.toast_reply_row(entry)]]
+            vec![vec![self.toast_reply_row(entry, true)]]
         } else {
             card::action_rows(style, width, actions)
         };
@@ -552,6 +561,7 @@ impl Shell {
                     enz_toolbar_icon("x", message(Message::Dismiss(key)))
                         .size(22.0, 14.0)
                         .aria_label(tr("shell-dismiss-notification"))
+                        .tooltip("")
                         .id(format!("{identifier}:dismiss").into())
                         .enabled(!pending && !draft)
                         .into_element(),
@@ -611,78 +621,6 @@ impl Shell {
         .id(format!("{identifier}:region").into())
         .into()
     }
-    fn historical_card<'a>(
-        &'a self,
-        entry: &'a Archived,
-        palette: &enzui_theme::Palette,
-    ) -> Element<'a, ShellMessage> {
-        let expanded = self.notification.expanded_history == Some(entry.id);
-        let image = entry
-            .image
-            .as_ref()
-            .filter(|_| self.desired_settings.notifications.images);
-        let style = self.desired_settings.notifications.style;
-        let text = f32::from(self.metrics.text);
-        let mut width = f32::from(self.desired_settings.notifications.width);
-        if let Some(center) = &self.notification.center {
-            let padding =
-                center_padding(&center.geometry, self.bar, f32::from(self.metrics.radius));
-            width = center.geometry.width - padding.left - padding.right;
-        }
-        let actions = if expanded
-            || historical_body_truncated(style, width, text, &entry.summary, &entry.body, image)
-        {
-            let details = enz_button(
-                if expanded {
-                    tr("shell-show-less")
-                } else {
-                    tr("shell-read-full-message")
-                },
-                message(Message::HistoricalDetails(entry.id)),
-            )
-            .kind(ButtonKind::Quiet)
-            .size(ButtonSize::Sm)
-            .id(format!("historical-details:{}", entry.id).into())
-            .into_element();
-            vec![vec![details]]
-        } else {
-            Vec::new()
-        };
-        let card = enzimos_shell::notifications::card::view(
-            enzimos_shell::notifications::card::Card {
-                style,
-                surface: card::Surface::Inset,
-                text,
-                radius: f32::from(self.metrics.radius),
-                icon: "history",
-                app_icon: None,
-                source: "",
-                time: Some(relative_time(entry.received_ms)),
-                summary: &entry.summary,
-                body: &entry.body,
-                body_lines: if expanded { 0 } else { 4 },
-                critical: false,
-                unread: false,
-                image,
-                dismiss: None,
-                actions,
-                height: None,
-                progress: None,
-            },
-            palette,
-        );
-        SemanticsContainer::new(
-            card,
-            enzui_core::live_region::Announcement::Silent.region(announcement_label(
-                &entry.source,
-                &entry.summary,
-                &entry.body,
-                expanded,
-            )),
-        )
-        .id(format!("historical-region:{}", entry.id).into())
-        .into()
-    }
     pub(super) fn notification_center_view(
         &self,
         geometry: &ControlGeometry,
@@ -709,397 +647,23 @@ impl Shell {
                 .height(Length::Fill)
                 .into();
         }
-        let history = self.notification.history;
-        let dnd = self.desired_settings.notifications.policy.dnd;
-        let header = row![
-            enz_text(enzimos_shell::i18n::tr("shell-notifications"))
-                .size_px(enzimos_shell::panel_style::title_px(f32::from(
-                    self.metrics.text
-                )))
-                .weight_rung(enzui_theme::WeightRung::Semibold)
-                .into_element(),
-            iced::widget::space().width(Length::Fill),
-            enzui_widgets::tooltip::enz_tooltip(
-                enz_toggle(dnd, "", |value| message(Message::Dnd(value)))
-                    .aria_label(enzimos_shell::i18n::current().text("shell-do-not-disturb"))
-                    .thumb_icon("bell-off")
-                    .id("notification-dnd".into())
-                    .into_element(),
-                enzimos_shell::i18n::current().text("shell-do-not-disturb"),
-                iced::widget::tooltip::Position::Bottom,
-            ),
-        ]
-        .spacing(12)
-        .height(HEADER)
-        .align_y(iced::Alignment::Center);
-        let tabs = enz_view_switcher(
-            vec![
-                SwitcherPage::new("current", enzimos_shell::i18n::tr("shell-current")),
-                SwitcherPage::new("history", enzimos_shell::i18n::tr("shell-history-2")),
-            ],
-            usize::from(history),
-            |index| message(Message::History(index == 1)),
-        )
-        .stretch(true)
-        .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
-        .aria_label(tr("shell-notification-view"))
-        .tab_id_prefix("notification-view")
-        .into_element();
-        let current = if history {
-            Vec::new()
-        } else {
-            self.notification.current_entries()
-        };
-        let archive = if history {
-            self.notification.history_entries()
-        } else {
-            Vec::new()
-        };
-        let total = if history {
-            archive.len()
-        } else {
-            current.len()
-        };
-        let page = self.notification.page.min(total.saturating_sub(1) / 12);
-        let palette = self
-            .window_tokens(self.notification.center.as_ref().map(|pane| pane.window))
-            .palette;
-        let mut cards = Vec::new();
-        let mut group = None;
-        if history {
-            for entry in archive.iter().skip(page * 12).take(12) {
-                if group != Some(&entry.principal) {
-                    group = Some(&entry.principal);
-                    let count = archive
-                        .iter()
-                        .filter(|other| other.principal == entry.principal)
-                        .count();
-                    cards.push((
-                        format!("group:{}", entry.principal),
-                        enz_section_header(format!("{} · {count}", entry.source))
-                            .heading_level(2)
-                            .into_element(),
-                    ));
-                }
-                cards.push((
-                    format!("historical:{}", entry.id),
-                    self.historical_card(entry, &palette),
-                ));
-            }
-        } else {
-            for entry in current.iter().skip(page * 12).take(12) {
-                let count = current
-                    .iter()
-                    .filter(|other| other.origin.principal == entry.origin.principal)
-                    .count();
-                if group != Some(&entry.origin.principal) && count > 1 {
-                    group = Some(&entry.origin.principal);
-                    cards.push((
-                        format!("group:{}", entry.origin.principal),
-                        enz_section_header(format!("{} · {count}", entry.origin.label))
-                            .heading_level(2)
-                            .into_element(),
-                    ));
-                }
-                cards.push((
-                    key_id(entry.key),
-                    self.notification_card(entry, card::Surface::Inset, count == 1, &palette),
-                ));
-            }
-        }
-        let list = if cards.is_empty() {
-            let (title, description, icon) = if history
-                && !self.notification.history_query.trim().is_empty()
-            {
-                (
-                    tr("shell-no-matches"),
-                    tr("shell-try-another-source-title-or-message"),
-                    "search",
-                )
-            } else if history && !self.desired_settings.notifications.policy.history {
-                (
-                    tr("shell-history-is-off"),
-                    tr("shell-enable-saved-history-in-notification-settings-to-keep-past-messages"),
-                    "history",
-                )
-            } else if history {
-                (
-                    tr("shell-no-saved-notifications"),
-                    tr("shell-past-notifications-will-appear-here-while-history-is-enabled"),
-                    "history",
-                )
-            } else {
-                (
-                    tr("shell-you-re-all-caught-up"),
-                    tr("shell-new-notifications-will-appear-here"),
-                    "bell",
-                )
-            };
-            container(
-                enz_status_page(title)
-                    .description(description)
-                    .icon(icon)
-                    .variant(StatusPageVariant::Inline)
-                    .compact(true)
-                    .into_element(),
-            )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
-        } else {
-            enz_scroll_view(keyed_column(cards).spacing(12.0).width(Length::Fill))
-                .height(Length::Fill)
-                .width(Length::Fill)
-                .id("notification-list".into())
-                .scrollbar_tokens(self.tokens().scrollbar)
-                .into_element()
-        };
-        let mut regions = vec![("header".into(), header.into()), ("tabs".into(), tabs)];
-        if history
-            && (self.desired_settings.notifications.policy.history
-                || !self.notification.history_entries().is_empty()
-                || !self.notification.history_query.trim().is_empty())
-        {
-            regions.push((
-                "history-search".into(),
-                enzui_widgets::search_field::enz_search_field(
-                    &self.notification.history_query,
-                    |query| message(Message::HistoryQuery(query)),
-                )
-                .placeholder(tr("shell-search-source-title-or-message"))
-                .id("notification-history-search")
-                .radius(SEARCH_HEIGHT / 2.0)
-                .width(Length::Fill)
-                .focus_on_mount(true)
-                .into_element(),
-            ));
-        }
-        if let Some(error) = &self.notification.error {
-            regions.push((
-                "error".into(),
-                enz_text(error.clone())
-                    .size(enzui_widgets::text::TextSize::Footnote)
-                    .color(self.tokens().palette.danger)
-                    .wrap(true)
-                    .into_element(),
-            ));
-        }
-        if let Some(error) = &self.notification.shortcut_error {
-            regions.push((
-                "shortcut-error".into(),
-                enz_text(tr!("shell-shortcut", "arg0" => error.clone()))
-                    .wrap(true)
-                    .into_element(),
-            ));
-        }
-        if let Some(error) = &self.notification.storage_error {
-            regions.push((
-                "storage-error".into(),
-                enz_text(tr!("shell-history", "arg0" => error.clone()))
-                    .wrap(true)
-                    .into_element(),
-            ));
-        }
-        if !self.notification.ready() {
-            regions.push((
-                "retry".into(),
-                enz_button(
-                    tr("shell-start-notification-service"),
-                    message(Message::Retry),
-                )
-                .id("notification-retry".into())
-                .into_element(),
-            ));
-        }
-        let can_clear = history
-            && self
-                .notification
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| !snapshot.history.is_empty());
-        let clear = if history {
-            can_clear.then(|| {
-                enz_button(
-                    tr("shell-clear-all-history"),
-                    message(Message::ClearHistory),
-                )
-                .kind(ButtonKind::QuietDestructive)
-                .size(enzui_widgets::button::ButtonSize::Sm)
-                .id("notification-clear-history".into())
-                .into_element()
-            })
-        } else {
-            (!current.is_empty()).then(|| {
-                enz_button(tr("shell-clear-all"), message(Message::DismissAll))
-                    .kind(ButtonKind::Quiet)
-                    .size(enzui_widgets::button::ButtonSize::Sm)
-                    .id("notification-clear-all".into())
-                    .into_element()
-            })
-        };
-        let list = match clear {
-            Some(clear) => column![
-                row![iced::widget::space().width(Length::Fill), clear]
-                    .height(CLEAR_ROW)
-                    .align_y(iced::Alignment::Center),
-                list
-            ]
-            .spacing(CLEAR_GAP)
-            .height(Length::Fill)
-            .into(),
-            None => list,
-        };
-        regions.push(("list".into(), list));
-        let mut footer = row![].spacing(6).align_y(iced::Alignment::Center);
-        if total > 12 {
-            footer = footer
-                .push(
-                    enz_button(
-                        tr("shell-previous"),
-                        message(Message::Page(page.saturating_sub(1))),
-                    )
-                    .id("notification-previous-page".into())
-                    .enabled(page > 0)
-                    .kind(ButtonKind::Quiet)
-                    .into_element(),
-                )
-                .push(enz_text(format!("{} / {}", page + 1, total.div_ceil(12))).into_element())
-                .push(
-                    enz_button(tr("shell-next"), message(Message::Page(page + 1)))
-                        .id("notification-next-page".into())
-                        .enabled((page + 1) * 12 < total)
-                        .kind(ButtonKind::Quiet)
-                        .into_element(),
-                );
-        }
-        if total > 12 {
-            regions.push(("footer".into(), footer.into()));
-        }
-        if let Some(reply) = &self.notification.reply {
-            regions.push((
-                "reply".into(),
-                self.reply_field(
-                    reply.key,
-                    self.notification.current(reply.key).map(|entry| &**entry),
-                    &reply.text,
-                    "notification-reply",
-                ),
-            ));
-        }
-        container(
-            keyed_column(regions)
-                .spacing(REGION_GAP)
-                .height(Length::Fill)
-                .width(Length::Fill),
-        )
-        .padding(center_padding(
-            geometry,
-            self.bar,
-            f32::from(self.metrics.radius),
-        ))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        self.notification_list_view(geometry)
     }
 }
 
-// The center's fixed rows, shared with the height its window is opened at.
-pub(super) const HEADER: f32 = 32.0;
-pub(super) const TABS: f32 = 36.0;
-pub(super) const REGION_GAP: f32 = enzimos_shell::panel_style::GAP;
-pub(super) const CLEAR_ROW: f32 = 26.0;
-pub(super) const CLEAR_GAP: f32 = 6.0;
-const SEARCH_HEIGHT: f32 = 36.0;
-/// Everything in the center but its list, with the padding inside the panel.
-pub(super) const CENTER_CHROME: f32 = 2.0 * enzimos_shell::panel_style::INSET
-    + HEADER
-    + REGION_GAP
-    + TABS
-    + REGION_GAP
-    + CLEAR_ROW
-    + CLEAR_GAP;
-
 // "now", "5 min", "3 h" or "2 d" since `received_ms` (Unix milliseconds).
-fn relative_time(received_ms: u64) -> String {
+pub(super) fn relative_time(received_ms: u64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(received_ms, |elapsed| elapsed.as_millis() as u64);
     relative_minutes(now.saturating_sub(received_ms) / 60_000)
 }
 
-fn relative_minutes(minutes: u64) -> String {
+pub(super) fn relative_minutes(minutes: u64) -> String {
     match minutes {
         0 => tr("shell-now").into(),
         1..=59 => tr!("shell-min-3", "arg0" => format!("{:}", minutes)),
         60..=1439 => format!("{} h", minutes / 60),
         _ => format!("{} d", minutes / 1440),
-    }
-}
-
-fn historical_body_truncated(
-    style: enzimos_shell::notifications::preferences::Style,
-    width: f32,
-    text: f32,
-    summary: &str,
-    body: &str,
-    image: Option<&enzimos_shell::notifications::payload::Image>,
-) -> bool {
-    card::height(&card::Extent {
-        style,
-        width,
-        text,
-        summary,
-        body,
-        body_lines: 0,
-        image,
-        action_rows: 0,
-        reply: false,
-        progress: false,
-    }) > card::height(&card::Extent {
-        style,
-        width,
-        text,
-        summary,
-        body,
-        body_lines: 4,
-        image,
-        action_rows: 0,
-        reply: false,
-        progress: false,
-    })
-}
-
-#[cfg(test)]
-mod historical_truncation_tests {
-    use super::historical_body_truncated;
-
-    #[test]
-    fn one_line_history_notification_is_not_truncated() {
-        assert!(!historical_body_truncated(
-            enzimos_shell::notifications::preferences::Style::Standard,
-            340.0,
-            13.0,
-            "Reminder",
-            "Short one-line notification body.",
-            None,
-        ));
-    }
-
-    #[test]
-    fn multi_line_history_notification_is_truncated() {
-        let long = "Line 1
-Line 2
-Line 3
-Line 4
-Line 5
-Line 6";
-        assert!(historical_body_truncated(
-            enzimos_shell::notifications::preferences::Style::Standard,
-            340.0,
-            13.0,
-            "Reminder",
-            long,
-            None,
-        ));
     }
 }

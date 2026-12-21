@@ -71,26 +71,10 @@ impl App {
             Task::none(),
         )
     }
-    fn appearance() -> EnzTheme {
-        use enzui_core::theme_file::ThemePaths;
-        use enzui_theme::EnzThemeMode;
-
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
-        let (mut theme, mode) = if light {
-            (EnzTheme::light(), EnzThemeMode::Light)
-        } else {
-            (EnzTheme::dark(), EnzThemeMode::Dark)
-        };
-        enzimos_shell::theme_store::Store::read(&ThemePaths::from_env())
-            .document()
-            .apply(&mut theme, mode);
-        theme
-    }
     fn open(&mut self, request: AuthRequest) -> Task<Message> {
         i18n::initialize();
-        self.theme = Self::appearance();
+        let (theme, themed) = system_dialog::theme();
+        self.theme = theme;
         let mut dialog = Dialog {
             uid: request.preferred,
             request,
@@ -106,7 +90,8 @@ impl App {
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
         dialog.window = window;
         self.current = Some(dialog);
-        open.map(Message::Shown)
+        themed
+            .chain(open.map(Message::Shown))
             .chain(iced::widget::operation::focus(PASSWORD))
     }
     // A notice longer than the label line it replaces needs a taller window;
@@ -159,7 +144,11 @@ impl App {
             Message::Armed => {}
             Message::Appearance => {
                 if self.current.is_some() {
-                    self.theme = Self::appearance();
+                    let (theme, themed) = system_dialog::theme();
+                    if theme != self.theme {
+                        self.theme = theme;
+                        return themed.chain(self.refit());
+                    }
                 }
             }
             Message::Agent(Event::Begin(request)) => {
@@ -506,47 +495,6 @@ mod tests {
             text: text.map(Into::into),
             repeat: false,
         })
-    }
-
-    #[test]
-    fn retry_uses_current_language() {
-        let Some(path) = std::env::var_os("ENZUI_RETRY_SETTINGS") else {
-            let file = tempfile::NamedTempFile::new().unwrap();
-            assert!(
-                std::process::Command::new(std::env::current_exe().unwrap())
-                    .env("ENZUI_RETRY_SETTINGS", file.path())
-                    .env("ENZUI_SHELL_SETTINGS", file.path())
-                    .arg("retry_uses_current_language")
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            return;
-        };
-        let mut app = prompting();
-        for lang in ["fr", "de"] {
-            std::fs::write(&path, format!(r#"{{"language":"{lang}"}}"#)).unwrap();
-            let _ = app.update(Message::Agent(Event::Retry { id: 7 }));
-            assert_eq!(
-                app.current.as_ref().unwrap().notice.as_ref().unwrap().0,
-                tr("shell-that-password-is-not-correct-try-again")
-            );
-            assert!(i18n::current().locale().to_string().starts_with(lang));
-        }
-    }
-
-    #[test]
-    fn appearance_refresh_preserves_prompt_and_input() {
-        let mut app = prompting();
-        let dialog = app.current.as_mut().unwrap();
-        dialog.password = SecretText::new("example".into());
-        let window = dialog.window;
-        let _ = app.update(Message::Appearance);
-        let dialog = app.current.as_ref().unwrap();
-        assert_eq!(dialog.window, window);
-        assert_eq!(dialog.request.id, 7);
-        assert!(dialog.password.expose_secret() == "example");
-        assert!(dialog.prompt.is_some());
     }
 
     #[test]

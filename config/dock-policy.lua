@@ -29,6 +29,68 @@ function enzui_dock_target(address,pid,stable)
     for _,tag in ipairs(w.tags or {}) do if tag:match("^enzremote%-guard%-") then return nil end end
     return w
 end
+function enzui_dock_parent(address)
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+    return scene and scene.window_parent and scene.window_parent(address)
+end
+-- The window, the window it belongs to and all their dialogs, parents first.
+function enzui_dock_family(w)
+    local function root(address)
+        local depth=0
+        while depth<16 do
+            local parent=enzui_dock_parent(address)
+            if not parent then break end
+            address=parent;depth=depth+1
+        end
+        return address,depth
+    end
+    local top=root(w.address)
+    local family={}
+    for _,o in ipairs(hl.get_windows()) do
+        local address,depth=root(o.address)
+        if address==top and enzui_dock_target(o.address,o.pid,o.stable_id) then table.insert(family,{window=o,depth=depth}) end
+    end
+    table.sort(family,function(a,b)
+        if a.depth~=b.depth then return a.depth<b.depth end
+        return a.window.stable_id<b.window.stable_id
+    end)
+    for i,o in ipairs(family) do family[i]=o.window end
+    return family
+end
+-- Where a minimized window goes: its dock icon, or the nearest part of the dock.
+local function dock_icon(w)
+    local shape=enzui_dock_shape
+    local dock=shape and shape.body and enzui_dock_window(shape.owner)
+    if dock and dock.monitor==w.monitor then
+        local icon=shape.icons and shape.icons[w.class]
+        if icon then return dock.at.x+icon[1],dock.at.y+icon[2],icon[3],icon[4] end
+        local b=shape.body
+        local size=math.min(b[3],b[4])
+        return dock.at.x+b[1]+(b[3]-size)/2,dock.at.y+b[2]+(b[4]-size)/2,size,size
+    end
+    -- Without a dock the window recedes a little towards the edge the dock would take.
+    return w.at.x+w.size.x*0.1,w.at.y+w.size.y*0.2+24,w.size.x*0.8,w.size.y*0.8
+end
+local function dock_travel(w,minimize)
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+    if scene and scene.dock_travel then scene.dock_travel(w.address,minimize,dock_icon(w)) end
+end
+function enzui_dock_returned(w) dock_travel(w,false) end
+-- Brings back what was minimized together with a window, dialogs above their parents.
+function enzui_dock_restore_family(w)
+    local restored=false
+    for _,o in ipairs(enzui_dock_family(w)) do
+        local workspace=enzui_dock_minimized and enzui_dock_minimized[o.stable_id]
+        if workspace then
+            enzui_dock_minimized[o.stable_id]=nil
+            local moved=hl.dispatch(hl.dsp.window.move({window=o,workspace=workspace,follow=false}))
+            assert(moved and moved.ok,"Window could not restore")
+            dock_travel(o,false)
+            restored=true
+        end
+        if restored then hl.dispatch(hl.dsp.window.alter_zorder({window=o,mode="top"})) end
+    end
+end
 function enzui_dock_action(address,pid,stable,action)
     local w=assert(enzui_dock_target(address,pid,stable),"Dock window changed or unavailable")
     enzui_dock_minimized=enzui_dock_minimized or {}
@@ -38,18 +100,46 @@ function enzui_dock_action(address,pid,stable,action)
     local ok,result=pcall(function()
         if action=="close" then return hl.dispatch(hl.dsp.window.close({window=w})) end
         if action=="minimize" then
+            -- A dialog may have gone with its parent.
+            if enzui_dock_minimized[stable] and w.workspace and w.workspace.addressable_name=="special:enzui-dock-minimized" then return {ok=true} end
             assert(w.workspace and type(w.workspace.id)=="number" and w.workspace.id>0,"Window is already hidden")
-            for _,tag in ipairs(w.tags or {}) do assert(not tag:match("^enzui%-sidebar%-"),"Miniapp cannot be minimized") end
-            enzui_dock_minimized[stable]=w.workspace.id
-            return hl.dispatch(hl.dsp.window.move({window=w,workspace="special:enzui-dock-minimized",follow=false}))
+            local family=enzui_dock_family(w)
+            for _,o in ipairs(family) do
+                for _,tag in ipairs(o.tags or {}) do assert(not tag:match("^enzui%-sidebar%-"),"Miniapp cannot be minimized") end
+            end
+            for i=#family,1,-1 do
+                local o=family[i]
+                if o.workspace and type(o.workspace.id)=="number" and o.workspace.id>0 then
+                    enzui_dock_minimized[o.stable_id]=o.workspace.id
+                    dock_travel(o,true)
+                    local moved=hl.dispatch(hl.dsp.window.move({window=o,workspace="special:enzui-dock-minimized",follow=false}))
+                    assert(moved and moved.ok,"Window could not minimize")
+                end
+            end
+            -- The click that minimized left focus on the dock.
+            local active=hl.get_active_window and hl.get_active_window()
+            if active and (active.class=="dev.enzim.Dock" or active.class=="dev.enzim.Desktop") then
+                local next,last=nil,math.huge
+                local workspace=hl.get_active_workspace()
+                for _,o in ipairs(hl.get_windows()) do
+                    local id=o.focus_history_id
+                    if o.mapped and o.accepts_input and o.pid~=active.pid and o.workspace and workspace and o.workspace.id==workspace.id and id and id>=0 and id<last then next=o;last=id end
+                end
+                if next then hl.dispatch(hl.dsp.focus({window=next})) end
+            end
+            return {ok=true}
         end
-        if enzui_dock_minimized[stable] then
-            local workspace=enzui_dock_minimized[stable]
-            enzui_dock_minimized[stable]=nil
-            local moved=hl.dispatch(hl.dsp.window.move({window=w,workspace=workspace,follow=false}))
-            assert(moved and moved.ok,"Window could not restore")
+        assert(action=="focus" or action=="activate","Unknown dock action")
+        enzui_dock_restore_family(w)
+        if action=="activate" then
+            -- A modal dialog keeps focus from its parent, so return to whichever was used last.
+            local last=math.huge
+            for _,o in ipairs(enzui_dock_family(w)) do
+                local id=o.focus_history_id
+                hl.dispatch(hl.dsp.window.alter_zorder({window=o,mode="top"}))
+                if id and id>=0 and id<last then w=o;last=id end
+            end
         end
-        assert(action=="focus","Unknown dock action")
         local focused=hl.dispatch(hl.dsp.focus({window=w}))
         assert(focused and focused.ok,"Window focus rejected")
         return hl.dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
@@ -89,7 +179,7 @@ function enzui_dock_check()
         shape.overlapped=hidden;hl.dispatch(hl.dsp.event("enzui-dock-changed"))
     end
 end
-function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap)
+function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap,icons)
     assert(type(owner)=="number" and type(menu)=="boolean" and type(amount)=="number" and amount>=0 and amount<=160,"Invalid dock policy")
     assert(side=="left" or side=="right" or side=="top" or side=="bottom","Invalid dock edge")
     assert(type(rectangles)=="table" and #rectangles<=3,"Invalid dock regions")
@@ -97,7 +187,7 @@ function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap
     local w=enzui_dock_window(owner)
     if not w and (#rectangles>0 or menu or amount>0) then return "pending" end
     local old_overlap=enzui_dock_shape and enzui_dock_shape.overlapped
-    enzui_dock_shape={owner=owner,output=output,rectangles=rectangles,menu=menu,body=body,overlapped=old_overlap}
+    enzui_dock_shape={owner=owner,output=output,rectangles=rectangles,menu=menu,body=body,icons=icons,overlapped=old_overlap}
     if overlap and not enzui_dock_watch then
         -- Geometry has no compositor event, so poll during pointer grabs and check less often for
         -- client-initiated resizes.

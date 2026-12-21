@@ -417,7 +417,12 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-fingerprint-remove"),
-                            wrap(FingerprintMessage::Delete(Some(finger.clone()))),
+                            crate::settings_app::removal::remove(
+                                finger_label(finger),
+                                tr("shell-remove-fingerprint-loss"),
+                                format!("fingerprint-remove-{index}"),
+                                wrap(FingerprintMessage::Delete(Some(finger.clone()))),
+                            ),
                         )
                         .kind(ButtonKind::DestructiveOutlined)
                         .size(ButtonSize::Sm)
@@ -495,6 +500,7 @@ impl SettingsApp {
                     crate::settings_app::settings_row(tr("shell-fingerprint-use-lock"))
                         .subtitle(tr("shell-fingerprint-use-lock-detail"))
                         .icon("lock")
+                        .id("fingerprint-use-lock".into())
                         .switch(state.unlock, |on| wrap(FingerprintMessage::Unlock(on)))
                         .enabled(writable)
                         .into_element(),
@@ -512,6 +518,7 @@ impl SettingsApp {
                             },
                         )
                         .icon("log-in")
+                        .id("fingerprint-use-sign-in".into())
                         .switch(state.sign_in, |on| wrap(FingerprintMessage::SignIn(on)))
                         .enabled(
                             writable && (self.system.backend.demo || reader::startup_supported()),
@@ -531,10 +538,17 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-fingerprint-remove-all"),
-                            wrap(FingerprintMessage::Delete(None)),
+                            crate::settings_app::removal::ask(
+                                tr("shell-remove-all-fingerprints-question").to_owned(),
+                                tr("shell-remove-all-sign-in-loss"),
+                                tr("shell-fingerprint-remove-all"),
+                                "fingerprint-remove-all",
+                                wrap(FingerprintMessage::Delete(None)),
+                            ),
                         )
                         .kind(ButtonKind::DestructiveOutlined)
                         .size(ButtonSize::Sm)
+                        .id("fingerprint-remove-all".into())
                         .enabled(writable)
                         .into_element(),
                     )

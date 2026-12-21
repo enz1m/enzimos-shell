@@ -40,7 +40,6 @@ pub(super) struct Phone {
 pub(in crate::settings_app) enum Confirm {
     Stop,
     Restart,
-    Forget(String),
     Close(String),
 }
 
@@ -296,9 +295,6 @@ impl SettingsApp {
                 };
                 return match action {
                     Confirm::Stop => self.phone_message(PhoneMessage::Service(false)),
-                    Confirm::Forget(device_id) => {
-                        self.phone_message(PhoneMessage::Command(Request::Unpair { device_id }))
-                    }
                     Confirm::Close(session_id) => self
                         .phone_message(PhoneMessage::Command(Request::SessionStop { session_id })),
                     Confirm::Restart => {
@@ -754,9 +750,6 @@ impl SettingsApp {
 
     fn phone_confirm<'a>(&self, confirm: &Confirm, busy: bool) -> Element<'a, Parent> {
         let warning = match confirm {
-            Confirm::Forget(_) => {
-                crate::settings_app::settings_row(tr("shell-phone-forget-warning"))
-            }
             Confirm::Close(_) => crate::settings_app::settings_row(tr("shell-phone-close-warning")),
             Confirm::Stop => crate::settings_app::settings_row(tr("shell-phone-stop-confirm"))
                 .subtitle(tr("shell-phone-stop-warning")),
@@ -819,11 +812,18 @@ impl SettingsApp {
         }
         let forget = enzui_widgets::toolbar_icon::enz_toolbar_icon(
             "x",
-            message(PhoneMessage::Ask(Confirm::Forget(device.device_id.clone()))),
+            crate::settings_app::removal::forget(
+                &device.name,
+                tr("shell-forget-phone-loss"),
+                format!("phone-forget-{}", device.device_id),
+                message(PhoneMessage::Command(Request::Unpair {
+                    device_id: device.device_id.clone(),
+                })),
+            ),
         )
         .id(format!("phone-forget-{}", device.device_id).into())
         .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => device.name.clone()))
-        .tooltip(tr("shell-phone-forget"))
+        .tooltip("")
         .enabled(!busy)
         .into_element();
         let mut rows = column![

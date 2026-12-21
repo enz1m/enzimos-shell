@@ -61,13 +61,19 @@ pub struct Connectivity {
 }
 
 /// What the network's devices are doing, as NetworkManager reports them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Devices {
     pub ethernet: bool,
     pub ethernet_present: bool,
     pub wifi_present: bool,
     pub wifi_connected: bool,
     pub wifi_enabled: Option<bool>,
+    /// A device is setting up its connection.
+    pub connecting: bool,
+    /// The connected Wi-Fi network's name.
+    pub wifi_name: Option<String>,
+    /// The name of the network this computer shares its connection on.
+    pub hotspot: Option<String>,
 }
 
 impl Connectivity {
@@ -96,57 +102,101 @@ pub async fn devices(system: &zbus::Connection) -> Option<Devices> {
     crate::bus::bounded(read_devices(system)).await?
 }
 
+type Properties = std::collections::HashMap<String, zbus::zvariant::OwnedValue>;
+
+fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(
+    properties: &mut Properties,
+    name: &str,
+) -> Option<T> {
+    T::try_from(properties.remove(name)?).ok()
+}
+
 async fn read_devices(system: &zbus::Connection) -> Option<Devices> {
-    let proxy = |path: zbus::zvariant::OwnedObjectPath, interface: &'static str| {
-        zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
+    use zbus::zvariant::OwnedObjectPath;
+    const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+    const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+    const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
+    // One call reads everything about an object.
+    let read = async |path: &OwnedObjectPath, interface: &'static str| {
+        let proxy = zbus::fdo::PropertiesProxy::builder(system)
             .destination(SERVICE)
-            .and_then(|b| b.path(path))
-            .and_then(|b| b.interface(interface))
-            .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            .ok()?
+            .path(path)
+            .ok()?
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .ok()?;
+        let interface = zbus::names::InterfaceName::from_static_str(interface).ok()?;
+        proxy.get_all(interface).await.ok()
     };
-    let manager = proxy(
-        zbus::zvariant::OwnedObjectPath::try_from(PATH).ok()?,
-        SERVICE,
-    )
-    .ok()?
-    .build()
-    .await
-    .ok()?;
-    let paths: Vec<zbus::zvariant::OwnedObjectPath> = manager.call("GetDevices", &()).await.ok()?;
+    let manager = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
+        .destination(SERVICE)
+        .ok()?
+        .path(PATH)
+        .ok()?
+        .interface(SERVICE)
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()?;
+    let paths: Vec<OwnedObjectPath> = manager.call("GetDevices", &()).await.ok()?;
     let mut devices = Devices {
         wifi_enabled: manager.get_property::<bool>("WirelessEnabled").await.ok(),
         ..Devices::default()
     };
     for path in paths.into_iter().take(64) {
-        let Ok(device) = proxy(path, "org.freedesktop.NetworkManager.Device")
-            .ok()?
-            .build()
-            .await
-        else {
+        let Some(mut device) = read(&path, DEVICE).await else {
             continue;
         };
-        let (Ok(kind), Ok(state)) = (
-            device.get_property::<u32>("DeviceType").await,
-            device.get_property::<u32>("State").await,
+        let (Some(kind), Some(state)) = (
+            property::<u32>(&mut device, "DeviceType"),
+            property::<u32>(&mut device, "State"),
         ) else {
             continue;
         };
         let connected = state == 100;
+        // NM_DEVICE_TYPE_ETHERNET and NM_DEVICE_TYPE_WIFI, from
+        // NM_DEVICE_STATE_PREPARE up to NM_DEVICE_STATE_ACTIVATED.
+        devices.connecting |= matches!(kind, 1 | 2) && (40..100).contains(&state);
         match kind {
-            // NM_DEVICE_TYPE_ETHERNET
             1 => {
                 devices.ethernet_present = true;
                 devices.ethernet |= connected;
             }
-            // NM_DEVICE_TYPE_WIFI
             2 => {
                 devices.wifi_present = true;
                 devices.wifi_connected |= connected;
+                if connected && let Some(mut wireless) = read(&path, WIRELESS).await {
+                    let name = match property::<OwnedObjectPath>(&mut wireless, "ActiveAccessPoint")
+                    {
+                        Some(point) => read(&point, ACCESS_POINT)
+                            .await
+                            .and_then(|mut point| property::<Vec<u8>>(&mut point, "Ssid"))
+                            .and_then(|ssid| shown_name(&String::from_utf8_lossy(&ssid))),
+                        None => None,
+                    };
+                    // NM_802_11_MODE_AP
+                    if property::<u32>(&mut wireless, "Mode") == Some(3) {
+                        devices.hotspot = devices.hotspot.or(name);
+                    } else {
+                        devices.wifi_name = devices.wifi_name.or(name);
+                    }
+                }
             }
             _ => {}
         }
     }
     Some(devices)
+}
+
+/// A name another device chose, as one line of text; `None` when it is blank.
+#[must_use]
+pub(crate) fn shown_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// NetworkManager's connectivity once, over the system bus; `None` when it

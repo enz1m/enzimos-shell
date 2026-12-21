@@ -135,6 +135,7 @@ impl SettingsApp {
                 ),
             ),
         );
+        rows = rows.push(self.login_sharing_row());
         rows = rows.push(self.switch_setting(
             "datetime/lock_wallpaper_clock",
             p.hide_wallpaper_clock,

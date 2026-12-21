@@ -405,70 +405,70 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "shell/bar_shadow",
         "shell-bar-shadow",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-shadow-elevation-depth-bar-islands-frame"
     ),
     entry!(
         Shell,
         "shell/panel_shadow",
         "shell-panel-shadow",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-shadow-elevation-depth-panels-popovers-control-center"
     ),
     entry!(
         Shell,
         "shell/material",
         "shell-chrome-material",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-material-keywords"
     ),
     entry!(
         Shell,
         "shell/chrome_color",
         "shell-chrome-color",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-chrome-color-keywords"
     ),
     entry!(
         Shell,
         "shell/chrome_custom",
         "shell-chrome-custom",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-chrome-custom-keywords"
     ),
     entry!(
         Shell,
         "shell/chrome_opacity",
         "shell-chrome-opacity",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-chrome-opacity-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_tint",
         "shell-glass-tint",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-tint-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_blur",
         "shell-glass-blur",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-blur-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_bending",
         "shell-glass-bending",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-bending-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_highlight",
         "shell-glass-highlight",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-highlight-keywords"
     ),
     entry!(
@@ -482,50 +482,29 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "shell/sidebar_enabled",
         "shell-show-miniapp-sidebar",
-        "shell-placement",
+        "shell-sidebar",
         "shell-turn-off-hide-disable-rail-pinned-apps"
     ),
     entry!(
         Shell,
         "shell/sidebar",
         "shell-miniapp-sidebar-position",
-        "shell-placement",
+        "shell-sidebar",
         "shell-left-right-pinned-apps-rail"
     ),
     entry!(
         Shell,
         "shell/sidebar_pin_scope",
         "shell-pinned-apps-on-desktops",
-        "shell-placement",
+        "shell-sidebar",
         "shell-per-desktop-shared-all-desktops-miniapps-pin-scope"
     ),
     entry!(
         Shell,
         "appearance/islands_sidebar_behavior",
         "shell-sidebar-visibility",
-        "shell-placement",
+        "shell-sidebar",
         "shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_enabled",
-        "shell-ai-assistant",
-        "shell-ai-assistant",
-        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_entry",
-        "shell-assistant-button",
-        "shell-ai-assistant",
-        "shell-ai-assistant-button-floating-corner-hover-bar-top-bar"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_corner",
-        "shell-assistant-button-corner",
-        "shell-ai-assistant",
-        "shell-ai-assistant-button-position-corner-bottom-right-left-top"
     ),
     entry!(
         Shell,
@@ -752,13 +731,6 @@ pub static ENTRIES: &[Entry] = &[
         "shell-mouse-hover-focus-windows"
     ),
     entry!(
-        Windows,
-        "windows/restore_apps",
-        "shell-reopen-apps-after-login",
-        "shell-behavior",
-        "shell-restore-session-reopen-apps-windows-login-startup-resume-remember"
-    ),
-    entry!(
         Search,
         "quick-search/enabled",
         "shell-enable-quick-search",
@@ -974,6 +946,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-show-notification-images",
         "shell-toast-appearance",
         "shell-pictures-thumbnails"
+    ),
+    entry!(
+        Notifications,
+        "notifications/senders",
+        "shell-notifications-senders",
+        "shell-toast-appearance",
+        "shell-notifications-senders-words"
     ),
     entry!(
         Notifications,
@@ -1487,20 +1466,6 @@ pub static ENTRIES: &[Entry] = &[
         "shell-lid-close-laptop-suspend-lock"
     ),
     entry!(
-        Power,
-        "power/memory",
-        "shell-memory-protection",
-        "shell-memory-protection",
-        "shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap"
-    ),
-    entry!(
-        Power,
-        "power/temporary_storage",
-        "shell-tmp-storage-title",
-        "shell-tmp-storage-heading",
-        "shell-tmp-storage-keywords"
-    ),
-    entry!(
         Input,
         "windows/pointer_speed",
         "shell-pointer-speed",
@@ -1761,6 +1726,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Printers,
+        "printers/scanners",
+        "shell-scan-a-document",
+        "shell-scanners",
+        "shell-scanner-search-keywords"
+    ),
+    entry!(
+        Printers,
         "printers/jobs",
         "shell-print-jobs",
         "shell-print-jobs",
@@ -1781,11 +1753,25 @@ pub static ENTRIES: &[Entry] = &[
         "shell-disks-search-keywords"
     ),
     entry!(
-        PrivacySecurity,
-        "privacy-security/disk-unlock",
-        "shell-disk-unlock",
-        "shell-disk-unlock",
-        "shell-disk-unlock-search-keywords"
+        Disks,
+        "about/storage",
+        "shell-personal-storage",
+        "shell-personal-storage",
+        "shell-personal-folder-sizes"
+    ),
+    entry!(
+        Disks,
+        "power/temporary_storage",
+        "shell-tmp-storage-title",
+        "shell-tmp-storage-heading",
+        "shell-tmp-storage-keywords"
+    ),
+    entry!(
+        Disks,
+        "power/memory",
+        "shell-memory-protection",
+        "shell-memory-protection",
+        "shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap"
     ),
     entry!(
         Developer,
@@ -1891,6 +1877,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-show-date",
         "shell-login-screen",
         "shell-login-greeter-lock-screen-calendar-date-visible"
+    ),
+    entry!(
+        Appearance,
+        "datetime/public_appearance",
+        "shell-public-appearance",
+        "shell-login-screen",
+        "shell-public-appearance-note"
     ),
     entry!(
         Appearance,
@@ -2008,7 +2001,7 @@ pub static ENTRIES: &[Entry] = &[
         Backups,
         "backups/overview",
         "shell-backup-status",
-        "shell-overview",
+        "shell-backup-status",
         "shell-protected-last-backup-status-space-free"
     ),
     entry!(
@@ -2043,14 +2036,14 @@ pub static ENTRIES: &[Entry] = &[
         Backups,
         "backups/now",
         "shell-back-up-now",
-        "shell-encrypted-backups",
+        "shell-backup-status",
         "shell-backup-now-manual-copy"
     ),
     entry!(
         Backups,
         "backups/points",
         "shell-backups-to-restore-from",
-        "shell-restore-from-a-backup",
+        "shell-files-and-folders",
         "shell-restore-recover-deleted-file-folder-undo-recovery-point-backup-copy-network"
     ),
     entry!(
@@ -2090,13 +2083,6 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         About,
-        "about/storage",
-        "shell-personal-storage",
-        "shell-personal-storage",
-        "shell-personal-folder-sizes"
-    ),
-    entry!(
-        About,
         "about/problems",
         "shell-problem-reports",
         "shell-problem-reports",
@@ -2132,41 +2118,55 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Apps,
+        "windows/restore_apps",
+        "shell-reopen-apps-after-login",
+        "shell-startup-apps",
+        "shell-restore-session-reopen-apps-windows-login-startup-resume-remember"
+    ),
+    entry!(
+        Apps,
         "apps/background",
         "shell-background-apps",
         "shell-background-apps",
         "shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
         "apps/permissions",
         "shell-app-permissions",
         "shell-app-permissions",
         "shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
         "apps/location",
         "shell-location-services",
         "shell-location",
         "shell-location-gps-geoclue-where-position-privacy"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
         "apps/screen_sharing",
         "shell-screen-sharing",
         "shell-screen-sharing",
         "shell-screen-sharing-keywords"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
+        "privacy-security/disk-unlock",
+        "shell-disk-unlock",
+        "shell-disk-unlock",
+        "shell-disk-unlock-search-keywords"
+    ),
+    entry!(
+        Users,
         "apps/parental",
         "shell-parental-controls",
         "shell-parental-controls",
         "shell-parental-controls-child-children-family-restrict-apps-supervised-account-mal"
     ),
     entry!(
-        Apps,
+        Users,
         "apps/screen_time",
         "shell-keep-screen-time-history",
         "shell-screen-time",
@@ -2174,276 +2174,402 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "ai/models",
+        "ai-chat-models",
+        "ai-chat-models",
+        "ai-search-services"
+    ),
+    entry!(
+        Ai,
+        "ai/space",
+        "ai-space-title",
+        "ai-space-title",
+        "ai-search-space"
+    ),
+    entry!(
+        Ai,
+        "ai/speed",
+        "ai-speed-title",
+        "ai-chat-models",
+        "ai-search-speed"
+    ),
+    entry!(
+        Ai,
         "ai/local-ai-enable",
         "shell-model-enable-local",
-        "ai-services-title",
+        "ai-advanced-title",
         "ai-search-services"
     ),
     entry!(
         Ai,
         "ai/services",
-        "ai-services-title",
-        "ai-services-title",
+        "ai-does-title",
+        "ai-does-title",
         "ai-search-services"
     ),
     entry!(
         Ai,
-        "ai/service-chat",
-        "ai-service-chat",
-        "ai-services-title",
-        "ai-search-chat"
+        "ai/advanced",
+        "ai-advanced-title",
+        "ai-advanced-title",
+        "ai-search-advanced"
     ),
     entry!(
         Ai,
-        "ai/service-writing-tools",
-        "ai-service-writing",
-        "ai-services-title",
-        "writing-search-keywords"
-    ),
-    entry!(
-        Ai,
-        "ai/service-transcription",
-        "ai-service-transcription",
-        "ai-services-title",
-        "shell-dictation-voice-typing-speech-quick-action"
-    ),
-    entry!(
-        Ai,
-        "ai/service-text-to-speech",
-        "ai-service-speech",
-        "ai-services-title",
+        "ai/text-to-speech",
+        "ai-read-aloud-title",
+        "ai-read-aloud-title",
         "ai-search-speech"
     ),
     entry!(
         Ai,
-        "ai/service-ocr",
-        "ai-service-ocr",
-        "ai-services-title",
+        "ai/ocr",
+        "ai-text-in-pictures-title",
+        "ai-text-in-pictures-title",
         "ai-search-ocr"
     ),
     entry!(
         Ai,
-        "ai/service-translation",
+        "ai/translation",
         "ai-service-translation",
-        "ai-services-title",
+        "ai-service-translation",
         "ai-search-translation"
     ),
     entry!(
         Ai,
-        "ai/service-object-detection",
+        "ai/photos",
+        "ai-photos-title",
+        "ai-photos-title",
+        "ai-search-photos"
+    ),
+    entry!(
+        Ai,
+        "ai/object-detection",
         "ai-service-detection",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-detection"
     ),
     entry!(
         Ai,
-        "ai/service-object-selection",
+        "ai/object-selection",
         "ai-service-object-selection",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-object-selection"
     ),
     entry!(
         Ai,
-        "ai/service-image-labels",
+        "ai/image-labels",
         "ai-service-labels",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-labels"
     ),
     entry!(
         Ai,
-        "ai/service-background-removal",
+        "ai/background-removal",
         "ai-service-background-removal",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-background-removal"
     ),
     entry!(
         Ai,
-        "ai/service-embeddings",
+        "ai/embeddings",
         "ai-service-embeddings",
-        "ai-services-title",
+        "ai-advanced-title",
         "ai-search-embeddings"
     ),
     entry!(
         Ai,
         "ai/add-model",
         "ai-add-model-file",
-        "ai-services-title",
+        "ai-chat-models",
         "ai-search-services"
     ),
     entry!(
         Ai,
         "ai/memory-limit",
         "ai-memory-limit",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-memory"
     ),
     entry!(
         Ai,
         "ai/idle-unload",
         "ai-idle-unload",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-idle"
     ),
     entry!(
         Ai,
         "ai/gpu",
         "ai-processing-unit",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-engine"
     ),
     entry!(
         Ai,
         "ai/threads",
         "shell-processor-threads",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-threads"
     ),
     entry!(
         Ai,
         "ai/apps",
         "ai-apps-title",
-        "ai-apps-title",
+        "ai-apps-here-title",
         "shell-ai-apps-keywords"
     ),
     entry!(
         Ai,
-        "ai/cloud",
-        "ai-cloud-title",
-        "ai-cloud-title",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "ai/accounts",
+        "ai-accounts-title",
+        "ai-accounts-title",
+        "ai-search-accounts"
     ),
     entry!(
         Ai,
         "ai/chatgpt",
-        "ai-chatgpt-sign-in",
-        "ai-cloud-title",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "shell-chatgpt",
+        "ai-accounts-title",
+        "ai-search-chatgpt"
     ),
     entry!(
         Ai,
         "ai/add-provider",
-        "ai-add-api-key",
-        "ai-cloud-title",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "ai-account-another",
+        "ai-accounts-title",
+        "ai-search-api-key"
+    ),
+    entry!(
+        Ai,
+        "ai/codex",
+        "ai-account-codex",
+        "ai-accounts-title",
+        "ai-search-codex"
+    ),
+    entry!(
+        Ai,
+        "ai/claude",
+        "ai-account-claude",
+        "ai-accounts-title",
+        "ai-search-claude"
+    ),
+    entry!(
+        Ai,
+        "ai/antigravity",
+        "ai-account-antigravity",
+        "ai-accounts-title",
+        "ai-search-antigravity"
     ),
     entry!(
         Ai,
         "ai/default-provider",
         "ai-other-apps-provider",
-        "ai-cloud-title",
+        "ai-advanced-title",
         "shell-ai-provider-cloud-default-openai-gateway-online"
     ),
     entry!(
         Ai,
         "ai/chat",
-        "ai-service-chat",
-        "ai-service-chat",
+        "ai-chat-title",
+        "ai-chat-title",
         "ai-search-chat"
     ),
     entry!(
         Ai,
         "ai/chat-provider",
-        "shell-assistant-provider",
-        "ai-service-chat",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "ai-chat-answers",
+        "ai-chat-title",
+        "ai-search-chat-answers"
+    ),
+    entry!(
+        Ai,
+        "ai/chat-model",
+        "shell-model",
+        "ai-chat-title",
+        "ai-search-chat-model"
     ),
     entry!(
         Ai,
         "ai/default-text-model",
         "shell-model-default-text",
-        "ai-service-chat",
+        "ai-chat-models",
         "shell-ai-search-default-text-model"
     ),
     entry!(
         Ai,
         "ai/context",
-        "shell-context-length",
-        "ai-service-chat",
+        "ai-conversation-length",
+        "ai-chat-models",
         "shell-ai-search-runtime-context"
     ),
     entry!(
         Ai,
         "ai/writing-tools",
         "writing-enabled",
-        "writing-tools",
+        "ai-writing-title",
         "writing-search-keywords"
     ),
     entry!(
         Ai,
         "ai/writing-shortcut",
         "writing-shortcut",
-        "writing-tools",
+        "ai-writing-title",
         "writing-search-keywords"
     ),
     entry!(
         Ai,
         "ai/writing-model",
         "writing-model",
-        "writing-tools",
+        "ai-writing-title",
         "writing-model-keywords"
     ),
     entry!(
         Ai,
         "ai/voice-typing",
         "shell-ai-dictation-shortcut",
-        "shell-voice-typing",
+        "ai-dictation-title",
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(
         Ai,
         "ai/streaming-speech",
         "shell-dictation-streaming-english",
-        "shell-voice-typing",
+        "ai-dictation-title",
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(
         Ai,
         "ai/speech-model",
         "shell-model-default-speech",
-        "shell-voice-typing",
+        "ai-dictation-title",
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(
-        Agents,
-        "agents/assistant",
-        "shell-assistant",
-        "shell-assistant",
-        "shell-assistant-agent-harness-ai-model-provider-workspace-skills-mcp-tools-session"
-    ),
-    entry!(
-        Agents,
-        "agents/assistant-close-on-blur",
-        "shell-assistant-close-on-blur",
-        "shell-assistant",
-        "shell-assistant-agent-harness-ai-model-provider-workspace-skills-mcp-tools-session"
-    ),
-    entry!(
-        Agents,
-        "agents/skills",
-        "ai-assistant-extensions-title",
-        "ai-assistant-extensions-title",
-        "ai-search-skills"
-    ),
-    entry!(
-        Agents,
-        "agents/permissions",
-        "shell-agent-permissions",
-        "shell-permissions",
+        Ai,
+        "ai/permissions",
+        "ai-may-title",
+        "ai-may-title",
         "shell-ai-agent-mcp-allow-deny-always-never-revoke-tools-apps"
     ),
     entry!(
-        Agents,
-        "agents/identities",
-        "shell-enrolled-agents-and-apps",
-        "shell-identities",
+        Ai,
+        "ai/app-permissions",
+        "shell-agent-permissions",
+        "ai-may-title",
+        "shell-ai-agent-mcp-allow-deny-always-never-revoke-tools-apps"
+    ),
+    entry!(
+        Ai,
+        "ai/approval",
+        "shell-agent-approval-default",
+        "ai-may-title",
+        "shell-ai-agent-mcp-allow-deny-always-never-revoke-tools-apps"
+    ),
+    entry!(
+        Ai,
+        "ai/commands",
+        "shell-agent-terminal",
+        "ai-may-title",
+        "ai-search-commands"
+    ),
+    entry!(
+        Ai,
+        "ai/folders",
+        "ai-may-folders-title",
+        "ai-may-title",
+        "ai-search-folders"
+    ),
+    entry!(
+        Ai,
+        "ai/activity",
+        "ai-activity-title",
+        "ai-activity-title",
+        "shell-ai-agent-mcp-history-log-audit-activity-clear"
+    ),
+    entry!(
+        Ai,
+        "ai/assistant-window",
+        "ai-window-title",
+        "ai-window-title",
+        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_enabled",
+        "shell-ai-assistant",
+        "ai-window-title",
+        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_entry",
+        "shell-assistant-button",
+        "ai-window-title",
+        "shell-ai-assistant-button-floating-corner-hover-bar-top-bar"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_corner",
+        "shell-assistant-button-corner",
+        "ai-window-title",
+        "shell-ai-assistant-button-position-corner-bottom-right-left-top"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_place",
+        "shell-assistant-place",
+        "ai-window-title",
+        "shell-assistant-place-keywords"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_full_height",
+        "shell-assistant-full-height",
+        "ai-window-title",
+        "shell-assistant-full-height-keywords"
+    ),
+    entry!(
+        Ai,
+        "ai/assistant-close",
+        "shell-assistant-close-on-blur",
+        "ai-window-title",
+        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Ai,
+        "ai/tools",
+        "ai-tools-title",
+        "ai-tools-title",
+        "ai-search-skills"
+    ),
+    entry!(
+        Ai,
+        "ai/skills",
+        "shell-skills",
+        "ai-tools-title",
+        "ai-search-skills"
+    ),
+    entry!(
+        Ai,
+        "ai/extensions",
+        "shell-assistant-extensions",
+        "ai-tools-title",
+        "ai-search-skills"
+    ),
+    entry!(
+        Ai,
+        "ai/connected",
+        "ai-connected-title",
+        "ai-connected-title",
         "shell-ai-agent-mcp-harness-enroll-enrollment-credential-identity-revoke"
     ),
     entry!(
-        Agents,
-        "agents/activity",
-        "shell-agent-activity",
-        "shell-activity",
-        "shell-ai-agent-mcp-history-log-audit-activity-clear"
+        Ai,
+        "ai/assistant-service",
+        "ai-assistant-service-title",
+        "ai-advanced-title",
+        "ai-search-service"
     ),
     entry!(
         Capture,

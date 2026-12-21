@@ -303,24 +303,17 @@ pub(crate) fn sessions() -> Vec<Session> {
     sessions
 }
 
-// greetd may use `/` as HOME, so its cache falls back to the tmpfiles-managed directory.
-fn state_file() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|h| h.is_absolute() && h != Path::new("/"))
-        .map(|h| h.join(".cache"));
-    let cache = std::env::var_os("XDG_CACHE_HOME")
+// The greeter's HOME can be temporary, so only the tmpfiles-managed directory outlives a restart.
+fn state_file() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|c| c.is_absolute())
-        .or(home)
-        .unwrap_or_else(|| PathBuf::from("/var/cache"));
-    Some(cache.join("enzimos-greeter/last"))
+        .unwrap_or_else(|| PathBuf::from("/var/cache"))
+        .join("enzimos-greeter/last")
 }
 
 pub(crate) fn last() -> (Option<String>, Option<String>) {
-    let text = state_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
+    let text = std::fs::read_to_string(state_file()).unwrap_or_default();
     let mut lines = text
         .lines()
         .map(|l| l.trim().to_owned())
@@ -329,7 +322,7 @@ pub(crate) fn last() -> (Option<String>, Option<String>) {
 }
 
 pub(crate) fn remember(user: &str, session: &str) {
-    let Some(path) = state_file() else { return };
+    let path = state_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }

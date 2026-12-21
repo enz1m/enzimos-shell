@@ -333,15 +333,7 @@ pub async fn rebuild(package: String, kernel: String) -> Result<(), String> {
     }
 }
 
-/// A size in bytes as megabytes, for download and disk use.
-pub fn size_text(bytes: u64) -> String {
-    let megabytes = bytes as f64 / 1_000_000.0;
-    if megabytes >= 10.0 {
-        format!("{megabytes:.0} MB")
-    } else {
-        format!("{megabytes:.1} MB")
-    }
-}
+pub use enzui_widgets::file_browser::format_bytes as size_text;
 
 /// What a notification should say, if anything new happened since the last one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -653,33 +645,5 @@ pub fn demo_apply(status: &mut Status, package: &str, change: Change) {
                 driver.headers_needed.clear();
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn status_parses_the_backend_document() {
-        let status: Status = serde_json::from_value(serde_json::json!({
-            "schema": 1, "available": true, "running_kernel": "7.3.8-arch1-1",
-            "kernels": [], "metered_limit_bytes": 26214400,
-            "build_tools": {"packages": ["dkms"], "download_bytes": 1, "installed_bytes": 2},
-            "drivers": [{
-                "id": "surface-touch", "package": "enzimos-driver-ipts", "devices": [],
-                "policy": "automatic", "licence": "free", "detected": true,
-                "version": "0.1.0-3", "installed_package": "enzimos-driver-ipts",
-                "variant": "dkms", "plan": null, "state": "build-failed",
-                "kernels": [{"release": "6.18.67-1-lts", "pkgbase": "linux-lts",
-                    "state": "failed", "log": "/var/lib/dkms/ipts/0.1.0/build/make.log"}],
-                "headers_needed": [], "origin": "hardware", "dismissed": false,
-                "background": null, "recommended": false, "removable": true
-            }]
-        }))
-        .unwrap();
-        let driver = &status.drivers[0];
-        assert_eq!(driver.state, State::BuildFailed);
-        assert_eq!(driver.attention().unwrap().pkgbase, "linux-lts");
     }
 }

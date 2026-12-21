@@ -1,6 +1,6 @@
 -- Automatic uses a neutral floating border and an accent border for the focused tile.
 function enzui_window_border_colors()
-    local p=enzui_window_borders or {color=0,custom=0x0a84ff,active=80,inactive=20}
+    local p=enzui_window_borders or {color=0,custom=0x0a84ff,active=80,inactive=0}
     local function alpha(percent) return string.format("%02x",math.floor(percent*255/100+0.5)) end
     local accent=type(enzui_drag_maximize_accent)=="string" and enzui_drag_maximize_accent:match("^%x%x%x%x%x%x$") and enzui_drag_maximize_accent or nil
     local custom=p.color==4 and string.format("%06x",p.custom or 0x0a84ff) or nil
@@ -152,9 +152,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
         hl.gesture({fingers=3,direction="down",action="unset"})
         enzui_trackpad_gestures=false
     end
-    local duration=300/animation_rate
-    hl.animation({leaf="global",enabled=true,speed=duration,bezier="desktop-ease"})
-    hl.animation({leaf="workspaces",enabled=true,speed=duration,bezier="desktop-ease",style="slide"})
+    enzui_apply_motion(animation_rate)
     local function gap(key,value)
         local actual=hl.get_config(key)
         assert(type(actual)=="table" and actual.top==value and actual.right==value and actual.bottom==value and actual.left==value,"Gap setting was not applied")

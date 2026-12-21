@@ -16,12 +16,49 @@ pub fn row_height(font: f32) -> f32 {
     (font * 2.0 + 18.0).max(44.0)
 }
 
+/// How a tile shows its control. Only the taller tiles use the stacked faces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    /// The icon alone.
+    Icon,
+    /// The icon above a name of up to two lines and the state.
+    Narrow,
+    /// The icon above the name and the state.
+    Stacked,
+    /// The name and the state beside the icon.
+    Beside,
+}
+impl Face {
+    /// The face of a taller tile, from its width and the grid's `row_height`.
+    pub fn of(width: f32, row_height: f32) -> Self {
+        let cells = width / row_height;
+        if cells < 1.95 {
+            Self::Icon
+        } else if cells < 2.5 {
+            Self::Narrow
+        } else if cells < 3.0 {
+            Self::Stacked
+        } else {
+            Self::Beside
+        }
+    }
+    fn height(self, row_height: f32) -> f32 {
+        let line = (row_height - 18.0) * 0.6;
+        match self {
+            Self::Icon | Self::Beside => row_height,
+            Self::Stacked => row_height * 1.25 + 17.0,
+            Self::Narrow => row_height * 1.25 + 20.0 + line,
+        }
+        .round()
+    }
+}
+
 pub fn grid_width(font: f32) -> f32 {
     grid_width_for(font, 6)
 }
 
 pub fn grid_width_for(font: f32, count: u8) -> f32 {
-    (f32::from(count.clamp(2, 6)) * (row_height(font) + CELL_EXTRA)
+    (f32::from(count.clamp(2, 6)) * (row_height(font) + CELL_EXTRA * (font / 13.0).max(1.0))
         + f32::from(count.clamp(2, 6) - 1) * GAP)
         .max(232.0)
 }
@@ -78,6 +115,8 @@ pub struct Layout {
     order: Vec<QuickAction>,
     shapes: [Shape; QuickAction::ALL.len()],
     columns: u8,
+    /// Narrow tiles show their icon above the text, in a taller row.
+    taller: bool,
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -86,6 +125,7 @@ impl Default for Layout {
             order: QuickAction::ALL.to_vec(),
             shapes: [Shape::Compact; QuickAction::ALL.len()],
             columns: 6,
+            taller: false,
         };
         for action in [Network, Bluetooth, Phone, Appearance, Tiling] {
             value.set_shape(action, Shape::Pill);
@@ -210,6 +250,12 @@ impl Layout {
         self.columns = count;
         Ok(())
     }
+    pub fn taller(&self) -> bool {
+        self.taller
+    }
+    pub fn set_taller(&mut self, taller: bool) {
+        self.taller = taller;
+    }
     pub fn shape(&self, action: QuickAction) -> Shape {
         if action == QuickAction::Volume {
             Shape::Wide
@@ -251,6 +297,7 @@ impl Layout {
         if let Some(count) = object.get("columns") {
             layout.set_column_count(count.as_u64().unwrap_or(0).try_into().unwrap_or(0))?;
         }
+        layout.taller = object.get("taller").and_then(Value::as_bool) == Some(true);
         if let Some(order) = object.get("order") {
             // Controls missing from a saved order follow it in their default order.
             let order = order
@@ -299,6 +346,7 @@ impl Layout {
             .ok_or_else(|| tr("shell-invalid-control-center-layout"))?;
         object.insert("version".into(), json!(1));
         object.insert("columns".into(), json!(self.columns));
+        object.insert("taller".into(), json!(self.taller));
         object.insert(
             "order".into(),
             json!(
@@ -421,13 +469,14 @@ impl Layout {
                 action,
                 bounds: Rectangle {
                     x: 0.0,
-                    y: row as f32 * (height + GAP),
+                    y: row as f32,
                     width: tile_width,
                     height: height.min(tile_width),
                 },
             });
             used += span;
         }
+        let mut y = 0.0;
         for row in placements.chunk_by_mut(|a, b| a.bounds.y == b.bounds.y) {
             let used = row.iter().map(|tile| tile.bounds.width).sum::<f32>()
                 + (row.len() - 1) as f32 * GAP;
@@ -442,13 +491,26 @@ impl Layout {
             let stretch_count = row.iter().filter(|tile| stretchable(tile.action)).count();
             let extra = spare / stretch_count.max(1) as f32;
             let mut x = 0.0;
-            for tile in row {
+            let mut tallest = 0.0_f32;
+            for tile in row.iter_mut() {
                 tile.bounds.x = x;
                 if stretchable(tile.action) {
                     tile.bounds.width += extra;
                 }
                 x += tile.bounds.width + GAP;
+                tallest = tallest.max(if tile.bounds.width < height {
+                    tile.bounds.height
+                } else if self.taller {
+                    Face::of(tile.bounds.width, height).height(height)
+                } else {
+                    height
+                });
             }
+            for tile in row {
+                tile.bounds.y = y;
+                tile.bounds.height = tallest;
+            }
+            y += tallest + GAP;
         }
         placements
     }

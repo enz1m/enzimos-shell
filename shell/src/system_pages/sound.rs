@@ -6,7 +6,6 @@ use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::{Level, Sound};
 use enzui_widgets::{slider::enz_slider, toolbar_icon::enz_toolbar_icon};
 use iced::{
-    Alignment,
     widget::{column, container, row, sensor::Sensor},
 };
 pub(super) use microphone::{Event as MicrophoneEvent, Microphone};
@@ -18,13 +17,14 @@ impl SettingsApp {
         let change = |value| Parent::Change(enzimos_shell::settings::Change::Notification(value));
         let preview = enz_toolbar_icon("play", Parent::PreviewAlertSound)
             .aria_label(tr("shell-test"))
-            .tooltip(tr("shell-test"))
+            .tooltip("")
             .enabled(!alerts.muted && alerts.volume > 0 && self.controls_live())
             .into_element();
         let volume = enz_slider(0.0..=100.0, f32::from(alerts.volume), move |value| {
             change(Change::AlertVolume(value.round() as u8))
         })
         .step(1.0)
+        .show_value(false)
         .aria_label(tr("shell-volume"))
         .enabled(self.controls_live())
         .into_element();
@@ -41,7 +41,11 @@ impl SettingsApp {
                 "sound/alert_volume",
                 crate::settings_app::settings_row(tr("shell-volume"))
                     .icon("volume-2")
-                    .control(row![container(volume).width(240), preview].spacing(10))
+                    .control(self.slider_control(
+                        volume,
+                        format!("{}%", alerts.volume),
+                        Some(preview),
+                    ))
                     .into_element()
             ),
             self.switch_setting("sound/alert_mute", alerts.muted, move |muted| {
@@ -72,18 +76,19 @@ impl SettingsApp {
         };
         let nodes: Vec<_> = devices.nodes.iter().filter(|d| d.kind == kind).collect();
         if nodes.is_empty() {
-            let (icon, title) = match kind {
-                Kind::Output => ("volume-x", tr("shell-no-output-devices")),
-                Kind::Input => ("mic-off", tr("shell-no-input-devices")),
-            };
-            return self.mark_setting(
-                route,
-                self.info_row(
-                    icon,
-                    title,
-                    tr("shell-connect-speakers-headphones-or-a-microphone"),
+            let (icon, title, hint) = match kind {
+                Kind::Output => (
+                    "volume-x",
+                    tr("shell-no-output-devices"),
+                    tr("shell-connect-speakers-or-headphones"),
                 ),
-            );
+                Kind::Input => (
+                    "mic-off",
+                    tr("shell-no-input-devices"),
+                    tr("shell-connect-a-microphone"),
+                ),
+            };
+            return self.mark_setting(route, self.info_row(icon, title, hint));
         }
         let current = nodes
             .iter()
@@ -120,7 +125,6 @@ impl SettingsApp {
             );
         };
         let live = self.controls_live();
-        let palette = self.tokens().palette;
         let value = if level.muted {
             tr("shell-muted").to_owned()
         } else {
@@ -136,11 +140,7 @@ impl SettingsApp {
         } else {
             tr("shell-mute")
         })
-        .tooltip(if level.muted {
-            tr("shell-unmute")
-        } else {
-            tr("shell-mute")
-        })
+        .tooltip("")
         .id(format!("control-{route}-mute").into())
         .enabled(live)
         .into_element();
@@ -157,22 +157,7 @@ impl SettingsApp {
             route,
             crate::settings_app::settings_row(entry.title())
                 .icon(if level.muted { icons.1 } else { icons.0 })
-                .control(
-                    row![
-                        container(slider).width(240.0),
-                        container(
-                            enz_text(value)
-                                .size_px(self.text_px(12.0))
-                                .muted_on(palette.surface)
-                                .into_element()
-                        )
-                        .width(44)
-                        .align_x(Alignment::End),
-                        mute,
-                    ]
-                    .spacing(10)
-                    .align_y(Alignment::Center),
-                )
+                .control(self.slider_control(slider, value, Some(mute)))
                 .into_element(),
         )
     }
@@ -239,6 +224,7 @@ impl SettingsApp {
                         })
                     })
                     .step(1.0)
+                    .show_value(false)
                     .aria_label(&stream.name)
                     .id(format!("playback-volume-{index}-{client}").into())
                     .enabled(self.controls_live())
@@ -250,7 +236,11 @@ impl SettingsApp {
                         } else {
                             "volume-2"
                         })
-                        .control(container(volume).width(240))
+                        .control(self.slider_control(
+                            volume,
+                            format!("{}%", stream.level.percent),
+                            None,
+                        ))
                         .into_element(),
                 );
             }

@@ -121,10 +121,19 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
     {
         icons = icons.push(enz_icon("gamepad-2").size(size).into_element());
     }
-    icons = icons.push(enz_icon("sliders-horizontal").size(size).into_element());
+    let sliders = enz_icon("sliders-horizontal").size(size).into_element();
+    let attention = shell.tray.wants_attention();
+    icons = icons.push(if attention {
+        let palette = shell.window_tokens(shell.control_center).palette;
+        iced::widget::stack![sliders, crate::shell_tray::attention_dot(&palette, None)].into()
+    } else {
+        sliders
+    });
     enzimos_shell::bar_item::trigger(enz_clickable(icons, Message::ToggleControls), shell.metrics)
         .aria_label(tr("shell-control-center-2"))
-        .description(if shell.privacy.any() {
+        .description(if attention {
+            tr("shell-app-wants-attention").to_owned()
+        } else if shell.privacy.any() {
             shell.privacy.describe()
         } else if let Some(battery) = &s.battery {
             format!("{} · {}", network_label(shell), battery_summary(battery))
@@ -133,6 +142,27 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
         })
         .id("control-center".into())
         .into_element()
+}
+fn battery_line<'a>(
+    shell: &Shell,
+    battery: &enzimos_shell::system_controls::Battery,
+    text: String,
+) -> Element<'a, Message> {
+    let p = shell.window_tokens(shell.control_center).palette;
+    row![
+        enz_icon(battery.icon())
+            .size(f32::from(shell.metrics.icon))
+            .tint(p.text_muted)
+            .into_element(),
+        enz_text(text)
+            .size_px((f32::from(shell.metrics.text) - 1.0).max(10.0))
+            .muted_on(p.surface)
+            .wrapping(iced::widget::text::Wrapping::None)
+            .into_element(),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 /// "62% · About 3 h 20 min left", or the percentage alone.
 fn battery_summary(battery: &enzimos_shell::system_controls::Battery) -> String {
@@ -244,6 +274,13 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
         },
     }
 }
+/// The transparent room for a shadow between the panel and its window's edges.
+fn window_margins(shell: &Shell) -> iced::Padding {
+    enzimos_shell::reveal::margins(
+        shell.bar == enzimos_shell::settings::BarEdge::Bottom,
+        shell.control_attachment,
+    )
+}
 fn keyboard(shell: &Shell) -> Option<&enzimos_shell::compositor::Keyboard> {
     shell
         .snapshot
@@ -283,6 +320,18 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
     );
     if action == QuickAction::Dictation && shell.system.dictation && shell.dictation.downloaded {
         info.detail = tr("shell-dictation-ready").into();
+    }
+    if action == QuickAction::Volume
+        && let Some(devices) = shell
+            .privacy
+            .audio_devices
+            .as_ref()
+            .or_else(|| shell.audio_devices.as_ref()?.as_ref().ok())
+        && let Some(output) = devices.nodes.iter().find(|device| {
+            device.kind == enzimos_shell::audio_devices::Kind::Output && devices.selected(device)
+        })
+    {
+        info.tip.clone_from(&output.label);
     }
     let lane = match action {
         QuickAction::Network => Some(Lane::Network),
@@ -349,6 +398,7 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
     let font = f32::from(shell.metrics.text);
     let visible = |action| shell.desired_settings.shows(action) && shell.system.available(action);
     let detail = shell.control_details.filter(|&action| visible(action));
+    let margins = window_margins(shell);
     let mut items = Vec::new();
     for action in QuickAction::ALL
         .into_iter()
@@ -377,6 +427,7 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
                 size.height,
                 font,
                 shell.control_details == Some(action) && shell.control_details_open,
+                margins,
             )
         });
         let menu = TileMenu::rows(shell, action).is_some() && !disclosure_only;
@@ -502,6 +553,7 @@ fn details(shell: &Shell, action: QuickAction) -> Element<'_, Message> {
                     size.height,
                     font,
                     true,
+                    window_margins(shell),
                 )
             }))
             .height(64)
@@ -848,7 +900,7 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                                 Message::Drive(enzimos_shell::drives::Event::Open(mount.clone())),
                             )
                             .aria_label(tr!("shell-open-3", "arg0" => drive.label.clone()))
-                            .tooltip(tr("shell-open"))
+                            .tooltip("")
                             .id(format!("drive-open-{index}").into())
                             .into_element(),
                             None => enz_button(
@@ -1090,7 +1142,7 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
                 .tokens(shell.window_icon_tokens(shell.control_center))
                 .size(26.0, 14.0)
                 .aria_label(tr("shell-refresh"))
-                .tooltip(tr("shell-refresh"))
+                .tooltip("")
                 .id("audio-devices-refresh".into())
                 .into_element()
         });
@@ -1137,6 +1189,13 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
     }
     detail_panel(shell, body, Vec::new())
 }
+/// Whether an app list or menu has taken the place of the controls.
+pub(crate) fn tray_page_shown(shell: &Shell) -> bool {
+    shell.tray.open()
+        && !shell.accessibility_menu
+        && !shell.power_menu
+        && shell.confirm.is_none()
+}
 pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let p = shell.window_tokens(shell.control_center).palette;
     let font = f32::from(shell.metrics.text);
@@ -1167,7 +1226,10 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
             })
             .into()
     }
-    let header_button = |button| round(button, header_fill, header_control);
+    let header_button = |button| {
+        let size = enzui_theme::text_scale::ui_px(header_control);
+        round(button, header_fill, size)
+    };
     let leading = if shell.accessibility_menu {
         row![
             enz_text(enzimos_shell::i18n::tr("shell-accessibility"))
@@ -1182,6 +1244,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .tokens(shell.window_icon_tokens(shell.control_center))
                     .size(header_control, header_glyph)
                     .aria_label(tr("shell-back-to-controls"))
+                    .tooltip("")
                     .id("control-back".into())
                     .into_element()
             ),
@@ -1201,6 +1264,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                 .tokens(shell.window_icon_tokens(shell.control_center))
                 .size(header_control, header_glyph)
                 .aria_label(tr("shell-open-settings"))
+                .tooltip("")
                 .id("control-settings".into())
                 .into_element(),
         )
@@ -1224,6 +1288,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .tokens(shell.window_icon_tokens(shell.control_center))
                     .size(header_control, header_glyph)
                     .aria_label(tr("shell-lock-screen"))
+                    .tooltip("")
                     .id("control-lock".into())
                     .enabled(lock_ready)
                     .into_element(),
@@ -1233,15 +1298,19 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .tokens(shell.window_icon_tokens(shell.control_center))
                     .size(header_control, header_glyph)
                     .aria_label(tr("shell-power-menu"))
+                    .tooltip("")
                     .id("control-power".into())
                     .active(shell.power_menu)
                     .into_element(),
             ));
     }
+    let tray_page = tray_page_shown(shell)
+        .then(|| shell.tray_page())
+        .flatten();
     let mut body = column![].spacing(12);
     let mut actions_row = None;
     if main_view && shell.confirm.is_none() {
-        actions_row = Some(header);
+        actions_row = tray_page.is_none().then_some(header);
     } else {
         body = body.push(header);
     }
@@ -1432,37 +1501,31 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         body = body.push(entries);
     } else if shell.accessibility_menu {
         body = body.push(shell.accessibility_menu());
+    } else if let Some(page) = tray_page {
+        body = body.push(page);
     } else {
         body = body.push(controls(shell));
-        if let Some(card) = shell.media_card() {
-            body = body.push(card);
-        }
         if let Some(list) = privacy_list(shell) {
             body = body.push(list);
         }
-        let battery: Element<'_, Message> = match &shell.system.battery {
-            Some(battery) => row![
-                enz_icon(battery.icon())
-                    .size(f32::from(shell.metrics.icon))
-                    .tint(p.text_muted)
-                    .into_element(),
-                enz_text(battery_summary(battery))
-                    .size_px((font - 1.0).max(10.0))
-                    .muted_on(p.surface)
-                    .wrapping(iced::widget::text::Wrapping::None)
-                    .into_element(),
-            ]
-            .spacing(6)
-            .align_y(iced::Alignment::Center)
-            .into(),
-            None => iced::widget::space().into(),
-        };
+        let tray = shell.tray_button();
         if let Some(actions) = actions_row.take() {
-            body = body.push(
-                row![battery, actions]
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center),
-            );
+            let mut foot = row![].spacing(8).align_y(iced::Alignment::Center);
+            if let Some(battery) = &shell.system.battery {
+                foot = foot.push(if tray.is_some() {
+                    enzui_widgets::tooltip::enz_tooltip(
+                        battery_line(shell, battery, format!("{}%", battery.percent)),
+                        battery_summary(battery),
+                        iced::widget::tooltip::Position::Top,
+                    )
+                } else {
+                    battery_line(shell, battery, battery_summary(battery))
+                });
+            }
+            if let Some(tray) = tray {
+                foot = foot.push(tray);
+            }
+            body = body.push(foot.push(actions));
         }
     }
     if let Some(actions) = actions_row {
@@ -1489,14 +1552,21 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
             .into_element(),
         );
     }
+    let body = container(body.width(Length::Fill)).id("control-body-extent");
+    // An app's menu scrolls by itself, below the way back.
+    let body: Element<'_, Message> = if tray_page_shown(shell) {
+        container(body)
+            .padding(enzimos_shell::panel_style::INSET)
+            .into()
+    } else {
+        enz_scroll_view(body)
+            .inset(enzimos_shell::panel_style::INSET)
+            .scrollbar_tokens(shell.tokens().scrollbar)
+            .backdrop(p.surface)
+            .into_element()
+    };
     let content = iced::widget::mouse_area(
-        container(
-            enz_scroll_view(container(body.width(Length::Fill)).id("control-body-extent"))
-                .inset(enzimos_shell::panel_style::INSET)
-                .scrollbar_tokens(shell.tokens().scrollbar)
-                .backdrop(p.surface)
-                .into_element(),
-        )
+        container(body)
         .width(Length::Fill)
         .height(Length::Fill),
     )

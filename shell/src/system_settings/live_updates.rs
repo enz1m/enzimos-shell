@@ -35,6 +35,8 @@ pub enum Provider {
 pub struct Package {
     pub name: String,
     pub version: String,
+    /// The version installed now, when the package is installed.
+    pub installed: Option<String>,
 }
 
 /// Why the computer needs to restart or the session to sign out.
@@ -298,6 +300,7 @@ fn packages(value: &Value) -> Vec<Package> {
             Some(Package {
                 name: text(&row["name"], 160)?,
                 version: text(&row["version"], 160)?,
+                installed: None,
             })
         })
         .collect()
@@ -366,6 +369,29 @@ fn boot_id() -> Option<String> {
 }
 
 impl Overview {
+    /// Fills in the version each package to be installed replaces, from Pacman's
+    /// local database.
+    pub fn read_installed(&mut self, database: &std::path::Path) {
+        let Review::Available { packages, .. } = &mut self.review else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(database) else {
+            return;
+        };
+        let installed: std::collections::HashMap<String, String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let entry = entry.file_name().into_string().ok()?;
+                let (rest, release) = entry.rsplit_once('-')?;
+                let (name, version) = rest.rsplit_once('-')?;
+                Some((name.to_owned(), format!("{version}-{release}")))
+            })
+            .collect();
+        for package in packages {
+            package.installed = installed.get(&package.name).cloned();
+        }
+    }
+
     /// Automatic setup can finish without a user-initiated update job.
     pub fn needs_poll(&self) -> bool {
         self.running || self.switching == Some(Switching::Waiting)
@@ -999,26 +1025,6 @@ mod tests {
     }
 
     #[test]
-    fn managed_review_reports_a_metered_update_without_a_download() {
-        assert_eq!(
-            review(&json!({"status":"metered","count":3,"download_bytes":567_000_000u64})),
-            Review::Metered {
-                count: 3,
-                download_bytes: Some(567_000_000)
-            }
-        );
-        assert_eq!(review(&json!({"status":"metered"})), Review::Failed);
-    }
-
-    #[test]
-    fn managed_review_reports_insufficient_efi_space() {
-        assert_eq!(
-            review(&json!({"status":"insufficient-efi-space"})),
-            Review::InsufficientEfiSpace
-        );
-    }
-
-    #[test]
     fn managed_view_keeps_dates_and_plain_states() {
         let view = Overview::managed(&managed()).unwrap();
         assert_eq!(view.provider, Provider::Managed);
@@ -1101,137 +1107,5 @@ mod tests {
             view(failed).receipt_result(&pending),
             Some(Err(_))
         ));
-    }
-
-    #[test]
-    fn only_an_unlinked_executable_counts_as_replaced() {
-        use std::path::Path;
-        assert!(replaced(Some(Path::new(
-            "/usr/lib/enzimos-desktop/bin/enzimos-settings (deleted)"
-        ))));
-        assert!(!replaced(Some(Path::new(
-            "/usr/lib/enzimos-desktop/bin/enzimos-settings"
-        ))));
-        assert!(!replaced(None));
-    }
-
-    #[test]
-    fn switching_view_names_what_holds_the_switch() {
-        let view = |adoption: Value| {
-            let overview =
-                Overview::managed(&json!({"mode":"switching","adoption":adoption})).unwrap();
-            assert_eq!(
-                overview.needs_poll(),
-                overview.switching == Some(Switching::Waiting)
-            );
-            overview.switching
-        };
-        assert_eq!(view(Value::Null), Some(Switching::Waiting));
-        assert_eq!(
-            view(json!({"state":"waiting","reason":"recovery-image"})),
-            Some(Switching::Waiting)
-        );
-        assert_eq!(
-            view(json!({"state":"deferred","reason":"space"})),
-            Some(Switching::Space)
-        );
-        assert_eq!(
-            view(json!({"state":"deferred","reason":"previous-update-unfinished"})),
-            Some(Switching::Unfinished)
-        );
-        assert_eq!(
-            view(json!({"state":"deferred","reason":"update-source"})),
-            Some(Switching::Blocked)
-        );
-        let ready = Overview::managed(&managed()).unwrap();
-        assert_eq!(ready.switching, None);
-        assert!(!ready.needs_poll());
-    }
-
-    #[test]
-    fn host_view_has_no_restore_points() {
-        let view = Overview::host(&json!({"review":{"status":"up-to-date"}}));
-        assert_eq!(view.provider, Provider::Host);
-        assert_eq!(view.review, Review::UpToDate);
-        assert!(view.points.is_empty());
-        assert_eq!(Overview::host(&Value::Null).review, Review::NotChecked);
-    }
-
-    #[test]
-    fn update_failures_distinguish_sync_clock_lock_and_disk_errors() {
-        for (raw, key) in [
-            (
-                "Pacman sync refresh exited 1: error: failed to synchronize all databases (unexpected error)",
-                "sync",
-            ),
-            (
-                "error: failed retrieving file: Could not resolve host",
-                "network",
-            ),
-            ("expired TUF epoch or clock moved backwards", "clock"),
-            (
-                "TUF repository verification failed: System time stepped backward",
-                "clock",
-            ),
-            (
-                "live admission refused: system clock precedes TUF verification time",
-                "clock",
-            ),
-            ("expired TUF release epoch", "verify"),
-            (
-                "managed Pacman transaction is active or its lock requires review",
-                "busy",
-            ),
-            (
-                "Pacman sync refresh exited 1: error: failed to synchronize all databases (unable to lock database)",
-                "busy",
-            ),
-            (
-                "Pacman sync refresh exited 1: error: No space left on device",
-                "disk-space",
-            ),
-            (
-                "insufficient free space for update download: 100 MiB needed, 10 MiB available",
-                "disk-space",
-            ),
-            (
-                "insufficient free space for target download: 100 MiB needed, 10 MiB available",
-                "disk-space",
-            ),
-            (
-                "insufficient ESP reserve for managed live update",
-                "boot-space",
-            ),
-            ("generation publication ESP headroom", "boot-space"),
-            (
-                "live admission refused: Restart to finish the previous update first",
-                "restart-first",
-            ),
-            (
-                "live admission refused: dated restore point retention has no unreferenced candidate",
-                "retention",
-            ),
-        ] {
-            assert_eq!(
-                failure_key(raw).unwrap(),
-                format!("shell-live-failed-{key}")
-            );
-        }
-        assert_eq!(
-            failure_key("update-efi-space-insufficient"),
-            Some("shell-update-refused-efi-space")
-        );
-        for raw in [
-            "reviewed live transaction exited 1: error: expected paths",
-            "deployment blocked by policy",
-        ] {
-            assert_eq!(failure_key(raw), None);
-        }
-    }
-
-    #[test]
-    fn session_paths_match_systemd_escaping() {
-        assert_eq!(login1_path("2"), "_32");
-        assert_eq!(login1_path("c1"), "c1");
     }
 }

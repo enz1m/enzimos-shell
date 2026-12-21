@@ -1,11 +1,15 @@
 //! Assistant corner button and chat panel backed by the harness client.
 
 use enzimos_shell::{
+    agent_accounts,
     agent_harness::{self, ApprovalMode, Screenshots, terminal},
     i18n::tr,
 };
 mod attachments;
+mod button;
+mod card;
 mod client;
+mod history;
 mod models;
 mod resize;
 mod shortcuts;
@@ -14,14 +18,19 @@ mod view;
 
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::ai_readiness::Readiness;
-use enzimos_shell::compositor::{ControlGeometry, TriggerLayout};
-use enzimos_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
+use enzimos_shell::compositor::{
+    Dock, PanelLayout, Spot, Surroundings, TriggerLayout, trigger_layout,
+};
+use enzimos_shell::settings::{AssistantCorner, AssistantPlace, BarEdge, Change, Metrics};
 use enzui_core::{
     context_menu::InvocationKind,
-    menu_model::{MenuEntryModel, MenuModel},
+    menu_model::{CheckState, MenuEntryModel, MenuModel},
 };
-use enzui_widgets::context_menu_host::{ContextMenuEvent, ContextMenuState, apply_event};
-use iced::{Task, widget::text_editor, window};
+use enzui_widgets::{
+    context_menu_host::{ContextMenuEvent, ContextMenuState, apply_event},
+    menu_button::MenuButtonEvent,
+};
+use iced::{Rectangle, Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -74,12 +83,28 @@ pub(crate) enum Message {
     ShowCornerDue(u64),
     HideDue(u64),
     Toggle,
-    PanelPrepared(u64, Result<ControlGeometry, String>),
+    /// Asks in a new chat, or adds to the draft when a chat is busy.
+    Ask(String),
+    PanelPrepared(u64, Result<(String, PanelLayout), String>),
+    /// Opens the small card for one question in place of the panel.
+    Quick,
+    FullHeight(bool),
+    Place(AssistantPlace),
+    More(MenuButtonEvent),
+    Reserved(Option<Reservation>, Result<(), String>),
+    /// Next prompts the model offered after the answer of that revision.
+    Suggested(String, u64, Vec<(String, String)>, bool),
+    Suggestion(String),
+    Speak,
+    Pick(String),
+    Previewed(String, Result<(String, String), String>),
     Hidden(window::Id),
     BlurTarget(u64, Option<String>),
     Close,
     Sessions(Result<Vec<SessionRow>, String>),
-    Loaded(String, Result<Value, String>),
+    Loaded(String, Result<(Value, transcript::Sizes), String>),
+    /// A picture of a chat was read: the chat's count, the path and the pixels.
+    Pictured(u64, String, transcript::Picture),
     Created(String, Result<client::Opened, String>),
     ModelResident(u64, Option<bool>),
     Turn(u64, client::TurnEvent),
@@ -90,6 +115,7 @@ pub(crate) enum Message {
     Stop,
     NewChat,
     History(bool),
+    ShowRequest,
     Open(String),
     Toggled(String),
     ToggledCall(String, usize),
@@ -108,6 +134,8 @@ pub(crate) enum Message {
     DesktopControlFinished(String, Result<(), String>),
     ScreenshotsChanged(Result<Value, String>, Screenshots),
     Link(String),
+    OpenCard(card::Open),
+    OpenCardWith(card::Open, Option<String>),
     LinkFailed(Option<String>),
     Copy(String),
     OpenSelectionMenu(InvocationKind, String),
@@ -133,6 +161,35 @@ struct Placement {
     corner: AssistantCorner,
     metrics: Metrics,
     bar: BarEdge,
+    sides: (u32, u32),
+    /// The resting button, when a dock moves it out of its corner.
+    beside_dock: Option<Rectangle>,
+}
+
+/// The room the windows leave for the full-height panel.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Reservation {
+    output: String,
+    right: bool,
+    width: f32,
+}
+
+/// What the corner button says; `None` hides it.
+#[derive(Clone, Debug, PartialEq)]
+enum Notice {
+    Rest,
+    Hover { title: Option<String> },
+    Working { step: String, seconds: u64 },
+    Waiting { request: String },
+}
+
+/// The last question and answer of a chat picked in the Ask bar's history.
+struct Preview {
+    id: String,
+    /// `None` while the chat is read.
+    text: Option<Result<(String, String), String>>,
+    /// Stops the reading when another chat is picked or the preview closes.
+    _reading: iced::task::Handle,
 }
 
 pub(crate) struct Trigger {
@@ -144,7 +201,11 @@ pub(crate) struct Trigger {
 
 pub(crate) struct Pane {
     pub window: window::Id,
-    pub geometry: ControlGeometry,
+    pub output: String,
+    pub layout: PanelLayout,
+    pub spot: Spot,
+    /// The compositor holds the window at its place.
+    pub placed: bool,
     pub visible: bool,
     pub started: bool,
 }
@@ -177,6 +238,23 @@ pub(crate) struct Running {
     prompt: String,
     started: bool,
     completed: Option<u64>,
+}
+
+struct MoreMenu {
+    model: MenuModel,
+    state: enzui_core::menu_model::MenuState,
+}
+
+impl Default for MoreMenu {
+    fn default() -> Self {
+        Self {
+            model: MenuModel::new(vec![MenuEntryModel::command(
+                "settings",
+                tr("shell-assistant-settings-open"),
+            )]),
+            state: enzui_core::menu_model::MenuState::closed(),
+        }
+    }
 }
 
 struct SelectionMenu {
@@ -217,6 +295,16 @@ pub(crate) struct State {
     corner_hover: bool,
     corner_serial: u64,
     hide_serial: u64,
+    /// A window lies over the resting button.
+    covered: bool,
+    /// The panel is the small card for one question.
+    quick: bool,
+    /// The panel opens again once it has closed, in its new place.
+    reopen: bool,
+    reserved: Option<Reservation>,
+    reserving: bool,
+    more: MoreMenu,
+    preview: Option<Preview>,
     pub panel: Option<Pane>,
     panel_serial: u64,
     focus_serial: u64,
@@ -263,6 +351,8 @@ pub(crate) struct State {
     shortcut_editor: shortcuts::State,
     steering: bool,
     pub export_failed: bool,
+    /// A saved chat was opened and its text has not arrived.
+    pub fetching: bool,
     interrupted: bool,
     pub running: Option<Running>,
     turn_serial: u64,
@@ -272,10 +362,53 @@ pub(crate) struct State {
     pub scroll: f32,
     pub viewport: f32,
     pub away: bool,
+    /// The chat and picture being read.
+    reading: Option<(u64, String)>,
     pub now: Option<Instant>,
 }
 
 impl State {
+    fn fetch(&mut self, id: String) -> Task<ShellMessage> {
+        self.approval_busy = true;
+        self.fetching = true;
+        export(id)
+    }
+
+    /// Reads the open chat's next picture, one at a time and those on screen first.
+    fn read_picture(&mut self) -> Task<ShellMessage> {
+        if self.panel.is_none() {
+            return Task::none();
+        }
+        let top = if self.away {
+            self.scroll
+        } else {
+            self.transcript.geometry().total_height() - self.viewport
+        };
+        let Some(next) = self.transcript.next_picture(top, top + self.viewport) else {
+            return Task::none();
+        };
+        // A read for a chat that is gone does not hold back this one.
+        if self
+            .reading
+            .as_ref()
+            .is_some_and(|(chat, _)| *chat == next.0)
+        {
+            return Task::none();
+        }
+        self.reading = Some(next.clone());
+        let (chat, path) = next;
+        perform(async move {
+            let file = path.clone();
+            let picture = tokio::task::spawn_blocking(move || transcript::decode(&file))
+                .await
+                .unwrap_or(transcript::Picture {
+                    size: None,
+                    pixels: transcript::Pixels::Missing,
+                });
+            Message::Pictured(chat, path, picture)
+        })
+    }
+
     fn dismiss_after_blur(&self, serial: u64, class: Option<&str>) -> bool {
         serial == self.focus_serial
             && !matches!(
@@ -316,18 +449,27 @@ impl State {
     }
 
     /// The chat the composer sends to, and its provider when known: the open
-    /// session's own, else the picker's choice for a new chat. None leaves the
-    /// harness default.
+    /// session's own, else the picker's choice for a new chat or the one in
+    /// Settings. None leaves the harness default.
     fn readiness_key(&self) -> ReadinessKey {
         let provider = if self.session.is_some() {
             self.session_provider.clone()
         } else {
-            self.model_picker
-                .selected
-                .as_ref()
-                .map(|choice| choice.provider.clone())
+            self.model_picker.known_provider()
         };
         (self.session.clone(), provider)
+    }
+
+    /// Whether a menu that can reach past the panel is open.
+    fn menu_open(&self) -> bool {
+        self.choosing_approval
+            || self.more.state.is_open()
+            || self.model_picker.open
+            || self.model_picker.effort_open
+            || self
+                .selection_menu
+                .as_ref()
+                .is_some_and(|menu| menu.state.is_open())
     }
 
     fn close_permissions(&mut self) {
@@ -339,7 +481,26 @@ impl State {
     }
 
     fn confirming(&self) -> bool {
-        self.pending_mode.is_some() || self.terminal.confirming()
+        self.pending_mode.is_some() || (self.terminal.confirming() && self.agent().is_none())
+    }
+
+    /// The agent program that answers this chat. It has its own command line,
+    /// so the terminal switch is not for it.
+    fn agent(&self) -> Option<String> {
+        Some(self.current_choice().provider)
+            .filter(|provider| agent_accounts::name(provider).is_some())
+    }
+
+    /// Each agent program gives a level its own meaning, so one granted to
+    /// another model does not carry over.
+    fn agent_changed(&mut self, before: Option<&str>) {
+        if self.session.is_none()
+            && self.approval_mode != ApprovalMode::Ask
+            && self.agent().as_deref() != before
+        {
+            self.approval_mode = ApprovalMode::Ask;
+            self.close_permissions();
+        }
     }
 
     fn terminal_blocked(&self) -> Option<&str> {
@@ -397,6 +558,7 @@ impl State {
         self.interrupted = false;
         self.last_files.clear();
         self.selection_menu = None;
+        self.transcript.suggest(Vec::new());
         self.session = next;
         self.local_model = None;
         self.session_provider = None;
@@ -415,6 +577,16 @@ impl State {
         }
     }
 
+    /// The chats the history search finds, newest first.
+    fn matching_sessions(&self) -> impl Iterator<Item = &SessionRow> + Clone {
+        let query = self.history_search.trim().to_lowercase();
+        self.sessions.iter().filter(move |row| {
+            query.is_empty()
+                || row.title.to_lowercase().contains(&query)
+                || row.preview.to_lowercase().contains(&query)
+        })
+    }
+
     fn attachments_available(&self) -> bool {
         self.files.len() < attachments::MAX_FILES
             && self.running.is_none()
@@ -423,6 +595,7 @@ impl State {
             && self.revision.is_none()
             && !self.history
             && !self.shortcuts
+            && !self.quick
     }
 
     fn revision_allowed(&self) -> bool {
@@ -474,7 +647,7 @@ fn revoke_desktop_control(session: Option<String>) -> Task<ShellMessage> {
 }
 
 fn rows(value: &Value) -> Vec<SessionRow> {
-    value
+    let mut rows: Vec<_> = value
         .as_array()
         .into_iter()
         .flatten()
@@ -490,7 +663,9 @@ fn rows(value: &Value) -> Vec<SessionRow> {
                 updated: row["updated"].as_i64().unwrap_or(0),
             })
         })
-        .collect()
+        .collect();
+    rows.sort_by_key(|row| std::cmp::Reverse(row.updated));
+    rows
 }
 
 fn list() -> Task<ShellMessage> {
@@ -566,7 +741,64 @@ fn export(id: String) -> Task<ShellMessage> {
             Ok(exported)
         }
         .await;
+        let result = match result {
+            Ok(chat) => tokio::task::spawn_blocking(move || {
+                let sizes = transcript::sizes(chat["items"].as_array().map_or(&[], Vec::as_slice));
+                (chat, sizes)
+            })
+            .await
+            .map_err(|error| error.to_string()),
+            Err(error) => Err(error),
+        };
         Message::Loaded(id, result)
+    })
+}
+
+/// Reads a saved chat for the Ask bar's history.
+fn preview(id: String) -> Task<ShellMessage> {
+    perform(async move {
+        let result = client::request(
+            "session.export",
+            json!({"session_id": id, "items_only": true}),
+        )
+        .await
+        .map(|chat| transcript::last_exchange(chat["items"].as_array().map_or(&[], Vec::as_slice)));
+        Message::Previewed(id, result)
+    })
+}
+
+/// Asks the model for next prompts and a name for a chat that has none. An older
+/// service, a busy one or one whose model cannot answer cheaply gives neither.
+fn suggest(session: String, revision: u64) -> Task<ShellMessage> {
+    perform(async move {
+        let value = client::request(
+            "turn.suggest",
+            json!({"session_id": session, "revision": revision}),
+        )
+        .await
+        .unwrap_or_default();
+        let prompts = value["prompts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|prompt| {
+                Some((
+                    prompt["kind"].as_str()?.to_owned(),
+                    prompt["text"].as_str()?.to_owned(),
+                ))
+            })
+            .take(3)
+            .collect();
+        let named = match value["title"].as_str() {
+            Some(title) => client::request(
+                "session.rename",
+                json!({"session_id": session, "title": title}),
+            )
+            .await
+            .is_ok(),
+            None => false,
+        };
+        Message::Suggested(session, revision, prompts, named)
     })
 }
 
@@ -648,13 +880,177 @@ impl Shell {
         self.finish_panel_close(id)
     }
 
+    /// The screen around the Assistant, with a dock that keeps its place.
+    fn assistant_surroundings(&self) -> Surroundings {
+        use enzimos_shell::dock::{Position, Visibility};
+        let sides = self.desktop_edges();
+        let shown = self.dock.preferences.position != Position::Bar
+            && self.dock.preferences.visibility != Visibility::Always
+            && self.dock_active();
+        Surroundings {
+            metrics: self.metrics,
+            bar: self.bar,
+            sides: (sides.0 as f32, sides.1 as f32),
+            dock: self
+                .dock
+                .geometry
+                .as_ref()
+                .filter(|_| shown && !self.dock.entries.is_empty())
+                .map(|geometry| Dock {
+                    body: geometry.body,
+                    vertical: geometry.vertical,
+                }),
+        }
+    }
+
+    /// Where the panel belongs. A quick question is always asked at the button.
+    fn assistant_spot(&self) -> Spot {
+        let settings = &self.desired_settings;
+        if settings.assistant_place == AssistantPlace::Bar && !self.assistant.quick {
+            Spot::Bar
+        } else {
+            Spot::Corner {
+                corner: settings.assistant_corner,
+                full: settings.assistant_full_height && self.metrics.islands.is_none(),
+            }
+        }
+    }
+
+    /// Whether the panel stands at the screen's full height.
+    fn assistant_full(&self) -> bool {
+        !self.assistant.quick
+            && self.assistant.panel.as_ref().is_some_and(|pane| {
+                pane.layout.tall && matches!(pane.spot, Spot::Corner { full: true, .. })
+            })
+    }
+
+    /// Moves the open panel to the place chosen meanwhile.
+    fn assistant_follow_place(&mut self) -> Task<ShellMessage> {
+        let spot = self.assistant_spot();
+        let Some(pane) = self
+            .assistant
+            .panel
+            .as_mut()
+            .filter(|pane| pane.visible && pane.started && pane.spot != spot)
+        else {
+            return Task::none();
+        };
+        // Its window already has the room to change height on the same side.
+        if let (Spot::Corner { corner: old, .. }, Spot::Corner { corner, .. }) = (pane.spot, spot)
+            && old == corner
+            && pane.layout.tall
+            && corner.right() == (pane.layout.side == iced::alignment::Horizontal::Right)
+        {
+            pane.spot = spot;
+            return Task::none();
+        }
+        self.assistant.reopen = true;
+        self.close_assistant()
+    }
+
+    /// Asks the compositor for the room the full-height panel takes now.
+    fn assistant_reserve(&mut self) -> Task<ShellMessage> {
+        let state = &self.assistant;
+        if state.reserving || state.drag.is_some() {
+            return Task::none();
+        }
+        let wanted = state
+            .panel
+            .as_ref()
+            .filter(|pane| pane.visible && pane.started && pane.placed && self.assistant_full())
+            .map(|pane| {
+                let (left, right) = pane
+                    .layout
+                    .attachment
+                    .insets(f32::from(self.metrics.radius));
+                Reservation {
+                    output: pane.output.clone(),
+                    right: pane.layout.side == iced::alignment::Horizontal::Right,
+                    width: self.assistant_body_width() - left - right,
+                }
+            });
+        if wanted == state.reserved {
+            return Task::none();
+        }
+        let Some(target) = wanted.clone().or_else(|| state.reserved.clone()) else {
+            return Task::none();
+        };
+        self.assistant.reserving = true;
+        let compositor = self.compositor.clone();
+        perform(async move {
+            let width = wanted.as_ref().map_or(0.0, |room| room.width);
+            let result = compositor
+                .reserve_assistant(&target.output, target.right, width)
+                .await;
+            Message::Reserved(wanted, result)
+        })
+    }
+
+    /// What the corner button shows now.
+    fn assistant_notice(&self) -> Option<Notice> {
+        let state = &self.assistant;
+        if state.panel.is_some() || state.panel_opening || !self.chrome_shown() {
+            return None;
+        }
+        if let Some(running) = &state.running {
+            if let Some(request) = state.transcript.waiting() {
+                return Some(Notice::Waiting { request });
+            }
+            return Some(Notice::Working {
+                step: if running.loading_model {
+                    tr("shell-loading-model").to_owned()
+                } else {
+                    state.transcript.step()
+                },
+                seconds: state
+                    .now
+                    .unwrap_or(running.since)
+                    .saturating_duration_since(running.since)
+                    .as_secs(),
+            });
+        }
+        if !self.desired_settings.assistant_corner_hover {
+            return None;
+        }
+        if state.hover {
+            return Some(Notice::Hover {
+                title: if state.session.is_some() && !state.title.is_empty() {
+                    Some(state.title.clone())
+                } else {
+                    state.sessions.first().map(|row| row.title.clone())
+                },
+            });
+        }
+        (state.shown || !state.covered).then_some(Notice::Rest)
+    }
+
     pub(crate) fn assistant_sync(&mut self) -> Task<ShellMessage> {
+        Task::batch([
+            self.assistant_place(),
+            self.assistant_follow_place(),
+            self.assistant_reserve(),
+        ])
+    }
+
+    fn assistant_beside_dock(&self) -> Option<Rectangle> {
+        let screen = self.dock.geometry.as_ref()?.screen;
+        let around = self.assistant_surroundings();
+        around.dock?;
+        let corner = self.desired_settings.assistant_corner;
+        let rest = |around| trigger_layout(screen, &around, corner).rest;
+        let moved = rest(around);
+        (moved != rest(Surroundings { dock: None, ..around })).then_some(moved)
+    }
+
+    fn assistant_place(&mut self) -> Task<ShellMessage> {
         let placement = Placement {
             enabled: self.desired_settings.assistant_enabled,
             corner_hover: self.desired_settings.assistant_corner_hover,
             corner: self.desired_settings.assistant_corner,
             metrics: self.metrics,
             bar: self.bar,
+            sides: self.desktop_edges(),
+            beside_dock: self.assistant_beside_dock(),
         };
         if self.assistant.placement == Some(placement)
             || self.assistant.retry.is_some_and(|due| Instant::now() < due)
@@ -662,6 +1058,18 @@ impl Shell {
             return Task::none();
         }
         self.assistant.retry = None;
+        // Only the button follows the dock; an open panel stays.
+        let beside_dock = placement.beside_dock;
+        let dock_only = self
+            .assistant
+            .placement
+            .is_some_and(|before| {
+                placement
+                    == Placement {
+                        beside_dock,
+                        ..before
+                    }
+            });
         self.assistant.placement = Some(placement);
         self.assistant.placement_serial += 1;
         self.assistant.shown = false;
@@ -682,7 +1090,8 @@ impl Shell {
         }
         let serial = self.assistant.placement_serial;
         let compositor = self.compositor.clone();
-        let close = if self.assistant.panel.is_some() {
+        let around = self.assistant_surroundings();
+        let close = if self.assistant.panel.is_some() && !dock_only {
             self.force_close_assistant()
         } else {
             Task::none()
@@ -693,11 +1102,7 @@ impl Shell {
                 Message::TriggerPlaced(
                     serial,
                     compositor
-                        .prepare_assistant_trigger(
-                            placement.metrics,
-                            placement.bar,
-                            placement.corner,
-                        )
+                        .place_assistant_trigger(around, placement.corner, false, false)
                         .await,
                 )
             }),
@@ -725,7 +1130,7 @@ impl Shell {
 
     pub(crate) fn assistant_message(&mut self, msg: Message) -> Task<ShellMessage> {
         let before = self.assistant.readiness_key();
-        let task = self.assistant_update(msg);
+        let task = Task::batch([self.assistant_update(msg), self.assistant.read_picture()]);
         if self.assistant.readiness_key() == before {
             return task;
         }
@@ -751,7 +1156,12 @@ impl Shell {
         match msg {
             Message::Attachments(event) => self.assistant_attachments(event),
             Message::Resize(event) => self.assistant_resize(event),
-            Message::Models(event) => self.assistant_models(event),
+            Message::Models(event) => {
+                let before = self.assistant.agent();
+                let task = self.assistant_models(event);
+                self.assistant.agent_changed(before.as_deref());
+                task
+            }
             Message::Shortcut(event) => self.assistant_shortcut(event),
             Message::Shortcuts(show) => {
                 self.assistant.close_permissions();
@@ -769,7 +1179,7 @@ impl Shell {
             }
             Message::HistorySearch(query) => {
                 self.assistant.history_search = query;
-                Task::none()
+                self.assistant_pick_first()
             }
             Message::HistoryAction(action) => {
                 if self.assistant.running.is_some() || self.assistant.approval_busy {
@@ -837,7 +1247,7 @@ impl Shell {
                 }
                 list()
             }
-            Message::ModelSettings => Task::done(ShellMessage::SettingsPage("agents/assistant")),
+            Message::ModelSettings => Task::done(ShellMessage::SettingsPage("ai/chat")),
             Message::OpenSettings(page) => Task::done(ShellMessage::SettingsPage(page)),
             Message::CheckReadiness => self.check_readiness(),
             Message::Readiness(key, readiness) => {
@@ -977,10 +1387,19 @@ impl Shell {
             }
             Message::Hover(on) => {
                 self.assistant.hover = on;
-                self.assistant_reveal(false)
+                let sessions = if on && self.assistant.sessions.is_empty() {
+                    list()
+                } else {
+                    Task::none()
+                };
+                Task::batch([sessions, self.assistant_reveal(false)])
             }
             Message::Corner(contact) => {
                 use enzimos_shell::commands::EdgeContact;
+                if matches!(contact, EdgeContact::Covered | EdgeContact::Clear) {
+                    self.assistant.covered = contact == EdgeContact::Covered;
+                    return Task::none();
+                }
                 if !self.desired_settings.assistant_enabled
                     || !self.desired_settings.assistant_corner_hover
                 {
@@ -1001,6 +1420,7 @@ impl Shell {
                         self.assistant_reveal(false)
                     }
                     EdgeContact::Tap => self.assistant_reveal(true),
+                    EdgeContact::Covered | EdgeContact::Clear => Task::none(),
                 }
             }
             Message::ShowCornerDue(serial) => {
@@ -1034,8 +1454,58 @@ impl Shell {
                 {
                     self.close_assistant()
                 } else {
+                    self.assistant.quick = false;
                     self.open_assistant()
                 }
+            }
+            Message::Ask(question) => {
+                if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
+                    return Task::none();
+                }
+                let visible = self
+                    .assistant
+                    .panel
+                    .as_ref()
+                    .is_some_and(|pane| pane.visible);
+                let open = if visible {
+                    Task::none()
+                } else {
+                    self.open_assistant()
+                };
+                let state = &self.assistant;
+                let busy = state.running.is_some() || state.approval_busy || state.steering;
+                let fresh = if busy {
+                    Task::none()
+                } else {
+                    self.assistant_message(Message::NewChat)
+                };
+                let draft = !self.assistant.composer.text().trim().is_empty();
+                // The last reading can be about an AI that Settings no longer
+                // has: without a pick, the worker that opens the chat looks again.
+                let waiting =
+                    self.assistant.model_picker.picked() && self.assistant.composer_waiting();
+                if draft || busy || waiting {
+                    self.assistant
+                        .composer
+                        .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                    let text = if draft {
+                        format!("\n{question}")
+                    } else {
+                        question
+                    };
+                    self.assistant.composer.perform(text_editor::Action::Edit(
+                        text_editor::Edit::Paste(std::sync::Arc::new(text)),
+                    ));
+                    return Task::batch([open, fresh]);
+                }
+                // It stays in the field if it can't be sent yet.
+                self.assistant.composer.perform(text_editor::Action::Edit(
+                    text_editor::Edit::Paste(std::sync::Arc::new(question)),
+                ));
+                let question = self.assistant.composer.text().trim().to_owned();
+                let choice = self.assistant.model_picker.ask_choice();
+                let send = self.assistant_send_to(question, choice);
+                Task::batch([open, fresh, send])
             }
             Message::PanelPrepared(serial, result) => {
                 if serial != self.assistant.panel_serial || !self.assistant.panel_opening {
@@ -1047,8 +1517,8 @@ impl Shell {
                         self.notice = Some(error);
                         Task::none()
                     }
-                    Ok(geometry) => {
-                        let size = self.assistant_window(&geometry);
+                    Ok((output, layout)) => {
+                        let size = layout.window.size();
                         let mut settings = crate::window_settings(
                             "dev.enzim.AssistantPanel",
                             size.width,
@@ -1056,10 +1526,13 @@ impl Shell {
                         );
                         settings.resizable = true;
                         let (id, open) = window::open(settings);
-                        self.assistant.viewport = (geometry.height - 125.0).max(200.0);
+                        self.assistant.viewport = (layout.body.height - 180.0).max(200.0);
                         self.assistant.panel = Some(Pane {
                             window: id,
-                            geometry,
+                            output,
+                            layout,
+                            spot: self.assistant_spot(),
+                            placed: false,
                             visible: false,
                             started: false,
                         });
@@ -1085,10 +1558,86 @@ impl Shell {
                     .as_ref()
                     .is_some_and(|pane| pane.window == id && !pane.visible)
                 {
-                    self.force_close_assistant()
+                    let close = self.force_close_assistant();
+                    let reopen = std::mem::take(&mut self.assistant.reopen);
+                    self.assistant.quick &= reopen;
+                    if reopen {
+                        Task::batch([close, self.open_assistant()])
+                    } else {
+                        close
+                    }
                 } else {
                     Task::none()
                 }
+            }
+            Message::Quick => {
+                let state = &self.assistant;
+                if state.running.is_some() || state.approval_busy {
+                    return self.open_assistant();
+                }
+                self.assistant.history = false;
+                self.assistant.shortcuts = false;
+                self.assistant.quick = true;
+                self.open_assistant()
+            }
+            Message::FullHeight(full) => self.save_setting(Change::AssistantFullHeight(full)),
+            Message::Place(place) => self.save_setting(Change::AssistantPlace(place)),
+            Message::More(event) => self.assistant_more(&event),
+            Message::Reserved(room, result) => {
+                self.assistant.reserving = false;
+                if let Err(error) = result {
+                    eprintln!("enzimos-shell assistant: {error}");
+                }
+                self.assistant.reserved = room;
+                Task::none()
+            }
+            Message::Suggested(session, revision, prompts, named) => {
+                let state = &mut self.assistant;
+                if state.session.as_deref() == Some(&session)
+                    && state.completed == Some(revision)
+                    && state.running.is_none()
+                    && state.revision.is_none()
+                {
+                    state.transcript.suggest(prompts);
+                }
+                if named { list() } else { Task::none() }
+            }
+            Message::Suggestion(prompt) if self.assistant.running.is_none() => {
+                self.assistant_send(prompt)
+            }
+            Message::Suggestion(_) => Task::none(),
+            Message::Speak => Task::batch([
+                iced::widget::operation::focus(COMPOSER),
+                Task::done(ShellMessage::ToggleDictation),
+            ]),
+            Message::Pick(id) => {
+                if self
+                    .assistant
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.id == id)
+                {
+                    return self.assistant_message(Message::Open(id));
+                }
+                self.assistant.history_action = None;
+                let (task, reading) = preview(id.clone()).abortable();
+                self.assistant.preview = Some(Preview {
+                    id,
+                    text: None,
+                    _reading: reading.abort_on_drop(),
+                });
+                task
+            }
+            Message::Previewed(id, result) => {
+                if let Some(preview) = self
+                    .assistant
+                    .preview
+                    .as_mut()
+                    .filter(|preview| preview.id == id)
+                {
+                    preview.text = Some(result);
+                }
+                Task::none()
             }
             Message::BlurTarget(serial, class) => {
                 if self.assistant.dismiss_after_blur(serial, class.as_deref())
@@ -1102,25 +1651,31 @@ impl Shell {
             Message::Close => self.close_assistant(),
             Message::Sessions(Ok(sessions)) => {
                 self.assistant.sessions = sessions;
-                if self.assistant.session.is_none()
+                let shown = self.assistant.panel.is_some() || self.assistant.panel_opening;
+                if shown
+                    && self.assistant.session.is_none()
                     && !self.assistant.loaded
                     && !self.assistant.approval_busy
                 {
                     self.assistant.loaded = true;
                     if let Some(latest) = self.assistant.sessions.first() {
-                        self.assistant.approval_busy = true;
                         let (id, title) = (latest.id.clone(), latest.title.clone());
                         self.assistant.switch_draft(Some(id.clone()));
                         self.assistant.title = title;
-                        return Task::batch([export(id.clone()), warmup(Some(id))]);
+                        return Task::batch([self.assistant.fetch(id.clone()), warmup(Some(id))]);
                     }
                     return Task::batch([self.assistant_new_approval(), warmup(None)]);
                 }
                 self.assistant_title();
+                if self.assistant.history {
+                    return self.assistant_pick_first();
+                }
                 Task::none()
             }
             Message::Sessions(Err(error)) => {
-                self.assistant.error = Some(error);
+                if self.assistant.panel.is_some() {
+                    self.assistant.error = Some(error);
+                }
                 Task::none()
             }
             Message::Loaded(id, result) => {
@@ -1130,9 +1685,10 @@ impl Shell {
                     return Task::none();
                 }
                 self.assistant.approval_busy = false;
+                self.assistant.fetching = false;
                 self.assistant.export_failed = result.is_err();
                 match result {
-                    Ok(value) => {
+                    Ok((value, sizes)) => {
                         self.assistant.approval_mode = ApprovalMode::read(&value["approval_mode"]);
                         self.assistant.screenshots = Screenshots::read(&value["screenshots"]);
                         value["model"]
@@ -1147,9 +1703,10 @@ impl Shell {
                             value["reasoning_effort"].as_str().map(str::to_owned);
                         self.assistant.completed = value["last_turn_revision"].as_u64();
                         self.assistant.interrupted = value["interrupted"] == true;
-                        self.assistant
-                            .transcript
-                            .load(value["items"].as_array().map_or(&[][..], Vec::as_slice));
+                        self.assistant.transcript.load(
+                            value["items"].as_array().map_or(&[][..], Vec::as_slice),
+                            sizes,
+                        );
                         if self.assistant.interrupted {
                             self.assistant.transcript.interrupt();
                         }
@@ -1188,7 +1745,10 @@ impl Shell {
                     }
                     Err(error) => {
                         self.assistant.error = Some(error);
-                        iced::widget::operation::focus(COMPOSER)
+                        Task::batch([
+                            models::State::recheck(),
+                            iced::widget::operation::focus(COMPOSER),
+                        ])
                     }
                 }
             }
@@ -1358,7 +1918,15 @@ impl Shell {
                                     iced::widget::operation::focus(COMPOSER)
                                 }
                             });
-                        Task::batch([list(), focus])
+                        let next = match (&self.assistant.session, self.assistant.completed) {
+                            (Some(session), Some(revision))
+                                if self.assistant.session_provider.as_deref() != Some("local") =>
+                            {
+                                suggest(session.clone(), revision)
+                            }
+                            _ => Task::none(),
+                        };
+                        Task::batch([list(), focus, next])
                     }
                 }
             }
@@ -1473,13 +2041,20 @@ impl Shell {
                     iced::widget::operation::focus(COMPOSER),
                 ])
             }
+            Message::ShowRequest => Task::batch([
+                self.cancel_assistant_shortcut(),
+                self.assistant_message(Message::History(false)),
+                self.assistant_message(Message::Latest),
+            ]),
             Message::History(open) => {
                 self.assistant.close_permissions();
                 self.assistant.history_action = None;
                 self.assistant.history = open;
                 self.assistant.shortcuts = false;
                 self.assistant.model_picker.close();
+                self.assistant.preview = None;
                 if open {
+                    self.assistant.error = None;
                     self.assistant.history_search.clear();
                     Task::batch([
                         self.cancel_assistant_shortcut(),
@@ -1501,14 +2076,12 @@ impl Shell {
                 }
                 if self.assistant.session.as_deref() == Some(&id) {
                     if self.assistant.export_failed {
-                        self.assistant.approval_busy = true;
-                        return export(id);
+                        return self.assistant.fetch(id);
                     }
                     return iced::widget::operation::focus(COMPOSER);
                 }
                 let revoke = revoke_desktop_control(self.assistant.session.clone());
                 self.assistant.switch_draft(Some(id.clone()));
-                self.assistant.approval_busy = true;
                 self.assistant.approval_mode = ApprovalMode::Ask;
                 self.assistant.screenshots = Screenshots::Off;
                 self.assistant.close_permissions();
@@ -1520,7 +2093,11 @@ impl Shell {
                     .map(|row| row.title.clone())
                     .unwrap_or_default();
                 self.assistant.transcript.clear();
-                Task::batch([revoke, export(id)])
+                Task::batch([
+                    revoke,
+                    self.assistant.fetch(id),
+                    iced::widget::operation::focus(COMPOSER),
+                ])
             }
             Message::Toggled(key) => {
                 self.assistant.transcript.toggle(&key);
@@ -1683,6 +2260,26 @@ impl Shell {
                 self.assistant.error = Some(tr("shell-the-app-could-not-open-this-result").into());
                 Task::none()
             }
+            Message::OpenCard(card::Open::Link(url)) => self.assistant_message(Message::Link(url)),
+            Message::OpenCard(open) => {
+                let Some(pane) = &self.assistant.panel else {
+                    return Task::none();
+                };
+                window::request_activation_token(pane.window).map(move |token| {
+                    let token = token.ok().map(window::ActivationToken::into_raw);
+                    message(Message::OpenCardWith(open.clone(), token))
+                })
+            }
+            Message::OpenCardWith(open, token) => {
+                let session = self.assistant.session.clone();
+                Task::perform(
+                    async move { open.launch(token.as_deref()).await },
+                    move |result| match result {
+                        Ok(()) => ShellMessage::RegionInterior,
+                        Err(_) => message(Message::LinkFailed(session)),
+                    },
+                )
+            }
             Message::Link(url) => {
                 let session = self.assistant.session.clone();
                 if url.starts_with("https://") || url.starts_with("http://") {
@@ -1754,6 +2351,14 @@ impl Shell {
                 self.assistant.away = !enzui_widgets::tail_follow::is_at_end(distance);
                 Task::none()
             }
+            Message::Pictured(chat, path, picture) => {
+                let state = &mut self.assistant;
+                state.scroll = state
+                    .transcript
+                    .pictured(chat, &path, picture, state.scroll);
+                state.reading.take_if(|reading| *reading == (chat, path));
+                Task::none()
+            }
             Message::Latest => {
                 self.assistant.away = false;
                 // Latest disappears at the end, so keyboard focus would otherwise be lost.
@@ -1767,14 +2372,20 @@ impl Shell {
                 ])
             }
             Message::Placed(result) => {
-                if let Err(error) = result {
-                    eprintln!("enzimos-shell assistant: {error}");
+                match result {
+                    Ok(()) => {
+                        if let Some(pane) = self.assistant.panel.as_mut() {
+                            pane.placed = true;
+                        }
+                    }
+                    Err(error) => eprintln!("enzimos-shell assistant: {error}"),
                 }
                 Task::none()
             }
             Message::TriggerMoved(id, result) => {
                 match result {
                     Ok(()) => {
+                        // The compositor reports again whether a window covers it.
                         if let Some(trigger) =
                             self.assistant.trigger.as_mut().filter(|t| t.window == id)
                         {
@@ -1856,6 +2467,7 @@ impl Shell {
         }
         if !state.choosing_approval
             || state.pending_mode.is_some()
+            || state.agent().is_some()
             || state.terminal_busy
             || state.approval_busy
             || (!matches!(action, terminal::Action::Cancel) && state.terminal_blocked().is_some())
@@ -1897,6 +2509,16 @@ impl Shell {
     }
 
     fn assistant_send(&mut self, text: String) -> Task<ShellMessage> {
+        let choice = self.assistant.model_picker.send_choice();
+        self.assistant_send_to(text, choice)
+    }
+
+    /// Sends `text`; a new chat uses `choice`, or asks for one without it.
+    fn assistant_send_to(
+        &mut self,
+        text: String,
+        choice: Option<models::Choice>,
+    ) -> Task<ShellMessage> {
         if self.assistant.approval_busy
             || self.assistant.confirming()
             || self.assistant.steering
@@ -1906,6 +2528,7 @@ impl Shell {
             return Task::none();
         }
         self.assistant.loaded = true;
+        self.assistant.quick = false;
         self.assistant.history = false;
         self.assistant.close_permissions();
         self.assistant.model_picker.close();
@@ -1931,17 +2554,23 @@ impl Shell {
                 self.assistant_start(session, text, files, TurnRequest::New)
             }
             None => {
-                let Some(choice) = self.assistant.model_picker.send_choice() else {
+                let Some(choice) = choice else {
                     return self.assistant_models(models::Message::Open);
                 };
                 self.assistant.transcript.clear();
                 self.assistant.approval_busy = true;
                 let mode = self.assistant.approval_mode;
                 let screenshots = self.assistant.screenshots;
-                let effort = self.assistant.model_picker.draft_effort();
+                let effort = (!choice.provider.is_empty())
+                    .then(|| self.assistant.model_picker.draft_effort())
+                    .flatten();
+                let picked = self.assistant.model_picker.picked();
                 self.assistant.model.clone_from(&choice.model);
                 perform(async move {
-                    Message::Created(text, client::open(mode, screenshots, choice, effort).await)
+                    Message::Created(
+                        text,
+                        client::open(mode, screenshots, choice, picked, effort).await,
+                    )
                 })
             }
         }
@@ -2030,8 +2659,9 @@ impl Shell {
             }
             TurnRequest::RetryInterrupted => "turn.retry",
         };
+        let limit = client::turn_limit(self.assistant.session_provider.as_deref());
         Task::batch([
-            Task::run(client::turn(method, payload, cancelled), move |event| {
+            Task::run(client::turn(method, payload, limit, cancelled), move |event| {
                 message(Message::Turn(serial, event))
             }),
             self.assistant
@@ -2049,15 +2679,86 @@ impl Shell {
         ])
     }
 
-    fn assistant_window(&self, geometry: &ControlGeometry) -> iced::Size {
-        let m = enzimos_shell::reveal::margins(
-            self.desired_settings.assistant_corner.bottom(),
-            geometry.attachment,
-        );
-        iced::Size::new(
-            geometry.width + m.left + m.right,
-            geometry.height + m.top + m.bottom,
-        )
+    /// Shows the most recent match beside the Ask bar's list.
+    fn assistant_pick_first(&mut self) -> Task<ShellMessage> {
+        if self.desired_settings.assistant_place != AssistantPlace::Bar {
+            return Task::none();
+        }
+        let state = &self.assistant;
+        let picked = state.preview.as_ref().map(|preview| preview.id.as_str());
+        let mut matches = state.matching_sessions();
+        if matches.clone().any(|row| Some(row.id.as_str()) == picked) {
+            return Task::none();
+        }
+        let first = matches
+            .clone()
+            .find(|row| state.session.as_deref() == Some(&row.id))
+            .or_else(|| matches.next())
+            .map(|row| row.id.clone());
+        drop(matches);
+        self.assistant.preview = None;
+        first.map_or_else(Task::none, |id| self.assistant_message(Message::Pick(id)))
+    }
+
+    fn assistant_more(&mut self, event: &MenuButtonEvent) -> Task<ShellMessage> {
+        if !self.assistant.more.state.is_open() {
+            let settings = &self.desired_settings;
+            let check = |on: bool| {
+                if on {
+                    CheckState::Checked
+                } else {
+                    CheckState::Unchecked
+                }
+            };
+            let mut entries = vec![
+                MenuEntryModel::command("quick", tr("shell-assistant-quick"))
+                    .icon("message-circle")
+                    .enabled(self.assistant.running.is_none() && !self.assistant.approval_busy),
+                MenuEntryModel::separator("places"),
+            ];
+            for place in AssistantPlace::ALL {
+                entries.push(
+                    MenuEntryModel::command(place.key(), place.label())
+                        .radio(true)
+                        .check(check(settings.assistant_place == place)),
+                );
+            }
+            if self.assistant_can_fill() {
+                entries.push(
+                    MenuEntryModel::command("full", tr("shell-assistant-full-height"))
+                        .check(check(settings.assistant_full_height)),
+                );
+            }
+            entries.extend([
+                MenuEntryModel::separator("panel"),
+                MenuEntryModel::command("pin", tr("shell-assistant-pin-panel"))
+                    .check(check(settings.assistant_pinned)),
+                MenuEntryModel::command("shortcuts", tr("shell-assistant-shortcuts"))
+                    .icon("keyboard"),
+                MenuEntryModel::command("settings", tr("shell-assistant-settings-open"))
+                    .icon("settings"),
+            ]);
+            self.assistant.more.model = MenuModel::new(entries);
+        }
+        let more = &mut self.assistant.more;
+        let Some(id) =
+            enzui_widgets::menu_button::apply_event(&mut more.model, &mut more.state, event)
+        else {
+            return Task::none();
+        };
+        let settings = &self.desired_settings;
+        let next = match id.as_str() {
+            "quick" => Message::Quick,
+            "full" => Message::FullHeight(!settings.assistant_full_height),
+            "pin" => Message::Pin(!settings.assistant_pinned),
+            "shortcuts" => Message::Shortcuts(true),
+            "settings" => Message::ModelSettings,
+            place => match AssistantPlace::from_key(place) {
+                Some(place) if place != settings.assistant_place => Message::Place(place),
+                _ => return Task::none(),
+            },
+        };
+        self.assistant_message(next)
     }
 
     pub(crate) fn open_assistant(&mut self) -> Task<ShellMessage> {
@@ -2067,6 +2768,7 @@ impl Shell {
         self.assistant.focus_serial += 1;
         self.assistant.shown = false;
         self.assistant.hover = false;
+        self.assistant.reopen = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
             pane.visible = true;
             let window = pane.window;
@@ -2088,19 +2790,13 @@ impl Shell {
         self.assistant.panel_serial += 1;
         let serial = self.assistant.panel_serial;
         let compositor = self.compositor.clone();
-        let (metrics, bar, corner) = (
-            self.metrics,
-            self.bar,
-            self.desired_settings.assistant_corner,
-        );
+        let (around, spot) = (self.assistant_surroundings(), self.assistant_spot());
         Task::batch([
             self.check_readiness(),
             perform(async move {
                 Message::PanelPrepared(
                     serial,
-                    compositor
-                        .prepare_assistant_panel(metrics, bar, corner)
-                        .await,
+                    compositor.place_assistant_panel(around, spot, false).await,
                 )
             }),
         ])
@@ -2111,6 +2807,7 @@ impl Shell {
         self.assistant.drag = None;
         self.assistant.selection_menu = None;
         self.assistant.model_picker.close();
+        self.assistant.more.state.close(enzui_core::menu_model::CloseCause::Host);
         self.assistant.close_permissions();
         self.assistant.panel_opening = false;
         self.assistant.history_action = None;
@@ -2133,6 +2830,7 @@ impl Shell {
         self.assistant.drag = None;
         self.assistant.selection_menu = None;
         self.assistant.model_picker.close();
+        self.assistant.more.state.close(enzui_core::menu_model::CloseCause::Host);
         self.assistant.close_permissions();
         self.assistant.panel_opening = false;
         let cancel = self.cancel_assistant_shortcut();
@@ -2152,6 +2850,7 @@ impl Shell {
     fn assistant_closes_on_blur(&self) -> bool {
         self.desired_settings.assistant_close_on_blur
             && !self.desired_settings.assistant_pinned
+            && !self.assistant_full()
             && !self.assistant.attachment_loader.choosing()
             && self
                 .assistant
@@ -2185,7 +2884,7 @@ impl Shell {
                     pane.started = true;
                     return iced::widget::operation::focus(COMPOSER);
                 }
-                Task::none()
+                models::State::recheck()
             }
             window::Event::Unfocused => {
                 self.assistant.drag = None;
@@ -2218,12 +2917,14 @@ impl Shell {
     // Re-apply placement after mapping in case the compositor window list lagged or nudged it.
     pub(crate) fn assistant_mapped(&mut self, id: window::Id) -> Task<ShellMessage> {
         let compositor = self.compositor.clone();
-        let (metrics, bar, corner, hot_zone) = (
-            self.metrics,
-            self.bar,
-            self.desired_settings.assistant_corner,
-            self.desired_settings.assistant_corner_hover,
-        );
+        let around = self.assistant_surroundings();
+        let corner = self.desired_settings.assistant_corner;
+        let hot_zone = self.desired_settings.assistant_corner_hover;
+        let spot = self
+            .assistant
+            .panel
+            .as_ref()
+            .map_or_else(|| self.assistant_spot(), |pane| pane.spot);
         let trigger = self.assistant.owns_trigger(id);
         let delays = if trigger {
             vec![Duration::ZERO, Duration::from_millis(400)]
@@ -2239,12 +2940,14 @@ impl Shell {
                 for _ in 0..20 {
                     result = if trigger {
                         compositor
-                            .move_assistant_trigger(metrics, bar, corner, hot_zone)
+                            .place_assistant_trigger(around, corner, true, hot_zone)
                             .await
+                            .map(|_| ())
                     } else {
                         compositor
-                            .move_assistant_panel(metrics, bar, corner)
+                            .place_assistant_panel(around, spot, true)
                             .await
+                            .map(|_| ())
                     };
                     if result.is_ok() {
                         break;
@@ -2339,6 +3042,31 @@ mod approval_tests {
         assert!(state.terminal_unavailable().is_none());
         state.service = Some(Err("offline".into()));
         assert_eq!(state.terminal_unavailable(), Some("offline"));
+    }
+
+    #[test]
+    fn a_permission_level_does_not_carry_over_to_another_agent() {
+        let mut state = State {
+            approval_mode: ApprovalMode::AllowAll,
+            ..State::default()
+        };
+        state.agent_changed(None);
+        assert_eq!(state.approval_mode, ApprovalMode::AllowAll);
+        state.agent_changed(Some("agent-codex"));
+        assert_eq!(state.approval_mode, ApprovalMode::Ask);
+    }
+
+    #[test]
+    fn an_agent_program_has_no_terminal_switch() {
+        let mut state = State {
+            session: Some("chat".into()),
+            session_provider: Some("ollama".into()),
+            service: Some(Ok(())),
+            ..State::default()
+        };
+        assert!(state.agent().is_none());
+        state.session_provider = Some("agent-codex".into());
+        assert_eq!(state.agent().as_deref(), Some("agent-codex"));
     }
 
     #[test]

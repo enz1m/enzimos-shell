@@ -35,6 +35,7 @@ pub struct PortalDialog {
 pub enum PortalDialogKind {
     OpenWith {
         item: String,
+        mime: String,
         choices: Vec<ApplicationChoice>,
         last_choice: Option<String>,
     },

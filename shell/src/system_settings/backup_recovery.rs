@@ -257,8 +257,8 @@ async fn protected_helper(
 async fn request(
     interface: &str,
     member: &str,
-    document: Option<&OwnedFd>,
-) -> Result<HashMap<String, OwnedValue>, String> {
+    document: Option<(&OwnedFd, &str)>,
+) -> Result<(u32, HashMap<String, OwnedValue>), String> {
     let connection = zbus::Connection::session()
         .await
         .map_err(|_| tr("shell-the-desktop-dialog-service-is-unavailable"))?;
@@ -286,17 +286,9 @@ async fn request(
         .await
         .map_err(|_| tr("shell-the-desktop-dialog-service-is-unavailable"))?;
     let mut options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
-    let opened: OwnedObjectPath = if let Some(document) = document {
+    let opened: OwnedObjectPath = if let Some((document, title)) = document {
         portal
-            .call(
-                member,
-                &(
-                    "",
-                    enzimos_shell::i18n::tr("shell-enzimos-recovery-password"),
-                    Fd::from(document),
-                    options,
-                ),
-            )
+            .call(member, &("", title, Fd::from(document), options))
             .await
     } else {
         options.insert("current_name", Value::from("enzimOS-recovery-password.txt"));
@@ -327,10 +319,16 @@ async fn request(
         )
         .into());
     };
-    let (code, values): (u32, HashMap<String, OwnedValue>) = signal
+    signal
         .body()
         .deserialize()
-        .map_err(|_| tr("shell-invalid-desktop-dialog-response"))?;
+        .map_err(|_| tr("shell-invalid-desktop-dialog-response").into())
+}
+
+/// The values of a dialog that was not cancelled.
+fn accepted(
+    (code, values): (u32, HashMap<String, OwnedValue>),
+) -> Result<HashMap<String, OwnedValue>, String> {
     if code != 0 {
         return Err(tr(
             "shell-recovery-delivery-was-cancelled-no-recovery-copy-confirmation-was-recorded",
@@ -341,7 +339,8 @@ async fn request(
 }
 
 async fn choose_destination() -> Result<(PathBuf, String), String> {
-    let mut response = request("org.freedesktop.portal.FileChooser", "SaveFile", None).await?;
+    let mut response =
+        accepted(request("org.freedesktop.portal.FileChooser", "SaveFile", None).await?)?;
     let uris: Vec<String> = response
         .remove("uris")
         .ok_or_else(|| tr("shell-no-file-selected"))?
@@ -402,9 +401,45 @@ fn local_destination(uri: &str) -> Result<(PathBuf, String), String> {
 }
 
 async fn print_document(document: &OwnedFd) -> Result<(), String> {
-    request("org.freedesktop.portal.Print", "Print", Some(document))
-        .await
-        .map(drop)
+    let response = print(document, tr("shell-enzimos-recovery-password")).await?;
+    accepted(response).map(drop)
+}
+
+async fn print(
+    document: &OwnedFd,
+    title: &str,
+) -> Result<(u32, HashMap<String, OwnedValue>), String> {
+    request(
+        "org.freedesktop.portal.Print",
+        "Print",
+        Some((document, title)),
+    )
+    .await
+}
+
+/// Print a PDF from sealed memory, so its text never reaches a file.
+pub async fn print_private(pdf: &[u8], title: &str) -> Result<(), String> {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    use std::io::Write as _;
+
+    let document = memfd_create(
+        crate::desktop_portal::print_portal::PRIVATE_DOCUMENT,
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )
+    .map_err(|_| tr("shell-could-not-prepare-a-private-print-document"))?;
+    let mut file = std::fs::File::from(document);
+    file.write_all(pdf)
+        .map_err(|_| tr("shell-could-not-prepare-a-private-print-document"))?;
+    fcntl_add_seals(
+        &file,
+        SealFlags::SEAL | SealFlags::GROW | SealFlags::SHRINK | SealFlags::WRITE,
+    )
+    .map_err(|_| tr("shell-could-not-protect-the-print-document"))?;
+    match print(&OwnedFd::from(file), title).await? {
+        // 1 is a dialog the person closed.
+        (0 | 1, _) => Ok(()),
+        _ => Err(tr("shell-print-service-unavailable").into()),
+    }
 }
 
 #[cfg(test)]

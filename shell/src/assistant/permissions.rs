@@ -3,7 +3,8 @@ use super::{
     PressableStyle, Screenshots, Shell, ShellMessage, Weight, enz_button, enz_icon, enz_pressable,
     enz_text, message, mix, tr,
 };
-use enzimos_shell::agent_harness::terminal::Action;
+use enzimos_shell::{agent_accounts, agent_harness::terminal::Action};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::{
     popover::enz_popover,
     toggle::{ToggleSize, enz_toggle},
@@ -36,17 +37,23 @@ fn symbol(mode: ApprovalMode) -> &'static str {
     }
 }
 
-fn detail(mode: ApprovalMode) -> &'static str {
-    match mode {
-        ApprovalMode::Ask => tr("shell-agent-ask-detail"),
-        ApprovalMode::WorkspaceEdits => tr("shell-agent-edits-detail"),
-        ApprovalMode::AllowAll => tr("shell-agent-all-detail"),
+/// An agent program runs commands and edits files itself, so a level covers more for it.
+fn detail(mode: ApprovalMode, agent: Option<&str>) -> &'static str {
+    match (mode, agent) {
+        (ApprovalMode::Ask, None) => tr("shell-agent-ask-detail"),
+        (ApprovalMode::WorkspaceEdits, None) => tr("shell-agent-edits-detail"),
+        (ApprovalMode::AllowAll, None) => tr("shell-agent-all-detail"),
+        (ApprovalMode::Ask, Some("agent-codex")) => tr("shell-agent-ask-detail-codex"),
+        (ApprovalMode::Ask, Some(_)) => tr("shell-agent-ask-detail-program"),
+        (ApprovalMode::WorkspaceEdits, Some("agent-codex")) => tr("shell-agent-edits-detail-codex"),
+        (ApprovalMode::WorkspaceEdits, Some(_)) => tr("shell-agent-edits-detail-program"),
+        (ApprovalMode::AllowAll, Some(_)) => tr("shell-agent-all-detail-program"),
     }
 }
 
 fn text(label: impl Into<String>, size: f32, color: Color, bold: bool) -> Item {
     enz_text(label.into())
-        .size_px(size)
+        .size_px(ui_px(size))
         .wrap(true)
         .weight(if bold {
             Weight::Semibold
@@ -57,7 +64,7 @@ fn text(label: impl Into<String>, size: f32, color: Color, bold: bool) -> Item {
         .into_element()
 }
 fn icon(name: &'static str, size: f32, c: Color) -> Item {
-    enz_icon(name).size(size).tint(c).into_element()
+    enz_icon(name).size(ui_px(size)).tint(c).into_element()
 }
 fn fill(bg: Color, radius: f32) -> container::Style {
     container::Style {
@@ -91,7 +98,7 @@ impl Shell {
         let bg = if open || mode != ApprovalMode::Ask {
             mix(p.field, ink, 0.12)
         } else {
-            p.surface_alt
+            iced::Color::TRANSPARENT
         };
         let line = row![
             icon(
@@ -124,14 +131,14 @@ impl Shell {
         let trigger = enz_pressable(
             container(line)
                 .padding([0, 9])
-                .center_y(28)
-                .style(move |_| fill(bg, 14.))
+                .center_y(ui_px(28.))
+                .style(move |_| fill(bg, ui_px(14.)))
                 .into(),
             message(Message::ShowApprovals(!open)),
         )
         .id("assistant-approval-policy".into())
         .width(Length::Shrink)
-        .radius(14.)
+        .radius(ui_px(14.))
         .enabled(!s.approval_busy && s.running.is_none())
         .aria_label(format!(
             "{}, {}, {}",
@@ -151,10 +158,9 @@ impl Shell {
             } else {
                 self.permission_menu(p)
             };
-            let height = s
-                .panel
-                .as_ref()
-                .map_or(440., |pane| (pane.geometry.height - 150.).clamp(170., 480.));
+            let height = s.panel.as_ref().map_or(440., |pane| {
+                (pane.layout.body.height - 150.).clamp(170., 480.)
+            });
             enzui_widgets::max_height::MaxHeight::new(
                 enzui_widgets::scrollable(content).height(Length::Shrink),
                 height,
@@ -174,20 +180,33 @@ impl Shell {
     }
 
     fn permission_confirmation(&self, p: &Palette) -> Item {
+        let agent = self.assistant.agent();
+        let name = agent.as_deref().and_then(agent_accounts::name);
         let (title, warning, confirm, action, id) = match self.assistant.pending_mode {
             Some(ApprovalMode::WorkspaceEdits) => (
                 tr("shell-agent-edits-title"),
-                tr("shell-agent-edits-warning").to_owned(),
+                match name {
+                    Some(name) if agent.as_deref() == Some("agent-codex") => {
+                        tr!("shell-agent-edits-warning-codex", "agent" => name)
+                    }
+                    Some(name) => tr!("shell-agent-edits-warning-program", "agent" => name),
+                    None => tr("shell-agent-edits-warning").to_owned(),
+                },
                 tr("shell-agent-confirm-edits"),
                 Message::ConfirmApproval(ApprovalMode::WorkspaceEdits),
                 "assistant-confirm-edits",
             ),
             Some(ApprovalMode::AllowAll) => (
                 tr("shell-agent-all-title"),
-                format!(
-                    "{} {}",
-                    tr("shell-agent-allow-all-warning"),
-                    tr("shell-agent-all-terminal")
+                name.map_or_else(
+                    || {
+                        format!(
+                            "{} {}",
+                            tr("shell-agent-allow-all-warning"),
+                            tr("shell-agent-all-terminal")
+                        )
+                    },
+                    |name| tr!("shell-agent-all-warning-program", "agent" => name),
                 ),
                 tr("shell-agent-confirm-allow-all"),
                 Message::ConfirmApproval(ApprovalMode::AllowAll),
@@ -274,15 +293,18 @@ impl Shell {
                 .into_element(),
             );
         }
-        body = body.push(rule(p)).push(self.terminal_row(p));
-        if let Some(error) = &s.terminal_error {
-            body = body.push(text(error, 12., p.danger, false));
+        if s.agent().is_none() {
+            body = body.push(rule(p)).push(self.terminal_row(p));
+            if let Some(error) = &s.terminal_error {
+                body = body.push(text(error, 12., p.danger, false));
+            }
         }
         body.into()
     }
 
     fn permission_option(&self, mode: ApprovalMode, p: &Palette) -> Item {
         let picked = mode == self.assistant.approval_mode;
+        let detail = detail(mode, self.assistant.agent().as_deref());
         let ink = if mode == ApprovalMode::AllowAll {
             p.danger
         } else {
@@ -308,7 +330,7 @@ impl Shell {
         }
         let line = row![
             icon(symbol(mode), 17., ink),
-            column![label.wrap(), text(detail(mode), 12., p.text_muted, false)]
+            column![label.wrap(), text(detail, 12., p.text_muted, false)]
                 .spacing(2)
                 .width(Length::Fill),
             if picked {
@@ -330,7 +352,7 @@ impl Shell {
             .style(move |_| fill(bg, 9.));
         enz_pressable(cell.into(), message(Message::ChooseApproval(mode)))
             .id(format!("assistant-approval-{}", mode.wire()).into())
-            .aria_label(format!("{aria}. {}", detail(mode)))
+            .aria_label(format!("{aria}. {detail}"))
             .enabled(!self.assistant.approval_busy)
             .width(Length::Fill)
             .style(PressableStyle::Plain)
@@ -381,17 +403,23 @@ impl Shell {
                 iced::widget::tooltip::Position::Top,
             ));
         }
-        container(
-            row![
-                icon("camera", 14., p.text_muted),
-                text(tr("shell-screenshots"), 12., p.text, true),
-                container(controls.wrap()).align_right(Length::Fill)
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center),
-        )
-        .padding([1, 6])
-        .into()
+        let label = row![
+            icon("camera", 14., p.text_muted),
+            text(tr("shell-screenshots"), 12., p.text, true),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let controls = container(controls.wrap()).align_right(Length::Fill);
+        // Large text in a narrow panel leaves no room for both on one row.
+        let choices: Item = if self.assistant_body_width() < ui_px(300.) {
+            column![label, controls].spacing(4).into()
+        } else {
+            row![label, controls]
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        container(choices).padding([1, 6]).into()
     }
 
     fn terminal_row(&self, p: &Palette) -> Item {

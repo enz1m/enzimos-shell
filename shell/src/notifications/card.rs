@@ -292,6 +292,40 @@ pub fn chrome(surface: Surface, palette: &Palette) -> (Color, iced::Shadow) {
     }
 }
 
+/// A bar `value` percent full.
+pub fn progress<'a, Message: 'a>(value: u8, palette: &Palette) -> Element<'a, Message> {
+    let accent = palette.accent;
+    let track = Color {
+        a: 0.25,
+        ..palette.text_muted
+    };
+    let part = |portion: u8, fill: Color| -> Element<'a, Message> {
+        container(iced::widget::space())
+            .width(Length::FillPortion(u16::from(portion)))
+            .height(PROGRESS)
+            .style(move |_| container::Style {
+                background: Some(fill.into()),
+                border: iced::Border {
+                    radius: (PROGRESS / 2.0).into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .into()
+    };
+    let value = value.min(100);
+    let mut bar = iced::widget::Row::new()
+        .width(Length::Fill)
+        .height(PROGRESS);
+    if value > 0 {
+        bar = bar.push(part(value, accent));
+    }
+    if value < 100 {
+        bar = bar.push(part(100 - value, track));
+    }
+    bar.into()
+}
+
 fn build<'a, Message: Clone + 'a>(
     card: Card<'a, Message>,
     palette: &Palette,
@@ -392,37 +426,8 @@ fn build<'a, Message: Clone + 'a>(
         text = text.push(body.into_element());
     }
     if let Some(value) = card.progress {
-        let accent = palette.accent;
-        let track = Color {
-            a: 0.25,
-            ..palette.text_muted
-        };
-        let part = |portion: u8, fill: Color| -> Element<'a, Message> {
-            container(iced::widget::space())
-                .width(Length::FillPortion(u16::from(portion)))
-                .height(PROGRESS)
-                .style(move |_| container::Style {
-                    background: Some(fill.into()),
-                    border: iced::Border {
-                        radius: (PROGRESS / 2.0).into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .into()
-        };
-        let value = value.min(100);
-        let mut bar = iced::widget::Row::new()
-            .width(Length::Fill)
-            .height(PROGRESS);
-        if value > 0 {
-            bar = bar.push(part(value, accent));
-        }
-        if value < 100 {
-            bar = bar.push(part(100 - value, track));
-        }
         text = text.push(
-            container(bar)
+            container(progress(value, palette))
                 .padding(iced::Padding::default().top(PROGRESS_GAP))
                 .width(Length::Fill),
         );

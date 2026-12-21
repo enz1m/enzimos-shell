@@ -6,9 +6,11 @@ mod view;
 use super::*;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::remote_access::{
-    self as remote, Change, Credentials, Endpoint, Overview, Review, SharingRequest, SshRequest,
+    self as remote, Change, Credentials, Endpoint, Overview, Review, SharingPassword,
+    SharingRequest, SshRequest,
 };
 use enzimos_shell::tr;
+use enzui_core::form::SecretText;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use iced::widget::{container, row};
@@ -30,6 +32,14 @@ pub(super) struct Draft {
     autostart: bool,
     allow_password: bool,
     control: bool,
+    password: SharingPassword,
+    reveal_password: bool,
+}
+
+/// A change of unattended access the switch shows until the OS reports it.
+struct UnattendedChange {
+    on: bool,
+    consequences: Vec<String>,
 }
 
 #[derive(Default)]
@@ -47,6 +57,8 @@ pub(super) struct Remote {
     review: Option<(u64, Kind, Result<Review, String>)>,
     applying: Option<(u64, Kind)>,
     outcome: Option<(Kind, Result<(), String>)>,
+    unattended: Option<UnattendedChange>,
+    unattended_error: Option<String>,
     show_password: bool,
     key_work: Option<u64>,
     key_epoch: u64,
@@ -61,6 +73,9 @@ impl Remote {
         self.draft = None;
         self.reviewing = None;
         self.review = None;
+        if self.applying.is_none() {
+            self.unattended = None;
+        }
         self.show_password = false;
         self.epoch = self.epoch.saturating_add(1);
     }
@@ -108,6 +123,8 @@ pub(in crate::settings_app) enum RemoteMessage {
     Autostart(bool),
     PasswordAuth(bool),
     Control(bool),
+    Password(SharingPassword),
+    RevealPassword,
     CancelEdit,
     ReviewDraft,
     ReviewOff(Kind),
@@ -211,6 +228,10 @@ impl SettingsApp {
         if self.system.backend.demo {
             if state.overview.is_none() {
                 state.overview = Some(Some(demo_overview()));
+                state.credentials = Some(Credentials {
+                    password: "demo-sharing-password".into(),
+                    fingerprint: ["AB"; 32].join(":"),
+                });
             }
             return Task::none();
         }
@@ -291,6 +312,11 @@ impl SettingsApp {
                 Vec::new()
             }
         };
+        let password = if self.system.remote.credentials.is_some() {
+            SharingPassword::Keep
+        } else {
+            SharingPassword::Generate
+        };
         match current {
             Some((endpoint, keys, autostart, control)) => Draft {
                 kind,
@@ -303,6 +329,8 @@ impl SettingsApp {
                 autostart,
                 allow_password,
                 control,
+                password,
+                reveal_password: false,
             },
             None => Draft {
                 kind,
@@ -319,6 +347,8 @@ impl SettingsApp {
                 autostart: false,
                 allow_password: false,
                 control: false,
+                password,
+                reveal_password: false,
             },
         }
     }
@@ -332,6 +362,8 @@ impl SettingsApp {
         state.epoch = epoch;
         state.review = None;
         state.outcome = None;
+        state.unattended = None;
+        state.unattended_error = None;
         state.reviewing = Some((epoch, kind));
         if self.system.backend.demo {
             let consequences = remote::consequences(&change, &serde_json::Value::Null);
@@ -386,6 +418,9 @@ impl SettingsApp {
                 state.read_at = Some(Instant::now());
                 state.overview = Some(overview.map(|value| *value));
                 state.credentials = credentials;
+                if !state.busy() && !state.read_again {
+                    state.unattended = None;
+                }
                 if std::mem::take(&mut state.read_again) {
                     self.remote_read(true)
                 } else {
@@ -401,6 +436,7 @@ impl SettingsApp {
                 let state = &mut self.system.remote;
                 state.retire_precommit();
                 state.outcome = None;
+                state.unattended_error = None;
                 state.draft = Some(draft);
                 Task::none()
             }
@@ -600,6 +636,19 @@ impl SettingsApp {
                 }
                 Task::none()
             }
+            RemoteMessage::Password(password) => {
+                if let Some(draft) = state.draft.as_mut().filter(|_| state.reviewing.is_none()) {
+                    draft.password = password;
+                    state.review = None;
+                }
+                Task::none()
+            }
+            RemoteMessage::RevealPassword => {
+                if let Some(draft) = state.draft.as_mut() {
+                    draft.reveal_password = !draft.reveal_password;
+                }
+                Task::none()
+            }
             RemoteMessage::ReviewDraft => {
                 if !admitted || state.busy() {
                     return Task::none();
@@ -641,6 +690,7 @@ impl SettingsApp {
                     Kind::Sharing => Change::Share(SharingRequest {
                         endpoint,
                         view_only: !draft.control,
+                        password: draft.password.clone(),
                     }),
                 };
                 self.remote_start_review(change)
@@ -678,7 +728,12 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.draft = None;
-                self.remote_start_review(Change::Unattended(on))
+                let review = self.remote_start_review(Change::Unattended(on));
+                self.system.remote.unattended = Some(UnattendedChange {
+                    on,
+                    consequences: Vec::new(),
+                });
+                review
             }
             RemoteMessage::ReviewDisconnect => {
                 if !admitted || state.busy() {
@@ -695,6 +750,22 @@ impl SettingsApp {
                     return Task::none();
                 };
                 state.reviewing = None;
+                if let Some(change) = state.unattended.as_mut() {
+                    match result {
+                        // The switch was the decision; the administrator's approval follows.
+                        Ok(review) if admitted => {
+                            change.consequences.clone_from(&review.consequences);
+                            state.review = Some((current, kind, Ok(review)));
+                            return self.remote_message(RemoteMessage::Apply(epoch));
+                        }
+                        Ok(_) => state.unattended = None,
+                        Err(error) => {
+                            state.unattended = None;
+                            state.unattended_error = Some(error);
+                        }
+                    }
+                    return Task::none();
+                }
                 state.review = Some((current, kind, result));
                 Task::none()
             }
@@ -749,7 +820,16 @@ impl SettingsApp {
                 if result.is_ok() {
                     state.draft = None;
                 }
-                state.outcome = Some((kind, result));
+                match result {
+                    Err(error) if state.unattended.take().is_some() => {
+                        state.unattended_error = Some(error);
+                    }
+                    result => state.outcome = Some((kind, result)),
+                }
+                if state.loading {
+                    state.read_again = true;
+                    return Task::none();
+                }
                 self.remote_read(true)
             }
             RemoteMessage::ShowPassword(shown) => {

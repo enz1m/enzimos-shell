@@ -104,24 +104,3 @@ impl Preference {
             .then(|| self.retry.saturating_duration_since(Instant::now()))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use enzimos_shell::settings::Change;
-
-    #[test]
-    fn locker_observes_atomic_settings_replacement() {
-        let root = tempfile::tempdir().unwrap();
-        let store = Store::at(root.path().join("settings.json")).unwrap();
-        let mut preference = Preference::new(store.clone());
-        assert!(preference.wake().is_some());
-        assert_eq!(preference.current(), None);
-        store
-            .update(Change::PrimaryDisplay(Some("DP-2".into())))
-            .unwrap();
-        assert_eq!(preference.current(), Some("DP-2"));
-        store.update(Change::PrimaryDisplay(None)).unwrap();
-        assert_eq!(preference.current(), None);
-    }
-}

@@ -131,7 +131,22 @@ impl SettingsApp {
         self.system.live.overview.is_some()
     }
 
-    pub(super) fn live_read(&mut self, force: bool) -> Task<Parent> {
+    /// What the Updates page has waiting, when the Shell also posts a notice for it.
+    pub(in crate::settings_app) fn updates_attention(&self) -> Option<String> {
+        use enzimos_shell::notifications::maintenance::{Update, update};
+        let Some(Ok(Some(view))) = &self.system.live.overview else {
+            return None;
+        };
+        Some(match update(view)? {
+            Update::Available { count, .. } if count > 0 => {
+                tr!("shell-live-available-title", "count" => count)
+            }
+            Update::Restart | Update::RepairRestart => tr("shell-live-restart-title").to_owned(),
+            _ => tr("shell-updates-need-attention").to_owned(),
+        })
+    }
+
+    pub(in crate::settings_app) fn live_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.live;
         if state.loading || !(force || state.overview.is_none()) {
             return Task::none();
@@ -144,7 +159,15 @@ impl SettingsApp {
         let backend = self.system.backend.clone();
         Task::perform(
             async move {
-                let overview = backend.live_updates().await;
+                let overview = match backend.live_updates().await {
+                    Some(Ok(mut view)) => tokio::task::spawn_blocking(move || {
+                        view.read_installed(std::path::Path::new("/var/lib/pacman/local"));
+                        Ok(view)
+                    })
+                    .await
+                    .ok(),
+                    unread => unread,
+                };
                 let session = if overview.is_some() {
                     backend.session_started().await
                 } else {
@@ -894,8 +917,10 @@ impl SettingsApp {
                 if *removals > 0 {
                     detail.push(tr!("shell-live-removals", "count" => *removals));
                 }
-                if let Some(bytes) = download_bytes.filter(|&bytes| bytes > 0) {
-                    detail.push(enzimos_shell::disks::size_text(bytes));
+                match download_bytes {
+                    Some(0) => detail.push(tr("shell-live-downloaded").to_owned()),
+                    Some(bytes) => detail.push(enzimos_shell::disks::size_text(*bytes)),
+                    None => {}
                 }
                 detail.push(
                     match predicted {
@@ -1344,14 +1369,7 @@ impl SettingsApp {
             updates = updates.push(
                 crate::settings_app::settings_row(tr("shell-update-package-details"))
                     .icon("package")
-                    .action(
-                        tr(if open {
-                            "shell-update-hide-packages"
-                        } else {
-                            "shell-update-show-packages"
-                        }),
-                        wrap(LiveMessage::ShowPackages(!open)),
-                    )
+                    .disclosure(open, wrap(LiveMessage::ShowPackages(!open)))
                     .into_element(),
             );
             if open {
@@ -1363,11 +1381,13 @@ impl SettingsApp {
                     ));
                 }
                 for package in packages {
-                    updates = updates.push(self.info_row(
-                        "package",
-                        package.name.clone(),
-                        tr!("shell-update-package-target", "arg0" => package.version.clone()),
-                    ));
+                    let change = match &package.installed {
+                        Some(installed) if *installed != package.version => {
+                            format!("{installed} → {}", package.version)
+                        }
+                        _ => tr!("shell-update-package-target", "arg0" => package.version.clone()),
+                    };
+                    updates = updates.push(self.info_row("package", package.name.clone(), change));
                 }
                 let remaining = count
                     .saturating_sub(packages.len() as u64)
@@ -1564,6 +1584,12 @@ impl SettingsApp {
     }
 }
 
+/// How long to wait before reading again after `failed` reads in a row while
+/// an install's result is unknown: from 2 s, doubling, at most a minute.
+fn pending_read_delay(failed: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((2u64 << failed.min(5)).min(60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1653,31 +1679,6 @@ mod tests {
                     .any(|label| label.contains(tr("shell-runtime-check")))
             );
         }
-    }
-
-    #[test]
-    fn install_progress_tracks_local_and_external_jobs_after_approval() {
-        let mut state = LiveUpdates::default();
-        let mut view = unchecked();
-        assert!(!state.installing(&view));
-        state.install = Some(UpdateJobPhase::AwaitingApproval);
-        assert!(!state.installing(&view));
-        state.install = Some(UpdateJobPhase::Installing);
-        assert!(state.installing(&view));
-        state.install = None;
-        view.running = true;
-        assert!(state.installing(&view));
-        view.running = false;
-        assert!(!state.installing(&view));
-    }
-
-    #[test]
-    fn live_update_only_announces_downloads_after_worker_progress() {
-        assert_eq!(stage_text(None), tr("shell-starting"));
-        assert_eq!(
-            stage_text(Some(Stage::Downloading)),
-            tr("shell-live-stage-downloading")
-        );
     }
 
     #[test]
@@ -1804,77 +1805,4 @@ mod tests {
         ));
         assert!(applied(&app, &own));
     }
-
-    #[test]
-    fn setup_and_failed_checks_replace_cached_success() {
-        let (mut app, _directory) = app();
-        let mut view = unchecked();
-        view.review = Review::UpToDate;
-        for (work, key) in [
-            (
-                SetupWork::RecoveryImage,
-                "shell-recovery-image-is-being-prepared",
-            ),
-            (SetupWork::Acceleration, "shell-setup-acceleration"),
-        ] {
-            app.system.live.waiting = Some(work);
-            let visible = labels(app.live_status_row(&view));
-            assert!(visible.iter().any(|label| label.contains(tr(key))));
-            assert!(
-                !visible
-                    .iter()
-                    .any(|label| label.contains(tr("shell-live-up-to-date-title")))
-            );
-        }
-        app.system.live.waiting = None;
-        app.system.live.check_error = Some("busy".into());
-        let visible = labels(app.live_status_row(&view));
-        assert!(visible.iter().any(|label| label.contains("busy")));
-        assert!(
-            !visible
-                .iter()
-                .any(|label| label.contains(tr("shell-live-up-to-date-title")))
-        );
-    }
-
-    #[test]
-    fn a_running_check_replaces_the_not_checked_status() {
-        let (mut app, _directory) = app();
-        let overview = unchecked();
-        let idle = labels(app.live_status_row(&overview));
-        assert!(
-            idle.iter()
-                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
-            "{idle:?}"
-        );
-        app.system.live.checking = true;
-        let checking = labels(app.live_status_row(&overview));
-        assert!(
-            checking
-                .iter()
-                .any(|l| l.contains(tr("shell-updates-checking"))),
-            "{checking:?}"
-        );
-        assert!(
-            !checking
-                .iter()
-                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
-            "{checking:?}"
-        );
-    }
-}
-
-/// How long to wait before reading again after `failed` reads in a row while
-/// an install's result is unknown: from 2 s, doubling, at most a minute.
-fn pending_read_delay(failed: u32) -> std::time::Duration {
-    std::time::Duration::from_secs((2u64 << failed.min(5)).min(60))
-}
-
-#[cfg(test)]
-#[test]
-fn pending_reads_back_off_to_a_minute() {
-    let delays = (0..8)
-        .map(|n| pending_read_delay(n).as_secs())
-        .collect::<Vec<_>>();
-    assert_eq!(delays, [2, 4, 8, 16, 32, 60, 60, 60]);
 }

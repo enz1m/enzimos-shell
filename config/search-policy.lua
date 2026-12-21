@@ -251,6 +251,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
             if enzui_dock_minimized then enzui_dock_minimized[stable_id] = nil end
             if restore_ws then
                 dispatch(hl.dsp.window.move({window=w,workspace=restore_ws,follow=false}))
+                if enzui_dock_returned then enzui_dock_returned(w) end
             end
         end
         -- A floating app retains its above-fullscreen grant after focus leaves it.
@@ -266,6 +267,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
             end
         end
         dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
+        if is_minimized and enzui_dock_restore_family then enzui_dock_restore_family(w) end
         dispatch(hl.dsp.focus({window=w}))
     end)
     return {ok=true}

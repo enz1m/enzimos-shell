@@ -2,7 +2,9 @@
 //! completion.
 
 use enzimos_shell::agent_harness::{self, ApprovalMode};
+use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai;
 use enzimos_shell::tr;
 use iced::futures::SinkExt;
 use serde_json::{Value, json};
@@ -43,11 +45,30 @@ fn owns_harness() -> bool {
 /// The created chat and the exact settings used for its first request.
 pub(super) type Opened = (String, Option<String>, String, Option<String>);
 
+/// The AI for a new chat. One that was picked stays, else it is the one in
+/// Settings, and nothing is sent while the composer still shows another.
+pub(super) fn settled(choice: Choice, picked: bool, settings: Choice) -> Result<Choice, String> {
+    if picked {
+        return Ok(choice);
+    }
+    if settings.provider.is_empty() {
+        return Err(tr("ai-chat-choose").to_owned());
+    }
+    if choice.provider.is_empty() {
+        return Ok(settings);
+    }
+    if choice.provider != settings.provider {
+        return Err(tr("shell-assistant-ai-changed").to_owned());
+    }
+    Ok(choice)
+}
+
 /// Open a session in the first folder configured in Settings › Agents.
 pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
     choice: Choice,
+    picked: bool,
     effort: Option<String>,
 ) -> Result<Opened, String> {
     if owns_harness() {
@@ -58,6 +79,24 @@ pub(super) async fn open(
             let config = agent_harness::load()?.unwrap_or_else(agent_harness::starter);
             let setup = agent_harness::summary(&config);
             let workspace = setup.roots.first().cloned();
+            let asked = choice.provider.is_empty();
+            let choice = settled(
+                choice,
+                picked,
+                Choice {
+                    provider: setup.provider,
+                    model: setup.model,
+                },
+            )?;
+            // The composer waits by itself; a question from Search didn't pass it.
+            if asked && choice.provider == "local" {
+                if enzimos_shell::ai_readiness::read() != Readiness::Ready {
+                    return Err(tr("shell-assistant-getting-ready").to_owned());
+                }
+                if local_ai::read_inference().is_ok_and(|inference| inference.models.is_empty()) {
+                    return Err(tr("ai-status-no-model").to_owned());
+                }
+            }
             // Resolve an automatic remote model only inside the provider the
             // composer displayed, even if Settings changed before this worker ran.
             let model = if choice.model.is_empty() && choice.provider != "local" {
@@ -77,7 +116,12 @@ pub(super) async fn open(
         .await
         .map_err(|_| tr("shell-a-new-chat-could-not-be-started").to_owned())??
     } else {
-        json!({"provider": choice.provider, "model": choice.model})
+        let provider = if choice.provider.is_empty() {
+            "local"
+        } else {
+            &choice.provider
+        };
+        json!({"provider": provider, "model": choice.model})
     };
     fields["approval_mode"] = json!(if mode == ApprovalMode::AllowAll {
         ApprovalMode::Ask.wire()
@@ -242,9 +286,9 @@ pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value
         Some(true) => Ok(reply["result"].clone()),
         _ => Err(match reply["error"].as_str() {
             Some("prompt-too-long") => TurnError::PromptTooLong.text(),
-            Some(error) => {
-                tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>())
-            }
+            Some(error) => enzimos_shell::agent_accounts::error(error).unwrap_or_else(
+                || tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()),
+            ),
             None => tr("shell-the-assistant-refused-the-request").to_owned(),
         }),
     }
@@ -275,9 +319,17 @@ pub(crate) enum TurnEvent {
     Finished(Result<String, TurnError>),
 }
 
+/// How long a turn may take. An agent program can work for hours, and waits
+/// for the user's answers as long as they need.
+pub(super) fn turn_limit(provider: Option<&str>) -> Duration {
+    let agent = provider.is_some_and(|id| enzimos_shell::agent_accounts::name(id).is_some());
+    Duration::from_secs(if agent { 7 * 24 * 60 * 60 } else { 610 })
+}
+
 pub(super) fn turn(
     method: &'static str,
     mut payload: Value,
+    limit: Duration,
     cancelled: tokio::sync::oneshot::Receiver<()>,
 ) -> impl iced::futures::Stream<Item = TurnEvent> {
     iced::stream::channel(
@@ -347,8 +399,7 @@ pub(super) fn turn(
                         return Err(match code {
                             Some("prompt-too-long") => TurnError::PromptTooLong,
                             Some(code) => agent_harness::turn_error(code)
-                                .unwrap_or(code)
-                                .to_owned()
+                                .unwrap_or_else(|| code.to_owned())
                                 .into(),
                             None => tr("shell-the-turn-failed").into(),
                         });
@@ -380,7 +431,7 @@ pub(super) fn turn(
             let result = tokio::select! {
                 biased;
                 _ = cancelled => Ok("cancelled".to_owned()),
-                result = tokio::time::timeout(Duration::from_secs(610), exchange) => {
+                result = tokio::time::timeout(limit, exchange) => {
                     result.unwrap_or_else(|_| Err(tr("shell-assistant-provider-timeout").into()))
                 },
             };

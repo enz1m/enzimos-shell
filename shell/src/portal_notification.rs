@@ -103,7 +103,7 @@ impl Notification {
 
     #[zbus(property)]
     fn supported_options(&self) -> Options {
-        Options::new()
+        Options::from([("category".into(), owned(Value::from(vec!["call.ongoing"])))])
     }
 }
 
@@ -222,6 +222,9 @@ pub(crate) fn parse(
         .is_some_and(|values| values.iter().any(|value| value == "transient"))
     {
         hints.insert("transient".into(), true.into());
+    }
+    if let Some(category) = options.remove("category") {
+        hints.insert("category".into(), category);
     }
     let mut keys = Vec::new();
     let mut actions = BTreeMap::new();
@@ -343,6 +346,7 @@ fn prepare_icon(mut options: Options) -> Options {
                 | "default-action-target"
                 | "buttons"
                 | "display-hint"
+                | "category"
         ) && zvariant::to_bytes(
             zvariant::serialized::Context::new_dbus(zvariant::LE, 0),
             value,

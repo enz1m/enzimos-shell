@@ -73,9 +73,9 @@ async fn compositor_async_behaviour() {
             "-i nested-test eval return hl.dispatch(hl.dsp.focus({workspace=3}))\n-i nested-test -j activeworkspace\n-i nested-test --batch repl return tostring(enzui_desktop_tiling_at and enzui_desktop_tiling_at(3) or (enzui_desktop_tiling_at == nil and enzui_desktop.tiling == true))\n-i nested-test -j devices\n-i nested-test eval return hl.dispatch(hl.dsp.exec_cmd('exec \"${ENZUI_TERMINAL:-foot}\"'))\n"
         );
         let active = directory.path().join("active-window");
-        std::fs::write(&executable, format!(
+        crate::test_files::write_executable(&executable, format!(
             "#!/bin/sh\ncase \"$4\" in activewindow) cat '{}';; clients) printf '[{{\"pid\":42,\"mapped\":true,\"xdgTag\":\"origin\"}}]';; esac\n", active.display()
-        )).unwrap();
+        ), 0o700);
         std::fs::write(&active, "invalid window response").unwrap();
         assert!(
             compositor.activity_windows().await.is_err(),
@@ -92,7 +92,7 @@ async fn compositor_async_behaviour() {
         assert_eq!(windows.tagged, vec![(42, "origin".into())]);
         assert!(compositor.switch_workspace(0).await.is_err());
         // A close completion must not steal focus from a popup opened meanwhile.
-        std::fs::write(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzim.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n").unwrap();
+        crate::test_files::write_executable(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzim.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n", 0o700);
         compositor.return_focus_to_app().await.unwrap();
         assert!(Compositor::new(executable, "".into()).is_err());
     }
@@ -124,7 +124,7 @@ fi
 
 #[tokio::test]
 async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
-    use crate::settings::{AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, Metrics};
+    use crate::settings::{AssistantCorner, BarEdge, Metrics};
     use iced::Size;
 
     let dir = tempfile::tempdir().unwrap();
@@ -139,36 +139,36 @@ async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
         0o700,
     );
     let compositor = Compositor::new(script, "nested-test".into()).unwrap();
-    let metrics = Metrics::default();
-    let bar = BarEdge::Top;
-    let corner = AssistantCorner::BottomRight;
-    let (rect, attachment) = panel_layout(
-        Size::new(1646.0, 1029.0),
-        metrics,
-        bar,
-        corner,
-        Size::new(MAX_ASSISTANT_WIDTH.into(), 720.0),
-    )
-    .unwrap();
-    let (x, y, w, h) = policy::shadowed(
-        rect.x,
-        f64::from(rect.y),
-        rect.width,
-        rect.height,
-        corner.bottom(),
-        attachment,
+    let around = Surroundings {
+        metrics: Metrics::default(),
+        bar: BarEdge::Top,
+        sides: (8.0, 8.0),
+        dock: None,
+    };
+    let spot = Spot::Corner {
+        corner: AssistantCorner::BottomRight,
+        full: true,
+    };
+    let window = panel_layout(Size::new(1646.0, 1029.0), &around, spot)
+        .unwrap()
+        .window;
+    let expected_move = format!(
+        "move=\"{} {}\"",
+        window.x.round() as i32,
+        window.y.round() as i32
     );
-    let expected_move = format!("move=\"{} {}\"", x.round() as i32, y.round() as i32);
-    let expected_size = format!("size=\"{} {}\"", w.round() as i32, h.round() as i32);
+    let expected_size = format!(
+        "size=\"{} {}\"",
+        window.width.round() as i32,
+        window.height.round() as i32
+    );
 
-    compositor
-        .prepare_assistant_panel(metrics, bar, corner)
-        .await
-        .unwrap();
-    compositor
-        .move_assistant_panel(metrics, bar, corner)
-        .await
-        .unwrap();
+    for mapped in [false, true] {
+        compositor
+            .place_assistant_panel(around, spot, mapped)
+            .await
+            .unwrap();
+    }
 
     let evals: Vec<String> = std::fs::read_to_string(&record)
         .unwrap()
@@ -184,4 +184,29 @@ async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
     }
     assert!(evals[0].contains("if false and not sized then error('not mapped') end"));
     assert!(evals[1].contains("if true and not sized then error('not mapped') end"));
+}
+
+#[test]
+fn the_corner_button_stays_clear_of_the_dock() {
+    use crate::settings::{AssistantCorner, BarEdge, Metrics};
+    use iced::{Point, Rectangle, Size};
+
+    let screen = Size::new(1646.0, 1029.0);
+    let mut around = Surroundings {
+        metrics: Metrics::default(),
+        bar: BarEdge::Top,
+        sides: (8.0, 8.0),
+        dock: None,
+    };
+    let corner = AssistantCorner::BottomRight;
+    assert!(trigger_layout(screen, &around, corner).joined);
+    for (body, vertical) in [
+        (Rectangle::new(Point::new(1566.0, 60.0), Size::new(72.0, 940.0)), true),
+        (Rectangle::new(Point::new(40.0, 949.0), Size::new(1566.0, 72.0)), false),
+    ] {
+        around.dock = Some(Dock { body, vertical });
+        let layout = trigger_layout(screen, &around, corner);
+        assert!(!layout.joined);
+        assert!(!layout.rest.intersects(&body));
+    }
 }

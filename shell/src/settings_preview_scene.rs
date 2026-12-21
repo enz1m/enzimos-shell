@@ -278,6 +278,35 @@ fn windows(area: Rect, settings: &Settings, tiled: bool) -> [Rect; 2] {
     }
 }
 
+/// The panel under the bell and the rows in it.
+fn bell_panel(settings: &Settings, style: ShellStyle) -> (Rect, Vec<Rect>) {
+    const ROW: f32 = 26.0;
+    let p = &settings.notifications;
+    let (edge, side) = match style {
+        ShellStyle::Frame => (
+            f32::from(settings.metrics.bar),
+            f32::from(settings.metrics.frame),
+        ),
+        ShellStyle::Islands => (
+            f32::from(settings.islands.height) + f32::from(settings.islands.edge_gap) + 4.0,
+            f32::from(settings.islands.edge_gap),
+        ),
+    };
+    let width = f32::from(p.width) * WIDTH / 1440.0;
+    let count = p.maximum_toasts.clamp(1, 3);
+    let height = f32::from(count) * ROW + 8.0;
+    let x = WIDTH - side - width;
+    let y = if settings.bar == BarEdge::Bottom {
+        HEIGHT - edge - height
+    } else {
+        edge
+    };
+    let rows = (0..count)
+        .map(|i| [x, y + 4.0 + f32::from(i) * ROW, width, ROW])
+        .collect();
+    ([x, y, width, height], rows)
+}
+
 fn toasts(settings: &Settings, style: ShellStyle) -> Vec<Rect> {
     let p = &settings.notifications;
     let bottom = p.position.is_bottom(settings.bar);
@@ -451,9 +480,20 @@ pub(super) fn desktop(
         }
     }
     if notifications {
-        for bounds in toasts(settings, style) {
-            scene.shadow(bounds, 8.0, 0.22);
-            scene.rect(bounds, 8.0, palette.surface, None);
+        let joined = settings.notifications.position == Position::BarEnd;
+        let rows = if joined {
+            let (panel, rows) = bell_panel(settings, style);
+            scene.shadow(panel, 8.0, 0.22);
+            scene.rect(panel, 8.0, palette.surface, None);
+            rows
+        } else {
+            toasts(settings, style)
+        };
+        for bounds in rows {
+            if !joined {
+                scene.shadow(bounds, 8.0, 0.22);
+                scene.rect(bounds, 8.0, palette.surface, None);
+            }
             let [x, y, width, height] = bounds;
             let icon = (height * 0.36).clamp(8.0, 14.0);
             scene.rect(
@@ -469,7 +509,7 @@ pub(super) fn desktop(
                 4.0,
                 palette.text,
             );
-            if height > 26.0 {
+            if joined || height > 26.0 {
                 scene.line(
                     x + 14.0 + icon,
                     y + 8.0 + icon + 5.0,

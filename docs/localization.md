@@ -1,6 +1,6 @@
 # Shell languages
 
-Settings → System → Date & Time → Language offers Follow system and the languages
+Settings → System → Language & Time offers Follow system and the languages
 listed in `Language::ALL`. The shell settings file stores `language` as a locale tag
 or `auto`. Settings, the shell and the greeter preview refresh it without a
 restart. Lock screens and helper applications read the same profile on startup.

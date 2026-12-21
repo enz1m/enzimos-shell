@@ -2,6 +2,7 @@ local mod = "SUPER"
 local directory = debug.getinfo(1, "S").source:sub(2):match("^(.*)/")
 dofile(directory .. "/shortcut-map.lua")
 dofile(directory .. "/shell-metrics.lua")
+dofile(directory .. "/motion.lua")
 dofile(directory .. "/output-size.lua")
 dofile(directory .. "/dock-policy.lua")
 dofile(directory .. "/desktop-policy.lua")
@@ -30,7 +31,7 @@ end
 hl.config({
     general = {
         gaps_in = 6, gaps_out = 12, float_gaps = 12, border_size = 2, resize_on_border = true,
-        col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d30)" },
+        col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d00)" },
     },
     decoration = {
         rounding = 12,
@@ -68,9 +69,7 @@ hl.config({
     -- compositor log instead of a bar across the screen.
     debug = { disable_scale_checks = true, suppress_errors = true },
 })
-hl.curve("desktop-ease", { type = "bezier", points = { { 0.2, 0.8 }, { 0.2, 1.0 } } })
-hl.animation({ leaf = "global", enabled = true, speed = 3, bezier = "desktop-ease" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3, bezier = "desktop-ease", style = "slide" })
+enzui_apply_motion(100)
 
 hl.window_rule({
     name = "desktop-panel", match = { class = "^dev[.]enzim[.]Desktop$" },

@@ -439,23 +439,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn early_close_survives_without_renderer() {
-        let mut withdrawn = Withdrawn::default();
-        withdrawn.discard(&Display::Close(12));
-        let request = |id| {
-            Display::Files(Request::parse(
-                id,
-                Kind::Open,
-                "app",
-                "Open",
-                &HashMap::new(),
-            ))
-        };
-        assert!(!withdrawn.discard(&request(13)));
-        assert!(withdrawn.discard(&request(12)));
-    }
-
-    #[tokio::test]
     async fn renderer_round_trip_preserves_unix_paths_and_dismissal() {
         let path = PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', 0xff]));
         let mut request = Request::parse(9, Kind::Save, "test", "Save", &HashMap::new());

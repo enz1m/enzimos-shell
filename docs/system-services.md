@@ -22,6 +22,7 @@ environment variables, settings files or public JSON status.
 | Developer setup | `dev.enzim.Developer1` | [Developer client](../shell/src/developer_tools.rs) |
 | Ports, processes and containers | `dev.enzim.DevMonitor1`, version 2 | [Dev Monitor](../shell/src/dev_monitor.rs) |
 | Background app policy | `dev.enzim.Background1` | [Background client](../shell/src/background_apps/client.rs) |
+| App icons in the Control Center | `org.kde.StatusNotifierWatcher`, owned by the Shell | [Status notifier host](../shell/src/tray.rs) |
 | Flatpak overrides | Shared permissions worker | [Sandbox policy](../shell/src/sandbox_policy.rs) |
 | Account administration | AccountsService and polkit | [Account client](../shell/src/user_accounts.rs) |
 | Controller testing | Seat-authorized kernel event nodes | [Controller reader](../shell/src/controllers.rs) |
@@ -159,7 +160,7 @@ and [compositor admission](privileged-clients.md).
   from fwupd's D-Bus interface; "Check now" runs `fwupdmgr refresh` and Install
   runs `fwupdmgr update <device>`, which download, verify and ask polkit.
   Nothing is checked automatically.
-- **Location** (Settings > Apps > Location): `enzimos-location-agent`, supervised
+- **Location** (Settings > Privacy & Security > Location): `enzimos-location-agent`, supervised
   by the shell like the polkit agent, is the only GeoClue agent the enzimOS
   policy accepts. It registers only once GeoClue runs (it never starts it) and
   caps apps at city level (Approximate) or allows nearby Wi-Fi (Precise); Off
@@ -169,12 +170,12 @@ and [compositor admission](privileged-clients.md).
 - **Thunderbolt** (Settings > Thunderbolt, only with a Thunderbolt controller):
   bolt's devices and security level; Allow enrolls a device (remembered), Forget
   removes it; bolt asks polkit.
-- **Disks** (Settings > Disks): UDisks2 objects as disks, partitions and free
+- **Disks** (Settings > Storage & Memory): UDisks2 objects as disks, partitions and free
   space; Format, Create, Delete and Erase first unmount and lock what is open
   on the target themselves, because UDisks' `tear-down` option also edits
   fstab/crypttab and always needs an administrator. Disks holding the running
   system are read-only here; internal disks ask polkit for an administrator.
-- **Fingerprints** (Settings > Users): fprintd reports the reader and stores
+- **Fingerprints** (Settings > Users & Family): fprintd reports the reader and stores
   the enrolled fingers. Polkit requires the user's password for enrollment and
   deletion. The lock screen runs the `enzimos-fingerprint` PAM service in a
   separate thread from password authentication. A password sign-in or unlock

@@ -60,6 +60,14 @@ impl Bounds {
             pending: None,
         }
     }
+    /// The part of `bounds` that scrolling leaves in view.
+    fn shown(&self, bounds: Rectangle) -> Option<Rectangle> {
+        let bounds = bounds - self.offset;
+        match self.clip {
+            Some(clip) => clip.intersection(&bounds),
+            None => Some(bounds),
+        }
+    }
 }
 impl Operation<Option<Rectangle>> for Bounds {
     fn scrollable(
@@ -86,15 +94,17 @@ impl Operation<Option<Rectangle>> for Bounds {
         self.offset = old.0;
         self.clip = old.1;
     }
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle, _viewport: &Rectangle) {
+        // A control can report itself as both.
+        if id == Some(&self.id) && !self.seen {
+            self.found = self.shown(bounds);
+        }
+    }
     fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, _: &mut dyn Focusable) {
         if id == Some(&self.id) {
             self.ambiguous |= self.seen;
             self.seen = true;
-            let bounds = bounds - self.offset;
-            self.found = match self.clip {
-                Some(clip) => clip.intersection(&bounds),
-                None => Some(bounds),
-            };
+            self.found = self.shown(bounds);
         }
     }
     fn finish(&self) -> Outcome<Option<Rectangle>> {

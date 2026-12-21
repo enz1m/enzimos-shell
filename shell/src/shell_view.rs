@@ -21,7 +21,10 @@ impl Shell {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let _watch = crate::shell_watchdog::enter("subscription");
         Subscription::batch([
+            enzimos_shell::tray::subscription()
+                .map(|event| Message::Tray(crate::shell_tray::TrayMessage::Event(event))),
             self.tick_subscription(),
+            crate::shell_clock::time_zone_subscription(),
             if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
                 iced::time::every(Duration::from_secs(1)).map(|_| Message::CheckHdr)
             } else if self.desired_settings.compositor.hdr_enabled.is_empty() {
@@ -107,6 +110,9 @@ impl Shell {
             ),
             self.plugin_subscription(),
             self.notification_subscription(),
+            enzimos_shell::alarms::subscription().map(|notice| {
+                Message::Notification(crate::notification_panel::Message::Alarm(notice))
+            }),
             self.dictation_subscription(),
             crate::desktop_update::subscription(),
             self.assistant_subscription(),
@@ -160,6 +166,11 @@ impl Shell {
         let session = &self.desired_settings.session;
         let idle = enzimos_shell::idle::subscription(self.idle_config())
             .map(|(config, event)| Message::Idle(config, event));
+        let recording = if self.recording.is_some() {
+            iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
+        } else {
+            Subscription::none()
+        };
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
         if mode.nested() || remote {
@@ -181,7 +192,7 @@ impl Shell {
                 } else {
                     Subscription::none()
                 };
-            return Subscription::batch([idle, dock, stay_awake]);
+            return Subscription::batch([idle, dock, stay_awake, recording]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
@@ -204,11 +215,7 @@ impl Shell {
             enzimos_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
             enzimos_shell::privacy::subscription().map(Message::Privacy),
-            if self.recording.is_some() {
-                iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
-            } else {
-                Subscription::none()
-            },
+            recording,
         ])
     }
 
@@ -668,6 +675,8 @@ impl Shell {
                     &self.tokens().iced_theme(),
                     enzimos_shell::reveal::Reveal {
                         shape_input: false,
+                        open_input: false,
+                        column: None,
                         shape: enzimos_shell::reveal::Shape::Overview {
                             left: self.desktop_edges().0 as f32,
                             right: self.desktop_edges().1 as f32,
@@ -1003,23 +1012,11 @@ impl Shell {
         .into_element()
     }
 
-    fn recording_indicator(&self) -> Option<Element<'_, Message>> {
+    pub(crate) fn recording_indicator(&self) -> Option<Element<'_, Message>> {
         let recording = self.recording.as_ref()?;
         let elapsed = enzimos_shell::recording::elapsed_text(recording.started.elapsed());
-        let danger = self.tokens().palette.destructive;
-        let dot = container(iced::widget::space())
-            .width(10)
-            .height(10)
-            .style(move |_| container::Style {
-                background: Some(danger.into()),
-                border: iced::Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
         let content = row![
-            dot,
+            crate::shell_activity::recording_dot(self.tokens().palette.destructive),
             enz_text(elapsed.clone())
                 .size_px(f32::from(self.metrics.text))
                 .weight_rung(enzui_theme::WeightRung::Medium)
@@ -1054,7 +1051,10 @@ impl Shell {
     // Recording and privacy indicators stay on the bar when a custom layout
     // leaves out the Control Center item.
     fn capture_status_shown(&self) -> bool {
-        !self.controls_placed() && (self.recording.is_some() || self.privacy.any())
+        !self.controls_placed()
+            && (self.privacy.any()
+                || self.recording.is_some()
+                    && !enzimos_shell::desktop_session::mode().managed())
     }
 
     fn capture_status(&self) -> Option<Element<'_, Message>> {
@@ -1062,7 +1062,9 @@ impl Shell {
             return None;
         }
         let mut status = row![].spacing(8).align_y(iced::Alignment::Center);
-        if let Some(recording) = self.recording_indicator() {
+        if !enzimos_shell::desktop_session::mode().managed()
+            && let Some(recording) = self.recording_indicator()
+        {
             status = status.push(recording);
         }
         if let Some(dots) = control_center::privacy_dots(self) {
@@ -1094,18 +1096,7 @@ impl Shell {
         let access = self
             .remote_sharing
             .filter(|_| self.desired_settings.sharing_indicator)?;
-        let danger = self.tokens().palette.destructive;
-        let dot = container(iced::widget::space())
-            .width(10)
-            .height(10)
-            .style(move |_| container::Style {
-                background: Some(danger.into()),
-                border: iced::Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+        let dot = crate::shell_activity::recording_dot(self.tokens().palette.destructive);
         let content = row![
             dot,
             enz_text(enzimos_shell::i18n::tr("shell-sharing"))
@@ -1155,7 +1146,7 @@ impl Shell {
                     .chain([item.id().to_owned()])
             })
             .chain(
-                self.has_visible_activity()
+                self.live_apart()
                     .then(|| "builtin.activity".to_owned()),
             )
             .chain(
@@ -1214,13 +1205,16 @@ impl Shell {
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {
                 let mut corner = row![].spacing(8).align_y(iced::Alignment::Center);
-                if let Some(recording) = self.recording_indicator() {
+                // The clock shows it in a desktop with a panel for it.
+                if !enzimos_shell::desktop_session::mode().managed()
+                    && let Some(recording) = self.recording_indicator()
+                {
                     corner = corner.push(recording);
                 }
                 Some(corner.push(control_center::status_button(self)).into())
             }
             "builtin.clock" if enzimos_shell::desktop_session::mode().managed() => {
-                Some(self.notification_clock())
+                Some(self.live_clock())
             }
             "builtin.clock" => Some(
                 container(
@@ -1285,9 +1279,8 @@ impl Shell {
     ) -> Option<Element<'_, Message>> {
         let middle = section == enzimos_shell::bar_layout::Section::Middle;
         let end = section == enzimos_shell::bar_layout::Section::End;
-        // First in the end section, beside the bell: a centred clock never moves.
         let activity = end
-            .then(|| self.activity_item())
+            .then(|| self.live_item())
             .flatten()
             .map(|view| ("builtin.activity", view));
         let sharing = middle
@@ -1553,6 +1546,7 @@ impl Shell {
             enz_toolbar_icon("x", Message::HideLauncher)
                 .tokens(self.window_icon_tokens(self.launcher))
                 .aria_label(tr("shell-close-launcher"))
+                .tooltip("")
                 .id("close-launcher".into())
                 .into_element(),
         ]

@@ -19,6 +19,8 @@ use iced::{
     widget::{Column, Space, column, container, row},
 };
 
+const FRAME_SIZES: [Metric; 4] = [Metric::Frame, Metric::Radius, Metric::Bar, Metric::Rail];
+
 impl SettingsApp {
     fn metric_fields<'a>(&'a self, metrics: &[Metric]) -> Element<'a, Message> {
         let mut fields = column![].spacing(2);
@@ -37,23 +39,6 @@ impl SettingsApp {
             ));
         }
         fields.into()
-    }
-    pub(super) fn appearance_mode_setting(&self) -> Element<'_, Message> {
-        let entry = settings_catalog::find("appearance/theme").expect("Registered color scheme");
-        self.mark_setting(
-            entry.route,
-            crate::settings_app::settings_row(tr("shell-dark-mode"))
-                .icon(settings_catalog::icon(entry.route).unwrap_or(""))
-                .id_prefix("control-appearance/theme")
-                // Read the mode from the same theme store as the preview, which can differ from a
-                // fresh Shell profile.
-                .switch(
-                    self.theme_mode() == enzui_theme::EnzThemeMode::Dark,
-                    |dark| Message::Change(Change::Light(!dark)),
-                )
-                .enabled(!self.closing)
-                .into_element(),
-        )
     }
     fn text_size_setting(&self) -> Element<'_, Message> {
         use enzimos_shell::settings::TextStep;
@@ -84,50 +69,101 @@ impl SettingsApp {
             _ => self.settings.shell_style,
         }
     }
-    fn appearance_settings(&self) -> Element<'_, Message> {
-        let mut body = column![self.theme_settings()].spacing(32);
-        if self.wallpaper.supported {
-            body = body.push(
-                self.section_card_for("wallpaper/source", self.wallpaper_settings())
-                    .title(tr("shell-wallpaper"))
-                    .description(tr("shell-choose-the-background-for-this-desktop"))
-                    .into_element(),
-            );
+    fn appearance_page<'a>(&'a self, body: Column<'a, Message>) -> Column<'a, Message> {
+        let tab = self.tab(Category::Appearance).unwrap_or_default();
+        let mut content = column![].spacing(32);
+        match tab {
+            "appearance/theme" => {
+                content = content.push(self.theme_settings());
+                if self.wallpaper.supported {
+                    content = content.push(
+                        self.section_card_for("wallpaper/source", self.wallpaper_settings())
+                            .title(tr("shell-wallpaper"))
+                            .description(tr("shell-choose-the-background-for-this-desktop"))
+                            .into_element(),
+                    );
+                }
+            }
+            "appearance/corners" => content = content.push(self.shape_settings()),
+            "sizing/text_size" => {
+                content = content
+                    .push(
+                        self.section_card_for(
+                            "sizing/text_size",
+                            column![
+                                self.text_size_setting(),
+                                self.icon_theme_setting(),
+                                self.metric_fields(&[Metric::Icon]),
+                                self.typography_preview(),
+                            ]
+                            .spacing(2),
+                        )
+                        .title(tr("shell-text-icons"))
+                        .description(tr(
+                            "shell-scales-every-text-size-the-desktop-draws-from-captions-to-headings",
+                        ))
+                        .into_element(),
+                    )
+                    .push(
+                        self.section_card_for("fonts/ui", self.font_settings())
+                            .title(tr("shell-fonts"))
+                            .description(tr(
+                                "shell-typefaces-and-weight-shared-by-the-desktop-and-enzui-applications",
+                            ))
+                            .into_element(),
+                    );
+            }
+            "appearance/app_style" => content = content.push(self.app_style_settings()),
+            _ => content = content.push(self.lock_clock_settings()),
         }
         body.push(
-            self.section_card_for(
-                "sizing/text_size",
-                column![
-                    self.text_size_setting(),
-                    self.icon_theme_setting(),
-                    self.metric_fields(&[Metric::Icon]),
-                    self.typography_preview(),
-                ]
-                .spacing(2),
-            )
-            .title(tr("shell-text-icons"))
-            .description(tr(
-                "shell-scales-every-text-size-the-desktop-draws-from-captions-to-headings",
-            ))
-            .into_element(),
+            column![
+                self.tab_bar(Category::Appearance),
+                enzui_widgets::keyed_column::keyed_column(vec![(tab.to_owned(), content.into())]),
+            ]
+            .spacing(24),
         )
-        .push(
-            self.section_card_for("fonts/ui", self.font_settings())
-                .title(tr("shell-fonts"))
-                .description(tr(
-                    "shell-typefaces-and-weight-shared-by-the-desktop-and-enzui-applications",
+    }
+    /// The sizes of `style` in one line, for the folded card.
+    fn shell_sizes(&self, style: ShellStyle) -> String {
+        let sizes: Vec<(String, u16)> = match style {
+            ShellStyle::Frame => FRAME_SIZES
+                .map(|metric| {
+                    (
+                        format!("sizing/{}", metric.key()),
+                        self.settings.metrics.get(metric),
+                    )
+                })
+                .into(),
+            ShellStyle::Islands => IslandOption::ALL
+                .into_iter()
+                .map(|key| {
+                    (
+                        format!("appearance/islands_{}", key.key()),
+                        self.settings.islands.get(key),
+                    )
+                })
+                .chain([(
+                    "appearance/islands_fullscreen_padding".into(),
+                    self.settings.sidebar_behavior.fullscreen_padding,
+                )])
+                .collect(),
+        };
+        sizes
+            .into_iter()
+            .filter_map(|(route, size)| {
+                Some(format!(
+                    "{} {size}\u{a0}px",
+                    settings_catalog::find(&route)?.title()
                 ))
-                .into_element(),
-        )
-        .push(self.lock_clock_settings())
-        .into()
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
     fn shell_settings(&self) -> Element<'_, Message> {
         let inspected = self.inspected_shell_style();
         let details = match inspected {
-            ShellStyle::Frame => {
-                self.metric_fields(&[Metric::Frame, Metric::Radius, Metric::Bar, Metric::Rail])
-            }
+            ShellStyle::Frame => self.metric_fields(&FRAME_SIZES),
             ShellStyle::Islands => {
                 let mut fields = column![self.switch_setting(
                     "appearance/islands_joined_bar",
@@ -181,55 +217,74 @@ impl SettingsApp {
                 .padding([0, 12]),
             );
         }
-        let body = column![
+        let (sizes_route, sizes_title) = match inspected {
+            ShellStyle::Frame => ("sizing/frame_width", tr("shell-frame-size")),
+            ShellStyle::Islands => ("appearance/islands_height", tr("shell-islands-size")),
+        };
+        let open = self.shell_sizes_open;
+        let mut sizes = column![
+            crate::settings_app::settings_row(sizes_title)
+                .icon("ruler")
+                .subtitle(if open {
+                    explanation.to_owned()
+                } else {
+                    format!("{explanation}\n{}", self.shell_sizes(inspected))
+                })
+                .subtitle_wrap(true)
+                .disclosure(open, Message::ShellSizes(!open))
+                .id("shell-sizes".into())
+                .into_element()
+        ]
+        .spacing(2);
+        if open {
+            let reset = row![
+                Space::new().width(Length::Fill),
+                enz_button(
+                    enzimos_shell::tr!("shell-reset-2", "arg0" => enzimos_shell::i18n::argument(&(inspected.label()))),
+                    Message::Change(if inspected == ShellStyle::Frame {
+                        Change::ResetFrameSizing
+                    } else {
+                        Change::ResetIslandSizing
+                    }),
+                )
+                .id("shell-style-reset".into())
+                .kind(ButtonKind::Quiet)
+                .icon("rotate-ccw")
+                .enabled(!self.closing)
+                .into_element(),
+            ];
+            sizes = sizes
+                .push(details)
+                .push(container(reset).padding(iced::Padding::ZERO.top(12.0)));
+        }
+        column![
             self.section_card_for("appearance/shell_style", style)
                 .title(tr("shell-shell-style"))
                 .description(tr(
                     "shell-choose-the-desktop-s-shape-illustrations-use-your-current-sizing"
                 ))
                 .into_element(),
+            self.section_card_for("shell/chrome_color", self.chrome_settings())
+                .title(tr("shell-color-shadows"))
+                .into_element(),
+            self.section_card_for(sizes_route, sizes).into_element(),
         ]
-        .spacing(32);
-        let reset = row![
-            Space::new().width(Length::Fill),
-            enz_button(
-                enzimos_shell::tr!("shell-reset-2", "arg0" => enzimos_shell::i18n::argument(&(inspected.label()))),
-                Message::Change(if inspected == ShellStyle::Frame {
-                    Change::ResetFrameSizing
-                } else {
-                    Change::ResetIslandSizing
-                }),
-            )
-            .id("shell-style-reset".into())
-            .kind(ButtonKind::Quiet)
-            .icon("rotate-ccw")
-            .enabled(!self.closing)
-            .into_element(),
-        ];
-        body.push(
-            self.section_card_for(
-                if inspected == ShellStyle::Frame {
-                    "sizing/frame_width"
-                } else {
-                    "appearance/islands_height"
-                },
-                column![details, reset].spacing(20),
-            )
-            .title(if inspected == ShellStyle::Frame {
-                tr("shell-frame-size")
-            } else {
-                tr("shell-islands-size")
-            })
-            .description(explanation)
-            .into_element(),
-        )
+        .spacing(32)
         .into()
     }
-    // Build every row for search, including rows hidden by the current style.
-    fn chrome_settings(&self, islands: bool) -> Element<'_, Message> {
+    fn chrome_settings(&self) -> Element<'_, Message> {
         use enzimos_shell::chrome_style::{
             Change as ChromeChange, ChromeColor, GLASS_BENDING, GLASS_BENDING_DEFAULT, GLASS_BLUR,
             GLASS_HIGHLIGHT, GLASS_HIGHLIGHT_DEFAULT, GLASS_TINT, OPACITY,
+        };
+        let islands = self.settings.shell_style == ShellStyle::Islands;
+        let (bar_shadow_max, panel_shadow_max) = if islands {
+            (
+                enzimos_shell::desktop_frame::ISLAND_SHADOW_MAX,
+                enzimos_shell::reveal::ISLAND_PANEL_SHADOW_MAX,
+            )
+        } else {
+            (4, 4)
         };
         let style = self.settings.chrome;
         let change = |value: ChromeChange| Message::Change(Change::Chrome(value));
@@ -360,19 +415,42 @@ impl SettingsApp {
             .push(glass.then_some(blur))
             .push(glass.then_some(bending))
             .push(glass.then_some(highlight))
+            .push(
+                self.choice_setting(
+                    "shell/bar_shadow",
+                    enzimos_shell::reveal::shadow_level(
+                        self.settings.bar_shadow.min(bar_shadow_max),
+                    ),
+                    (0..=bar_shadow_max)
+                        .map(|level| {
+                            (
+                                enzimos_shell::reveal::shadow_level(level).into(),
+                                Message::Change(Change::BarShadow(level)),
+                            )
+                        })
+                        .collect(),
+                ),
+            )
+            .push(
+                self.choice_setting(
+                    "shell/panel_shadow",
+                    enzimos_shell::reveal::shadow_level(
+                        self.settings.panel_shadow.min(panel_shadow_max),
+                    ),
+                    (0..=panel_shadow_max)
+                        .map(|level| {
+                            (
+                                enzimos_shell::reveal::shadow_level(level).into(),
+                                Message::Change(Change::PanelShadow(level)),
+                            )
+                        })
+                        .collect(),
+                ),
+            )
             .spacing(2)
             .into()
     }
-    fn shell_page<'a>(&'a self, body: Column<'a, Message>, enabled: bool) -> Column<'a, Message> {
-        let islands = self.settings.shell_style == ShellStyle::Islands;
-        let (bar_shadow_max, panel_shadow_max) = if islands {
-            (
-                enzimos_shell::desktop_frame::ISLAND_SHADOW_MAX,
-                enzimos_shell::reveal::ISLAND_PANEL_SHADOW_MAX,
-            )
-        } else {
-            (4, 4)
-        };
+    fn bar_settings(&self, enabled: bool) -> Element<'_, Message> {
         let placement = column![
             self.placement_preview(),
             self.choice_setting(
@@ -383,32 +461,14 @@ impl SettingsApp {
                     .map(|edge| (edge.label().into(), Message::Change(Change::Bar(edge))))
                     .collect(),
             ),
-            self.choice_setting(
-                "shell/bar_shadow",
-                enzimos_shell::reveal::shadow_level(self.settings.bar_shadow.min(bar_shadow_max)),
-                (0..=bar_shadow_max)
-                    .map(|level| (
-                        enzimos_shell::reveal::shadow_level(level).into(),
-                        Message::Change(Change::BarShadow(level))
-                    ))
-                    .collect(),
-            ),
-            self.choice_setting(
-                "shell/panel_shadow",
-                enzimos_shell::reveal::shadow_level(self.settings.panel_shadow.min(panel_shadow_max)),
-                (0..=panel_shadow_max)
-                    .map(|level| (
-                        enzimos_shell::reveal::shadow_level(level).into(),
-                        Message::Change(Change::PanelShadow(level))
-                    ))
-                    .collect(),
-            ),
-            self.chrome_settings(islands),
             self.switch_setting(
                 "shell/activity_status",
                 self.settings.activity_status,
                 |enabled| { Message::Change(Change::ActivityStatus(enabled)) }
             ),
+        ]
+        .spacing(2);
+        let sidebar = column![
             self.switch_setting(
                 "shell/sidebar_enabled",
                 self.settings.sidebar_enabled,
@@ -435,8 +495,8 @@ impl SettingsApp {
             )),
         ]
         .spacing(2);
-        let placement = if self.inspected_shell_style() == ShellStyle::Islands {
-            placement.push(self.dependent(self.settings.sidebar_enabled, || {
+        let sidebar = if self.inspected_shell_style() == ShellStyle::Islands {
+            sidebar.push(self.dependent(self.settings.sidebar_enabled, || {
                 self.choice_setting(
                     "appearance/islands_sidebar_behavior",
                     self.settings.sidebar_behavior.visibility.label(),
@@ -452,9 +512,76 @@ impl SettingsApp {
                 )
             }))
         } else {
-            placement
+            sidebar
         };
-        let assistant = column![
+        let mut content = column![
+            self.section_card_for("shell/bar", placement)
+                .title(tr("shell-placement"))
+                .into_element()
+        ]
+        .spacing(32);
+        if self.layout_preview {
+            content = content.push(
+                self.section_card_for(
+                    "bar-layout/items",
+                    // No highlight: it shows through the editor only in patches.
+                    self.anchor_setting(
+                        "bar-layout/items",
+                        enzimos_shell::settings_layout::view(
+                            &self.settings.layout,
+                            self.settings.assistant_bar_button(),
+                            &self.plugins.names(),
+                            self.tokens(),
+                            enabled && !self.resetting_layout,
+                            !self.busy && !self.plugins.busy(),
+                            &self.layout_drag,
+                            Message::Layout,
+                        ),
+                    ),
+                )
+                .title(tr("shell-bar-contents"))
+                .description(tr(
+                    "shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them",
+                ))
+                .into_element(),
+            );
+        }
+        content
+            .push(
+                self.section_card_for("shell/sidebar_enabled", sidebar)
+                    .title(tr("shell-sidebar"))
+                    .description(tr("shell-sidebar-description"))
+                    .into_element(),
+            )
+            .push(
+                self.section_card(self.assistant_window_line())
+                    .title(tr("shell-ai-assistant"))
+                    .into_element(),
+            )
+            .into()
+    }
+    /// The line that leads to the settings of the Assistant window.
+    pub(super) fn assistant_window_line(&self) -> Element<'_, Message> {
+        super::settings_row(tr("ai-window-title"))
+            .icon("panel-right")
+            .action(
+                tr(if self.settings.assistant_enabled {
+                    "shell-on"
+                } else {
+                    "shell-off"
+                }),
+                Message::Section("ai/assistant-window"),
+            )
+            .id("ai-assistant-window-open".into())
+            .into_element()
+    }
+
+    /// Settings › AI › Chat › Assistant window.
+    pub(super) fn assistant_window_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Message>,
+    ) -> iced::widget::Column<'a, Message> {
+        let rows = column![
             self.switch_setting(
                 "shell/assistant_enabled",
                 self.settings.assistant_enabled,
@@ -487,76 +614,87 @@ impl SettingsApp {
                         .collect(),
                 )
             ),
+            self.dependent(self.settings.assistant_enabled, || self.choice_setting(
+                "shell/assistant_place",
+                self.settings.assistant_place.label(),
+                enzimos_shell::settings::AssistantPlace::ALL
+                    .into_iter()
+                    .map(|place| (
+                        place.label().into(),
+                        Message::Change(Change::AssistantPlace(place))
+                    ))
+                    .collect(),
+            )),
+            // Islands have no frame edge for a full-height panel to meet.
+            self.dependent(
+                self.settings.assistant_enabled
+                    && self.settings.assistant_place
+                        == enzimos_shell::settings::AssistantPlace::Corner
+                    && self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Frame,
+                || self.switch_setting(
+                    "shell/assistant_full_height",
+                    self.settings.assistant_full_height,
+                    |full| Message::Change(Change::AssistantFullHeight(full))
+                )
+            ),
+            self.dependent(self.settings.assistant_enabled, || self
+                .switch_setting_noted(
+                    "ai/assistant-close",
+                    self.settings.assistant_close_on_blur,
+                    tr("shell-assistant-pinned-exception"),
+                    |enabled| Message::Change(Change::AssistantCloseOnBlur(enabled)),
+                )),
         ]
         .spacing(2);
-        let mut body = body.push(self.shell_settings()).push(
-            self.section_card_for("shell/bar", placement)
-                .title(tr("shell-placement"))
-                .description(tr("shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use"))
-                .into_element(),
-        ).push(
-            self.section_card_for("shell/assistant_enabled", assistant)
-                .title(tr("shell-ai-assistant"))
-                .description(tr("shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner"))
-                .into_element(),
-        );
-        if self.layout_preview {
-            body = body.push(
-                self.section_card_for(
-                    "bar-layout/items",
-                    // No highlight: it shows through the editor only in patches.
-                    self.anchor_setting(
-                        "bar-layout/items",
-                        enzimos_shell::settings_layout::view(
-                            &self.settings.layout,
-                            self.settings.assistant_bar_button(),
-                            &self.plugins.names(),
-                            self.tokens(),
-                            enabled && !self.resetting_layout,
-                            !self.busy && !self.plugins.busy(),
-                            &self.layout_drag,
-                            Message::Layout,
-                        ),
-                    ),
-                )
-                .title(tr("shell-bar-contents"))
+        body.push(
+            self.section_card_for("ai/assistant-window", rows)
                 .description(tr(
-                    "shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them",
+                    "shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner",
                 ))
                 .into_element(),
-            );
-        }
-        let body = if self.layout_preview
-            && let Some(dock) = self.dock_settings()
-        {
-            let card = self
-                .section_card_for("dock/enabled", dock)
-                .title(tr("shell-dock"));
-            body.push(if self.dock_route_shown("visibility") {
-                card.description(tr("shell-dock-visibility-description"))
-                    .into_element()
-            } else {
-                card.into_element()
-            })
+        )
+    }
+
+    fn dock_card(&self) -> Option<Element<'_, Message>> {
+        let card = self
+            .section_card_for("dock/enabled", self.dock_settings()?)
+            .title(tr("shell-dock"));
+        Some(if self.dock_route_shown("visibility") {
+            card.description(tr("shell-dock-visibility-description"))
+                .into_element()
         } else {
-            body
-        };
-        let body = body.push(
-            self.section_card_for("controls/network", self.control_editor())
-                .title(tr("shell-quick-controls"))
-                .description(tr("shell-arrange-the-controls-shown-in-control-center"))
-                .into_element(),
-        );
-        if self.layout_preview {
-            body.push(
+            card.into_element()
+        })
+    }
+    fn shell_page<'a>(&'a self, body: Column<'a, Message>, enabled: bool) -> Column<'a, Message> {
+        let tab = self.tab(Category::Shell).unwrap_or_default();
+        let content = match tab {
+            "shell/bar" => Some(self.bar_settings(enabled)),
+            "dock/enabled" => self.dock_card(),
+            "controls/network" => Some(
+                self.section_card_for("controls/network", self.control_editor())
+                    .title(tr("shell-quick-controls"))
+                    .description(tr("shell-arrange-the-controls-shown-in-control-center"))
+                    .into_element(),
+            ),
+            "plugins/installed" => Some(
                 self.section_card_for("plugins/installed", self.plugins_view())
                     .title(tr("shell-plugins"))
                     .description(tr("shell-extensions-that-add-bar-items-and-search-results"))
                     .into_element(),
-            )
-        } else {
-            body
-        }
+            ),
+            _ => Some(self.shell_settings()),
+        };
+        body.push(
+            column![
+                self.tab_bar(Category::Shell),
+                enzui_widgets::keyed_column::keyed_column(vec![(
+                    tab.to_owned(),
+                    column![].push(content).into(),
+                )]),
+            ]
+            .spacing(24),
+        )
     }
     // Keyed by catalog route so Windows and Input split one compositor
     // preference set without either page hardcoding the other's rows.
@@ -741,8 +879,9 @@ impl SettingsApp {
                 min,
                 max,
                 match key {
-                    OptionKey::PointerSpeed
-                    | OptionKey::AnimationRate
+                    // An offset from the device's default speed, not a share of the maximum.
+                    OptionKey::PointerSpeed => "",
+                    OptionKey::AnimationRate
                     | OptionKey::ScrollSpeed
                     | OptionKey::BorderOpacity
                     | OptionKey::InactiveBorderOpacity
@@ -797,13 +936,6 @@ impl SettingsApp {
             .spacing(2),
         )
         .spacing(2);
-        let behavior = column![
-            take("windows/focus_pointer"),
-            self.switch_setting("windows/restore_apps", self.settings.restore_apps, |on| {
-                Message::Change(Change::RestoreApps(on))
-            }),
-        ]
-        .spacing(2);
         let body = body
             .push(
                 self.section_card_for("windows/tiling", layout)
@@ -818,7 +950,7 @@ impl SettingsApp {
                     .into_element(),
             )
             .push(
-                self.section_card_for("windows/focus_pointer", behavior)
+                self.section_card_for("windows/focus_pointer", take("windows/focus_pointer"))
                     .title(tr("shell-behavior"))
                     .into_element(),
             );
@@ -837,6 +969,7 @@ impl SettingsApp {
                 && entry.is_none_or(|entry| {
                     (self.layout_preview || !matches!(entry.page(), "plugins" | "bar-layout"))
                         && (entry.page() != "wallpaper" || self.wallpaper.supported)
+                        && (entry.route != "appearance/theme_file" || self.theme_file_shown())
                         && entry
                             .route
                             .strip_prefix("dock/")
@@ -862,9 +995,18 @@ impl SettingsApp {
         .spacing(10);
         if groups.is_empty() {
             return results.push(
-                enz_text(tr("shell-no-matching-settings"))
-                    .muted_on(self.tokens().palette.surface)
-                    .into_element(),
+                enzui_widgets::status_page::enz_status_page(
+                    tr!("shell-no-settings-match", "query" => self.filter.trim().to_owned()),
+                )
+                .icon("search")
+                .description(tr("shell-no-settings-match-hint"))
+                .primary_action(
+                    enzui_core::Action::new("clear-search", Message::Filter(String::new()))
+                        .with_label(tr("shell-clear-settings-search")),
+                )
+                .primary_action_emphasis(enzui_widgets::action_emphasis::ActionEmphasis::Neutral)
+                .id_prefix("settings-search-empty")
+                .into_element(),
             );
         }
 
@@ -923,10 +1065,17 @@ impl SettingsApp {
                 .aria_label(entry.title())
                 .into_element()
             };
+            // The heading already opens a setting that shares its name.
+            let shown: Vec<_> = group
+                .controls
+                .iter()
+                .copied()
+                .filter(|entry| entry.title() != group.title)
+                .collect();
             let mut controls = column![].spacing(2).extend(
-                group.controls.iter().take(PREVIEW_CONTROLS).copied().map(control_row)
+                shown.iter().take(PREVIEW_CONTROLS).copied().map(control_row)
             );
-            let hidden = group.controls.len().saturating_sub(PREVIEW_CONTROLS);
+            let hidden = shown.len().saturating_sub(PREVIEW_CONTROLS);
             if hidden > 0 {
                 let expanded = self.expanded_search_groups.contains(route);
                 let (label, accessibility, chevron) = if expanded {
@@ -961,7 +1110,7 @@ impl SettingsApp {
                 );
                 if expanded {
                     controls = controls.extend(
-                        group.controls.iter().copied().skip(PREVIEW_CONTROLS).map(control_row)
+                        shown.iter().copied().skip(PREVIEW_CONTROLS).map(control_row)
                     );
                 }
             }
@@ -974,7 +1123,7 @@ impl SettingsApp {
             // The preview buttons are positional. Rebuild the card if their
             // destinations change while a pointer or keyboard press is active.
             let mut key = route.to_owned();
-            for entry in group.controls.iter().take(PREVIEW_CONTROLS) {
+            for entry in shown.iter().take(PREVIEW_CONTROLS) {
                 key.push('\0');
                 key.push_str(entry.route);
             }
@@ -998,7 +1147,12 @@ impl SettingsApp {
         }
         let scroll = enz_scroll_view(
             container(enzui_widgets::keyed_column::keyed_column(vec![(
-                format!("{:?}:{}", self.page, !self.filter.trim().is_empty()),
+                format!(
+                    "{:?}:{}:{}",
+                    self.page,
+                    self.subpage().unwrap_or_default(),
+                    !self.filter.trim().is_empty()
+                ),
                 body.into(),
             )]))
             .padding(24)
@@ -1066,19 +1220,39 @@ impl SettingsApp {
         mut body: Column<'a, Message>,
         enabled: bool,
     ) -> Column<'a, Message> {
-        body = body.push(
-            enz_text(page.title())
-                .size(TextSize::Title1)
-                .heading(enzui_core::semantics::HeadingLevel::Page)
+        let subpage = self
+            .subpage()
+            .filter(|_| page == self.page)
+            .and_then(settings_catalog::find_section);
+        let title = enz_text(subpage.map_or_else(|| page.title(), |section| tr(section.label)))
+            .size(TextSize::Title1)
+            .heading(enzui_core::semantics::HeadingLevel::Page)
+            .into_element();
+        body = body.push(if subpage.is_some() {
+            row![
+                enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                    "navigation.back",
+                    Message::LeaveSubpage,
+                )
+                .aria_label(tr!("shell-back-to", "page" => page.title().to_owned()))
+                .id("settings-subpage-back".into())
+                .enabled(enabled)
                 .into_element(),
-        );
+                title,
+            ]
+            .align_y(iced::Alignment::Center)
+            .spacing(6)
+            .into()
+        } else {
+            title
+        });
         if page != Category::PrivacySecurity && self.disk_unlock_fell_back() {
             body = body.push(
                 column![
                     enz_text(tr("shell-disk-unlock-fallback")).into_element(),
                     enz_button(
                         tr("shell-disk-unlock"),
-                        Message::Page(Category::PrivacySecurity)
+                        Message::Reveal("privacy-security/disk-unlock")
                     )
                     .kind(ButtonKind::Secondary)
                     .into_element(),
@@ -1086,17 +1260,17 @@ impl SettingsApp {
                 .spacing(8),
             );
         }
-        match page {
-            Category::Appearance => body.push(self.appearance_settings()),
+        let body = match page {
+            Category::Appearance => self.appearance_page(body),
             Category::Users => {
                 let mut body = body.push(self.users_page());
                 if let Some(card) = self.fingerprint_card() {
                     body = body.push(card);
                 }
-                match self.face_card() {
-                    Some(card) => body.push(card),
-                    None => body,
+                if let Some(card) = self.face_card() {
+                    body = body.push(card);
                 }
+                self.family_cards(body)
             }
             Category::Shell => self.shell_page(body, enabled),
             Category::Windows => self.windows_page(body),
@@ -1104,6 +1278,10 @@ impl SettingsApp {
             Category::Notifications => body.push(self.notification_settings()),
             Category::Capture => self.capture_page(body),
             _ => self.system_page(body),
+        };
+        match self.related_settings(page) {
+            Some(links) => body.push(links),
+            None => body,
         }
     }
 }

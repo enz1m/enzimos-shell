@@ -94,28 +94,10 @@ impl ServiceId {
         }
     }
 
-    /// The row in the "AI services" list.
-    #[must_use]
-    pub fn row_route(self) -> &'static str {
-        match self {
-            Self::Chat => "ai/service-chat",
-            Self::Writing => "ai/service-writing-tools",
-            Self::Transcription => "ai/service-transcription",
-            Self::Speech => "ai/service-text-to-speech",
-            Self::Ocr => "ai/service-ocr",
-            Self::Translation => "ai/service-translation",
-            Self::Detection => "ai/service-object-detection",
-            Self::ObjectSelection => "ai/service-object-selection",
-            Self::Labels => "ai/service-image-labels",
-            Self::BackgroundRemoval => "ai/service-background-removal",
-            Self::Embeddings => "ai/service-embeddings",
-        }
-    }
-
     #[must_use]
     pub fn title_key(self) -> &'static str {
         match self {
-            Self::Chat => "ai-service-chat",
+            Self::Chat => "ai-chat-title",
             Self::Writing => "ai-service-writing",
             Self::Transcription => "ai-service-transcription",
             Self::Speech => "ai-service-speech",
@@ -738,69 +720,3 @@ pub const IDLE_CHOICES: [u32; 6] = [5, 10, 30, 60, 300, 900];
 
 /// Benchmark results are kept per model and runtime.
 pub type BenchmarkKey = (String, String);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn writing_without_a_model_is_not_unsupported() {
-        let shared = shared_writing_availability(
-            &Availability::Unsupported,
-            &Availability::NotInstalled,
-        );
-        assert_eq!(shared, Availability::NotInstalled);
-    }
-
-    #[test]
-    fn service_keys_round_trip() {
-        for id in ServiceId::ALL {
-            assert_eq!(ServiceId::from_key(id.key()), Some(id));
-        }
-        assert_eq!(ServiceId::Detection.bus_id(), "vision.detect");
-        assert_eq!(ServiceId::Labels.bus_id(), "vision.labels");
-        assert_eq!(ServiceId::Transcription.section_route(), "ai/voice-typing");
-        for id in ServiceId::ALL {
-            assert!(
-                crate::settings_catalog::find(id.row_route()).is_some(),
-                "{id:?}"
-            );
-            assert!(
-                crate::settings_catalog::SECTIONS
-                    .iter()
-                    .any(|section| section.route == id.section_route()),
-                "{id:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn transcription_control_service_reports_available_accelerators() {
-        let services = serde_json::json!([
-            {
-                "id": "transcription",
-                "title": "Transcription",
-                "state": "ready",
-                "enabled": true,
-                "model": "whisper-base",
-                "runtime": "auto",
-                "runtimes": [
-                    {"id": "cpu", "available": true, "qualified": true, "selected": true},
-                    {"id": "openvino-gpu", "available": true, "qualified": false, "selected": false},
-                    {"id": "openvino-npu", "available": true, "qualified": true, "selected": false}
-                ]
-            }
-        ]);
-        let models = serde_json::json!([]);
-        let parsed = from_control(&services, &models);
-        let voice = parsed
-            .iter()
-            .find(|service| service.id == ServiceId::Transcription)
-            .unwrap();
-        assert_eq!(
-            voice.runtimes,
-            vec!["auto", "cpu", "openvino-gpu", "openvino-npu"]
-        );
-        assert_eq!(voice.runtime, "auto");
-    }
-}

@@ -1,12 +1,16 @@
 # Login and lock screen appearance
 
-Settings → Date & Time → Login screen keeps material, typeface, layout, size,
+Settings → Appearance → Login screen keeps material, typeface, layout, size,
 visibility and background independent. Settings draws a small layout illustration,
 not a second greeter or an authentication surface.
 
-- **Glass** uses the approved clear adaptive lens; **Frosted glass** uses the same
-  lens with diffusion. **Simple** uses flat numerals and opaque, dark accent-tinted
-  controls. White control ink remains readable even with a light desktop theme.
+- **Glass** uses a clear adaptive lens; **Frosted glass** uses the same lens with
+  diffusion. **Simple** uses flat numerals and opaque, accent-tinted controls.
+- The account's light or dark mode decides the controls. Dark mode uses dark glass with
+  pale ink. Light mode uses pale glass with slate ink over a bright background and clear
+  glass with pale ink over a dark one, where slate ink would need a fogged grey. Text that sits straight on the background takes whichever of
+  the two reads better there, over a soft shade when the picture needs one.
+  `lock/src/legibility.rs` measures the picture and picks both.
 - **Centered** is the large horizontal clock; **Duet** places stacked hours and
   minutes on the right and sign-in on the left; **Portrait** uses a centered
   stacked clock; **Horizon** balances a left clock and right sign-in. Narrow
@@ -28,7 +32,7 @@ Changing one appearance axis preserves the others and unrelated settings.
 
 ## Accounts and profile pictures
 
-Settings → System → Users uses AccountsService over the system bus. Users can
+Settings → Users & Family uses AccountsService over the system bus. Users can
 edit their own name and picture. Administrators unlock other-account controls
 through polkit; service calls request interactive authorization again whenever
 policy requires it. Account operations retain their system-bus authorization subject, and closing
@@ -67,9 +71,32 @@ Account operations are isolated sample operations when
 `ENZUI_SYSTEM_SETTINGS_DEMO=1`; the nested review sets this automatically.
 
 A signed-in user's lock uses their session preferences. A pre-login greeter runs
-as a separate account and uses its own shared defaults. Public per-user
-appearance/media publication requires a trusted OS integration contract.
-Do not make private home directories readable to solve that boundary.
+as a separate account and never reads private user home directories.
+
+“Show my wallpaper on the login screen” is on for a new account: the selected
+background and clock, including later choices, are visible to everyone on the
+device. The system service owns this choice (`dev.enzim.System1.LoginSharing`);
+Settings shows what the service last confirmed and settings.json has no copy of it.
+Turning it off records the choice, then deletes the public copy, and the service
+refuses every publication until the switch is turned on again. Only the switch
+sends `on`. Closing Settings waits at most two seconds for a pending `off`;
+after that the Shell repeats it until the service confirms.
+
+The Shell is the only publisher. At start, after a relevant change and when the
+switch is turned on, it sends the resolved appearance and a bounded PNG copy (up to
+2560×1440, 8 MiB) through `dev.enzim.System1.LoginAppearance`. A failure would
+leave the previous picture public, so it retries with the latest settings. The
+[service contract](https://github.com/enz1m/enzimos-packages/blob/main/desktop-integration/LOGIN_APPEARANCE.md)
+covers storage, ordering and account removal.
+
+The greeter remembers the last successful sign-in in its own cache and opens that
+account's password field, or the only account's. With no remembered account, or
+once it finds a locked session on the seat, it shows the picker over the background
+of the first account in UID order. Highlighting a tile leaves that background in
+place. The first frame shows the shared defaults; reading a published copy and
+looking for sessions happen on other threads. Clock, layout and background then
+change together over 200 ms, instantly with reduced motion. An account without a
+public copy uses the defaults, never another account's picture.
 
 ## Animated wallpapers and package metadata
 

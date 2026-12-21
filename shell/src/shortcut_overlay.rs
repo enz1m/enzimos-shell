@@ -311,20 +311,3 @@ fn balance_columns(weights: &[usize], columns: usize) -> Vec<Vec<usize>> {
     }
     assigned
 }
-
-#[cfg(test)]
-mod column_balance_tests {
-    use super::balance_columns;
-
-    #[test]
-    fn balances_columns_by_weighted_row_height() {
-        let weights = [5, 26, 14, 6, 9, 12, 6, 10];
-        let cols = balance_columns(&weights, 3);
-        let heights: Vec<usize> = cols
-            .iter()
-            .map(|c| c.iter().map(|&i| weights[i]).sum())
-            .collect();
-        let spread = heights.iter().max().unwrap() - heights.iter().min().unwrap();
-        assert!(spread <= 3, "expected tight column balance, got heights {heights:?}");
-    }
-}

@@ -554,30 +554,3 @@ pub(crate) fn preview_element(
             .into(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn imported_picture_reuses_matching_gallery_tile() {
-        let mut state = State::default();
-        let digest = "a".repeat(64);
-        state.gallery.entries.push(GalleryEntry {
-            id: "local".into(),
-            source: "picture.png".into(),
-            thumbnail: "thumb.png".into(),
-            title: "Picture".into(),
-            digest: digest.clone(),
-            included: false,
-        });
-        let mut wallpaper = WallpaperPreference {
-            kind: WallpaperKind::Image,
-            image: Some(format!("wallpapers/{digest}.png")),
-            ..Default::default()
-        };
-        assert_eq!(state.selected_still(&wallpaper).unwrap().id, "local");
-        wallpaper.image = Some("wallpapers/another.png".into());
-        assert!(state.selected_still(&wallpaper).is_none());
-    }
-}

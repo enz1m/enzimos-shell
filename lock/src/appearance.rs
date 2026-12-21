@@ -1,21 +1,19 @@
-/// The lock's theme, the light theme its glass takes over a light backdrop,
-/// and whether motion is reduced.
-pub(crate) fn theme() -> (iced::Theme, iced::Theme, bool) {
+/// The lock's theme, the dark and light palettes its glass takes its accent and
+/// status colours from, and whether motion is reduced.
+pub(crate) fn theme() -> (iced::Theme, [enzui_theme::Palette; 2], bool) {
     let store =
         enzimos_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env());
-    let mut theme = enzui_theme::EnzTheme::dark();
+    let mut dark = enzui_theme::EnzTheme::dark();
     store
         .document()
-        .apply(&mut theme, enzui_theme::EnzThemeMode::Dark);
+        .apply(&mut dark, enzui_theme::EnzThemeMode::Dark);
     let mut light = enzui_theme::EnzTheme::light();
     store
         .document()
         .apply(&mut light, enzui_theme::EnzThemeMode::Light);
-    (
-        theme.iced_theme(),
-        light.iced_theme(),
-        store.reduced_motion(),
-    )
+    let dark = dark.iced_theme();
+    let palettes = [&dark, &light.iced_theme()].map(enzui_widgets::theme_lookup::palette);
+    (dark, palettes, store.reduced_motion())
 }
 
 /// Whether the desktop uses its high-contrast palette.

@@ -126,12 +126,7 @@ impl Shell {
                     .preferences
                     .shows(enzimos_shell::search::Category::Apps) =>
             {
-                let message = if self.search.showing {
-                    crate::quick_search::Message::Toggle
-                } else {
-                    crate::quick_search::Message::Show(Some(enzimos_shell::search::Category::Apps))
-                };
-                self.update(Message::QuickSearch(message))
+                self.update(Message::QuickSearch(crate::quick_search::Message::Toggle))
             }
             Command::Launcher => self.update(Message::ShowLauncher),
             Command::Search if self.search.preferences.enabled => {
@@ -180,6 +175,8 @@ impl Shell {
             Command::PointerPress => self.search_pointer_press(),
             Command::OutputRescaling => self.begin_rescale_hold(),
             Command::OutputRescaled => self.rescale_applied(),
+            Command::PublishLoginAppearance => self.publish_login_appearance(),
+            Command::StopLoginSharing => Self::stop_login_sharing(),
             _ => Task::none(),
         }
     }
@@ -236,7 +233,7 @@ impl Shell {
             Ok(None) => {}
             Err(error) => self.notice = Some(error),
         }
-        Task::none()
+        self.sync_activity_panel()
     }
 
     pub(crate) fn stop_recording(&mut self) -> Task<Message> {
@@ -246,7 +243,7 @@ impl Shell {
         let Some(recording) = self.recording.take() else {
             return Task::none();
         };
-        Task::perform(
+        let saved = Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || recording.stop())
                     .await
@@ -257,7 +254,8 @@ impl Shell {
                     })
             },
             Message::RecordingSaved,
-        )
+        );
+        Task::batch([saved, self.sync_activity_panel()])
     }
 
     // Hands the keyboard back to the app used last once a closed panel's
@@ -285,11 +283,11 @@ impl Shell {
         // The compositor ends screen capture when the session locks; finish
         // the file rather than leave the encoder waiting for frames.
         if enzimos_shell::session_lock::locking() {
-            self.notice = Some(tr("shell-recording-stopped-the-screen-locked").into());
+            self.recording_stopped = Some(tr("shell-recording-stopped-the-screen-locked"));
             return self.stop_recording();
         }
         if !recording.running() {
-            self.notice = Some(tr("shell-recording-stopped-unexpectedly").into());
+            self.recording_stopped = Some(tr("shell-recording-stopped-unexpectedly"));
             return self.stop_recording();
         }
         if self.disk_probe_pending {

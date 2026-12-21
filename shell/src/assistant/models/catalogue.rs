@@ -2,6 +2,7 @@ pub(super) mod cache;
 use super::{Choice, Message, event};
 use crate::Message as ShellMessage;
 use enzimos_shell::{
+    agent_accounts,
     agent_harness::{self, ChatModel},
     i18n::tr,
     local_ai,
@@ -13,6 +14,8 @@ pub(crate) struct Index {
     gateway: String,
     pub(super) default: Choice,
     providers: Vec<(String, String)>,
+    /// Why the gateway's own providers are missing from `providers`.
+    offline: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -38,6 +41,7 @@ impl Provider {
         match self.kind.as_str() {
             "local" => tr("shell-on-device-ai"),
             "chatgpt-login" => "ChatGPT",
+            agent_accounts::KIND => agent_accounts::name(&self.id).unwrap_or(&self.id),
             _ if self.id == "openai" => "OpenAI API",
             _ => &self.id,
         }
@@ -61,10 +65,30 @@ pub(super) struct Catalogue {
     pub(super) effort_by_model: std::collections::HashMap<Choice, String>,
 }
 
+/// The AI that Settings has for Chat.
+pub(super) fn configured_default() -> Option<Choice> {
+    let config = agent_harness::load().ok()?;
+    let setup = agent_harness::summary(&config.unwrap_or_else(agent_harness::starter));
+    Some(Choice {
+        provider: setup.provider,
+        model: setup.model,
+    })
+}
+
 fn discover() -> Result<Index, String> {
     let setup =
         agent_harness::summary(&agent_harness::load()?.unwrap_or_else(agent_harness::starter));
-    let providers = agent_harness::chat_providers(&setup)?;
+    let accounts: Vec<_> = agent_accounts::ids()
+        .filter(|id| setup.providers.iter().any(|allowed| allowed == id))
+        .map(|id| (id.to_owned(), agent_accounts::KIND.to_owned()))
+        .collect();
+    // Agent accounts answer without the gateway.
+    let (mut providers, offline) = match agent_harness::chat_providers(&setup) {
+        Ok(providers) => (providers, None),
+        Err(error) if !accounts.is_empty() => (Vec::new(), Some(error)),
+        Err(error) => return Err(error),
+    };
+    providers.extend(accounts);
     Ok(Index {
         gateway: setup.gateway,
         default: Choice {
@@ -72,6 +96,7 @@ fn discover() -> Result<Index, String> {
             model: setup.model,
         },
         providers,
+        offline,
     })
 }
 
@@ -108,7 +133,9 @@ fn fetch(gateway: &str, id: &str, local: bool) -> Result<Contents, String> {
         models.first()
     }
     .map(|m| m.id.clone());
-    models.sort_by_cached_key(|m| (m.id.to_lowercase(), m.id.clone()));
+    if agent_accounts::name(id).is_none() {
+        models.sort_by_cached_key(|m| (m.id.to_lowercase(), m.id.clone()));
+    }
     models.dedup_by(|a, b| a.id == b.id);
     Ok(Contents {
         models,
@@ -218,22 +245,32 @@ impl Catalogue {
 
     // Keep successful rows and outstanding work for unchanged providers. Each
     // request has its own token so removing and re-adding an ID cannot revive it.
-    fn reconcile(&mut self, index: Index) {
+    fn reconcile(&mut self, mut index: Index) {
         if self.gateway != index.gateway {
             self.providers.clear();
             self.plan = None;
             self.signed_out = false;
         }
-        self.indexed = true;
-        self.plan_ids = index
-            .providers
-            .iter()
-            .filter(|(_, kind)| kind == "chatgpt-login")
-            .map(|(id, _)| id.clone())
-            .collect();
-        if self.plan_ids.is_empty() {
-            self.plan = None;
-            self.signed_out = false;
+        if index.offline.is_some() {
+            // The gateway's providers stay as they were last seen.
+            index.providers.extend(
+                self.providers
+                    .iter()
+                    .filter(|v| v.kind != agent_accounts::KIND)
+                    .map(|v| (v.id.clone(), v.kind.clone())),
+            );
+        } else {
+            self.indexed = true;
+            self.plan_ids = index
+                .providers
+                .iter()
+                .filter(|(_, kind)| kind == "chatgpt-login")
+                .map(|(id, _)| id.clone())
+                .collect();
+            if self.plan_ids.is_empty() {
+                self.plan = None;
+                self.signed_out = false;
+            }
         }
         self.gateway = index.gateway;
         self.configured = Some(index.default);
@@ -266,7 +303,7 @@ impl Catalogue {
                 return Task::none();
             }
         };
-        self.error = None;
+        self.error.clone_from(&index.offline);
         self.reconcile(index);
         self.account_serial = self.account_serial.wrapping_add(1);
         Task::batch([
@@ -417,6 +454,7 @@ mod tests {
                 ("api".into(), "api".into()),
                 ("plan".into(), "chatgpt-login".into()),
             ],
+            offline: None,
         }
     }
     fn list(id: &str) -> Contents {
@@ -433,7 +471,7 @@ mod tests {
     fn retired_models_and_removed_providers_never_redirect_the_draft() {
         let mut p = super::super::State::default();
         let _ = p.catalogue.update(Ok(index()));
-        p.selected = Some(choice("local", "retired"));
+        p.pick(choice("local", "retired"));
         let local = p.catalogue.provider("local").unwrap().loading.unwrap();
         p.reconcile();
         assert_eq!(p.draft(), choice("local", "retired"));
@@ -462,7 +500,7 @@ mod tests {
         p.catalogue.merge(local, Ok(list("downloaded")));
         p.reconcile();
         assert_eq!(p.send_choice(), Some(choice("local", "downloaded")));
-        p.selected = Some(choice("api", "online"));
+        p.pick(choice("api", "online"));
         let mut reduced = index();
         reduced.providers.remove(1);
         let _ = p.catalogue.update(Ok(reduced));
@@ -480,7 +518,7 @@ mod tests {
             .account(token, true, Ok(Some("first".into())), true);
         let first = p.catalogue.provider("plan").unwrap().loading.unwrap();
         p.catalogue.merge(first, Ok(list("old")));
-        p.selected = Some(choice("plan", "old"));
+        p.pick(choice("plan", "old"));
         let _ = p.catalogue.account(token, true, Err("locked".into()), true);
         p.reconcile();
         assert_eq!(p.draft(), choice("plan", "old"));
@@ -508,13 +546,56 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_sent_until_an_ai_is_chosen_in_settings() {
+        let mut p = super::super::State::default();
+        assert_eq!(p.send_choice(), Some(choice("", "")));
+        p.blocked = Some("removed".into());
+        let mut none = index();
+        none.default = choice("", "");
+        p.adopt(&none);
+        let _ = p.catalogue.update(Ok(none));
+        p.reconcile();
+        assert_eq!(p.send_choice(), None);
+        let mut chosen = index();
+        chosen.default = choice("api", "online");
+        p.adopt(&chosen);
+        let _ = p.catalogue.update(Ok(chosen.clone()));
+        p.reconcile();
+        assert_eq!(p.send_choice(), Some(choice("api", "online")));
+
+        // Without a pick the window follows Settings, also with unsent text.
+        let mut other = chosen.clone();
+        other.default = choice("local", "installed");
+        p.adopt(&other);
+        let _ = p.catalogue.update(Ok(other.clone()));
+        p.reconcile();
+        assert_eq!(p.send_choice(), Some(choice("local", "installed")));
+        // Sent before it has read Settings, it doesn't go to the old AI.
+        let settled = super::super::super::client::settled;
+        let (old, new) = (choice("api", "online"), choice("local", "installed"));
+        assert!(settled(old.clone(), false, new.clone()).is_err());
+        assert_eq!(settled(old.clone(), true, new.clone()), Ok(old));
+        assert_eq!(settled(choice("", ""), false, new.clone()), Ok(new));
+        // A question from Search takes what Settings says when it is sent.
+        assert_eq!(p.ask_choice(), Some(choice("", "")));
+        p.adopt(&chosen);
+        let _ = p.catalogue.update(Ok(chosen.clone()));
+        assert_eq!(p.send_choice(), Some(choice("api", "online")));
+        p.pick(choice("api", "picked"));
+        p.adopt(&other);
+        let _ = p.catalogue.update(Ok(other));
+        assert_eq!(p.send_choice(), Some(choice("api", "picked")));
+        assert_eq!(p.ask_choice(), Some(choice("api", "picked")));
+    }
+
+    #[test]
     fn effort_is_scoped_to_the_chat_or_the_exact_draft_model() {
         let mut picker = super::super::State::default();
         let c = Choice {
             provider: "a".into(),
             model: "m".into(),
         };
-        picker.selected = Some(c.clone());
+        picker.pick(c.clone());
         picker.catalogue.providers.push(Provider {
             id: "a".into(),
             data: Contents {
@@ -555,6 +636,7 @@ mod tests {
                 ("cloud".into(), "api".into()),
                 ("local".into(), "local".into()),
             ],
+            offline: None,
         };
         let _ = cache.update(Ok(index.clone()));
         let slow = cache.provider("cloud").unwrap().loading.unwrap();
@@ -576,5 +658,16 @@ mod tests {
         let _ = cache.update(Ok(index));
         cache.merge(slow, Ok(Contents::default()));
         assert!(cache.provider("cloud").is_none());
+
+        // Accounts answer without the gateway, whose providers stay listed.
+        let account = agent_accounts::ids().next().unwrap();
+        let _ = cache.update(Ok(Index {
+            gateway: "a".into(),
+            default: choice("local", ""),
+            providers: vec![(account.into(), agent_accounts::KIND.into())],
+            offline: Some("offline".into()),
+        }));
+        assert!(cache.provider(account).unwrap().loading.is_some());
+        assert_eq!(cache.default_choice().model, "installed");
     }
 }

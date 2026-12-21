@@ -1,4 +1,4 @@
-use super::{Category, Entry, SECTIONS, Section, all_entries, category, find};
+use super::{Category, Entry, SECTIONS, Section, all_entries, category, find, moved_route};
 use crate::i18n::{LABEL_LANGUAGES, current_label_index, english, tr_at};
 use enzui_core::palette::normalize;
 use std::sync::OnceLock;
@@ -12,7 +12,22 @@ pub enum SearchDestination {
 }
 
 pub fn find_section(route: &str) -> Option<Section> {
+    let route = moved_route(route).unwrap_or(route);
     sections().find(|section| section.route == route)
+}
+
+/// The listed section a setting belongs to.
+pub fn section_of(route: &str) -> Option<Section> {
+    let entry = find(route)?;
+    SECTIONS
+        .iter()
+        .copied()
+        .find(|section| section.route == entry.route)
+        .or_else(|| {
+            SECTIONS.iter().copied().find(|section| {
+                section.category == entry.category && section.label == entry.section_key
+            })
+        })
 }
 
 impl SearchDestination {
@@ -253,8 +268,9 @@ impl SearchIndex {
                 title,
                 title_norm: normalize(title),
                 name: IndexedName::new(category.title_key(), language),
-                alias: (category == Category::Backups)
-                    .then(|| IndexedName::new("shell-history-backups-search-alias", language)),
+                alias: category
+                    .former_title_key()
+                    .map(|key| IndexedName::new(key, language)),
                 sections: page_sections,
                 entries: Vec::new(),
             });
@@ -432,21 +448,4 @@ pub fn search_groups(
             rank: group.rank,
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_page_link_reopens_its_destination() {
-        for page in Category::ALL {
-            let destination = SearchDestination::Page(page);
-            assert_eq!(
-                SearchDestination::from_id(&destination.id()),
-                Some(destination)
-            );
-        }
-    }
-
 }

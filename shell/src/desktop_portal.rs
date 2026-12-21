@@ -481,6 +481,17 @@ impl Chooser {
                 filter,
                 choices,
             } => {
+                if request.kind == Kind::Open
+                    // A browser may be asking for a private window.
+                    && !crate::search::catalogue::is_browser(&request.app_id)
+                {
+                    let files = paths.clone();
+                    std::mem::drop(tokio::task::spawn_blocking(move || {
+                        for path in files.iter().filter(|path| path.is_file()) {
+                            crate::chooser_places::remember(path);
+                        }
+                    }));
+                }
                 let mut results = HashMap::new();
                 let uris: Vec<String> = paths.iter().map(|p| uri(p)).collect();
                 results.insert("uris".to_owned(), owned(Value::from(uris)));
@@ -854,7 +865,55 @@ async fn app_states(connection: &zbus::Connection) -> HashMap<String, OwnedValue
 
 struct Background {
     chooser: std::sync::Arc<Chooser>,
-    windows_changed: tokio::sync::watch::Receiver<u64>,
+    /// Counts changes of the windows and icons that apps show.
+    changes: tokio::sync::watch::Receiver<u64>,
+}
+
+async fn next(changes: &mut tokio::sync::watch::Receiver<u64>) {
+    if changes.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Waits while the app shows an icon in the list of background apps, where the
+/// person sees it and can quit it. Tells whether there was one.
+async fn icon_gone(
+    connection: &zbus::Connection,
+    app_id: &str,
+    changes: &mut tokio::sync::watch::Receiver<u64>,
+) -> bool {
+    // An app may take its icon away to put up another.
+    const REPLACED: std::time::Duration = std::time::Duration::from_secs(5);
+    let mut shown = false;
+    while valid_app_id(app_id) && crate::tray::shows_icon_of(connection, app_id).await {
+        shown = true;
+        next(changes).await;
+        if app_has_mapped_window(connection, app_id).await {
+            break;
+        }
+        if !crate::tray::shows_icon_of(connection, app_id).await {
+            tokio::time::sleep(REPLACED).await;
+        }
+    }
+    shown
+}
+
+/// Whether no sandbox of the app is left.
+fn has_quit(app_id: &str) -> bool {
+    let Some(units) = std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|own| {
+            let path = own.lines().find_map(|line| line.strip_prefix("0::/"))?;
+            let (manager, _) = path.split_once(".service/")?;
+            std::fs::read_dir(format!("/sys/fs/cgroup/{manager}.service/app.slice")).ok()
+        })
+    else {
+        return false;
+    };
+    let sandbox = format!("app-flatpak-{app_id}-");
+    !units
+        .flatten()
+        .any(|unit| unit.file_name().to_string_lossy().starts_with(&sandbox))
 }
 
 fn background_result<E>(choice: Result<AccessAnswer, E>) -> u32 {
@@ -909,8 +968,8 @@ impl Background {
             return (2, HashMap::new());
         };
         // Snapshot the change counter before querying so an intervening window map is not missed.
-        let mut windows_changed = self.windows_changed.clone();
-        windows_changed.borrow_and_update();
+        let mut changes = self.changes.clone();
+        changes.borrow_and_update();
         if app_has_mapped_window(connection, app_id).await {
             return (
                 0,
@@ -958,40 +1017,42 @@ impl Background {
         ) {
             return (2, HashMap::new());
         }
-        let (reply, mut answer) = oneshot::channel();
-        let result = if chooser.events.send(Event::Access(request, reply)).is_ok() {
-            loop {
+        let result = loop {
+            let had_icon = tokio::select! {
+                biased;
+                () = cancel.notified() => break 2,
+                shown = icon_gone(connection, app_id, &mut changes) => shown,
+            };
+            if had_icon && (has_quit(app_id) || app_has_mapped_window(connection, app_id).await) {
+                break 2;
+            }
+            let (reply, mut answer) = oneshot::channel();
+            let asked = Event::Access(request.clone(), reply);
+            if chooser.events.send(asked).is_err() {
+                break 2;
+            }
+            let answered = loop {
                 tokio::select! {
                     biased;
-                    choice = &mut answer => {
-                        break background_result(choice);
-                    }
-                    () = cancel.notified() => {
-                        break background_result(answer.try_recv());
-                    }
-                    changed = windows_changed.changed() => {
-                        if changed.is_err() {
-                            break tokio::select! {
-                                biased;
-                                choice = &mut answer => background_result(choice),
-                                () = cancel.notified() => background_result(answer.try_recv()),
-                            };
-                        }
-                        if app_has_mapped_window(connection, app_id).await {
+                    choice = &mut answer => break Some(background_result(choice)),
+                    () = cancel.notified() => break Some(background_result(answer.try_recv())),
+                    () = next(&mut changes) => {
+                        let mapped = app_has_mapped_window(connection, app_id).await;
+                        if mapped || crate::tray::shows_icon_of(connection, app_id).await {
                             break match answer.try_recv() {
-                                Ok(answer) if answer.granted => 1u32,
-                                Ok(_) => 0,
+                                Ok(answer) => Some(u32::from(answer.granted)),
                                 Err(_) => {
                                     let _ = chooser.events.send(Event::Close(id));
-                                    2
+                                    mapped.then_some(2)
                                 }
                             };
                         }
                     }
                 }
+            };
+            if let Some(result) = answered {
+                break result;
             }
-        } else {
-            2
         };
         let _ = server.remove::<PortalRequest, _>(&handle).await;
         (
@@ -1081,7 +1142,7 @@ async fn serve_on_with_peers(
         events,
         next: Mutex::new(0),
     });
-    let (windows_tx, windows_rx) = tokio::sync::watch::channel(0u64);
+    let (changes_tx, changes_rx) = tokio::sync::watch::channel(0u64);
     let inhibit = portal_inhibit::Inhibit::default();
     let connection = dialogs::register(builder, std::sync::Arc::clone(&chooser))?
         .serve_at(PATH, Files(std::sync::Arc::clone(&chooser)))
@@ -1103,7 +1164,7 @@ async fn serve_on_with_peers(
             PATH,
             Background {
                 chooser,
-                windows_changed: windows_rx,
+                changes: changes_rx,
             },
         )
         .map_err(|_| tr("shell-could-not-publish-the-background-portal"))?
@@ -1141,13 +1202,38 @@ async fn serve_on_with_peers(
         && let Ok(mut changes) =
             zbus::MessageStream::for_match_rule(rule.build(), &connection, Some(16)).await
     {
+        let changes_tx = changes_tx.clone();
         tokio::spawn(async move {
             use iced::futures::StreamExt;
             while changes.next().await.is_some() {
-                windows_tx.send_modify(|revision| *revision = revision.wrapping_add(1));
+                changes_tx.send_modify(|revision| *revision = revision.wrapping_add(1));
                 let _ = Background::running_applications_changed(background.signal_emitter()).await;
             }
         });
+    }
+    for (interface, member) in [
+        ("org.kde.StatusNotifierWatcher", None),
+        ("org.kde.StatusNotifierItem", Some("NewStatus")),
+    ] {
+        if let Ok(mut rule) = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(interface)
+        {
+            if let Some(member) = member {
+                rule = rule.member(member).map_err(|error| error.to_string())?;
+            }
+            if let Ok(mut icons) =
+                zbus::MessageStream::for_match_rule(rule.build(), &connection, Some(16)).await
+            {
+                let changes_tx = changes_tx.clone();
+                tokio::spawn(async move {
+                    use iced::futures::StreamExt;
+                    while icons.next().await.is_some() {
+                        changes_tx.send_modify(|revision| *revision = revision.wrapping_add(1));
+                    }
+                });
+            }
+        }
     }
     Ok(connection)
 }
@@ -1196,7 +1282,7 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
             let Ok(print) = server.interface::<_, print_portal::Print>(PATH).await else {
                 continue;
             };
-            if inhibit.get().await.active() || print.get().await.prepared() || renderer::busy() {
+            if inhibit.get().await.active() || print.get().await.busy() || renderer::busy() {
                 continue;
             }
             if crate::dialog_process::stale(SERVICE) {

@@ -1,8 +1,7 @@
 //! What plays in the session, for the lock screen's media card.
 
-use enzimos_shell::media::{self, Player, Status};
+use enzimos_shell::media::{self, Art, Player, Status};
 use iced::widget::image;
-use std::path::{Path, PathBuf};
 
 // Album art is drawn at 56 logical pixels; twice that covers 2x outputs.
 const ART_PIXELS: u32 = 112;
@@ -40,25 +39,8 @@ fn follow<'a>(players: &'a [Player], shown: Option<&str>) -> Option<&'a Player> 
         .or_else(|| media::active(players, None).filter(|p| p.status == Status::Playing))
 }
 
-fn thumbnail(path: &Path) -> Option<image::Handle> {
-    let mut reader = raster::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
-    let mut limits = raster::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(64 << 20);
-    reader.limits(limits);
-    let art = reader
-        .decode()
-        .ok()?
-        .resize_to_fill(
-            ART_PIXELS,
-            ART_PIXELS,
-            raster::imageops::FilterType::Triangle,
-        )
-        .into_rgba8();
+fn thumbnail(art: &Art) -> Option<image::Handle> {
+    let art = media::cover(art, ART_PIXELS)?;
     Some(image::Handle::from_rgba(
         art.width(),
         art.height(),
@@ -79,7 +61,7 @@ pub(crate) fn run(report: &dyn Fn(Option<NowPlaying>)) {
     runtime.block_on(async {
         let mut changes = std::pin::pin!(media::changes());
         let mut shown: Option<String> = None;
-        let mut art: Option<(PathBuf, Option<image::Handle>)> = None;
+        let mut art: Option<(Art, Option<image::Handle>)> = None;
         let mut last = None;
         while let Some(players) = changes.next().await {
             let player = follow(&players, shown.as_deref()).cloned();
@@ -87,10 +69,10 @@ pub(crate) fn run(report: &dyn Fn(Option<NowPlaying>)) {
             let handle = player
                 .as_ref()
                 .and_then(|p| p.art.clone())
-                .and_then(|path| {
-                    if art.as_ref().is_none_or(|(known, _)| *known != path) {
-                        let decoded = thumbnail(&path);
-                        art = Some((path, decoded));
+                .and_then(|source| {
+                    if art.as_ref().is_none_or(|(known, _)| *known != source) {
+                        let decoded = thumbnail(&source);
+                        art = Some((source, decoded));
                     }
                     art.as_ref().and_then(|(_, handle)| handle.clone())
                 });

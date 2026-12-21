@@ -12,7 +12,7 @@ mod background_settings;
 #[path = "capture_settings.rs"]
 mod capture_settings;
 #[path = "settings_components.rs"]
-mod components;
+pub(super) mod components;
 #[path = "control_editor.rs"]
 mod control_editor;
 #[path = "settings_dev_tools.rs"]
@@ -21,14 +21,16 @@ mod dev_tools;
 mod fonts;
 #[path = "settings_googlebook.rs"]
 mod googlebook;
+#[path = "agent_account_settings.rs"]
+mod agent_account_settings;
 #[path = "local_ai_extensions.rs"]
 mod local_ai_extensions;
 #[path = "local_ai_settings.rs"]
 mod local_ai_settings;
-#[path = "local_ai_translate.rs"]
-mod local_ai_translate;
 #[path = "settings_lock.rs"]
 mod lock_settings;
+#[path = "settings_login_sharing.rs"]
+mod login_sharing;
 #[path = "model_downloads.rs"]
 mod model_downloads;
 #[path = "settings_navigation.rs"]
@@ -45,10 +47,16 @@ mod plugins_settings;
 mod previews;
 #[path = "quick_search_settings.rs"]
 mod quick_search_settings;
+#[path = "settings_removal.rs"]
+mod removal;
+#[path = "settings_row_form.rs"]
+mod row_form;
 #[path = "sandbox_settings.rs"]
 mod sandbox_settings;
 #[path = "settings_sections.rs"]
 mod sections;
+#[path = "settings_tabs.rs"]
+mod tabs;
 mod settings_app_center;
 #[cfg(test)]
 mod settings_app_tests;
@@ -127,6 +135,7 @@ enum Message {
     Plugin(plugins_settings::Message),
     Shortcuts(shortcuts_settings::Message),
     Sandbox(sandbox_settings::Message),
+    Removal(removal::Message),
     Background(background_settings::Message),
     Assistant(assistant_settings::Message),
     LocalAi(local_ai_settings::Message),
@@ -136,15 +145,19 @@ enum Message {
     NavigateForward,
     /// A titlebar history button; `true` is Forward.
     HistoryButton(bool),
+    /// Back from a subpage to the page it belongs to.
+    LeaveSubpage,
     Prewarm(Page),
     Category(enzimos_shell::settings_catalog::Category, bool),
     Collapse,
+    ShellSizes(bool),
     Section(&'static str),
     SectionLocated(u64, Option<navigation::Position>),
     PageScrolled,
     SectionObserved(u64, Option<(&'static str, f32)>),
     InterruptScroll(navigation::Interruption),
     FindSetting,
+    Escape,
     Traverse(enzui_core::focus::Traversal, window::Id),
     ToggleSearchGroup(&'static str),
     RevealSection(&'static str),
@@ -159,12 +172,15 @@ enum Message {
     Change(Change),
     Layout(enzimos_shell::settings_layout::Action),
     Saved(Result<Settings, String>),
+    LoginSharing(login_sharing::Message),
     Loaded(u64, Result<Settings, String>),
     DismissError(String),
     Tick,
     /// A file in the settings folder changed.
     FilesChanged,
     Connectivity,
+    /// A level, device or audio stream changed outside Settings.
+    AudioChanged,
     Close,
     OpenDevTools,
     DevToolsToken(u64, window::Id, Option<String>),
@@ -213,6 +229,7 @@ struct SettingsApp {
     search: quick_search_settings::State,
     shortcuts: shortcuts_settings::State,
     sandbox: sandbox_settings::State,
+    removal: Option<removal::State>,
     assistant: assistant_settings::State,
     local_ai: local_ai_settings::State,
     numeric: numeric::State,
@@ -266,6 +283,7 @@ struct SettingsApp {
     highlighted: Option<&'static str>,
     highlight: navigation::Highlight,
     reveal_pending: bool,
+    shell_sizes_open: bool,
     // The page offset to restore once the reopened page has its content.
     restore_view: Option<(Option<&'static str>, f32)>,
     window: Option<window::Id>,
@@ -288,6 +306,7 @@ struct SettingsApp {
     // Retain the drag host's measured rows across bar-editor views.
     layout_drag: enzui_widgets::drag_drop_host::DragHostChannel,
     preview_notification_busy: bool,
+    login_sharing: login_sharing::LoginSharing,
     dev_tools_launch: dev_tools::DevToolsLaunch,
     // Disable governed rows while building an inactive settings group.
     suspended: std::cell::Cell<bool>,
@@ -318,7 +337,16 @@ impl SettingsApp {
         restored: Option<(&'static str, f32)>,
     ) -> Self {
         let plugins = plugins_settings::State::new(&store);
-        let requested = requested.or_else(|| restored.map(|(route, _)| route.to_owned()));
+        let requested = requested
+            .map(|route| {
+                enzimos_shell::settings_catalog::former_section(&route)
+                    .filter(|_| {
+                        enzimos_shell::settings_catalog::SearchDestination::section(&route)
+                            .is_none()
+                    })
+                    .map_or(route, |entry| entry.route.to_owned())
+            })
+            .or_else(|| restored.map(|(route, _)| route.to_owned()));
         let section = requested
             .as_deref()
             .and_then(enzimos_shell::settings_catalog::SearchDestination::section)
@@ -328,12 +356,19 @@ impl SettingsApp {
             .as_deref()
             .filter(|_| restored.is_none())
             .and_then(enzimos_shell::settings_catalog::find);
+        // A link to a subpage opens its top, like a link to a section.
+        let subpage = target.and_then(|entry| {
+            tabs::subpage_of(entry.route).filter(|subpage| *subpage == entry.route)
+        });
+        let section = section.or(subpage);
+        let target = target.filter(|_| subpage.is_none());
         let mut app = Self {
             store,
             plugins,
             search: Default::default(),
             shortcuts: Default::default(),
             sandbox: Default::default(),
+            removal: None,
             background: Default::default(),
             assistant: Default::default(),
             local_ai: Default::default(),
@@ -374,6 +409,7 @@ impl SettingsApp {
             highlight: navigation::Highlight::Pending,
             highlighted: target.map(|entry| entry.route),
             reveal_pending: target.is_some() || restored.is_some(),
+            shell_sizes_open: false,
             restore_view: restored.map(|(route, offset)| (Some(route), offset)),
             window: None,
             window_size: None,
@@ -398,6 +434,7 @@ impl SettingsApp {
             layout_preview,
             layout_drag: Default::default(),
             preview_notification_busy: false,
+            login_sharing: Default::default(),
             dev_tools_launch: Default::default(),
         };
         app.sync_night_labels();
@@ -413,9 +450,12 @@ impl SettingsApp {
                     .is_some_and(|entry| entry.category() == page)
             })
         {
-            app.navigation.request_search_section(route);
+            let _ = app.go_to_section(route, true);
         } else {
-            app.navigation.selected = app.sections(page).first().map(|section| section.route);
+            // A setting on a subpage shows that page from the first frame.
+            app.navigation.selected = target
+                .and_then(|entry| tabs::subpage_of(entry.route))
+                .or_else(|| app.sections(page).first().map(|section| section.route));
         }
         app
     }
@@ -448,9 +488,11 @@ impl SettingsApp {
             self.read_desktop_status(),
             self.read_controls(),
             self.read_wallpaper_gallery(),
+            self.live_read(false),
             self.read_system(true),
             self.read_users(),
             self.detect_platform(),
+            self.read_login_sharing(),
         ])
     }
     pub(super) fn process_subscription(&self) -> Subscription<Message> {

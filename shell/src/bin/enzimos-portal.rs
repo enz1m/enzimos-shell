@@ -8,7 +8,7 @@ use enzui_core::atomic_state;
 use enzui_core::context_menu::{InvocationKind, Point as MenuPoint};
 use enzui_core::file_browser::{FileBrowserModel, FileEntry, SortKey};
 use enzui_core::menu_model::{MenuEntryModel, MenuModel};
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_icons::file_type::FileTypeTable;
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::chooser_places::{self as places, Place};
@@ -18,8 +18,10 @@ use enzimos_shell::desktop_portal::{
 };
 use enzimos_shell::drives;
 use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::system_dialog;
 use enzimos_shell::tr;
-use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_theme::EnzTheme;
+use enzui_widgets::app_chooser::AppChooserEvent;
 use enzui_widgets::context_menu_host::{
     ContextMenuEvent, ContextMenuState, apply_event, enz_optional_point_context_menu_host,
 };
@@ -28,10 +30,13 @@ use enzui_widgets::nav_split::NavSplitState;
 use enzui_widgets::title_bar::enz_title_bar;
 use enzui_widgets::title_bar_gesture::WindowCommand;
 use enzui_widgets::{
-    breadcrumb::{BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation, enz_breadcrumb},
+    breadcrumb::{
+        BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation,
+        enz_breadcrumb,
+    },
     button::{ButtonKind, enz_button},
     file_browser::{
-        DEFAULT_COLUMNS, DEFAULT_ROW_HEIGHT, FileBrowserView, FileColumn, enz_file_browser,
+        DEFAULT_COLUMNS, FileBrowserView, FileColumn, enz_file_browser, list_row_height,
     },
     scroll_view::ScrollTranslation,
     search_field::enz_search_field,
@@ -271,12 +276,8 @@ fn focus_name(window: window::Id, name: &str) -> Task<Message> {
     ))
 }
 
-fn theme_mode(light: bool) -> EnzThemeMode {
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
+fn tile_size() -> f32 {
+    enzui_theme::text_scale::effective().apply_px(TILE_SIZE)
 }
 
 fn scroll_to(window: window::Id, y: f32) -> Task<Message> {
@@ -310,21 +311,6 @@ fn image_for(entry: &FileEntry, height: f32) -> Option<Element<'static, Message>
             .height(Length::Fixed(height))
             .into()
     })
-}
-
-fn size_text(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1 << 30 => {
-            tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 30))))
-        }
-        b if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 20))))
-        }
-        b if b >= 1 << 10 => {
-            tr!("shell-kb-3", "arg0" => format!("{:}", b.div_ceil(1024)))
-        }
-        b => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),
-    }
 }
 
 impl Dialog {
@@ -638,9 +624,9 @@ impl Dialog {
             self.select(path, false);
         }
         let row_height = if self.grid {
-            TILE_SIZE + 8.0
+            tile_size() + 8.0
         } else {
-            DEFAULT_ROW_HEIGHT
+            list_row_height()
         };
         let y = (index / columns) as f32 * row_height;
         let view = self.viewport_height.get();
@@ -978,15 +964,7 @@ fn writable(folder: &Path, targets: &[PathBuf]) -> Result<Vec<PathBuf>, String> 
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (mut themes, boot) = ThemeIntegration::boot_with(
-            ThemeIntegrationConfig::from_env()
-                .shared_theme_only()
-                .follow_system_theme(false),
-        );
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
-        themes.set_mode_override(Some(theme_mode(light)));
+        let (themes, boot) = system_dialog::themes();
         let folder_state = last_folder_path();
         let size_state = atomic_state::xdg_state_path("enzimos", "chooser-size")
             .ok()
@@ -1138,7 +1116,7 @@ impl App {
             return dialog.title().to_owned();
         }
         if let Some(prompt) = self.prompts.get(&window) {
-            return prompt.title().to_owned();
+            return prompt.title();
         }
         match (self.dialogs.get(&window), self.consents.get(&window)) {
             (Some(dialog), _) => dialog.title(),
@@ -1417,7 +1395,7 @@ impl App {
                 match event.lock().ok().and_then(|mut e| e.take()) {
                     Some(Event::Appearance { light }) => {
                         i18n::initialize();
-                        self.themes.set_mode_override(Some(theme_mode(light)));
+                        self.themes.set_mode_override(Some(system_dialog::theme_mode(light)));
                     }
                     Some(Event::Begin(request, reply)) => {
                         i18n::initialize();
@@ -1480,11 +1458,13 @@ impl App {
                             return Task::none();
                         }
                         let width = if request.selection.is_some() { 480.0 } else { 460.0 };
-                        let dialog = portal_print::Dialog::new(request, reply);
+                        let mut dialog = portal_print::Dialog::new(request, reply);
+                        dialog.measuring = true;
                         let height = self.measurer().map_or(476.0, |measurer| {
                             let (content, footer) = dialog.parts(window::Id::unique(), self.tokens());
                             measurer.dialog_height(content, footer, width, BODY_PADDING, PRINT_SPACING, titlebar_height())
                         });
+                        dialog.measuring = false;
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(width, height),
                             min_size: Some(iced::Size::new(360.0, 120.0)),
@@ -1500,7 +1480,6 @@ impl App {
                         }
                         let prompt = prompt::Prompt::new(request, reply);
                         let height = match &prompt.request.kind {
-                            PortalDialogKind::OpenWith { .. } => 420.0,
                             PortalDialogKind::SetWallpaper { .. } => 460.0,
                             _ => self.measurer().map_or(340.0, |measurer| {
                                 let (content, footer) = prompt.parts(window::Id::unique(), self.tokens().clone());
@@ -1650,7 +1629,11 @@ impl App {
                 if let Some(prompt) = self.prompts.get_mut(&window)
                     && !prompt.awaiting_token
                 {
-                    prompt.edit(action);
+                    let (accept, task) = prompt.edit(action);
+                    if accept {
+                        return self.update(Message::Prompt(window, prompt::Action::Accept));
+                    }
+                    return task;
                 }
             }
             Message::Grant(window, grant) => {
@@ -2419,7 +2402,7 @@ impl App {
         let mut facts: Vec<String> = Vec::new();
         facts.push(enzui_widgets::file_browser::kind_label(entry));
         if !entry.is_navigable() && !entry.is_broken_link() {
-            facts.push(size_text(entry.size));
+            facts.push(enzui_widgets::file_browser::format_bytes(entry.size));
         }
         if let Some(modified) = entry.modified {
             let when = enzimos_shell::i18n::local_timestamp(
@@ -2469,7 +2452,7 @@ impl App {
         }
         if let Some(prompt) = self.prompts.get(&window) {
             let tokens = self.tokens();
-            return dialog_chrome(window, prompt.title().to_owned(), None, move || prompt.view(window, tokens.clone()));
+            return dialog_chrome(window, prompt.title(), None, move || prompt.view(window, tokens.clone()));
         }
         let Some(dialog) = self.dialogs.get(&window) else { return Space::new().into() };
         let title = dialog.title();
@@ -2540,14 +2523,16 @@ impl App {
 
         // Preserve name width by dropping metadata and then the preview as space narrows.
         let files = iced::widget::responsive(move |size| -> Element<'_, Message> {
-            let preview = (!dialog.grid && size.width >= 720.0)
+            // Larger text needs a wider list for the same columns.
+            let scaled = |px: f32| enzui_theme::text_scale::effective().apply_px(px);
+            let preview = (!dialog.grid && size.width >= scaled(720.0))
                 .then(|| self.preview(dialog))
                 .flatten();
             let room = size.width - if preview.is_some() { 176.0 } else { 0.0 };
             // The metadata columns take 340 px; keep at least 180 px for names.
-            let columns = if room >= 520.0 {
+            let columns = if room >= scaled(520.0) {
                 DEFAULT_COLUMNS
-            } else if room >= 360.0 {
+            } else if room >= scaled(360.0) {
                 &[FileColumn::Modified][..]
             } else {
                 &[]
@@ -2567,16 +2552,16 @@ impl App {
             } else {
                 tr("shell-no-matching-files-here")
             };
-            let columns_in_grid = enzui_widgets::file_browser::grid_columns_for_width(room, TILE_SIZE);
+            let columns_in_grid = enzui_widgets::file_browser::grid_columns_for_width(room, tile_size());
             dialog.grid_columns.set(columns_in_grid);
-            dialog.viewport_height.set((size.height - if dialog.grid { 0.0 } else { DEFAULT_ROW_HEIGHT }).max(0.0));
+            dialog.viewport_height.set((size.height - if dialog.grid { 0.0 } else { list_row_height() }).max(0.0));
             let browser = enz_file_browser(&dialog.model)
                 .view_mode(if dialog.grid { FileBrowserView::Grid } else { FileBrowserView::List })
                 .columns(columns.to_vec())
                 .selected(dialog.selected.clone())
                 .cursor(dialog.cursor.clone())
                 .accent_selection(true)
-                .tile_size(TILE_SIZE)
+                .tile_size(tile_size())
                 .grid_columns(columns_in_grid)
                 .tile_image(|entry| image_for(entry, 44.0))
                 .scroll(dialog.scroll.clone())
@@ -2613,7 +2598,7 @@ impl App {
                         .id(NEW_FOLDER.into())
                         .into_element(),
                     enz_button(enzimos_shell::i18n::tr("shell-create"), Message::CreateFolder(window)).id("chooser-create-folder".into()).enabled(places::folder_name_problem(name, &dialog.folder).is_none()).into_element(),
-                    enz_toolbar_icon("x", Message::NewFolder(window, None)).aria_label(tr("shell-don-t-make-a-folder")).tooltip(tr("shell-don-t-make-a-folder")).into_element(),
+                    enz_toolbar_icon("x", Message::NewFolder(window, None)).aria_label(tr("shell-don-t-make-a-folder")).tooltip("").into_element(),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -2654,7 +2639,7 @@ impl App {
         footer = footer.push(Space::new().width(Length::Fill));
         footer = footer
             .push(enz_button(tr("shell-cancel"), Message::Cancel(window)).kind(ButtonKind::Secondary).id("chooser-cancel".into()).into_element())
-            .push(enz_button(accept, Message::Accept(window)).id("chooser-accept".into())
+            .push(enz_button(accept, Message::Accept(window)).kind(ButtonKind::Accent).id("chooser-accept".into())
                 .enabled(dialog.gate.armed() && dialog.can_accept()).into_element());
         let problem = (request.kind != Kind::Open && !dialog.name.trim().is_empty() || request.kind == Kind::SaveFiles)
             .then(|| dialog.choice().err())
@@ -2795,6 +2780,8 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::Scan(_, scan::Action::Ready(_) | scan::Action::Found(_) | scan::Action::Acquired(..) | scan::Action::Saved(_) | scan::Action::Opened(_))
         | Message::PrintSurface(..)
         | Message::Grant(_, false)
+        // Typing and moving through the apps answers nothing yet.
+        | Message::Prompt(_, prompt::Action::Apps(AppChooserEvent::Search(_) | AppChooserEvent::Move(_)))
         | Message::Key(_, Key::Named(Named::Escape), _) => None,
         Message::Prompt(window, _)
         | Message::Go(window, _)

@@ -3,6 +3,7 @@ pub mod alert_sound;
 pub(crate) mod archive;
 pub mod capture;
 pub mod card;
+pub(crate) mod later;
 pub mod maintenance;
 pub mod memory;
 pub mod model;

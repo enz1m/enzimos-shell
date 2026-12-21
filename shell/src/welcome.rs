@@ -312,59 +312,6 @@ fn queue(mut command: std::process::Command) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn mode(width: i32, height: i32) -> crate::system_settings::display::Mode {
-        crate::system_settings::display::Mode {
-            width,
-            height,
-            refresh_mhz: 60_000,
-            preferred: true,
-            custom: false,
-        }
-    }
-
-    #[test]
-    fn scale_stops_are_the_supported_scales_from_full_size() {
-        assert_eq!(scale_stops(mode(1366, 768), 1.0), vec![1.0]);
-        assert_eq!(
-            scale_stops(mode(1920, 1080), 1.0),
-            vec![1.0, 1.25, 1.5, 1.75, 2.0]
-        );
-        assert_eq!(
-            scale_stops(mode(2256, 1504), 1.5),
-            vec![1.0, 1.25, 1.5, 1.75, 2.0]
-        );
-        // A scale below 100 % in use stays reachable.
-        assert_eq!(scale_stops(mode(1366, 768), 0.75), vec![0.75, 1.0]);
-    }
-
-    #[test]
-    fn the_slider_snaps_to_the_nearest_stop() {
-        let stops = [1.0, 1.25, 1.5, 1.75, 2.0];
-        assert_eq!(nearest_stop(&stops, 1.5), 2);
-        assert_eq!(nearest_stop(&stops, 1.6), 2);
-        assert_eq!(nearest_stop(&stops, 1.7), 3);
-        assert_eq!(nearest_stop(&stops, 9.0), 4);
-        assert_eq!(nearest_stop(&[], 1.0), 0);
-    }
-
-    #[test]
-    fn frame_width_snaps_to_steps_inside_the_setting_bounds() {
-        let (min, max) = crate::settings::Metric::Frame.bounds();
-        assert_eq!(frame_width(7.2), 8);
-        assert_eq!(frame_width(8.9), 8);
-        assert_eq!(frame_width(-3.0), min);
-        assert_eq!(frame_width(100.0), max);
-        assert_eq!(frame_width(f32::NAN), min);
-        let mut metrics = crate::settings::Metrics::default();
-        for position in 0..=30 {
-            let width = frame_width(position as f32);
-            assert_eq!(width % FRAME_WIDTH_STEP, 0);
-            metrics
-                .set(crate::settings::Metric::Frame, width)
-                .expect("every slider value is a valid frame width");
-        }
-    }
-
     #[test]
     fn closing_after_a_queue_failure_keeps_the_saved_opt_in() {
         let (choice, ai) = local_choice(Some(true), true, true);

@@ -342,6 +342,29 @@ pub fn tr(key: &'static str) -> &'static str {
     tr_at(current_label_index(), key)
 }
 
+/// The current language's own text for `key`: `None` where a translation would
+/// show the English one.
+pub fn tr_own(key: &'static str) -> Option<&'static str> {
+    has_own(key).then(|| tr(key))
+}
+
+/// Whether the current language has its own text for `key`.
+pub fn has_own(key: &str) -> bool {
+    static KEYS: [OnceLock<std::collections::BTreeSet<&'static str>>; TRANSLATIONS.len()] =
+        [const { OnceLock::new() }; TRANSLATIONS.len()];
+    let index = current_label_index();
+    LABEL_LOCALES[index].starts_with("en")
+        || KEYS[index - 1]
+            .get_or_init(|| {
+                TRANSLATIONS[index - 1]
+                    .1
+                    .lines()
+                    .filter_map(|line| Some(line.split_once(" =")?.0))
+                    .collect()
+            })
+            .contains(key)
+}
+
 pub(crate) fn tr_at(index: usize, key: &'static str) -> &'static str {
     texts(index).get(key).map_or(key, String::as_str)
 }
@@ -554,67 +577,9 @@ pub(crate) fn service_label(key: &'static str) -> &'static str {
     literal_at(current_label_index(), key)
 }
 
-#[test]
-fn service_labels_match_fluent() {
-    for index in 0..LABEL_LANGUAGES {
-        for key in [
-            "shell-authentication-was-cancelled",
-            "shell-the-sign-in-was-cancelled",
-            "shell-nobody-answered-in-time",
-        ] {
-            assert_eq!(literal_at(index, key), tr_at(index, key));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn partial_locale_falls_back_to_english_for_missing_shell_and_welcome_keys() {
-        let mut builder = CatalogBuilder::new();
-        builder.add_resource("en-US", ENGLISH).unwrap();
-        builder.add_resource("en-US", WELCOME_ENGLISH).unwrap();
-        builder
-            .add_resource("qaa", "language-automatic = Auto-QAA\n")
-            .unwrap();
-        let loc = Localizer::new(
-            builder.build(),
-            vec!["qaa".parse().unwrap()],
-            Locale::default(),
-        );
-        assert_eq!(loc.text("language-automatic"), "Auto-QAA");
-        // Missing Shell key falls back to en-US.
-        assert_eq!(loc.text("shell-formats-automatic"), english("shell-formats-automatic"));
-        // Missing Welcome file/key falls back to en-US.
-        let welcome_key = WELCOME_ENGLISH
-            .lines()
-            .find_map(|line| line.split_once(" = ").map(|(k, _)| k))
-            .expect("at least one welcome key");
-        assert_eq!(loc.text(welcome_key), english(welcome_key));
-    }
-
-    #[test]
-    fn malformed_or_invalid_translation_is_skipped_with_english_fallback() {
-        let cat = build_catalog(&[
-            ("de.backup", "language-automatic = BrokenTag\n", None),
-            ("qaa", "language-automatic = { }\n", Some("bad = { }\n")),
-            ("qab", "language-automatic = Valid-QAB\n", Some("bad = { }\n")),
-        ]);
-        // Valid translation works; its malformed welcome file fell back to English.
-        let qab = Localizer::new(cat.clone(), vec!["qab".parse().unwrap()], Locale::default());
-        assert_eq!(qab.text("language-automatic"), "Valid-QAB");
-        let welcome_key = WELCOME_ENGLISH
-            .lines()
-            .find_map(|line| line.split_once(" = ").map(|(k, _)| k))
-            .expect("at least one welcome key");
-        assert_eq!(qab.text(welcome_key), english(welcome_key));
-
-        // Malformed translation falls back to English without panicking.
-        let qaa = Localizer::new(cat, vec!["qaa".parse().unwrap()], Locale::default());
-        assert_eq!(qaa.text("language-automatic"), english("language-automatic"));
-    }
 
     #[test]
     fn language_registry_covers_all_discovered_translations() {

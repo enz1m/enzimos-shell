@@ -46,6 +46,7 @@ mod shell_switcher;
 #[cfg(test)]
 mod shell_tests;
 mod shell_trace;
+mod shell_tray;
 mod shell_view;
 mod shell_watchdog;
 mod shell_window_settings;
@@ -90,6 +91,7 @@ struct Shell {
     notification: notification_panel::State,
     desktop_update_pending: bool,
     activity: shell_activity::Activity,
+    live: shell_activity::Live,
     osd: shell_osd::Osd,
     dictation: shell_dictation::Dictation,
     glass_windows: std::collections::HashMap<window::Id, enzimos_shell::surface_input::SurfaceInput>,
@@ -121,6 +123,8 @@ struct Shell {
     private_preview: shell_private_preview::State,
     disk_probe_pending: bool,
     recording: Option<enzimos_shell::recording::Recording>,
+    // Why the shell ended the last recording, until its notification is sent.
+    recording_stopped: Option<&'static str>,
     recording_start: Option<bool>,
     night_light: Option<enzimos_shell::night_light::NightLight>,
     night_light_target: u16,
@@ -210,6 +214,7 @@ struct Shell {
     mirror_busy: bool,
     control_details: Option<enzimos_shell::settings::QuickAction>,
     control_menu: Option<control_center::TileMenu>,
+    tray: shell_tray::Tray,
     desktop_modes_sent: Option<(bool, std::collections::BTreeMap<u32, bool>)>,
     control_details_open: bool,
     notice: Option<String>,
@@ -406,6 +411,7 @@ impl Shell {
             notification: Default::default(),
             desktop_update_pending: false,
             activity: Default::default(),
+            live: Default::default(),
             osd: Default::default(),
             dictation: Default::default(),
             glass_windows: std::collections::HashMap::new(),
@@ -437,6 +443,7 @@ impl Shell {
             private_preview: Default::default(),
             disk_probe_pending: false,
             recording: None,
+            recording_stopped: None,
             recording_start: None,
             night_light: None,
             night_light_target: enzimos_shell::night_light::NEUTRAL,
@@ -526,6 +533,7 @@ impl Shell {
             mirror_busy: false,
             control_details: None,
             control_menu: None,
+            tray: shell_tray::Tray::default(),
             desktop_modes_sent: None,
             control_details_open: false,
             notice: stay_awake_error,
@@ -872,6 +880,7 @@ impl Shell {
                     let network: enzimos_shell::system_controls::Network = devices.into();
                     let changed = network.wifi_enabled != self.system.network.wifi_enabled
                         || network.wifi_connected != self.system.network.wifi_connected
+                        || network.wifi_name != self.system.network.wifi_name
                         || network.ethernet != self.system.network.ethernet
                         || network.service_unavailable != self.system.network.service_unavailable;
                     if network.wifi_enabled == Some(false)
@@ -908,6 +917,7 @@ impl Shell {
                 }
             }
             Message::Activity(message) => self.activity_message(message),
+            Message::Live(message) => self.live_message(message),
             Message::Command(command) => self.run_command(command),
             Message::OverviewSwipe(swipe) => self.activities_swipe(swipe),
             Message::Osd(message) => self.osd_message(message),
@@ -1087,8 +1097,8 @@ impl Shell {
                         .as_ref()
                         .is_some_and(|r| r.started == started)
                 {
-                    self.notice =
-                        Some(tr("shell-recording-stopped-the-disk-is-nearly-full").into());
+                    self.recording_stopped =
+                        Some(tr("shell-recording-stopped-the-disk-is-nearly-full"));
                     return self.stop_recording();
                 }
                 Task::none()
@@ -1108,7 +1118,10 @@ impl Shell {
                 Task::batch([stop, self.return_app_focus()])
             }
             Message::RecordingSaved(ending) => {
-                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(ending);
+                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(
+                    ending,
+                    self.recording_stopped.take(),
+                );
                 let fallback = capture.fallback().to_owned();
                 if !self.notification.send(
                     enzimos_shell::notifications::server::Command::PostCapture(capture),
@@ -1175,6 +1188,7 @@ impl Shell {
                 Task::none()
             }
             Message::ControlMenu(event) => self.control_menu_event(event),
+            Message::Tray(message) => self.tray_update(message),
             Message::QuickSetting(change) => self.save_setting(change),
             Message::SwitchLayout(index) => {
                 let compositor = self.compositor.clone();
@@ -1478,6 +1492,7 @@ fn main() -> iced::Result {
             Some(enzimos_shell::agent_center::wait_for_consent),
         );
     }
+    enzimos_shell::previews::remove_leftovers();
     enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.
     let _ = std::thread::Builder::new()

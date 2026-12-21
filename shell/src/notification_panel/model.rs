@@ -20,6 +20,7 @@ use std::{
 pub(super) struct Reply {
     pub(super) key: Key,
     pub(super) text: String,
+    pub(super) suggested: super::suggest::Suggested,
 }
 pub(super) struct Pane {
     pub(super) window: window::Id,
@@ -53,6 +54,15 @@ pub(crate) struct State {
     // screen (and the picture taken from it) does not carry one.
     pub(crate) toasts_paused: bool,
     pub(super) toast_dirty: bool,
+    // Whether pop-ups share one panel under the bell instead of floating as cards.
+    pub(super) bell: bool,
+    pub(super) popup_requested: f32,
+    // Something changed while the panel was being placed.
+    pub(super) popup_again: bool,
+    // The window height the panel waits for before it can be placed again.
+    pub(super) popup_settling: Option<f32>,
+    // When the first message of the pop-ups on screen arrived.
+    pub(super) popup_since: Option<std::time::Instant>,
     pub(super) toast_count: usize,
     // Retain outgoing toast rows until their slide and collapse finish before shrinking the
     // window.
@@ -81,6 +91,12 @@ pub(crate) struct State {
     pub(super) history_query: String,
     pub(super) page: usize,
     pub(super) expanded: Option<Key>,
+    // The message the list was opened for, whose sender comes first.
+    pub(super) opened: Option<Key>,
+    // The message whose buttons ask when it should come back.
+    pub(super) postponing: Option<Key>,
+    // Senders whose folded messages the open list shows.
+    pub(super) unfolded: std::collections::BTreeSet<(String, String)>,
     pub(super) expanded_history: Option<u64>,
     pub(super) focus_reply: bool,
     pub(super) preferences: Option<Arc<Preferences>>,
@@ -89,6 +105,8 @@ pub(crate) struct State {
     pub(super) activity: ActivityPreview,
     pub(super) setup_watched: bool,
     pub(super) drivers_watched: bool,
+    /// Alarms that came before the notification service was ready.
+    pub(super) waiting_alarms: Vec<enzimos_shell::alarms::Notice>,
 }
 #[derive(Default)]
 pub(super) struct ActivityPreview {
@@ -122,6 +140,7 @@ pub(crate) enum Message {
     Maintenance(enzimos_shell::notifications::maintenance::Change),
     Drivers(Option<enzimos_shell::hardware_drivers::Notice>),
     Mesh(Option<enzimos_shell::mesh::Notice>),
+    Alarm(enzimos_shell::alarms::Notice),
     SetupWork(Option<enzimos_shell::system_settings::SetupWork>),
     Shortcut(enzimos_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),
@@ -139,6 +158,10 @@ pub(crate) enum Message {
     Anchor(u64, Option<iced::Rectangle>),
     CenterPrepared(u64, Result<ControlGeometry, String>),
     ToastPrepared(u64, usize, f32, Result<ControlGeometry, String>),
+    PopupAnchor(u64, iced::Rectangle),
+    PopupPrepared(u64, Result<ControlGeometry, String>),
+    /// The panel has its new size, or has had long enough to get it.
+    PopupSettled(u64),
     PopupHover(window::Id, bool),
     Reveal((u64, u32)),
     /// Leaving toasts have finished; the window can take its new size.
@@ -152,6 +175,14 @@ pub(crate) enum Message {
     HistoricalDetails(u64),
     Page(usize),
     Expand(Key),
+    /// Open the list at a message, from its sender in the bar.
+    OpenAt(Key),
+    /// Ask when a message should come back, or stop asking.
+    Postpone(Key),
+    Suggested(Key, Vec<String>),
+    Suggest(Key, String),
+    Later(Key, super::later::When),
+    Unfold((String, String)),
     Reply(Key),
     EditReply(Key, String),
     SendReply(Key),

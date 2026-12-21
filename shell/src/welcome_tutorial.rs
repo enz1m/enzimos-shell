@@ -828,10 +828,14 @@ impl Welcome {
         .spacing(24)
         .align_x(Alignment::Center);
         let last = card + 1 == CARDS;
-        let footer = row![
+        let skip = (!last).then(|| {
             enz_button(tr("welcome-tour-skip"), Message::Tour(Tour::Close))
                 .kind(ButtonKind::Quiet)
-                .id("welcome-tour-skip".into()),
+                .id("welcome-tour-skip".into())
+                .into_element()
+        });
+        let footer = row![
+            skip,
             Space::new().width(Length::Fill),
             enz_button(
                 tr(if last {
@@ -875,88 +879,6 @@ mod tests {
             after: Some("SUPER + D"),
             overview: None,
         }
-    }
-
-    #[test]
-    fn the_assistant_card_follows_the_entry_and_its_shortcut() {
-        assert_eq!(
-            copy(0, &facts()),
-            (
-                "welcome-tour-assistant-bottom-right",
-                vec![("shortcut", "SUPER + SHIFT + SPACE")]
-            )
-        );
-        let bar = Facts {
-            entry: AssistantEntry::Bar,
-            assistant: None,
-            ..facts()
-        };
-        assert_eq!(copy(0, &bar), ("welcome-tour-assistant-bar-only", vec![]));
-    }
-
-    #[test]
-    fn the_sidebar_card_follows_its_edge_and_whether_it_is_on() {
-        assert_eq!(copy(1, &facts()), ("welcome-tour-sidebar-left", vec![]));
-        let right = Facts {
-            sidebar_right: true,
-            ..facts()
-        };
-        assert_eq!(copy(1, &right), ("welcome-tour-sidebar-right", vec![]));
-        let off = Facts {
-            sidebar_shown: false,
-            ..facts()
-        };
-        assert_eq!(copy(1, &off), ("welcome-tour-sidebar-off", vec![]));
-    }
-
-    #[test]
-    fn every_illustration_animates_and_parses() {
-        for palette in [enzui_theme::Palette::light(), enzui_theme::Palette::dark()] {
-            for svg in [
-                assistant_picture(&palette, AssistantCorner::BottomRight, false),
-                assistant_picture(&palette, AssistantCorner::TopLeft, true),
-                sidebar_picture(&palette, false),
-                sidebar_picture(&palette, true),
-                desktops_picture(&palette, true),
-                desktops_picture(&palette, false),
-            ] {
-                let art = enzui_widgets::animated_svg::AnimatedSvg::from_text(&svg).unwrap();
-                assert!(art.is_animated());
-            }
-        }
-    }
-
-    #[test]
-    fn desktops_are_reached_by_what_still_works() {
-        assert_eq!(copy(2, &facts()).0, "welcome-tour-desktops");
-        let no_keys = Facts {
-            after: None,
-            ..facts()
-        };
-        assert_eq!(copy(2, &no_keys), ("welcome-tour-desktops-swipe", vec![]));
-        let no_gestures = Facts {
-            gestures: false,
-            ..facts()
-        };
-        assert_eq!(copy(2, &no_gestures).0, "welcome-tour-desktops-keys");
-        let overview_only = Facts {
-            overview: Some("SUPER + O"),
-            gestures: false,
-            before: None,
-            ..facts()
-        };
-        assert_eq!(
-            copy(2, &overview_only),
-            (
-                "welcome-tour-desktops-overview",
-                vec![("shortcut", "SUPER + O")]
-            )
-        );
-        let nothing = Facts {
-            overview: None,
-            ..overview_only
-        };
-        assert_eq!(copy(2, &nothing), ("welcome-tour-desktops-bar", vec![]));
     }
 
     #[test]

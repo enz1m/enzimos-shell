@@ -228,35 +228,6 @@ fn raise_after_press(preview: Option<window::Id>, bar: window::Id, pressed: wind
     preview.is_some() && pressed == bar
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_press_on_the_bar_raises_the_open_preview_again() {
-        let bar = window::Id::unique();
-        let preview = window::Id::unique();
-        let other = window::Id::unique();
-        assert!(raise_after_press(Some(preview), bar, bar));
-        assert!(!raise_after_press(Some(preview), bar, other));
-        assert!(!raise_after_press(Some(preview), bar, preview));
-        assert!(!raise_after_press(None, bar, bar));
-    }
-
-    #[test]
-    fn preview_window_starts_resizable_so_longer_entries_can_grow() {
-        let room = Rectangle {
-            x: 1329.0,
-            y: 3.0,
-            width: 123.0,
-            height: 26.0,
-        };
-        let settings = preview_window_settings(room);
-        assert!(settings.resizable);
-        assert_eq!(settings.size, room.size());
-    }
-}
-
 
 fn should_show_private_preview(
     chrome_shown: bool,

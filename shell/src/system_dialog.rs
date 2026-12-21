@@ -10,8 +10,14 @@
 //! row, so the window rarely needs to grow; when it would, [`refit`] tells the
 //! prompt to reopen at the new height. When the content gets shorter again the
 //! prompt shrinks in place with [`shrink`], keeping its top edge.
+//!
+//! A prompt takes its colours, fonts and text size from [`themes`], and keeps
+//! up with later changes through [`theme_changes`] and [`change_theme`].
 
-use enzui_theme::{Palette, WeightRung};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
+use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
+use enzui_theme::font_source::{DesktopFontBackend, FontPreferenceEvent, SettingsFileFontBackend};
+use enzui_theme::{EnzTheme, EnzThemeMode, Palette, WeightRung};
 use enzui_widgets::icon::enz_icon;
 use enzui_widgets::text::{TextSize, TextTone, enz_text};
 use iced::widget::{Space, column, container, row};
@@ -29,7 +35,111 @@ const ACTIONS_GAP: f32 = 20.0;
 const LABEL_GAP: f32 = 6.0;
 const SYMBOL: f32 = 20.0;
 const MIN_HEIGHT: f32 = 120.0;
+/// The tallest prompt at the standard text size; larger text raises it.
 const MAX_HEIGHT: f32 = 640.0;
+/// The gap a tall prompt keeps from the edges of the usable screen.
+const SCREEN_MARGIN: f32 = 16.0;
+
+/// The colour mode for the desktop's light setting.
+pub fn theme_mode(light: bool) -> EnzThemeMode {
+    if light {
+        EnzThemeMode::Light
+    } else {
+        EnzThemeMode::Dark
+    }
+}
+
+/// The desktop's theme, already loaded, and its feeds. A prompt is measured
+/// before it opens, so it can't wait for the feeds to deliver the text size.
+pub fn themes() -> (ThemeIntegration, iced::Task<ThemeEvent>) {
+    let (themes, boot, loaded) = load_themes();
+    (themes, iced::Task::batch([boot, loaded]))
+}
+
+/// The desktop's theme as it is now. Loading it also publishes the text size;
+/// the task gives the renderer the desktop's font.
+pub fn theme<M: Send + 'static>() -> (EnzTheme, iced::Task<M>) {
+    let (themes, _, loaded) = load_themes();
+    (themes.theme().clone(), loaded.discard())
+}
+
+fn load_themes() -> (
+    ThemeIntegration,
+    iced::Task<ThemeEvent>,
+    iced::Task<ThemeEvent>,
+) {
+    let (mut themes, boot) = ThemeIntegration::boot_with(
+        ThemeIntegrationConfig::from_env()
+            .shared_theme_only()
+            .follow_system_theme(false),
+    );
+    let theme = ThemeLoadOp::new(&ThemePaths::from_env().without_app(), 0).execute();
+    let fonts = SettingsFileFontBackend::from_env().read();
+    let loaded = iced::Task::batch([
+        themes.update(ThemeEvent::Loaded(theme)),
+        themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
+    ]);
+    follow_mode(&mut themes);
+    (themes, boot, loaded)
+}
+
+fn desktop_mode() -> EnzThemeMode {
+    let light = crate::settings::Store::from_environment()
+        .and_then(|s| s.load().ok())
+        .is_some_and(|s| s.light);
+    theme_mode(light)
+}
+
+/// Takes the desktop's light or dark setting, which the theme's own feeds don't carry.
+pub fn follow_mode(themes: &mut ThemeIntegration) {
+    themes.set_mode_override(Some(desktop_mode()));
+}
+
+/// Changes to the desktop's theme, and to its light or dark setting while a
+/// prompt is `open`. Pass them to [`change_theme`].
+pub fn theme_changes(themes: &ThemeIntegration, open: bool) -> iced::Subscription<ThemeEvent> {
+    iced::Subscription::batch([
+        themes.subscription(),
+        if open {
+            iced::Subscription::run(mode_changes)
+        } else {
+            iced::Subscription::none()
+        },
+    ])
+}
+
+fn mode_changes() -> impl iced::futures::Stream<Item = ThemeEvent> {
+    iced::stream::channel(1, async move |mut output| {
+        use iced::futures::SinkExt;
+        let mut shown = None;
+        loop {
+            let mode = desktop_mode();
+            if shown.replace(mode) != Some(mode) {
+                let theme = match mode {
+                    EnzThemeMode::Light => EnzTheme::light(),
+                    EnzThemeMode::Dark => EnzTheme::dark(),
+                };
+                if output
+                    .send(ThemeEvent::OsChanged(Box::new(theme)))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    })
+}
+
+/// Applies a change from [`theme_changes`]. The desktop's light or dark
+/// setting wins over the one in the theme file.
+pub fn change_theme(themes: &mut ThemeIntegration, event: ThemeEvent) -> iced::Task<ThemeEvent> {
+    if let ThemeEvent::OsChanged(theme) = &event {
+        themes.set_mode_override(Some(theme.mode()));
+    }
+    themes.update(event)
+}
 
 /// The symbol and title that open every prompt.
 pub fn header<'a, M: 'a>(icon: &'static str, title: impl Into<String>) -> Element<'a, M> {
@@ -184,10 +294,41 @@ pub fn height<M>(body: Element<'_, M>, fallback: f32) -> f32 {
             .get_or_init(Measurer::new)
             .as_ref()
             .map_or(fallback, |measurer| {
-                (measurer.height(body, WIDTH - 2.0 * PADDING) + 2.0 * PADDING)
-                    .clamp(MIN_HEIGHT, MAX_HEIGHT)
-                    .ceil()
+                let height = measurer.height(body, WIDTH - 2.0 * PADDING) + 2.0 * PADDING;
+                let limit = if height > MAX_HEIGHT {
+                    max_height()
+                } else {
+                    MAX_HEIGHT
+                };
+                height.clamp(MIN_HEIGHT, limit).ceil()
             })
+    })
+}
+
+/// The tallest a prompt may be: it grows with the text size, up to the usable
+/// height of the focused screen.
+fn max_height() -> f32 {
+    let wanted = enzui_theme::text_scale::effective().apply_px(MAX_HEIGHT);
+    if wanted <= MAX_HEIGHT {
+        return MAX_HEIGHT;
+    }
+    // The caller may already be inside an async runtime, which can't block on another.
+    let usable = std::thread::spawn(|| {
+        let compositor = crate::compositor::Compositor::from_environment().ok()?;
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?
+            .block_on(compositor.usable_height())
+    })
+    .join()
+    .ok()
+    .flatten();
+    usable.map_or(MAX_HEIGHT, |usable| {
+        wanted
+            .min(usable - 2.0 * SCREEN_MARGIN)
+            .max(MIN_HEIGHT)
+            .floor()
     })
 }
 

@@ -155,6 +155,15 @@ static int motion(lua_State *L) {
     damage();
     return result(L, true);
 }
+// Ends the named spring once it is within a pixel instead of redrawing an invisible tail.
+static int springRest(lua_State* L) {
+    const auto& springs = Animation::mgr()->getAllSprings();
+    const auto spring = springs.find(luaL_checkstring(L, 1));
+    if (spring == springs.end() || !spring->second) return result(L, false);
+    spring->second->valueEpsilon = Enzui::springRest;
+    spring->second->velocityEpsilon = Enzui::springRestVelocity;
+    return result(L, true);
+}
 static int motionState(lua_State *L) {
     if (lua_gettop(L) != 1 || !motionOwner(L)) {
         lua_pushnil(L);

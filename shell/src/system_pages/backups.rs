@@ -32,8 +32,8 @@ pub(super) struct Backups {
     retention: Option<RetentionForm>,
     cleanup_details: bool,
     asking: bool,
-    // The outcome belongs to the snapshots card, not to restoring.
-    outcome_in_history: bool,
+    /// The card that says how it went.
+    outcome_on: &'static str,
     recovery_busy: bool,
     recovery_delivery: Option<enzimos_shell::system_settings::backup_recovery::Delivered>,
     recovery_notice: Option<String>,
@@ -104,10 +104,6 @@ pub(in crate::settings_app) enum BackupsMessage {
 /// Opens the network share set-up for a Files location.
 pub(in crate::settings_app) fn share_for(id: String) -> Parent {
     send(BackupsMessage::Share(share::ShareMessage::OpenFor(id)))
-}
-
-pub(super) fn share_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
-    send(BackupsMessage::Share(share::ShareMessage::Host(event)))
 }
 
 fn send(message: BackupsMessage) -> Parent {
@@ -311,10 +307,6 @@ impl SettingsApp {
                     review: None,
                     id: restore_id(),
                 });
-                return Task::batch([
-                    iced::widget::operation::focus(iced::widget::Id::new("backup-restore-path")),
-                    Task::done(Parent::Reveal("backups/points")),
-                ]);
             }
             BackupsMessage::Path(text) => {
                 if let Some(form) = state.restore.as_mut() {
@@ -385,7 +377,7 @@ impl SettingsApp {
             }
             BackupsMessage::Restored(result) => {
                 state.working = None;
-                state.outcome_in_history = false;
+                state.outcome_on = "backups/points";
                 match result {
                     Ok(name) => {
                         let folder = state.restore.take().is_some_and(|form| form.folder);
@@ -407,7 +399,7 @@ impl SettingsApp {
             }
             BackupsMessage::Moved(to_share, result) => {
                 state.working = None;
-                state.outcome_in_history = false;
+                state.outcome_on = "backups/points";
                 state.outcome = Some(match result {
                     Ok(()) => Outcome::Copied(to_share),
                     Err(error) => Outcome::Failed(error),
@@ -454,7 +446,7 @@ impl SettingsApp {
             }
             BackupsMessage::SnapshotTaken(result) => {
                 state.asking = false;
-                state.outcome_in_history = true;
+                state.outcome_on = "backups/history";
                 state.outcome = Some(match result {
                     Ok(number) => Outcome::Snapshot(number),
                     Err(error) => Outcome::Failed(error),
@@ -564,7 +556,10 @@ impl SettingsApp {
             }
             BackupsMessage::RetentionApplied(result) => {
                 state.asking = false;
-                state.outcome_in_history = true;
+                state.outcome_on = match &state.retention {
+                    Some(form) if form.backup.is_some() => "backups/schedule",
+                    _ => "backups/history",
+                };
                 match result {
                     Ok(()) => {
                         state.retention = None;

@@ -33,6 +33,7 @@ function enzui_desktop_tiling_at(id)
 end
 function enzui_fullscreen_focused() return fullscreen end
 dofile(arg[0]:match("^(.*)/") .. "/../config/shell-keys.lua")
+events = {}
 
 local SUPER_L, SUPER_R, Q = 133, 134, 24
 local function key(code, pressed) listeners["input.keyboard.key"](code, 0, pressed and 1 or 0) end

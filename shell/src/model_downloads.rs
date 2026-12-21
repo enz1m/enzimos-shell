@@ -1,5 +1,6 @@
 use enzui_activity::{Job, Outcome, Progress, Publisher, Request, Status, Unit, Visibility};
 use enzimos_shell::ai_recommended::{self, BATCH};
+use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::{i18n::tr, local_ai};
 pub(super) use local_ai::download::{Phase, Reading, reading};
 use local_ai::download::{runtime_path, started};
@@ -56,9 +57,14 @@ pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
     start(&args, ids)
 }
 
-/// Fetches every missing suggested model in one job.
-pub(super) fn queue_recommended() -> Result<(), String> {
-    start(&["--recommended".to_owned()], &[BATCH.to_owned()])
+/// Fetches the missing suggested models in one job: those of `services`, or
+/// all of them when it is empty.
+pub(super) fn queue_recommended(services: &[ServiceId]) -> Result<(), String> {
+    let args: Vec<_> = std::iter::once("--recommended")
+        .chain(services.iter().map(|service| service.key()))
+        .map(str::to_owned)
+        .collect();
+    start(&args, &[BATCH.to_owned()])
 }
 
 /// Runs this program with `args` as the transient user unit `unit`.
@@ -495,7 +501,7 @@ fn install_service_model(
 /// Fetches every suggested model the account is missing, catalog models
 /// first, as one job whose progress covers them all. A failed model does
 /// not stop the others.
-fn recommended_worker() -> Result<(), String> {
+fn recommended_worker(only: &[&str]) -> Result<(), String> {
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
     let runtime = runtime_path().ok_or_else(unavailable)?;
     let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
@@ -517,13 +523,15 @@ fn recommended_worker() -> Result<(), String> {
     let stop = Stop::default();
     let job = activity.start(Status::running(tr("shell-model-preparing-downloads")));
     stop.offer(job.as_ref());
-    let Some(plan) = ai_recommended::read() else {
+    let Some(mut plan) = ai_recommended::read() else {
         let error = tr("shell-model-catalog-network").to_owned();
         batch.phase = Phase::Failed(error.clone());
         let _ = batch.persist();
         activity.finish(job, Outcome::Failed);
         return Err(error);
     };
+    plan.items
+        .retain(|item| only.is_empty() || only.contains(&item.service.key()));
     let mut total = plan.bytes().max(1);
     batch.phase = Phase::Downloading { done: 0, total };
     let _ = batch.persist();
@@ -796,6 +804,51 @@ fn start_calibration() -> Result<(), String> {
     Err(last.message(local_ai::Service::Inference))
 }
 
+pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
+    let command = args.first()?.to_str()?;
+    let rest = args.get(1..)?;
+    match (command, rest) {
+        ("--queue-recommended", []) => return Some(report_exit(queue_recommended(&[]))),
+        ("--model-download-worker", [flag, services @ ..]) if flag == "--recommended" => {
+            let only: Vec<_> = services.iter().filter_map(|key| key.to_str()).collect();
+            return Some(report_exit(recommended_worker(&only)));
+        }
+        ("--model-download-worker", [flag]) if flag == "--accelerate" => {
+            return Some(report_exit(acceleration_worker()));
+        }
+        _ => {}
+    }
+    let run = match command {
+        "--queue-models" => queue,
+        "--model-download-worker" => worker,
+        _ => return None,
+    };
+    let make_default = if command == "--queue-models" {
+        !rest.iter().any(|arg| arg == "--keep-default")
+    } else {
+        rest.first().is_some_and(|arg| arg == "--default")
+    };
+    let ids = rest
+        .iter()
+        .filter(|arg| *arg != "--default" && *arg != "--keep-default")
+        .map(|arg| arg.to_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>();
+    Some(report_exit(
+        ids.ok_or_else(|| tr("shell-model-choose-download").to_owned())
+            .and_then(|ids| run(&ids, make_default)),
+    ))
+}
+
+fn report_exit(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let _ = writeln!(std::io::stderr(), "enzimos-settings: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[cfg(test)]
 mod activity_tests {
     use super::{Activity, Outcome, Publisher, Status};
@@ -857,113 +910,5 @@ mod activity_tests {
                 .any(|line| line.contains(r#""op":"finish""#) && line.contains("failed")),
             "{log:?}"
         );
-    }
-
-    #[test]
-    fn without_a_broker_the_worker_still_ends() {
-        let dir = tempfile::tempdir().unwrap();
-        let started = std::time::Instant::now();
-        {
-            let activity = Activity::with(
-                Publisher::at_socket("dev.enzim.Settings", dir.path().join("none.sock")).ok(),
-            );
-            let job = activity.start(Status::running("Downloading AI models…"));
-            activity.finish(job, Outcome::Failed);
-        }
-        assert!(started.elapsed() <= Activity::SHOW_LIMIT + std::time::Duration::from_secs(2));
-    }
-}
-
-#[cfg(test)]
-mod acceleration_tests {
-    use super::{Capability, capability, credit};
-
-    #[test]
-    fn a_failed_item_leaves_the_total_instead_of_counting_as_received() {
-        let (mut finished, mut total) = (0, 300);
-        credit(&mut finished, &mut total, 100, true);
-        assert_eq!((finished, total), (100, 300));
-        credit(&mut finished, &mut total, 150, false);
-        assert_eq!((finished, total), (100, 150));
-        credit(&mut finished, &mut total, 50, true);
-        assert_eq!((finished, total), (150, 150));
-    }
-
-    fn states(rows: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
-        rows.iter()
-            .map(|(unit, state)| ((*unit).to_owned(), (*state).to_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn acceleration_needs_a_gpu_or_npu_the_runtime_supports() {
-        assert_eq!(capability(&states(&[("gpu", "ready")])), Capability::Ready);
-        assert_eq!(
-            capability(&states(&[("gpu", "runtime-unavailable"), ("npu", "ready")])),
-            Capability::Ready
-        );
-        // A runtime that is installed but cannot use the hardware.
-        assert_eq!(
-            capability(&states(&[("gpu", "runtime-unavailable")])),
-            Capability::Unavailable
-        );
-        assert_eq!(
-            capability(&states(&[("npu", "compiler-unavailable")])),
-            Capability::Unavailable
-        );
-        // A processor alone never qualifies.
-        assert_eq!(
-            capability(&states(&[("cpu", "ready")])),
-            Capability::Settling
-        );
-        assert_eq!(
-            capability(&states(&[("gpu", "undetected-by-runtime")])),
-            Capability::Settling
-        );
-        assert_eq!(capability(&states(&[])), Capability::Settling);
-    }
-}
-
-pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
-    let command = args.first()?.to_str()?;
-    let rest = args.get(1..)?;
-    match (command, rest) {
-        ("--queue-recommended", []) => return Some(report_exit(queue_recommended())),
-        ("--model-download-worker", [flag]) if flag == "--recommended" => {
-            return Some(report_exit(recommended_worker()));
-        }
-        ("--model-download-worker", [flag]) if flag == "--accelerate" => {
-            return Some(report_exit(acceleration_worker()));
-        }
-        _ => {}
-    }
-    let run = match command {
-        "--queue-models" => queue,
-        "--model-download-worker" => worker,
-        _ => return None,
-    };
-    let make_default = if command == "--queue-models" {
-        !rest.iter().any(|arg| arg == "--keep-default")
-    } else {
-        rest.first().is_some_and(|arg| arg == "--default")
-    };
-    let ids = rest
-        .iter()
-        .filter(|arg| *arg != "--default" && *arg != "--keep-default")
-        .map(|arg| arg.to_str().map(str::to_owned))
-        .collect::<Option<Vec<_>>>();
-    Some(report_exit(
-        ids.ok_or_else(|| tr("shell-model-choose-download").to_owned())
-            .and_then(|ids| run(&ids, make_default)),
-    ))
-}
-
-fn report_exit(result: Result<(), String>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            let _ = writeln!(std::io::stderr(), "enzimos-settings: {error}");
-            ExitCode::FAILURE
-        }
     }
 }

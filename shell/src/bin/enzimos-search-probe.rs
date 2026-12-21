@@ -62,7 +62,7 @@ async fn main() -> std::process::ExitCode {
             continue;
         }
         let started = Instant::now();
-        match providers::search(&bus, &declaration, &query).await {
+        match providers::search(&bus, &declaration, &query, providers::Asking::default()).await {
             Ok(found) => {
                 println!(
                     "\n“{query}”: {} result(s) in {} ms",

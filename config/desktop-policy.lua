@@ -148,7 +148,16 @@ function enzui_desktop_window_moved(window, workspace)
     if type(from) ~= "number" or from <= 0 or type(to) ~= "number" or to <= 0 or from == to then return end
     if not regular(window) or window.fullscreen ~= 0 then return end
     local tile = enzui_desktop_tiling_at(to)
-    if tile ~= enzui_desktop_tiling_at(from) then convert(window, tile) end
+    if tile == enzui_desktop_tiling_at(from) then return end
+    convert(window, tile)
+    -- The compositor settles the floating size after the workspace move.
+    if not tile and enzui_reflow_output_windows and hl.timer then
+        hl.timer(function()
+            if window.mapped and window.floating and workspace_of(window) == to and window.monitor then
+                enzui_reflow_output_windows(window.monitor, window)
+            end
+        end, { timeout = 50, type = "oneshot" })
+    end
 end
 
 -- Keep the originals in place under their pictures until the overlay disappears.

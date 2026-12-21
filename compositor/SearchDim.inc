@@ -26,8 +26,7 @@ static bool barPopover(const PHLWINDOW& w) {
         return false;
     const auto& name = w->backend().metadata().appID;
     if (name != "dev.enzim.ControlCenter" && name != "dev.enzim.PluginPanel" &&
-        name != "dev.enzim.NotificationCenter" && name != "dev.enzim.Launcher" &&
-        name != "dev.enzim.AssistantPanel")
+        name != "dev.enzim.NotificationCenter" && name != "dev.enzim.Launcher")
         return false;
     // Cached panels stay mapped with an empty input region between presentations.
     const auto surface = w->backend().surface();

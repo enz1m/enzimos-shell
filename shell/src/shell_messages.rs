@@ -150,7 +150,7 @@ pub(super) enum Message {
     ShowLauncher,
     HideLauncher,
     Search(String),
-    Launch(&'static str),
+    Launch(enzimos_shell::search::AppTarget),
     SettingsPage(&'static str),
     SettingsPlugin(String),
     PanelActionReady(u64, Box<Message>),

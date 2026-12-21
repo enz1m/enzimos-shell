@@ -2,7 +2,7 @@ use super::{Message, Shell};
 use crate::{control_center, region, sidebar_view, theme_cache, workspace_view};
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::tr;
-use enzimos_shell::{catalog, desktop_frame, settings::BarEdge};
+use enzimos_shell::{desktop_frame, settings::BarEdge};
 use enzui_theme::{EnzTheme, SpaceToken};
 use enzui_widgets::{
     clickable::enz_clickable,
@@ -1560,22 +1560,20 @@ impl Shell {
         let filtered: Vec<_> = self
             .launcher_apps
             .iter()
-            .filter(|app| catalog::matches(&app.app, &self.query))
+            .filter(|app| app.matches(&self.query))
             .collect();
         let mut search = enz_search_field(&self.query, Message::Search)
             .placeholder(tr("shell-search-apps"))
             .id("launcher-search")
             .width(Length::Fill);
         if let Some(app) = filtered.first() {
-            search = search.on_submit(Message::Launch(app.app.id));
+            search = search.on_submit(Message::Launch(app.target.clone()));
         }
         let cells: Vec<CellFn<'_, Message>> = filtered
             .into_iter()
             .map(|entry| {
-                let app = entry.app;
-                let installed = entry.installed;
                 let icon_path = entry.icon.as_deref();
-                let enabled = installed && !self.launching;
+                let enabled = !self.launching;
                 Box::new(move || {
                     let icon: Element<'_, Message> = match icon_path {
                         Some(path) => {
@@ -1584,16 +1582,20 @@ impl Shell {
                                 .into()
                         }
                         None => {
-                            let color = Color::from_rgb8(app.color[0], app.color[1], app.color[2]);
+                            let icon_name = if entry.fallback_icon.is_empty() {
+                                "grid-2x2"
+                            } else {
+                                entry.fallback_icon.as_str()
+                            };
                             container(
-                                enz_icon(app.icon)
+                                enz_icon(icon_name)
                                     .size(32.0)
-                                    .tint(Color::WHITE)
+                                    .tint(palette.text)
                                     .into_element(),
                             )
                             .center(64)
                             .style(move |_| container::Style {
-                                background: Some(color.into()),
+                                background: Some(palette.surface_elevated.into()),
                                 border: iced::Border {
                                     radius: 14.0.into(),
                                     ..Default::default()
@@ -1603,26 +1605,26 @@ impl Shell {
                             .into()
                         }
                     };
-                    let content = column![
+                    let mut content = column![
                         icon,
-                        enz_text(app.name)
+                        enz_text(entry.name.as_str())
                             .size_px(enzui_theme::text_scale::effective().apply_px(14.0))
                             .into_element(),
-                        enz_text(if installed {
-                            app.description
-                        } else {
-                            tr("shell-not-built")
-                        })
-                        .size_px(enzui_theme::text_scale::effective().apply_px(11.0))
-                        .muted_on(palette.surface)
-                        .into_element()
                     ]
-                    .spacing(8)
+                    .spacing(6)
                     .align_x(iced::Alignment::Center);
-                    enz_clickable(content, Message::Launch(app.id))
-                        .aria_label(tr!("shell-open-3", "arg0" => app.name.to_owned()))
-                        .description(app.description)
-                        .id(format!("app-{}", app.id).into())
+                    if !entry.description.is_empty() {
+                        content = content.push(
+                            enz_text(entry.description.as_str())
+                                .size_px(enzui_theme::text_scale::effective().apply_px(11.0))
+                                .muted_on(palette.surface)
+                                .into_element(),
+                        );
+                    }
+                    enz_clickable(content, Message::Launch(entry.target.clone()))
+                        .aria_label(tr!("shell-open-3", "arg0" => entry.name.clone()))
+                        .description(entry.description.as_str())
+                        .id(format!("app-{}", entry.id).into())
                         .enabled(enabled)
                         .width(Length::Fill)
                         .height(144)
@@ -1639,13 +1641,16 @@ impl Shell {
             body = body.push(enz_text(tr("shell-no-matching-applications")).into_element());
         } else {
             body = body.push(
-                enz_responsive_grid(cells)
-                    .columns_wide(3)
-                    .columns_medium(3)
-                    .columns_narrow(3)
-                    .columns_compact(2)
-                    .gap(SpaceToken::Md)
-                    .into_element(),
+                iced::widget::scrollable(
+                    enz_responsive_grid(cells)
+                        .columns_wide(3)
+                        .columns_medium(3)
+                        .columns_narrow(3)
+                        .columns_compact(2)
+                        .gap(SpaceToken::Md)
+                        .into_element(),
+                )
+                .height(Length::Fill),
             );
         }
         if let Some(error) = &self.error {

@@ -113,18 +113,80 @@ pub(crate) fn existing_session(user: &str) -> Option<String> {
                 "-p",
                 "Class",
                 "-p",
+                "Type",
+                "-p",
                 "Remote",
                 "-p",
                 "LockedHint",
+                "-p",
+                "State",
+                "-p",
+                "VTNr",
             ])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
             .ok()?;
         let props = String::from_utf8_lossy(&shown.stdout);
-        (props.contains("Class=user")
-            && props.contains("Remote=no")
-            && props.contains("LockedHint=yes"))
-        .then(|| id.to_owned())
+        existing_session_matches(&props).then(|| id.to_owned())
     })
+}
+
+fn existing_session_matches(props: &str) -> bool {
+    let mut class = None;
+    let mut kind = None;
+    let mut remote = None;
+    let mut locked = None;
+    let mut state = None;
+    let mut vt = None;
+    for line in props.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key {
+            "Class" => class = Some(value),
+            "Type" => kind = Some(value),
+            "Remote" => remote = Some(value),
+            "LockedHint" => locked = Some(value),
+            "State" => state = Some(value),
+            "VTNr" => vt = value.parse::<u32>().ok(),
+            _ => {}
+        }
+    }
+    class == Some("user")
+        && matches!(kind, Some("wayland" | "x11"))
+        && remote == Some("no")
+        && locked == Some("yes")
+        && state != Some("closing")
+        && vt.is_some_and(|n| n > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::existing_session_matches;
+
+    #[test]
+    fn matches_only_locked_local_graphical_non_closing_sessions() {
+        assert!(existing_session_matches(
+            "Class=user\nType=wayland\nRemote=no\nLockedHint=yes\nState=online\nVTNr=3\n"
+        ));
+        assert!(existing_session_matches(
+            "Class=user\nType=x11\nRemote=no\nLockedHint=yes\nState=active\nVTNr=1\n"
+        ));
+        assert!(!existing_session_matches(
+            "Class=user\nType=wayland\nRemote=no\nLockedHint=no\nState=online\nVTNr=3\n"
+        ));
+        assert!(!existing_session_matches(
+            "Class=user\nType=wayland\nRemote=no\nLockedHint=yes\nState=closing\nVTNr=3\n"
+        ));
+        assert!(!existing_session_matches(
+            "Class=user\nType=tty\nRemote=no\nLockedHint=yes\nState=online\nVTNr=2\n"
+        ));
+        assert!(!existing_session_matches(
+            "Class=user\nType=wayland\nRemote=yes\nLockedHint=yes\nState=online\nVTNr=3\n"
+        ));
+        assert!(!existing_session_matches(
+            "Class=user\nType=wayland\nRemote=no\nLockedHint=yes\nState=online\nVTNr=0\n"
+        ));
+    }
 }

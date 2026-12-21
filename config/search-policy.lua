@@ -242,8 +242,17 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
         assert(not enzui_sidebar.after_close,"Pinned app is returning to the desktop")
         if enzui_sidebar.native and hl.plugin.enzui_sidebar_scene.status(address)~="open" then return {ok=true} end
     end
-    assert(w.workspace and type(w.workspace.id)=="number","Window is not on a desktop")
+    local is_minimized = w.workspace and w.workspace.addressable_name == "special:enzui-dock-minimized"
+    assert(is_minimized or (w.workspace and type(w.workspace.id)=="number"),"Window is not on a desktop")
     preserve_pointer(function()
+        if is_minimized then
+            local restore_ws = (enzui_dock_minimized and enzui_dock_minimized[stable_id])
+                or (hl.get_active_workspace() and hl.get_active_workspace().id)
+            if enzui_dock_minimized then enzui_dock_minimized[stable_id] = nil end
+            if restore_ws then
+                dispatch(hl.dsp.window.move({window=w,workspace=restore_ws,follow=false}))
+            end
+        end
         -- A floating app retains its above-fullscreen grant after focus leaves it.
         if w.fullscreen and w.fullscreen>0 then
             local windows=hl.get_windows()

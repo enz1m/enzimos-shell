@@ -159,8 +159,14 @@ pub struct SpreadDesktop {
     pub pages: std::collections::BTreeMap<i64, Vec<SpreadWindow>>,
 }
 
+const MINIMIZED_WORKSPACE: &str = "special:enzui-dock-minimized";
+
+fn is_minimized_workspace(value: &serde_json::Value) -> bool {
+    value["workspace"]["name"].as_str() == Some(MINIMIZED_WORKSPACE)
+}
+
 // The windows a spread shows: the app windows (floating or tiled) on `desktop` of
-// `monitor`, maximized and fullscreen ones included; not pinned, held by the
+// `monitor`, maximized, fullscreen and minimized ones included; not pinned, held by the
 // sidebar or remote.
 fn spread_window(
     value: &serde_json::Value,
@@ -175,7 +181,7 @@ fn spread_window(
         && value["pinned"] != true
         && matches!(value["fullscreen"].as_i64(), Some(0..=2))
         && value["monitor"].as_i64() == Some(monitor)
-        && value["workspace"]["id"].as_i64() == Some(desktop);
+        && (value["workspace"]["id"].as_i64() == Some(desktop) || is_minimized_workspace(value));
     if !shown {
         return None;
     }
@@ -240,14 +246,25 @@ impl Compositor {
             serde_json::from_str(&text).map_err(|_| tr("shell-invalid-window-list"))?;
         const SPREAD_LIMIT: usize = 32;
         const CLIENT_LIMIT: usize = 512;
-        let mut grouped = std::collections::BTreeMap::<i64, Vec<_>>::new();
-        for value in values
+        let clients = values
             .as_array()
-            .ok_or_else(|| tr("shell-invalid-window-list"))?
-            .iter()
-            .take(CLIENT_LIMIT)
-        {
-            let Some(id) = value["workspace"]["id"].as_i64() else {
+            .ok_or_else(|| tr("shell-invalid-window-list"))?;
+        let minimized_workspaces = if clients.iter().take(CLIENT_LIMIT).any(is_minimized_workspace) {
+            self.minimized_workspaces().await
+        } else {
+            std::collections::HashMap::new()
+        };
+        let mut grouped = std::collections::BTreeMap::<i64, Vec<_>>::new();
+        for value in clients.iter().take(CLIENT_LIMIT) {
+            let id = if let Some(id) = value["workspace"]["id"].as_i64().filter(|id| *id > 0) {
+                id
+            } else if is_minimized_workspace(value) {
+                value["stableId"]
+                    .as_str()
+                    .and_then(|stable| minimized_workspaces.get(stable).copied())
+                    .filter(|id| *id > 0)
+                    .unwrap_or(desktop)
+            } else {
                 continue;
             };
             if id > 0
@@ -282,6 +299,19 @@ impl Compositor {
             windows,
             pages,
         })
+    }
+
+    async fn minimized_workspaces(&self) -> std::collections::HashMap<String, i64> {
+        let Ok(text) = self
+            .request(&[
+                "--batch",
+                "repl local t={} for k,v in pairs(enzui_dock_minimized or {}) do if type(k)=='string' and type(v)=='number' and v>0 and v%1==0 then t[#t+1]=string.format('\"%s\":%d',k,v) end end return '{'..table.concat(t,',')..'}'",
+            ])
+            .await
+        else {
+            return std::collections::HashMap::new();
+        };
+        serde_json::from_str(&text).unwrap_or_default()
     }
 
     /// Whether the keyboard is still with Search. In the overview, a press on
@@ -1179,4 +1209,43 @@ pub(crate) async fn activate_application_on(
     .map_err(|_| tr("shell-application-did-not-respond-it-may-still-be-starting"))?
     .map(drop)
     .map_err(|_| tr("shell-application-could-not-be-started").into())
+}
+
+#[cfg(test)]
+mod spread_tests {
+    use super::*;
+
+    #[test]
+    fn spread_window_accepts_minimized_workspace() {
+        let pid = std::process::id();
+        let value = serde_json::json!({
+            "address": "0x1234",
+            "stableId": "18000003",
+            "pid": pid,
+            "mapped": true,
+            "hidden": false,
+            "pinned": false,
+            "fullscreen": 0,
+            "floating": true,
+            "monitor": 0,
+            "focusHistoryID": 3,
+            "title": "Calendar",
+            "class": "dev.enzim.Calendar",
+            "at": [100, 120],
+            "size": [800, 600],
+            "workspace": {
+                "address": "special:enzui-dock-minimized",
+                "type": "special",
+                "name": "special:enzui-dock-minimized"
+            },
+            "tags": []
+        });
+        assert!(is_minimized_workspace(&value));
+        let (history, window) =
+            spread_window(&value, 0, 1, pid.wrapping_add(1)).expect("minimized window included");
+        assert_eq!(history, 3);
+        assert_eq!(window.address, "0x1234");
+        assert_eq!(window.stable_id, 0x1800_0003);
+        assert_eq!(window.class, "dev.enzim.Calendar");
+    }
 }

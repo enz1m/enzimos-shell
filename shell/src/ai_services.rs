@@ -475,9 +475,19 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
                 })
                 .collect();
             let model = Some(text(entry, "model")).filter(|model| !model.is_empty());
+            let has_downloadable = models.iter().any(|m| !m.installed && !m.needs_runtime);
             let availability = match entry["state"].as_str() {
                 _ if entry["enabled"] == false => Availability::Off,
                 Some("ready") if model.is_some() => Availability::Ready,
+                Some("unavailable") if has_downloadable => Availability::NotInstalled,
+                Some("unavailable")
+                    if id == ServiceId::Writing
+                        && offers.iter().any(|m| {
+                            serves(m, "chat") && m["installed"] != true && m["downloadable"] == true
+                        }) =>
+                {
+                    Availability::NotInstalled
+                }
                 Some("unavailable") => Availability::Unsupported,
                 Some("disabled") => Availability::Off,
                 _ => Availability::NotInstalled,

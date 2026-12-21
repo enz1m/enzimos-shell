@@ -664,13 +664,50 @@ pub async fn running() -> bool {
     .is_some_and(|result| result.is_ok_and(|status| status.success()))
 }
 
+fn ensure_config_at(path: &Path, home: &Path, starter: &Value) -> Result<(), String> {
+    if load_at(path)?.is_some() {
+        return Ok(());
+    }
+    match save_checked(path, home, starter, None) {
+        Ok(()) => Ok(()),
+        Err(error) if error == tr("shell-agent-config-changed") && load_at(path)?.is_some() => {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes the starter configuration when no configuration exists yet, treating
+/// a concurrent first write as success.
+pub fn ensure_starter_config() -> Result<(), String> {
+    let path = config_path().ok_or_else(|| tr("shell-no-home-folder"))?;
+    let home = home().ok_or_else(|| tr("shell-no-home-folder"))?;
+    ensure_config_at(&path, &home, &starter())
+}
+
+async fn ensure_start_prerequisites() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        ensure_starter_config()?;
+        crate::local_ai::ensure_gateway_ready()
+    })
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-start").to_owned())?
+}
+
 /// Starts or stops the service for this login only.
 pub async fn set_running(on: bool) -> Result<(), String> {
     let marker = stop_marker()?;
     let stopped = marker.exists();
     crate::local_ai::set_marker(&marker, !on).map_err(|error| error.to_string())?;
-    let result = change_running(on).await;
-    if result.is_err() {
+    let result = if on {
+        match ensure_start_prerequisites().await {
+            Ok(()) => change_running(true).await,
+            Err(error) => Err(error),
+        }
+    } else {
+        change_running(false).await
+    };
+    if result.is_err() && (!on || !running().await) {
         let _ = crate::local_ai::set_marker(&marker, stopped);
     }
     result
@@ -681,32 +718,39 @@ pub async fn start_on_demand() -> Result<(), String> {
     if stop_marker()?.exists() {
         return Err(tr("shell-the-assistant-service-is-not-running").to_owned());
     }
+    ensure_start_prerequisites().await?;
     change_running(true).await
 }
 
 async fn change_running(on: bool) -> Result<(), String> {
-    let status = tokio::time::timeout(
+    let output = tokio::time::timeout(
         Duration::from_secs(15),
         tokio::process::Command::new("systemctl")
             .kill_on_drop(true)
             .args(["--user", if on { "start" } else { "stop" }, UNIT])
             .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status(),
+            .output(),
     )
     .await
     .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
     .map_err(|_| tr("shell-systemctl-is-unavailable"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(if on {
+    if !output.status.success() {
+        let base = if on {
             tr("shell-the-assistant-service-did-not-start")
         } else {
             tr("shell-the-assistant-service-did-not-stop")
-        }
-        .into())
+        };
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if detail.is_empty() {
+            base.into()
+        } else {
+            format!("{base}: {detail}")
+        });
     }
+    if on && !running().await {
+        return Err(tr("shell-the-assistant-service-did-not-start").into());
+    }
+    Ok(())
 }
 
 pub(crate) fn private_socket(path: &Path) -> Result<UnixStream, String> {
@@ -1052,6 +1096,39 @@ pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_ensure_config_at_treats_racing_first_write_as_success() {
+        let home = tempfile::tempdir().unwrap();
+        let config_path = home.path().join(".config/enzimos/agent-harness.json");
+        let skills = home.path().join(".config/enzimos/skills");
+        let config = json!({
+            "gateway_socket": "/run/user/1000/enzimos-ai-gateway/service.sock",
+            "providers": ["local"],
+            "default_provider": "local",
+            "profiles": {"default": {"workspace_roots": []}},
+            "skill_directories": [skills.to_string_lossy()],
+            "writable_skill_directories": [skills.to_string_lossy()],
+            "mcp_servers": {}
+        });
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+        let handles: Vec<_> = (0..16)
+            .map(|_| {
+                let path = config_path.clone();
+                let home_path = home.path().to_path_buf();
+                let starter = config.clone();
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    ensure_config_at(&path, &home_path, &starter)
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().unwrap(), Ok(()));
+        }
+        assert!(load_at(&config_path).unwrap().is_some());
+    }
 
     #[test]
     fn effort_requires_valid_advertised_levels() {

@@ -57,9 +57,7 @@ pub(super) async fn open(
         tokio::task::spawn_blocking(move || {
             let config = agent_harness::load()?.unwrap_or_else(agent_harness::starter);
             let setup = agent_harness::summary(&config);
-            let unset =
-                || tr("shell-choose-a-workspace-folder-in-settings-agents-first").to_owned();
-            let workspace = setup.roots.first().cloned().ok_or_else(unset)?;
+            let workspace = setup.roots.first().cloned();
             // Resolve an automatic remote model only inside the provider the
             // composer displayed, even if Settings changed before this worker ran.
             let model = if choice.model.is_empty() && choice.provider != "local" {
@@ -70,9 +68,11 @@ pub(super) async fn open(
             } else {
                 choice.model
             };
-            Ok::<_, String>(
-                json!({"workspace": workspace, "model": model, "provider": choice.provider}),
-            )
+            let mut body = json!({"model": model, "provider": choice.provider});
+            if let Some(workspace) = workspace {
+                body["workspace"] = json!(workspace);
+            }
+            Ok::<_, String>(body)
         })
         .await
         .map_err(|_| tr("shell-a-new-chat-could-not-be-started").to_owned())??
@@ -138,25 +138,9 @@ fn model_label() -> String {
         .unwrap_or_default()
 }
 
-/// A first configuration for the harness: read-only, in the Documents folder.
+/// A first configuration for the harness: local provider only, with no workspace folders.
 fn first_configuration() -> Result<(), String> {
-    if agent_harness::load()?.is_some() {
-        return Ok(());
-    }
-    let mut config = agent_harness::starter();
-    if let Some(home) = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
-    {
-        let documents = home.join("Documents");
-        if std::fs::create_dir_all(&documents).is_ok() {
-            agent_harness::apply(
-                &mut config,
-                &agent_harness::Edit::AddRoot(documents.to_string_lossy().into_owned()),
-            )?;
-        }
-    }
-    agent_harness::save(&config, None)
+    agent_harness::ensure_starter_config()
 }
 
 async fn connect() -> Result<tokio::net::UnixStream, String> {

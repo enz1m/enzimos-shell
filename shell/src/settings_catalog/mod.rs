@@ -268,6 +268,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "display/x11_sharp" => "focus",
         "sound/output" => "speaker",
         "sound/input" | "sound/microphone_test" | "sound/microphone_cleanup" => "mic",
+        "accessibility/color_filter" => "palette",
         "accessibility/reduce_motion" => "move",
         "accessibility/keyboard" => "keyboard",
         "accessibility/menu" => "accessibility",

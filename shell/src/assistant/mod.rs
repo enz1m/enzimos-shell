@@ -88,6 +88,7 @@ pub(crate) enum Message {
     Edit(text_editor::Action),
     Send,
     Stop,
+    FocusComposer,
     NewChat,
     History(bool),
     Open(String),
@@ -1422,6 +1423,11 @@ impl Shell {
                 }
                 _ => Task::none(),
             },
+            Message::FocusComposer => {
+                self.assistant.model_picker.open = false;
+                self.assistant.choosing_approval = false;
+                return iced::widget::operation::focus(COMPOSER);
+            }
             Message::Stop => {
                 if let Some(stop) = self
                     .assistant

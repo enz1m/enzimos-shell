@@ -22,6 +22,8 @@ pub(crate) struct Snapshot {
     plan: Option<String>,
     default: Option<super::Choice>,
     providers: Vec<Rows>,
+    #[serde(default)]
+    pub(in super::super) effort_by_model: Vec<(super::Choice, String)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -116,6 +118,7 @@ impl Catalogue {
         self.gateway = index.gateway;
         self.configured = Some(index.default);
         self.plan = saved.plan;
+        self.effort_by_model = saved.effort_by_model.into_iter().collect();
         self.providers = saved
             .providers
             .into_iter()
@@ -132,6 +135,12 @@ impl Catalogue {
             .collect();
     }
     fn snapshot(&self) -> Snapshot {
+        let mut effort_by_model: Vec<_> = self
+            .effort_by_model
+            .iter()
+            .map(|(choice, level)| (choice.clone(), level.clone()))
+            .collect();
+        effort_by_model.sort_by(|a, b| (&a.0.provider, &a.0.model).cmp(&(&b.0.provider, &b.0.model)));
         Snapshot {
             gateway: self.gateway.clone(),
             plan: self.plan.clone(),
@@ -147,6 +156,7 @@ impl Catalogue {
                     fallback: v.data.fallback.clone(),
                 })
                 .collect(),
+            effort_by_model,
         }
     }
 
@@ -199,10 +209,19 @@ mod tests {
             },
             ..Default::default()
         });
+        catalogue.effort_by_model.insert(
+            super::super::Choice {
+                provider: "local".into(),
+                model: "org/name".into(),
+            },
+            "low".into(),
+        );
         write(&file, &catalogue.snapshot()).unwrap();
         assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
         assert!(!fs::read_to_string(&file).unwrap().contains("sensitive"));
         let saved = read(&file).unwrap();
+        assert_eq!(saved.effort_by_model.len(), 1);
+        assert_eq!(saved.effort_by_model[0].1, "low");
         assert_eq!(
             saved.providers[0].models,
             catalogue.providers[0].data.models

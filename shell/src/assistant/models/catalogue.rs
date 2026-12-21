@@ -58,6 +58,7 @@ pub(super) struct Catalogue {
     plan_ids: Vec<String>,
     account_serial: u64,
     signed_out: bool,
+    pub(super) effort_by_model: std::collections::HashMap<Choice, String>,
 }
 
 fn discover() -> Result<Index, String> {

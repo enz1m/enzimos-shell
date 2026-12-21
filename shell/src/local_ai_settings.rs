@@ -1068,6 +1068,11 @@ impl SettingsApp {
                 };
                 state.busy = Some(service);
                 state.notice = None;
+                if matches!(change, Change::DefaultModel(_)) {
+                    state
+                        .benchmarks
+                        .retain(|_, res| !matches!(res, Err(e) if is_memory_error(e)));
+                }
                 return Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
@@ -1598,7 +1603,40 @@ impl SettingsApp {
                     let [first, speed, memory] = Self::benchmark_cells(result);
                     cells([value(first), value(speed), value(memory)])
                 }
-                (false, Some(Err(error))) => note(benchmark_failure(error)),
+                (false, Some(Err(error))) => {
+                    if service == ServiceId::Chat && is_memory_error(error) {
+                        let msg = tr!(
+                            "ai-model-memory-error",
+                            "model" => self.model_title(model).to_owned()
+                        );
+                        let can_switch = model != "lfm3-vl-2b"
+                            && state.inference().is_some_and(|inf| {
+                                inf.preferences.default_model != "lfm3-vl-2b"
+                                    && inf.models.iter().any(|m| m == "lfm3-vl-2b")
+                            });
+                        if can_switch {
+                            iced::widget::column![
+                                note(msg),
+                                enz_button(
+                                    tr("ai-model-switch-default"),
+                                    send(Message::Set(Change::DefaultModel(
+                                        "lfm3-vl-2b".into()
+                                    ))),
+                                )
+                                .id(format!("local-ai-switch-default-{model}").into())
+                                .kind(ButtonKind::Secondary)
+                                .enabled(live && !state.model_busy())
+                                .into_element(),
+                            ]
+                            .spacing(6)
+                            .into()
+                        } else {
+                            note(msg)
+                        }
+                    } else {
+                        note(benchmark_failure(error))
+                    }
+                }
                 (false, None) => note(tr("ai-benchmark-not-run").to_owned()),
             };
             let (label, action, enabled) = if running {
@@ -1681,6 +1719,35 @@ impl SettingsApp {
                     tr("shell-dictation-mode-accurate").to_owned()
                 };
                 row = row.subtitle(subtitle);
+            } else if let Some(details) = state
+                .inference()
+                .and_then(|inference| inference.model_details.get(model))
+            {
+                let mut parts = Vec::new();
+                if let Some(arch) = &details.architecture {
+                    parts.push(arch.clone());
+                }
+                if let Some(max_ctx) = details.max_context {
+                    if let Some(active) = details.context.filter(|&c| c != max_ctx) {
+                        parts.push(format!("{}K / {}K", active / 1024, max_ctx / 1024));
+                    } else {
+                        parts.push(format!("{}K", max_ctx / 1024));
+                    }
+                } else if let Some(active) = details.context {
+                    parts.push(format!("{}K", active / 1024));
+                }
+                if details.has_chat_template == Some(true) {
+                    parts.push(tr("ai-model-chat-template").to_owned());
+                }
+                if details.supports_tools == Some(true) {
+                    parts.push(tr("ai-model-tools").to_owned());
+                }
+                if details.supports_reasoning == Some(true) {
+                    parts.push(tr("ai-model-thinking").to_owned());
+                }
+                if !parts.is_empty() {
+                    row = row.subtitle(parts.join(" · ")).subtitle_wrap(true);
+                }
             }
             if state
                 .offers
@@ -1701,6 +1768,31 @@ impl SettingsApp {
             rows = rows
                 .push(row.into_element())
                 .push(self.benchmark_table(service, model, &runtimes));
+            if !speech
+                && let Some(inference) = state.inference()
+                && inference.preferences.default_model == *model
+                && inference.failure.as_deref().is_some_and(is_memory_error)
+            {
+                let msg = tr!(
+                    "ai-model-memory-error",
+                    "model" => self.model_title(model).to_owned()
+                );
+                let mut notice = crate::settings_app::settings_row(msg)
+                    .icon("triangle-alert");
+                if model != "lfm3-vl-2b" && inference.models.iter().any(|m| m == "lfm3-vl-2b") {
+                    notice = notice.control(
+                        enz_button(
+                            tr("ai-model-switch-default"),
+                            send(Message::Set(Change::DefaultModel("lfm3-vl-2b".into()))),
+                        )
+                        .id("local-ai-memory-switch-default".into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(self.controls_live() && !state.model_busy())
+                        .into_element(),
+                    );
+                }
+                rows = rows.push(notice.into_element());
+            }
         }
         rows
     }
@@ -1839,12 +1931,20 @@ const BENCHMARK_BUTTON_WIDTH: f32 = 112.0;
 /// Right inset that lines the table's buttons up with the model row's.
 const BENCHMARK_TABLE_RIGHT: f32 = 10.0;
 
+fn is_memory_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("memory")
+        || lower.contains("budget")
+        || lower.contains("oom")
+        || lower.contains("allocate")
+}
+
 /// A benchmark failure in words a person can act on, without service internals.
 fn benchmark_failure(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     let key = if lower.contains("gpu") || lower.contains("device") || lower.contains("vulkan") {
         "ai-benchmark-failed-gpu"
-    } else if lower.contains("memory") || lower.contains("budget") {
+    } else if is_memory_error(error) {
         "ai-benchmark-failed-memory"
     } else if lower.contains("timeout") || lower.contains("timed out") {
         "ai-benchmark-failed-timeout"

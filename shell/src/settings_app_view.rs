@@ -326,7 +326,7 @@ impl SettingsApp {
         let page = enzui_widgets::toast_host::enz_toast_layer(
             self.background_host(page),
             overlay,
-            enzui_widgets::toast_host::ToastOverlayPlacement::default().trailing(),
+            enzui_widgets::toast_host::ToastOverlayPlacement::default(),
         );
         self.file_chooser.view(page)
     }

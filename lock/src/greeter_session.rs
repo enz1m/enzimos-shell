@@ -1,11 +1,17 @@
 use super::*;
 use enzimos_shell::i18n;
 
+/// Events delivered to the greeter loop from greetd or system account watchers.
+pub(super) enum GreeterEvent {
+    Greetd(greetd::Event),
+    Users(Vec<accounts::User>),
+}
+
 /// Requests to greetd, its replies, and the socket that turns readable when a
 /// reply arrives, so a login screen waiting for nothing sleeps.
 pub(super) type GreeterLink = (
     mpsc::Sender<greetd::Request>,
-    mpsc::Receiver<greetd::Event>,
+    mpsc::Receiver<GreeterEvent>,
     Option<std::os::unix::net::UnixStream>,
 );
 
@@ -43,8 +49,20 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         .and_then(|id| sessions.iter().position(|s| s.id == id))
         .unwrap_or(0);
     let (requests, receiver) = mpsc::channel();
+    let (greetd_tx, greetd_rx) = mpsc::channel();
     let (sender, replies) = mpsc::channel();
-    std::thread::spawn(move || greetd::run(receiver, sender));
+    std::thread::spawn(move || greetd::run(receiver, greetd_tx));
+    let greetd_forward = sender.clone();
+    std::thread::spawn(move || {
+        for event in greetd_rx {
+            if greetd_forward.send(GreeterEvent::Greetd(event)).is_err() {
+                break;
+            }
+        }
+    });
+    if !preview {
+        std::thread::spawn(move || watch_accounts(sender));
+    }
     let (events, wake) = ringing(replies);
     let empty = users.is_empty();
     let choosing = users.len() > 1;
@@ -67,6 +85,7 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         face: false,
         face_waiting: false,
         power: !preview,
+        pending_users: None,
     });
     if empty {
         ui.error = Some((
@@ -142,7 +161,27 @@ pub(super) fn greeter_action(
         .is_some_and(ui::Greeter::biometric_waiting)
     {
         ui.phase = ui::Phase::Idle;
-        begin(ui, requests);
+        if let Some(greeter) = ui.greeter.as_mut() {
+            greeter.fingerprint_waiting = false;
+            greeter.face_waiting = false;
+            greeter.fingerprint_notice = false;
+        }
+        if let Some(pending) = ui.greeter.as_mut().and_then(|g| g.pending_users.take()) {
+            let (_, began) = apply_users_inner(ui, pending, requests);
+            if !began {
+                if ui
+                    .greeter
+                    .as_ref()
+                    .is_some_and(|g| !g.choosing && !g.users.is_empty())
+                {
+                    let _ = begin(ui, requests);
+                } else {
+                    let _ = requests.send(greetd::Request::Cancel);
+                }
+            }
+            return;
+        }
+        let _ = begin(ui, requests);
         return;
     }
     if ui.phase != ui::Phase::Idle {
@@ -174,6 +213,9 @@ pub(super) fn greeter_action(
         }
         ui::Message::Accounts => {
             let _ = requests.send(greetd::Request::Cancel);
+            if greeter.power {
+                apply_users(ui, accounts::users(), requests);
+            }
         }
         ui::Message::Account(_) => {
             if greeter.power {
@@ -273,6 +315,199 @@ fn greetd_failure(
 }
 
 pub(super) fn greeter_event(
+    ui: &mut ui::Ui,
+    event: GreeterEvent,
+    requests: &mpsc::Sender<greetd::Request>,
+    launching: &mut bool,
+) -> bool {
+    match event {
+        GreeterEvent::Greetd(event) => {
+            let launched = greetd_event(ui, event, requests, launching);
+            if !launched
+                && ui.phase == ui::Phase::Idle
+                && let Some(pending) = ui.greeter.as_mut().and_then(|g| g.pending_users.take())
+            {
+                apply_users(ui, pending, requests);
+            }
+            launched
+        }
+        GreeterEvent::Users(users) => {
+            apply_users(ui, users, requests);
+            false
+        }
+    }
+}
+
+fn apply_users(
+    ui: &mut ui::Ui,
+    users: Vec<accounts::User>,
+    requests: &mpsc::Sender<greetd::Request>,
+) -> bool {
+    apply_users_inner(ui, users, requests).0
+}
+
+fn apply_users_inner(
+    ui: &mut ui::Ui,
+    users: Vec<accounts::User>,
+    requests: &mpsc::Sender<greetd::Request>,
+) -> (bool, bool) {
+    let Some(greeter) = ui.greeter.as_mut() else {
+        return (false, false);
+    };
+    if ui.phase != ui::Phase::Idle {
+        if ui.phase == ui::Phase::Checking {
+            greeter.pending_users = Some(users);
+        }
+        return (false, false);
+    }
+    if greeter.users == users {
+        return (false, false);
+    }
+    let was_empty = greeter.users.is_empty();
+    let current = greeter.users.get(greeter.user).map(|u| u.name.clone());
+    let preserved = current
+        .as_deref()
+        .and_then(|name| users.iter().position(|u| u.name == name));
+    let removed = current.is_some() && preserved.is_none();
+    let empty = users.is_empty();
+    let many = users.len() > 1;
+    let choosing = greeter.choosing;
+    greeter.users = users;
+    greeter.user = preserved.unwrap_or(0);
+    let mut began = false;
+    if empty {
+        greeter.choosing = false;
+        greeter.prompt = None;
+        greeter.notice = None;
+        greeter.fingerprint = false;
+        greeter.fingerprint_waiting = false;
+        greeter.fingerprint_notice = false;
+        greeter.face = false;
+        greeter.face_waiting = false;
+        ui.discard_answer();
+        let _ = requests.send(greetd::Request::Cancel);
+        ui.error = Some((
+            tr("shell-no-user-account-can-sign-in-here").into(),
+            Instant::now(),
+        ));
+    } else if was_empty {
+        let idx = greeter.user;
+        greeter.choosing = many;
+        ui.discard_answer();
+        ui.error = None;
+        if many {
+            ui.target = ui::Target::Account(idx);
+        } else {
+            ui.target = ui::Target::Field;
+            let _ = begin(ui, requests);
+            began = true;
+        }
+    } else if removed {
+        let idx = greeter.user;
+        greeter.choosing = many;
+        ui.discard_answer();
+        ui.error = None;
+        let _ = requests.send(greetd::Request::Cancel);
+        if many {
+            ui.target = ui::Target::Account(idx);
+        } else {
+            ui.target = ui::Target::Field;
+            let _ = begin(ui, requests);
+            began = true;
+        }
+    } else if choosing {
+        ui.target = ui::Target::Account(greeter.user);
+    } else if many && ui.password.is_empty() {
+        greeter.choosing = true;
+        ui.target = ui::Target::Account(greeter.user);
+        let _ = requests.send(greetd::Request::Cancel);
+    }
+    (true, began)
+}
+
+fn watch_accounts(sender: mpsc::Sender<GreeterEvent>) {
+    use iced::futures::StreamExt as _;
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    runtime.block_on(async move {
+        let Ok(connection) = zbus::Connection::system().await else {
+            return;
+        };
+        let accounts_rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.Accounts")
+            .and_then(|b| b.path("/org/freedesktop/Accounts"))
+            .map(zbus::match_rule::Builder::build);
+        let user_rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.Accounts.User")
+            .map(zbus::match_rule::Builder::build);
+        let seat_rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.DBus.Properties")
+            .and_then(|b| b.member("PropertiesChanged"))
+            .and_then(|b| b.path("/org/freedesktop/login1/seat/seat0"))
+            .map(zbus::match_rule::Builder::build);
+        let mut accounts_stream = match accounts_rule {
+            Ok(rule) => zbus::MessageStream::for_match_rule(rule, &connection, Some(16))
+                .await
+                .ok(),
+            Err(_) => None,
+        };
+        let mut user_stream = match user_rule {
+            Ok(rule) => zbus::MessageStream::for_match_rule(rule, &connection, Some(16))
+                .await
+                .ok(),
+            Err(_) => None,
+        };
+        let mut seat_stream = match seat_rule {
+            Ok(rule) => zbus::MessageStream::for_match_rule(rule, &connection, Some(16))
+                .await
+                .ok(),
+            Err(_) => None,
+        };
+        if accounts_stream.is_none() && user_stream.is_none() && seat_stream.is_none() {
+            return;
+        }
+        loop {
+            let notified = tokio::select! {
+                msg = async {
+                    match accounts_stream.as_mut() {
+                        Some(stream) => stream.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => msg.is_some(),
+                msg = async {
+                    match user_stream.as_mut() {
+                        Some(stream) => stream.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => msg.is_some(),
+                msg = async {
+                    match seat_stream.as_mut() {
+                        Some(stream) => stream.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => msg.is_some(),
+            };
+            if !notified {
+                break;
+            }
+            let users = tokio::task::spawn_blocking(accounts::users)
+                .await
+                .unwrap_or_default();
+            if sender.send(GreeterEvent::Users(users)).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn greetd_event(
     ui: &mut ui::Ui,
     event: greetd::Event,
     requests: &mpsc::Sender<greetd::Request>,
@@ -451,6 +686,7 @@ mod tests {
             face: false,
             face_waiting: false,
             power: false,
+            pending_users: None,
         });
         ui.target = Target::Account(0);
         ui
@@ -496,7 +732,7 @@ mod tests {
         let (requests, _) = mpsc::channel();
         let mut launching = false;
         let mut ui = ui::Ui::new("Fixture".into(), true);
-        greeter_event(
+        greetd_event(
             &mut ui,
             greetd::Event::Failed(greetd::Failure::AccountRefused),
             &requests,
@@ -507,7 +743,7 @@ mod tests {
         ui.password.push('ű');
         ui.target = ui::Target::Keyboard;
         ui.phase = ui::Phase::Checking;
-        greeter_event(
+        greetd_event(
             &mut ui,
             greetd::Event::Failed(greetd::Failure::Password),
             &requests,
@@ -523,7 +759,7 @@ mod tests {
             (Some(1), "Too many attempts. Try again in 1 minute."),
             (None, "Too many attempts. Try again later."),
         ] {
-            greeter_event(
+            greetd_event(
                 &mut ui,
                 greetd::Event::Failed(greetd::Failure::LockedOut(crate::faillock::Lockout {
                     minutes,
@@ -533,5 +769,149 @@ mod tests {
             );
             assert_eq!(ui.status().replace(['\u{2068}', '\u{2069}'], ""), expected);
         }
+    }
+
+    #[test]
+    fn refreshing_users_reveals_newly_added_accounts_without_interrupting_input() {
+        let (requests, received) = mpsc::channel();
+        let mut ui = picker();
+        ui.greeter.as_mut().unwrap().users.truncate(1);
+        ui.greeter.as_mut().unwrap().choosing = false;
+        let two = accounts::parse_users(
+            "one:x:1000:1000:One::/bin/sh\ntwo:x:1001:1001:Two::/bin/sh",
+            "",
+        );
+
+        assert!(apply_users(&mut ui, two.clone(), &requests));
+        assert!(ui.choosing());
+        assert_eq!(ui.greeter.as_ref().unwrap().users.len(), 2);
+        assert_eq!(ui.target, Target::Account(0));
+        assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
+        assert!(!apply_users(&mut ui, two, &requests));
+
+        ui.local(Message::Account(1));
+        ui.password.push('a');
+        let three = accounts::parse_users(
+            "one:x:1000:1000:One::/bin/sh\ntwo:x:1001:1001:Two::/bin/sh\nthree:x:1002:1002:Three::/bin/sh",
+            "",
+        );
+        assert!(apply_users(&mut ui, three, &requests));
+        assert!(!ui.choosing());
+        assert_eq!(ui.greeter.as_ref().unwrap().user, 1);
+        assert_eq!(ui.password, "a");
+    }
+
+    #[test]
+    fn enabling_only_account_after_empty_start_begins_session_and_clears_error() {
+        let (requests, received) = mpsc::channel();
+        let mut ui = picker();
+        ui.greeter.as_mut().unwrap().users.clear();
+        ui.greeter.as_mut().unwrap().choosing = false;
+        ui.target = Target::Keyboard;
+        ui.error = Some((
+            tr("shell-no-user-account-can-sign-in-here").into(),
+            Instant::now(),
+        ));
+
+        let sole = accounts::parse_users("one:x:1000:1000:One::/bin/sh", "");
+        assert!(apply_users(&mut ui, sole, &requests));
+        assert!(ui.error.is_none());
+        assert!(!ui.choosing());
+        assert_eq!(ui.target, Target::Field);
+        assert_eq!(ui.display_name(), "One");
+        assert!(matches!(
+            received.try_recv(),
+            Ok(greetd::Request::Begin(ref name)) if name == "one"
+        ));
+    }
+
+    #[test]
+    fn losing_selected_account_clears_secret_cancels_conversation_and_defers_while_checking() {
+        let (requests, received) = mpsc::channel();
+        let mut ui = picker();
+        ui.local(Message::Account(1));
+        ui.password.push_str("secret");
+        ui.local(Message::Visibility);
+
+        let one_left = accounts::parse_users("one:x:1000:1000:One::/bin/sh", "");
+        assert!(apply_users(&mut ui, one_left, &requests));
+        assert!(ui.password.is_empty());
+        assert!(ui.visible_until.is_none());
+        assert!(!ui.choosing());
+        assert_eq!(ui.target, Target::Field);
+        assert_eq!(ui.display_name(), "One");
+        assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
+        assert!(matches!(
+            received.try_recv(),
+            Ok(greetd::Request::Begin(ref name)) if name == "one"
+        ));
+
+        ui.phase = ui::Phase::Checking;
+        let replacement = accounts::parse_users(
+            "two:x:1001:1001:Two::/bin/sh\nthree:x:1002:1002:Three::/bin/sh",
+            "",
+        );
+        assert!(!apply_users(&mut ui, replacement, &requests));
+        assert_eq!(ui.display_name(), "One");
+        assert!(received.try_recv().is_err());
+
+        let mut launching = false;
+        greeter_event(
+            &mut ui,
+            GreeterEvent::Greetd(greetd::Event::Failed(greetd::Failure::Password)),
+            &requests,
+            &mut launching,
+        );
+        assert!(ui.choosing());
+        assert!(ui.password.is_empty());
+        assert_eq!(ui.greeter.as_ref().unwrap().users.len(), 2);
+        assert_eq!(ui.target, Target::Account(0));
+        assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
+    }
+
+    #[test]
+    fn cancelling_biometric_with_queued_users_resets_waiting_and_restarts_session() {
+        let (requests, received) = mpsc::channel();
+        let mut ui = picker();
+        ui.greeter.as_mut().unwrap().users.truncate(1);
+        ui.greeter.as_mut().unwrap().choosing = false;
+        ui.greeter.as_mut().unwrap().fingerprint = true;
+        ui.greeter.as_mut().unwrap().fingerprint_waiting = true;
+        ui.phase = ui::Phase::Checking;
+
+        let unchanged = accounts::parse_users("one:x:1000:1000:One::/bin/sh", "");
+        assert!(!apply_users(&mut ui, unchanged, &requests));
+        assert!(ui.greeter.as_ref().unwrap().pending_users.is_some());
+
+        greeter_action(&mut ui, Message::CancelFingerprint, &requests);
+        assert_eq!(ui.phase, ui::Phase::Idle);
+        assert!(!ui.greeter.as_ref().unwrap().biometric_waiting());
+        assert!(ui.greeter.as_ref().unwrap().pending_users.is_none());
+        assert!(matches!(
+            received.try_recv(),
+            Ok(greetd::Request::Begin(ref name)) if name == "one"
+        ));
+    }
+
+    #[test]
+    fn emptying_accounts_disables_biometric_actions() {
+        let (requests, received) = mpsc::channel();
+        let mut ui = picker();
+        ui.greeter.as_mut().unwrap().users.truncate(1);
+        ui.greeter.as_mut().unwrap().choosing = false;
+        ui.greeter.as_mut().unwrap().fingerprint = true;
+        ui.greeter.as_mut().unwrap().face = true;
+        assert!(ui.greeter.as_ref().unwrap().offers_fingerprint());
+        assert!(ui.greeter.as_ref().unwrap().offers_face());
+
+        assert!(apply_users(&mut ui, Vec::new(), &requests));
+        assert!(!ui.greeter.as_ref().unwrap().offers_fingerprint());
+        assert!(!ui.greeter.as_ref().unwrap().offers_face());
+        assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
+
+        greeter_action(&mut ui, Message::Fingerprint, &requests);
+        greeter_action(&mut ui, Message::Face, &requests);
+        assert_eq!(ui.phase, ui::Phase::Idle);
+        assert!(received.try_recv().is_err());
     }
 }

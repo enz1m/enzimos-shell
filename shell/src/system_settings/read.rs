@@ -1,6 +1,22 @@
 use super::*;
 use enzimos_shell::i18n::tr;
 
+fn installed_zones(table: &str, root: &std::path::Path) -> Vec<String> {
+    let mut zones: Vec<_> = table
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split('\t').nth(2))
+        .chain(["Etc/UTC"])
+        .filter(|zone| {
+            parse::valid_zone(zone) && !zone.starts_with('/') && root.join(zone).is_file()
+        })
+        .map(str::to_owned)
+        .collect();
+    zones.sort_unstable();
+    zones.dedup();
+    zones
+}
+
 impl SystemSettings {
     pub(super) async fn sound(&self) -> Sound {
         let run = &self.controls;
@@ -885,10 +901,21 @@ impl SystemSettings {
                     .filter(|z| parse::valid_zone(z))
                     .map(str::to_owned)
                     .collect();
-                if !zones.is_empty() {
+                if zones.is_empty() {
+                    // A missing timedated service must not disable local world clocks.
+                    // Retry the full list on the next read after service recovery.
+                    tokio::task::spawn_blocking(|| {
+                        let root = std::path::Path::new("/usr/share/zoneinfo");
+                        let table =
+                            std::fs::read_to_string(root.join("zone.tab")).unwrap_or_default();
+                        installed_zones(&table, root)
+                    })
+                    .await
+                    .unwrap_or_default()
+                } else {
                     let _ = ZONES.set(zones.clone());
+                    zones
                 }
-                zones
             }
         };
         let mut clock = self.clock_state().await;
@@ -1291,6 +1318,19 @@ fn updates_refusal_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zone_table_fallback_only_offers_installed_zones() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        for name in ["Europe/London", "Etc/UTC"] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, []).unwrap();
+        }
+        let table = "# header\nGB\t+51\tEurope/London\tcomment\nIE\t+53\tEurope/Dublin\nGB\t+51\tEurope/London";
+        assert_eq!(installed_zones(table, root), ["Etc/UTC", "Europe/London"]);
+    }
 
     #[test]
     fn failed_recovery_publication_does_not_mask_update_refusal() {

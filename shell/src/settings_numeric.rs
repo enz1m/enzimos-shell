@@ -377,13 +377,7 @@ impl SettingsApp {
             widget::{column, container, row},
         };
         let palette = self.tokens().palette;
-        let backdrop = if self.highlighted == Some(spec.key.as_str()) {
-            palette
-                .background
-                .mix(palette.accent_soft, self.highlight.opacity())
-        } else {
-            palette.background
-        };
+        let backdrop = self.setting_backdrop(&spec.key);
         let displayed = self.numeric.display(&spec);
         let editor = self
             .numeric

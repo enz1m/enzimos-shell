@@ -691,8 +691,13 @@ impl Service {
                 let previous = match self.update_status {
                     Some(Update::Restart | Update::RepairRestart) => UPDATE_RESTART,
                     Some(Update::Damaged(_) | Update::Incomplete(_)) => REVIEW_REPAIR,
-                    Some(Update::Attention | Update::Failed) => UPDATE_ATTENTION,
-                    None => LOG_OUT,
+                    Some(Update::Attention | Update::Failed | Update::Available { .. }) => {
+                        UPDATE_ATTENTION
+                    }
+                    None => match status {
+                        Some(Update::Available { .. }) => UPDATE_ATTENTION,
+                        _ => LOG_OUT,
+                    },
                 };
                 let draft = status.map(|change| match change {
                     Update::Restart => update_draft(true),
@@ -718,6 +723,29 @@ impl Service {
                         tr("shell-live-interrupted-title").into(),
                         tr("shell-review-update").into(),
                     ),
+                    Update::Available { count, removals } => {
+                        let (title, body) = if count > 0 {
+                            let body = if removals > 0 {
+                                format!(
+                                    "{} · {}",
+                                    crate::tr!("shell-live-removals", "count" => removals),
+                                    tr("shell-review-update")
+                                )
+                            } else {
+                                tr("shell-review-update").into()
+                            };
+                            (
+                                crate::tr!("shell-live-available-title", "count" => count),
+                                body,
+                            )
+                        } else {
+                            (
+                                crate::tr!("shell-live-removals", "count" => removals),
+                                tr("shell-review-update").into(),
+                            )
+                        };
+                        settings_draft(UPDATE_ATTENTION, title, body)
+                    }
                 });
                 let result = self
                     .replace_notice(previous, "system-software-update", draft)
@@ -730,7 +758,10 @@ impl Service {
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::PostDesktopUpdate => {
-                if self.update_status.is_some() {
+                if !matches!(
+                    self.update_status,
+                    None | Some(super::maintenance::Update::Available { .. })
+                ) {
                     return Ok(());
                 }
                 let result = self

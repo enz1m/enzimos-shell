@@ -54,7 +54,11 @@ impl SettingsApp {
             _ => None,
         };
         let previous = self.highlighted;
+        let text_scale = self.text_px(1.0);
         let mut task = self.update_message(message);
+        if self.page == Page::Appearance && self.text_px(1.0) != text_scale {
+            self.navigation.reanchor_text_size();
+        }
         if self.highlighted != previous {
             self.highlight = navigation::Highlight::Pending;
         }

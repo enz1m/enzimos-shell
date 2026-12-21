@@ -174,6 +174,8 @@ pub struct Point {
     pub kernel_changed: bool,
     /// Saved before an update that did not finish.
     pub interrupted: bool,
+    /// Saved as the initial baseline when live updates were enabled.
+    pub baseline: bool,
 }
 
 /// How the last supervised install ended, from the durable job record.
@@ -411,6 +413,7 @@ impl Overview {
                     kernel: text(&row["kernel"], 96),
                     kernel_changed: row["kernel_changed"] == true,
                     interrupted: row["interrupted"] == true,
+                    baseline: row["baseline"] == true,
                 })
             })
             .collect();

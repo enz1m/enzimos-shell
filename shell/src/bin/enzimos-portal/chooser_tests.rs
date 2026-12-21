@@ -253,3 +253,34 @@ fn access_refreshes_language_before_any_chooser_request() {
     assert_eq!(app.consents[&window].request.grant_label.text(), "Erlauben");
     assert_eq!(app.window_title(window), "Request 21");
 }
+
+
+#[test]
+fn save_choice_dedupes_doubled_suggested_extension_case_insensitively() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, window, mut outcome) = chooser(Kind::Save, false, dir.path());
+    arm(&mut app, window);
+
+    // Pre-selected stem "notes" replaced with "chooser-saved.txt" leaves a trailing ".txt".
+    let _ = app.update(Message::Name(window, "chooser-saved.txt.txt".into()));
+    let _ = app.update(Message::Accept(window));
+    match outcome.try_recv().expect("saved outcome") {
+        Outcome::Chosen { paths, .. } => {
+            assert_eq!(paths, vec![dir.path().join("chooser-saved.txt")]);
+        }
+        other => panic!("expected Chosen, got {other:?}"),
+    }
+
+    assert_eq!(
+        dedupe_suggested_extension("NOTES.TXT.txt", Some("Saved.txt")),
+        "NOTES.TXT"
+    );
+    assert_eq!(
+        dedupe_suggested_extension("team.ics.ics", Some("Calendar.ics")),
+        "team.ics"
+    );
+    assert_eq!(
+        dedupe_suggested_extension("plain.txt", Some("Saved.txt")),
+        "plain.txt"
+    );
+}

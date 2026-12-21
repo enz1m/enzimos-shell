@@ -66,20 +66,34 @@ struct Theme {
 
 /// Where icon themes live, in lookup order.
 pub fn base_directories() -> Vec<PathBuf> {
+    base_directories_from(
+        std::env::var_os("HOME"),
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("XDG_DATA_DIRS"),
+        std::env::var_os("FLATPAK_USER_DIR"),
+    )
+}
+
+fn base_directories_from(
+    home: Option<std::ffi::OsString>,
+    data_home: Option<std::ffi::OsString>,
+    data_dirs: Option<std::ffi::OsString>,
+    flatpak_user_dir: Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
     let mut bases = Vec::new();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let data_home = std::env::var_os("XDG_DATA_HOME")
+    let home = home.map(PathBuf::from);
+    let data_home = data_home
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
-    if let Some(data) = data_home {
+    if let Some(data) = &data_home {
         bases.push(data.join("icons"));
     }
     if let Some(home) = &home {
         bases.push(home.join(".icons"));
     }
-    let dirs = std::env::var("XDG_DATA_DIRS")
-        .ok()
+    let dirs = data_dirs
+        .and_then(|value| value.into_string().ok())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     for dir in dirs
@@ -93,7 +107,13 @@ pub fn base_directories() -> Vec<PathBuf> {
         }
     }
     // Flatpak exports may be added after this process started.
+    let user_flatpak = flatpak_user_dir
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|dir| dir.join("exports/share"));
     for data in [
+        user_flatpak,
+        data_home.map(|p| p.join("flatpak/exports/share")),
         home.map(|p| p.join(".local/share/flatpak/exports/share")),
         Some(PathBuf::from("/var/lib/flatpak/exports/share")),
     ]
@@ -143,11 +163,7 @@ fn load_theme(id: &str, bases: &[PathBuf]) -> Option<Theme> {
     if !valid_id(id) {
         return None;
     }
-    let roots: Vec<PathBuf> = bases
-        .iter()
-        .map(|base| base.join(id))
-        .filter(|dir| dir.is_dir())
-        .collect();
+    let roots: Vec<PathBuf> = bases.iter().map(|base| base.join(id)).collect();
     let index = roots
         .iter()
         .find_map(|root| read_small(&root.join("index.theme"), MAX_INDEX_BYTES))?;
@@ -535,7 +551,9 @@ impl Resolver {
             .iter()
             .find_map(|theme| Self::in_theme(listings, theme, &files, size, pixels))
             .or_else(|| listings.file(Path::new("/usr/share/pixmaps"), "", &files));
-        self.found.insert(key, path.clone());
+        if path.is_some() {
+            self.found.insert(key, path.clone());
+        }
         path
     }
 }
@@ -597,5 +615,53 @@ pub fn source(path: &Path) -> enzui_widgets::icon::IconSource {
         iced::widget::svg::Handle::from_path(path).into()
     } else {
         iced::widget::image::Handle::from_path(path).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_flatpak_icons_installed_after_boot_resolve_without_refresh() {
+        let root = tempfile::tempdir().unwrap();
+        let system_icons = root.path().join("usr/share/icons");
+        let hicolor = system_icons.join("hicolor");
+        std::fs::create_dir_all(&hicolor).unwrap();
+        std::fs::write(
+            hicolor.join("index.theme"),
+            "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=128\nType=Scalable\nMinSize=16\nMaxSize=512\n",
+        )
+        .unwrap();
+
+        let home = root.path().join("home");
+        let bases = base_directories_from(
+            Some(home.clone().into_os_string()),
+            None,
+            Some(root.path().join("usr/share").into_os_string()),
+            None,
+        );
+        let mut resolver = Resolver {
+            theme: "hicolor".into(),
+            bases,
+            themes: HashMap::new(),
+            chain: None,
+            found: HashMap::new(),
+        };
+        let mut listings = Listings::default();
+
+        // Lookup before any --user Flatpak install misses.
+        assert!(resolver.lookup(&mut listings, "org.example.UserApp", 48, 48).is_none());
+
+        // Installing a --user Flatpak creates ~/.local/share/flatpak/exports/share/icons/hicolor.
+        let icon_dir = home.join(".local/share/flatpak/exports/share/icons/hicolor/scalable/apps");
+        std::fs::create_dir_all(&icon_dir).unwrap();
+        let icon_path = icon_dir.join("org.example.UserApp.svg");
+        std::fs::write(&icon_path, "<svg/>").unwrap();
+
+        assert_eq!(
+            resolver.lookup(&mut listings, "org.example.UserApp", 48, 48),
+            Some(icon_path)
+        );
     }
 }

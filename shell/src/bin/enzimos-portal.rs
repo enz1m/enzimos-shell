@@ -794,6 +794,14 @@ impl Dialog {
                 if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
                     return Err(tr("shell-type-a-file-name-without-slashes").into());
                 }
+                let suggested = self
+                    .request
+                    .current_file
+                    .as_ref()
+                    .and_then(|f| f.file_name())
+                    .and_then(|n| n.to_str())
+                    .or(self.request.current_name.as_deref());
+                let name = dedupe_suggested_extension(name, suggested);
                 let raw = self.folder.join(name);
                 let path = if raw.is_dir() {
                     raw
@@ -876,6 +884,35 @@ fn chooser_size(width: f32, height: f32) -> Option<iced::Size> {
         && (420.0..=3840.0).contains(&width)
         && (320.0..=2160.0).contains(&height))
     .then(|| iced::Size::new(width, height))
+}
+
+fn dedupe_suggested_extension<'a>(name: &'a str, suggested: Option<&str>) -> &'a str {
+    let Some(suggested) = suggested else {
+        return name;
+    };
+    let stem_end = name_stem_end(suggested);
+    let Some(ext) = suggested.get(stem_end..).filter(|e| e.len() >= 2 && e.starts_with('.'))
+    else {
+        return name;
+    };
+    let Some(without_last) = name.len().checked_sub(ext.len()).and_then(|i| {
+        name.get(i..)
+            .filter(|tail| tail.eq_ignore_ascii_case(ext))
+            .and_then(|_| name.get(..i))
+    }) else {
+        return name;
+    };
+    if without_last.len() > ext.len()
+        && without_last
+            .len()
+            .checked_sub(ext.len())
+            .and_then(|i| without_last.get(i..))
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(ext))
+    {
+        without_last
+    } else {
+        name
+    }
 }
 
 fn save_name(name: &str, filter: Option<&desktop_portal::Filter>, replace: bool) -> String {

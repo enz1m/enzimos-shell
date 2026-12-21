@@ -125,7 +125,10 @@ impl SettingsApp {
                     {
                         legacy.model.clone_from(&control.model);
                         legacy.availability = if state.enabled {
-                            control.availability.clone()
+                            ai_services::shared_writing_availability(
+                                &control.availability,
+                                &legacy.availability,
+                            )
                         } else {
                             Availability::Off
                         };
@@ -1224,7 +1227,7 @@ impl SettingsApp {
             rows = self.benchmark_rows(rows, &inference.models, false);
         }
         if state.enabled {
-            rows = self.available_model_rows(rows, false);
+            rows = self.available_model_rows(rows, false, "local-ai-model-fetch");
             rows = self.accelerator_rows(rows, service);
             rows = self.catalog_retry_row(rows);
         }
@@ -1297,6 +1300,18 @@ impl SettingsApp {
             if state.enabled {
                 if independent {
                     rows = self.control_model_rows(rows, service);
+                } else if matches!(
+                    service.availability,
+                    Availability::NotInstalled | Availability::Downloading(_)
+                ) {
+                    rows = rows.push(
+                        settings_row(tr("ai-status-no-model"))
+                            .subtitle(tr("writing-needs-model"))
+                            .subtitle_wrap(true)
+                            .icon("download")
+                            .into_element(),
+                    );
+                    rows = self.available_model_rows(rows, false, "writing-model-fetch");
                 } else if let Some(row) = self.service_runtime_row(service) {
                     rows = rows.push(row);
                 }
@@ -1500,7 +1515,7 @@ impl SettingsApp {
             rows = self.benchmark_rows(rows, &inference.speech_models, true);
         }
         if state.enabled {
-            rows = self.available_model_rows(rows, true);
+            rows = self.available_model_rows(rows, true, "local-ai-model-fetch");
             rows = self.accelerator_rows(rows, service);
         }
         self.section_card_for("ai/voice-typing", rows)

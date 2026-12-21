@@ -41,6 +41,7 @@ pub(super) struct Users {
 #[derive(Clone)]
 enum Pending {
     Create(String),
+    Remove,
     Rename,
     Profile,
 }
@@ -322,7 +323,7 @@ impl SettingsApp {
                             }
                         }
                         if let Some(action) = self.users.pending.take() {
-                            match action {
+                            let notice = match action {
                                 Pending::Create(name) => {
                                     self.users.selected = data
                                         .users
@@ -335,10 +336,18 @@ impl SettingsApp {
                                     self.users.password = None;
                                     self.highlighted = Some("users/profile");
                                     self.reveal_pending = true;
+                                    tr("shell-account-created-the-user-can-sign-in-with-the-chosen-password")
                                 }
-                                Pending::Rename => self.users.name = None,
-                                _ => {}
-                            }
+                                Pending::Remove => tr("shell-account-removed-home-files-were-kept"),
+                                Pending::Rename => {
+                                    self.users.name = None;
+                                    tr("shell-profile-updated")
+                                }
+                                Pending::Profile => tr("shell-profile-updated"),
+                            };
+                            self.users.notice = Some(notice.into());
+                            self.users.notice_detail = None;
+                            self.users.notice_warning = false;
                         }
                         self.users.data = Some(data);
                         self.users.error = None;
@@ -427,6 +436,7 @@ impl SettingsApp {
                 }
                 self.users.pending = Some(match &action {
                     Action::Create { name, .. } => Pending::Create(name.clone()),
+                    Action::Remove(_) => Pending::Remove,
                     Action::Rename(..) => Pending::Rename,
                     _ => Pending::Profile,
                 });
@@ -440,14 +450,7 @@ impl SettingsApp {
                 }
                 self.users.busy = true;
                 self.users.error = None;
-                let notice = match &action {
-                    Action::Create { .. } => {
-                        tr("shell-account-created-the-user-can-sign-in-with-the-chosen-password")
-                    }
-                    Action::Remove(_) => tr("shell-account-removed-home-files-were-kept"),
-                    _ => tr("shell-profile-updated"),
-                };
-                self.users.notice = Some(notice.into());
+                self.users.notice = None;
                 self.users.notice_detail = None;
                 self.users.notice_warning = false;
                 let demo = self.system_backend().demo;
@@ -1417,5 +1420,52 @@ mod tests {
             assert_eq!(app.users.name.as_deref(), Some("Edited"));
             assert!(app.error.as_deref().unwrap().contains("cancelled"));
         }
+    }
+
+    #[test]
+    fn account_action_notice_waits_for_completion() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut app, _) = SettingsApp::new(
+            enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+        );
+        app.users.data = Some(sample());
+        app.users.unlocked = true;
+
+        let _ = app.users_message(Message::Apply(Action::Create {
+            name: "alice".into(),
+            display: "Alice".into(),
+            admin: false,
+            password: SecretText::new("correct-horse-99".into()),
+        }));
+        assert!(app.users.busy);
+        assert!(app.users.notice.is_none());
+
+        let _ = app.users_message(Message::Loaded(Err("Authorization timed out".into())));
+        assert!(!app.users.busy);
+        assert!(app.users.notice.is_none());
+        assert!(app.users.error.as_deref().unwrap().contains("timed out"));
+
+        let _ = app.users_message(Message::Apply(Action::Create {
+            name: "alice".into(),
+            display: "Alice".into(),
+            admin: false,
+            password: SecretText::new("correct-horse-99".into()),
+        }));
+        assert!(app.users.notice.is_none());
+        let _ = app.users_message(Message::Loaded(Ok(sample())));
+        assert_eq!(
+            app.users.notice.as_deref(),
+            Some(tr(
+                "shell-account-created-the-user-can-sign-in-with-the-chosen-password"
+            ))
+        );
+
+        let _ = app.users_message(Message::Apply(Action::Remove(1001)));
+        assert!(app.users.notice.is_none());
+        let _ = app.users_message(Message::Loaded(Ok(sample())));
+        assert_eq!(
+            app.users.notice.as_deref(),
+            Some(tr("shell-account-removed-home-files-were-kept"))
+        );
     }
 }

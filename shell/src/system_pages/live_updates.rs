@@ -79,6 +79,10 @@ fn wrap(message: LiveMessage) -> Parent {
 }
 
 impl LiveUpdates {
+    fn installing(&self, overview: &Overview) -> bool {
+        overview.running || matches!(self.install, Some(UpdateJobPhase::Installing))
+    }
+
     fn busy(&self) -> bool {
         self.checking || self.install.is_some() || self.working.is_some()
     }
@@ -104,7 +108,9 @@ fn stage_text(stage: Option<Stage>) -> &'static str {
 }
 
 fn point_summary(point: &Point) -> String {
-    let mut parts = vec![if point.changes == 0 {
+    let mut parts = vec![if point.baseline {
+        tr("shell-live-point-initial-system").to_owned()
+    } else if point.changes == 0 {
         tr("shell-live-point-before-update").to_owned()
     } else {
         tr!("shell-live-point-before-updates", "count" => point.changes)
@@ -626,7 +632,7 @@ impl SettingsApp {
                     tr("shell-live-keep-working").into(),
                     Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
                 )
-            } else if state.install.is_some() || overview.running {
+            } else if state.installing(overview) {
                 (
                     tr("shell-live-installing-title").into(),
                     format!(
@@ -634,7 +640,16 @@ impl SettingsApp {
                         stage_text(overview.stage),
                         tr("shell-live-keep-working")
                     ),
-                    Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+                    // The worker reports phases without a completion fraction.
+                    Some(
+                        iced::widget::container(
+                            enzui_widgets::progress_bar::enz_progress_bar(0.0)
+                                .busy(true)
+                                .into_element(),
+                        )
+                        .width(120)
+                        .into(),
+                    ),
                 )
             } else if let Some(error) = &state.check_error {
                 (
@@ -1638,6 +1653,22 @@ mod tests {
                     .any(|label| label.contains(tr("shell-runtime-check")))
             );
         }
+    }
+
+    #[test]
+    fn install_progress_tracks_local_and_external_jobs_after_approval() {
+        let mut state = LiveUpdates::default();
+        let mut view = unchecked();
+        assert!(!state.installing(&view));
+        state.install = Some(UpdateJobPhase::AwaitingApproval);
+        assert!(!state.installing(&view));
+        state.install = Some(UpdateJobPhase::Installing);
+        assert!(state.installing(&view));
+        state.install = None;
+        view.running = true;
+        assert!(state.installing(&view));
+        view.running = false;
+        assert!(!state.installing(&view));
     }
 
     #[test]

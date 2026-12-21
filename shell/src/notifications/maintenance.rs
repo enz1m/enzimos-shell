@@ -2,7 +2,7 @@
 use crate::desktop_session::{Mode, mode, remote};
 use crate::system_settings::{
     SystemSettings,
-    live_updates::{Outcome, Overview, RuntimeDamage},
+    live_updates::{Outcome, Overview, Review, RuntimeDamage},
 };
 use iced::futures::SinkExt;
 use std::time::Duration;
@@ -21,6 +21,7 @@ pub enum Update {
     Restart,
     Attention,
     Failed,
+    Available { count: u64, removals: u64 },
 }
 
 /// Choose the same notice for an immediate desktop change and a periodic refresh.
@@ -42,8 +43,20 @@ pub fn update(view: &Overview) -> Option<Update> {
         || matches!(view.last, Some(Outcome::Interrupted))
     {
         Some(Update::Attention)
+    } else if let Some(damage) = view.damage {
+        Some(Update::Damaged(damage))
+    } else if let Review::Available {
+        count, removals, ..
+    } = view.review
+        && (count > 0 || removals > 0)
+    {
+        Some(Update::Available { count, removals })
+    } else if let Review::Metered { count, .. } = view.review
+        && count > 0
+    {
+        Some(Update::Available { count, removals: 0 })
     } else {
-        view.damage.map(Update::Damaged)
+        None
     }
 }
 
@@ -127,6 +140,44 @@ mod tests {
         view.last = Some(Outcome::Failed(String::new()));
         assert_eq!(update(&view), Some(Update::Failed));
         view.running = true;
+        assert_eq!(update(&view), None);
+    }
+
+    #[test]
+    fn available_updates_post_notice_and_withdraw_when_installed() {
+        let mut view = Overview::host(&serde_json::Value::Null);
+        assert_eq!(update(&view), None);
+        view.review = Review::Available {
+            count: 3,
+            removals: 0,
+            download_bytes: None,
+            packages: vec![],
+            removed: vec![],
+            review_sha256: String::new(),
+            predicted: None,
+        };
+        assert_eq!(
+            update(&view),
+            Some(Update::Available {
+                count: 3,
+                removals: 0
+            })
+        );
+        view.review = Review::Metered {
+            count: 2,
+            download_bytes: None,
+        };
+        assert_eq!(
+            update(&view),
+            Some(Update::Available {
+                count: 2,
+                removals: 0
+            })
+        );
+        view.running = true;
+        assert_eq!(update(&view), None);
+        view.running = false;
+        view.review = Review::UpToDate;
         assert_eq!(update(&view), None);
     }
 

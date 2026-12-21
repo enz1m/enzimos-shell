@@ -128,6 +128,27 @@ assert(not second.floating)
 second.workspace = { id = 1 }
 enzui_desktop_window_moved(second, { id = 1 })
 assert(second.floating and second.at.x == 5 and second.size.y == 80)
+-- The floating size of a newly tiled client settles after the move.
+local moved = window("22")
+moved.workspace, moved.monitor, moved.floating = { id = 1 }, { name = "TEST" }, false
+enzui_desktop.home[moved.address] = 2
+local fit
+function hl.timer(callback) fit = callback end
+local fitted
+function enzui_reflow_output_windows(monitor, target)
+    assert(monitor == moved.monitor and target == moved)
+    fitted = target.size.x
+end
+enzui_desktop_window_moved(moved, moved.workspace)
+assert(moved.floating and fit and not fitted)
+moved.size.x = 958
+fit()
+assert(fitted == 958)
+moved.workspace = { id = 3 }
+fitted = nil
+fit()
+assert(not fitted)
+hl.timer, enzui_reflow_output_windows = nil, nil
 -- Out of a special workspace (the sidebar's), whoever moved it places it.
 first.floating = true
 enzui_desktop.home[first.address] = -98

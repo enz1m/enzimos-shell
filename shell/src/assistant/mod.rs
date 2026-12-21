@@ -570,6 +570,18 @@ fn export(id: String) -> Task<ShellMessage> {
     })
 }
 
+// A press on the composer both focuses it and dismisses an open menu, whose
+// dismissal must not take the focus back to its trigger.
+fn focus_unless_composing(trigger: &'static str) -> Task<ShellMessage> {
+    iced::widget::operation::is_focused(COMPOSER).then(move |composing| {
+        if composing {
+            Task::none()
+        } else {
+            iced::widget::operation::focus(trigger)
+        }
+    })
+}
+
 impl Shell {
     pub(crate) fn assistant_subscription(&self) -> iced::Subscription<ShellMessage> {
         if !self.desired_settings.assistant_enabled {
@@ -1195,8 +1207,19 @@ impl Shell {
                         run.since.elapsed().as_millis()
                     );
                 }
-                run.loading_model = resident == Some(false);
-                run.checking_model = run.loading_model;
+                match resident {
+                    Some(false) => {
+                        run.loading_model = true;
+                        run.checking_model = true;
+                    }
+                    Some(true) => {
+                        run.loading_model = false;
+                        run.checking_model = false;
+                    }
+                    None => {
+                        run.checking_model = true;
+                    }
+                }
                 if run.checking_model
                     && let Some(model) = self.assistant.local_model.clone()
                 {
@@ -1243,6 +1266,9 @@ impl Shell {
                         if event["type"] == "turn.started" {
                             if let Some(model) = event["model"].as_str() {
                                 model.clone_into(&mut self.assistant.model);
+                                if self.assistant.session_provider.as_deref() == Some("local") {
+                                    self.assistant.local_model = Some(model.to_owned());
+                                }
                             }
                             if let Some(run) = self.assistant.running.as_mut() {
                                 run.started = !matches!(run.request, TurnRequest::Revise(_))
@@ -1530,7 +1556,7 @@ impl Shell {
             }
             Message::ShowApprovals(_) => {
                 self.assistant.close_permissions();
-                iced::widget::operation::focus("assistant-approval-policy")
+                focus_unless_composing("assistant-approval-policy")
             }
             Message::DefaultRead(revision, mode) => {
                 let state = &mut self.assistant;
@@ -1775,6 +1801,7 @@ impl Shell {
                         }
                         picker.download = None;
                         picker.progress = None;
+                        return picker.refresh();
                     }
                 }
                 Task::none()

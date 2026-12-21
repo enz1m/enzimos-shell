@@ -148,7 +148,16 @@ function enzui_desktop_window_moved(window, workspace)
     if type(from) ~= "number" or from <= 0 or type(to) ~= "number" or to <= 0 or from == to then return end
     if not regular(window) or window.fullscreen ~= 0 then return end
     local tile = enzui_desktop_tiling_at(to)
-    if tile ~= enzui_desktop_tiling_at(from) then convert(window, tile) end
+    if tile == enzui_desktop_tiling_at(from) then return end
+    convert(window, tile)
+    -- The compositor settles the floating size after the workspace move.
+    if not tile and enzui_reflow_output_windows and hl.timer then
+        hl.timer(function()
+            if window.mapped and window.floating and workspace_of(window) == to and window.monitor then
+                enzui_reflow_output_windows(window.monitor, window)
+            end
+        end, { timeout = 50, type = "oneshot" })
+    end
 end
 
 -- Keep the originals in place under their pictures until the overlay disappears.
@@ -160,6 +169,17 @@ local function set_opacity(window, value)
     hl.dispatch(hl.dsp.window.set_prop({ prop = "opacity_inactive", value = value, window = window }))
     local scene = hl.plugin and hl.plugin.enzui_sidebar_scene
     if scene and scene.settle_spread_opacity then scene.settle_spread_opacity(window.address) end
+end
+
+local function spread_workspace_of(window)
+    local id = workspace_of(window)
+    if id then return id end
+    if window.workspace and window.workspace.addressable_name == "special:enzui-dock-minimized" then
+        local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
+        if type(saved) == "number" and saved > 0 then return saved end
+        return active_id()
+    end
+    return nil
 end
 
 function enzui_spread_hide(addresses, output)
@@ -174,9 +194,10 @@ function enzui_spread_hide(addresses, output)
     -- Floating and tiled desktops alike: windows are only made transparent
     -- while their pictures stand in for them, so tiles keep their places.
     for _, window in ipairs(hl.get_windows()) do
+        local ws = spread_workspace_of(window)
         local on_output = output and window.monitor and window.monitor.name == output
-            and (workspace_of(window) or 0) > 0
-        if wanted[window.address] and regular(window) and (on_output or (not output and workspace_of(window) == desktop)) then
+            and (ws or 0) > 0
+        if wanted[window.address] and regular(window) and (on_output or (not output and ws == desktop)) then
             enzui_desktop.spread[window.address] = window
             -- Hide windows immediately so their fade does not overlap the spread animation.
             hl.dispatch(hl.dsp.window.set_prop({ prop = "no_anim", value = "1", window = window }))
@@ -199,7 +220,7 @@ end
 function enzui_spread_request_close(owner, id)
     for address, window in pairs(enzui_desktop.spread) do
         if window.mapped and window.address == address and window.stable_id == id
-            and regular(window) and workspace_of(window) == active_id() then
+            and regular(window) and spread_workspace_of(window) == active_id() then
             local active = hl.get_active_window()
             if active and active.pid == owner and active.class == "dev.enzim.WindowSpread" then
                 for _, popup in ipairs(hl.get_windows()) do
@@ -222,7 +243,7 @@ end
 function enzui_spread_move(id, source, destination)
     for address, window in pairs(enzui_desktop.spread) do
         if window.mapped and window.address == address and window.stable_id == id
-            and regular(window) and workspace_of(window) == source and window.monitor
+            and regular(window) and spread_workspace_of(window) == source and window.monitor
             and not enzui_desktop.spread_closing[id] then
             local state = enzui_desktop_state(window.monitor.name)
             if state.active ~= source or source == destination then break end
@@ -232,6 +253,7 @@ function enzui_spread_move(id, source, destination)
                         window = window, workspace = destination, follow = false,
                     }))
                     if result and result.ok and workspace_of(window) == destination then
+                        if enzui_dock_minimized then enzui_dock_minimized[id] = nil end
                         -- Parking Search must not follow the previously focused window to its new desktop.
                         if enzui_search_return and enzui_search_return.stable_id == id then
                             enzui_search_return = nil
@@ -287,6 +309,13 @@ function enzui_spread_restore(focus)
         local no_warps = hl.get_config("cursor.no_warps")
         hl.config({ cursor = { no_warps = true } })
         local ok, error = pcall(function()
+            if target.workspace and target.workspace.addressable_name == "special:enzui-dock-minimized" then
+                local restore_ws = (enzui_dock_minimized and enzui_dock_minimized[target.stable_id]) or active_id()
+                if enzui_dock_minimized then enzui_dock_minimized[target.stable_id] = nil end
+                if restore_ws then
+                    checked(hl.dsp.window.move({ window = target, workspace = restore_ws, follow = false }))
+                end
+            end
             checked(hl.dsp.window.alter_zorder({ mode = "top", window = target }))
             checked(hl.dsp.focus({ window = target }))
         end)

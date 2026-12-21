@@ -18,10 +18,19 @@ local function below_fullscreen(window)
         and not window.allowed_over_fullscreen and window.group == nil
         and (window.floating or workspace.tiled_layout ~= "monocle")
 end
-local function eligible(window, workspace, output)
+local function minimized_on_workspace(window, workspace_id, workspace_name)
+    if not (window.workspace and window.workspace.addressable_name == "special:enzui-dock-minimized") then
+        return false
+    end
+    local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
+    if saved == nil then return true end
+    return saved == workspace_id or tostring(saved) == workspace_name
+end
+local function eligible(window, workspace, output, workspace_id)
+    local minimized = minimized_on_workspace(window, workspace_id, workspace)
     return window and window.mapped and not window.hidden
-        and (window.accepts_input ~= false or below_fullscreen(window))
-        and window.workspace and window.workspace.addressable_name == workspace
+        and (minimized or window.accepts_input ~= false or below_fullscreen(window))
+        and (minimized or (window.workspace and window.workspace.addressable_name == workspace))
         and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
         and not shell_classes[window.class]
         and not (window.class or ""):match("^dev%.enzim%.Capture%-%d+$")
@@ -35,7 +44,7 @@ local function eligible(window, workspace, output)
 end
 local function valid(entry, state)
     local ok, value = pcall(function()
-        return eligible(entry.window, state.workspace, state.output)
+        return eligible(entry.window, state.workspace, state.output, state.workspace_id)
             and entry.window.stable_id == entry.stable_id and entry.window.pid == entry.pid
     end)
     return ok and value
@@ -71,12 +80,12 @@ function enzui_switcher_step(direction, same_app)
     if not state.active then
         local workspace = hl.get_active_workspace()
         if not workspace or not workspace.monitor or workspace.monitor.name:match("^ENZREMOTE%-") then return end
-        state.workspace, state.output = workspace.addressable_name, workspace.monitor.name
+        state.workspace, state.workspace_id, state.output = workspace.addressable_name, workspace.id, workspace.monitor.name
         state.entries, state.selected, state.same_app = {}, 1, same_app == true
         local active = hl.get_active_window()
         local class = active and active.class
         for _,window in ipairs(hl.get_windows()) do
-            if eligible(window, state.workspace, state.output) and (not state.same_app or window.class == class) then
+            if eligible(window, state.workspace, state.output, state.workspace_id) and (not state.same_app or window.class == class) then
                 local rank = window.focus_history_id or 2147483647
                 if rank < 0 then rank = 2147483647 end
                 state.entries[#state.entries+1] = {window=window, stable_id=window.stable_id, pid=window.pid, rank=rank}
@@ -110,6 +119,13 @@ function enzui_switcher_commit()
         local warps = hl.get_config("cursor.no_warps")
         hl.config({cursor={no_warps=true}})
         local ok, result = pcall(function()
+            if entry.window.workspace and entry.window.workspace.addressable_name == "special:enzui-dock-minimized" then
+                local target_ws = (enzui_dock_minimized and enzui_dock_minimized[entry.stable_id])
+                    or state.workspace_id or state.workspace
+                if enzui_dock_minimized then enzui_dock_minimized[entry.stable_id] = nil end
+                local moved = hl.dispatch(hl.dsp.window.move({window=entry.window, workspace=target_ws, follow=false}))
+                if not moved or moved.ok ~= true then return moved or {ok=false} end
+            end
             local raised = hl.dispatch(hl.dsp.window.alter_zorder({window=entry.window,mode="top"}))
             if not raised or raised.ok ~= true then return raised or {ok=false} end
             return hl.dispatch(hl.dsp.focus({window=entry.window}))

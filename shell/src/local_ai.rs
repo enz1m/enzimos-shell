@@ -677,19 +677,8 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
     })
 }
 
-/// Whether the inference service reports the requested text model as resident.
-pub fn text_model_resident(model: &str) -> Option<bool> {
-    let (200, status) = exchange_with_timeout(
-        Service::Inference,
-        "GET",
-        "/status",
-        None,
-        Duration::from_millis(350),
-    )
-    .ok()?
-    else {
-        return None;
-    };
+/// Whether a `/status` payload reports the requested text model as resident.
+pub fn status_text_model_resident(status: &Value, model: &str) -> Option<bool> {
     let loaded = status.get("loaded_model")?;
     if loaded.is_null() {
         Some(false)
@@ -698,6 +687,22 @@ pub fn text_model_resident(model: &str) -> Option<bool> {
             .as_str()
             .map(|loaded| model.is_empty() || loaded == model)
     }
+}
+
+/// Whether the inference service reports the requested text model as resident.
+pub fn text_model_resident(model: &str) -> Option<bool> {
+    let (200, status) = exchange_with_timeout(
+        Service::Inference,
+        "GET",
+        "/status",
+        None,
+        Duration::from_millis(1000),
+    )
+    .ok()?
+    else {
+        return None;
+    };
+    status_text_model_resident(&status, model)
 }
 
 /// Reads one service's status and preferences.
@@ -970,6 +975,109 @@ fn local_ai_units(enabled: bool) -> impl Iterator<Item = &'static str> {
 }
 
 #[test]
+fn ensure_gateway_files_writes_starter_providers_and_opt_in_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let enabled = ensure_gateway_files_at(dir.path(), "/run/user/1000/enzimos-inference/service.sock").unwrap();
+    assert!(enabled);
+    assert!(dir.path().join("local-ai-enabled").is_file());
+    let raw = std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap();
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(parsed["default_provider"], "local");
+    assert_eq!(
+        parsed["providers"]["local"]["socket"],
+        "/run/user/1000/enzimos-inference/service.sock"
+    );
+
+    // Existing ai-providers.json is preserved and local-ai-disabled skips opt-in.
+    let custom = json!({"default_provider": "custom", "providers": {"custom": {"kind": "openai"}}});
+    std::fs::write(
+        dir.path().join("ai-providers.json"),
+        serde_json::to_vec(&custom).unwrap(),
+    )
+    .unwrap();
+    std::fs::remove_file(dir.path().join("local-ai-enabled")).unwrap();
+    std::fs::write(dir.path().join("local-ai-disabled"), b"").unwrap();
+    let enabled = ensure_gateway_files_at(dir.path(), "/run/user/1000/enzimos-inference/service.sock").unwrap();
+    assert!(!enabled);
+    assert!(!dir.path().join("local-ai-enabled").exists());
+    let preserved: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap())
+            .unwrap();
+    assert_eq!(preserved["default_provider"], "custom");
+}
+
+#[test]
+fn concurrent_ensure_gateway_files_never_fails_or_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+    let handles: Vec<_> = (0..16)
+        .map(|i| {
+            let path = path.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                ensure_gateway_files_at(&path, &format!("/run/user/1000/sock-{i}"))
+            })
+        })
+        .collect();
+    for handle in handles {
+        assert_eq!(handle.join().unwrap(), Ok(true));
+    }
+    let parsed: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(parsed["default_provider"], "local");
+    assert!(dir.path().join("local-ai-enabled").is_file());
+
+    // Racing against an existing custom provider config never clobbers it.
+    let custom = json!({"default_provider": "custom", "providers": {"custom": {"kind": "openai"}}});
+    write_private(
+        &dir.path().join("ai-providers.json"),
+        &serde_json::to_vec(&custom).unwrap(),
+    )
+    .unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let path = path.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                ensure_gateway_files_at(&path, "/run/user/1000/enzimos-inference/service.sock")
+            })
+        })
+        .collect();
+    for handle in handles {
+        assert_eq!(handle.join().unwrap(), Ok(true));
+    }
+    let preserved: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preserved["default_provider"], "custom");
+}
+
+#[test]
+fn providers_path_respects_xdg_config_home() {
+    use std::ffi::OsStr;
+    assert_eq!(
+        providers_path_from(Some(OsStr::new("/tmp/custom-xdg")), Some(OsStr::new("/home/alice"))),
+        Some(PathBuf::from("/tmp/custom-xdg/enzimos/ai-providers.json"))
+    );
+    assert_eq!(
+        providers_path_from(Some(OsStr::new("relative/path")), Some(OsStr::new("/home/alice"))),
+        Some(PathBuf::from("/home/alice/.config/enzimos/ai-providers.json"))
+    );
+    assert_eq!(
+        providers_path_from(None, Some(OsStr::new("/home/alice"))),
+        Some(PathBuf::from("/home/alice/.config/enzimos/ai-providers.json"))
+    );
+    assert_eq!(providers_path_from(None, None), None);
+}
+
+#[test]
 fn explicit_stop_includes_the_listener_and_its_owner() {
     let stop = local_ai_units(false).collect::<Vec<_>>();
     assert!(stop.contains(&"enzimos-ai-broker.socket"));
@@ -986,9 +1094,16 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let was_enabled = !path.exists();
     let had_opted_in = opt_in.exists();
     set_marker(&path, !enabled).map_err(|error| error.to_string())?;
-    if enabled && let Err(error) = set_marker(&opt_in, true) {
-        let _ = set_marker(&path, !was_enabled);
-        return Err(error.to_string());
+    if enabled {
+        if let Err(error) = set_marker(&opt_in, true) {
+            let _ = set_marker(&path, !was_enabled);
+            return Err(error.to_string());
+        }
+        if let Some(providers) = providers_path()
+            && let Ok(text) = serde_json::to_vec_pretty(&starter_providers())
+        {
+            let _ = write_private_if_missing(&providers, &text);
+        }
     }
 
     let units = local_ai_units(enabled)
@@ -1043,11 +1158,108 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
 
 /// The gateway's provider configuration: `~/.config/enzimos/ai-providers.json`.
 #[must_use]
-pub fn providers_path() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
+fn providers_path_from(
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    let config = xdg_config_home
         .map(PathBuf::from)
-        .filter(|p| p.is_absolute())?;
-    Some(home.join(".config/enzimos/ai-providers.json"))
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            home.map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|home| home.join(".config"))
+        })?;
+    Some(config.join("enzimos/ai-providers.json"))
+}
+
+pub fn providers_path() -> Option<PathBuf> {
+    providers_path_from(
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+fn starter_providers_for(socket: &str) -> Value {
+    json!({"default_provider": "local", "providers": {"local": {"kind": "local", "socket": socket}}})
+}
+
+fn ensure_gateway_files_at(config_dir: &std::path::Path, socket: &str) -> Result<bool, String> {
+    let providers = config_dir.join("ai-providers.json");
+    let text = serde_json::to_vec_pretty(&starter_providers_for(socket))
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    write_private_if_missing(&providers, &text)?;
+    let local_enabled = !config_dir.join("local-ai-disabled").exists();
+    if local_enabled {
+        let opt_in = config_dir.join("local-ai-enabled");
+        set_marker(&opt_in, true).map_err(|error| error.to_string())?;
+    }
+    Ok(local_enabled)
+}
+
+/// Ensures the AI gateway configuration and user units are ready for Assistant
+/// and local model requests.
+pub fn ensure_gateway_ready() -> Result<(), String> {
+    let providers =
+        providers_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    let config_dir = providers
+        .parent()
+        .ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    let socket = Service::Inference
+        .socket()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let local_enabled = ensure_gateway_files_at(config_dir, &socket)?;
+    if local_enabled {
+        let local_units: Vec<_> = [
+            "enzimos-ai-broker.socket",
+            "enzimos-ai-setup.service",
+            "enzimos-inference.service",
+        ]
+        .into_iter()
+        .filter(|unit| {
+            std::path::Path::new("/usr/lib/systemd/user")
+                .join(unit)
+                .is_file()
+        })
+        .collect();
+        if !local_units.is_empty() {
+            let _ = std::process::Command::new("/usr/bin/systemctl")
+                .args(["--user", "--no-block", "start"])
+                .args(&local_units)
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    let gateway_unit = "enzimos-ai-gateway.service";
+    if std::path::Path::new("/usr/lib/systemd/user")
+        .join(gateway_unit)
+        .is_file()
+    {
+        let output = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "start", gateway_unit])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|_| tr("shell-systemctl-is-unavailable").to_owned())?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            return Err(if detail.is_empty() {
+                tr("shell-the-ai-gateway-is-not-running").to_owned()
+            } else {
+                format!("{}: {detail}", tr("shell-the-ai-gateway-is-not-running"))
+            });
+        }
+        let active = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "is-active", "--quiet", gateway_unit])
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !active {
+            return Err(tr("shell-the-ai-gateway-is-not-running").to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// The gateway's configuration as written: the on-device runtime only.
@@ -1193,8 +1405,8 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
     }
 }
 
-fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+fn stage_private(path: &std::path::Path, data: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let parent = path
         .parent()
         .ok_or_else(|| tr("shell-no-configuration-folder").to_owned())?;
@@ -1205,21 +1417,35 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
         .map_err(|_| tr("shell-the-configuration-folder-cannot-be-created").to_owned())?;
     std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
         .map_err(|_| tr("shell-the-configuration-folder-cannot-be-made-private").to_owned())?;
-    let temporary = path.with_extension("new");
-    let _ = std::fs::remove_file(&temporary);
-    let written = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-            .open(&temporary)?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, path)
-    })();
-    let _ = std::fs::remove_file(&temporary);
-    written.map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    temporary
+        .as_file()
+        .set_permissions(std::fs::Permissions::from_mode(0o600))
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    temporary
+        .write_all(data)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    Ok(temporary)
+}
+
+fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    stage_private(path, data)?
+        .persist(path)
+        .map(drop)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())
+}
+
+fn write_private_if_missing(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    match stage_private(path, data)?.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(_) => Err(tr("shell-the-configuration-cannot-be-written").to_owned()),
+    }
 }
 
 /// Applies `edit` to the gateway's configuration file (written first when
@@ -1408,5 +1634,26 @@ mod tests {
         assert!(edit_providers(&mut config, &ProviderEdit::Remove("local".into())).is_err());
         assert!(edit_providers(&mut config, &online("bad", Some("two words"))).is_err());
         assert!(edit_providers(&mut config, &online("Bad Name", None)).is_err());
+    }
+
+    #[test]
+    fn text_model_residency_detects_unloaded_and_matching_models() {
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": null}), "qwen"),
+            Some(false)
+        );
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": "other"}), "qwen"),
+            Some(false)
+        );
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": "qwen"}), "qwen"),
+            Some(true)
+        );
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": "qwen"}), ""),
+            Some(true)
+        );
+        assert_eq!(status_text_model_resident(&json!({}), "qwen"), None);
     }
 }

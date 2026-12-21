@@ -550,6 +550,7 @@ const INSTALLED_TERMINAL: &str = "/usr/lib/enzimos-desktop/apps/enzim-terminal";
 /// the chosen program, empty for the installed one.
 #[must_use]
 pub fn read(terminal: &str) -> Choices {
+    let _ = migrate_legacy_mimeapps();
     let all = entries();
     let mut choices = Choices::default();
     for kind in Kind::ALL {
@@ -722,26 +723,148 @@ pub fn set_project_handler(id: &str) -> Result<(), String> {
         .map_err(|_| tr("shell-the-project-handler-could-not-be-changed").into())
 }
 
-/// enzUI's own association list. Its session names itself enzUI in
-/// `XDG_CURRENT_DESKTOP`, so this list comes first there and nowhere else: a
-/// default chosen here leaves other desktops' defaults alone.
-fn own_list() -> Option<std::path::PathBuf> {
-    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+fn config_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| {
             std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
-        })?;
-    Some(config_home.join("enzui-mimeapps.list"))
+        })
+}
+
+/// The standard XDG user association list (`$XDG_CONFIG_HOME/mimeapps.list`),
+/// shared by Settings, Files, and the desktop portal.
+fn own_list() -> Option<std::path::PathBuf> {
+    Some(config_home()?.join("mimeapps.list"))
+}
+
+/// Legacy desktop-specific list previously written by Settings.
+fn legacy_list() -> Option<std::path::PathBuf> {
+    Some(config_home()?.join("enzui-mimeapps.list"))
+}
+
+/// Moves defaults from the legacy `enzui-mimeapps.list` into `mimeapps.list`,
+/// ahead of the applications already listed there: desktops read the legacy
+/// list first, so this keeps the defaults in effect. The legacy list is then
+/// renamed to a backup that desktops do not read.
+pub fn migrate_legacy_mimeapps() -> std::io::Result<()> {
+    let (Some(legacy), Some(target)) = (legacy_list(), own_list()) else {
+        return Ok(());
+    };
+    migrate_legacy_mimeapps_in(&legacy, &target)
+}
+
+fn migrate_legacy_mimeapps_in(
+    legacy: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
+    use enzui_core::atomic_state::save_atomic_raw;
+    use std::{fs, io::ErrorKind};
+
+    match fs::metadata(legacy) {
+        Ok(meta) if !meta.is_file() => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    let target = &link_target(target)?;
+    let _legacy_lock = brief_lock(legacy)?;
+    let _target_lock = brief_lock(target)?;
+    // Lossy, so stray bytes cannot leave the legacy list overriding every later choice.
+    let legacy_text = match fs::read(legacy) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let legacy_defaults = default_values(&legacy_text);
+    let legacy_removed = removed_values(&legacy_text);
+    if !legacy_defaults.is_empty() || !legacy_removed.is_empty() {
+        let mut current = match fs::read_to_string(target) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error),
+        };
+        let mut existing = default_values(&current);
+        let target_removed = removed_values(&current);
+        let mut changed = false;
+        for (mime, ids) in &legacy_defaults {
+            let removed = target_removed.get(mime).map_or(&[][..], Vec::as_slice);
+            let later = existing.get(mime).map_or("", String::as_str);
+            if let Some(merged) = merged_applications(ids, later, removed)
+                && merged != later
+            {
+                current = with_defaults(&current, &[mime.as_str()], &merged);
+                existing.insert(mime.clone(), merged);
+                changed = true;
+            }
+        }
+        for (mime, ids) in &legacy_removed {
+            let active: Vec<&str> = existing
+                .get(mime)
+                .map(|v| {
+                    v.split(';')
+                        .map(str::trim)
+                        .filter(|id| !id.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let already = target_removed.get(mime).map_or(&[][..], Vec::as_slice);
+            let to_add: Vec<&str> = ids
+                .iter()
+                .map(String::as_str)
+                .filter(|id| !active.contains(id) && !already.iter().any(|r| r == id))
+                .collect();
+            if !to_add.is_empty() {
+                current = with_removed_associations(&current, mime, &to_add);
+                changed = true;
+            }
+        }
+        if changed {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            save_atomic_raw(target, current.as_bytes())?;
+        }
+    }
+    fs::rename(legacy, unused_backup(legacy)?)
+}
+
+// Another writer holds a list only for a moment, so wait that long and no longer:
+// this runs while the desktop starts.
+fn brief_lock(path: &std::path::Path) -> std::io::Result<enzui_core::atomic_state::StateLock> {
+    for _ in 0..20 {
+        if let Some(lock) = enzui_core::atomic_state::StateLock::try_acquire(path)? {
+            return Ok(lock);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Err(std::io::ErrorKind::WouldBlock.into())
+}
+
+fn unused_backup(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    for number in 0_u32.. {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".bak");
+        if number > 0 {
+            name.push(format!(".{number}"));
+        }
+        match std::fs::symlink_metadata(&name) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(name.into()),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// Retires the Assistant association from the list managed by Settings.
 pub fn retire_assistant_default() -> std::io::Result<()> {
+    let _ = migrate_legacy_mimeapps();
     own_list().map_or(Ok(()), |path| retire_assistant_from(&path))
 }
 
 fn retire_assistant_from(path: &std::path::Path) -> std::io::Result<()> {
-    use enzui_core::atomic_state::{StateLock, save_atomic_raw};
+    use enzui_core::atomic_state::save_atomic_raw;
     use std::{fs, io::ErrorKind};
 
     match fs::symlink_metadata(path) {
@@ -750,7 +873,7 @@ fn retire_assistant_from(path: &std::path::Path) -> std::io::Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     }
-    let _lock = StateLock::try_acquire(path)?.ok_or(ErrorKind::WouldBlock)?;
+    let _lock = brief_lock(path)?;
     let current = fs::read_to_string(path)?;
     let mut updated = String::with_capacity(current.len());
     let mut associations = false;
@@ -795,14 +918,12 @@ fn retired_association(id: &str) -> bool {
 /// types to every other video type (blocking), so the system list cannot open
 /// those in Video instead. Types the user set elsewhere stay as they are.
 pub fn widen_video_choice() -> std::io::Result<()> {
-    own_list().map_or(Ok(()), |path| {
-        let user = path.with_file_name("mimeapps.list");
-        widen_video_choice_in(&path, &user)
-    })
+    let _ = migrate_legacy_mimeapps();
+    own_list().map_or(Ok(()), |path| widen_video_choice_in(&path, &path))
 }
 
 fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std::io::Result<()> {
-    use enzui_core::atomic_state::{StateLock, save_atomic_raw};
+    use enzui_core::atomic_state::save_atomic_raw;
     use std::{fs, io::ErrorKind};
 
     match fs::symlink_metadata(path) {
@@ -811,7 +932,7 @@ fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std:
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     }
-    let _lock = StateLock::try_acquire(path)?.ok_or(ErrorKind::WouldBlock)?;
+    let _lock = brief_lock(path)?;
     let current = fs::read_to_string(path)?;
     let chosen = default_entries(&current);
     let mut earlier = EARLIER_VIDEO_TYPES.iter().map(|mime| chosen.get(*mime));
@@ -840,6 +961,22 @@ fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std:
 // The `[Default Applications]` entries of an association list, each with
 // its first-listed application.
 fn default_entries(text: &str) -> BTreeMap<String, String> {
+    default_values(text)
+        .into_iter()
+        .map(|(mime, ids)| {
+            let first = first_application(&ids).unwrap_or_default().to_owned();
+            (mime, first)
+        })
+        .collect()
+}
+
+fn first_application(ids: &str) -> Option<&str> {
+    ids.split(';').map(str::trim).find(|id| !id.is_empty())
+}
+
+// The `[Default Applications]` entries of an association list, each with its
+// whole ordered application list.
+fn default_values(text: &str) -> BTreeMap<String, String> {
     let mut entries = BTreeMap::new();
     let mut defaults = false;
     for line in text.lines().map(str::trim) {
@@ -849,30 +986,153 @@ fn default_entries(text: &str) -> BTreeMap<String, String> {
             && !line.starts_with('#')
             && let Some((mime, ids)) = line.split_once('=')
         {
-            let first = ids.split(';').map(str::trim).find(|id| !id.is_empty());
             entries
                 .entry(mime.trim().to_owned())
-                .or_insert_with(|| first.unwrap_or_default().to_owned());
+                .or_insert_with(|| ids.trim().to_owned());
         }
     }
     entries
 }
 
+fn removed_values(text: &str) -> BTreeMap<String, Vec<String>> {
+    let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut removed = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            removed = line == "[Removed Associations]";
+        } else if removed
+            && !line.starts_with('#')
+            && let Some((mime, ids)) = line.split_once('=')
+        {
+            let list = entries.entry(mime.trim().to_owned()).or_default();
+            for id in ids.split(';').map(str::trim).filter(|id| !id.is_empty()) {
+                if !list.iter().any(|existing| existing == id) {
+                    list.push(id.to_owned());
+                }
+            }
+        }
+    }
+    entries
+}
+
+// `first`'s applications ahead of `later`'s, without repeats or removed ones.
+fn merged_applications(first: &str, later: &str, removed: &[String]) -> Option<String> {
+    first_application(first)?;
+    let mut kept: Vec<&str> = Vec::new();
+    for id in first.split(';').chain(later.split(';')).map(str::trim) {
+        if !id.is_empty() && !kept.contains(&id) && !removed.iter().any(|other| other == id) {
+            kept.push(id);
+        }
+    }
+    (!kept.is_empty()).then(|| kept.join(";"))
+}
+
+// `text` without `id` among the removed applications of `types`.
+fn without_removed(text: &str, types: &[&str], id: &str) -> String {
+    let mut inside = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with('[') {
+            inside = line.trim() == "[Removed Associations]";
+        }
+        match line.split_once('=') {
+            Some((mime, ids))
+                if inside
+                    && types.contains(&mime.trim())
+                    && ids.split(';').any(|other| other.trim() == id) =>
+            {
+                let kept: Vec<_> = ids
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|other| !other.is_empty() && *other != id)
+                    .collect();
+                if !kept.is_empty() {
+                    out.extend([mime, "=", &kept.join(";"), ";\n"]);
+                }
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
+
+fn with_removed_associations(text: &str, mime: &str, add: &[&str]) -> String {
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut in_removed = false;
+    let mut seen_section = false;
+    let mut updated_mime = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            if in_removed && !updated_mime {
+                out.extend([mime, "=", &add.join(";"), ";\n"]);
+                updated_mime = true;
+            }
+            in_removed = trimmed == "[Removed Associations]";
+            if in_removed {
+                seen_section = true;
+            }
+            out.push_str(line);
+        } else if in_removed
+            && !trimmed.starts_with('#')
+            && let Some((key, val)) = trimmed.split_once('=')
+            && key.trim() == mime
+        {
+            let mut items: Vec<String> = val
+                .split(';')
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .collect();
+            for id in add {
+                if !items.iter().any(|existing| existing == id) {
+                    items.push((*id).to_owned());
+                }
+            }
+            out.extend([mime, "=", &items.join(";"), ";\n"]);
+            updated_mime = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !seen_section {
+        out.push_str("[Removed Associations]\n");
+    }
+    if !updated_mime {
+        out.extend([mime, "=", &add.join(";"), ";\n"]);
+    }
+    out
+}
+
 fn write_defaults(types: &[&str], id: &str) -> std::io::Result<()> {
+    // While the legacy list remains, it overrides whatever is written here.
+    migrate_legacy_mimeapps()?;
     let path = own_list().ok_or_else(|| std::io::Error::other("no configuration folder"))?;
     update_defaults(&path, types, id)
 }
 
+// The file a symlinked list points to, so that saving keeps the link.
+fn link_target(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_symlink() => std::fs::canonicalize(path),
+        _ => Ok(path.to_owned()),
+    }
+}
+
 fn update_defaults(path: &std::path::Path, types: &[&str], id: &str) -> std::io::Result<()> {
-    use enzui_core::atomic_state::{StateLock, save_atomic_raw};
+    use enzui_core::atomic_state::save_atomic_raw;
     use std::io::ErrorKind;
 
-    let _lock = StateLock::try_acquire(path)?.ok_or(ErrorKind::WouldBlock)?;
+    let path = &link_target(path)?;
+    let _lock = brief_lock(path)?;
     let current = match std::fs::read_to_string(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
         result => result?,
     };
-    let updated = with_defaults(&current, types, id);
+    let updated = with_defaults(&without_removed(&current, types, id), types, id);
     save_atomic_raw(path, updated.as_bytes())
 }
 
@@ -929,6 +1189,125 @@ pub fn set(kind: Kind, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_keeps_the_defaults_in_effect_and_leaves_a_backup() {
+        let folder = tempfile::tempdir().unwrap();
+        let legacy = folder.path().join("enzui-mimeapps.list");
+        let target = folder.path().join("mimeapps.list");
+        let legacy_text = concat!(
+            "[Default Applications]\n",
+            "application/pdf=dev.enzim.Reader.desktop\n",
+            "image/png=\n",
+            "text/plain=dev.enzim.Text.desktop;org.example.Editor.desktop;\n",
+            "[Added Associations]\n",
+            "image/png=org.example.Viewer.desktop;\n",
+        );
+        std::fs::write(&legacy, legacy_text).unwrap();
+        std::fs::write(
+            &target,
+            "[Default Applications]\napplication/pdf=dev.enzim.Browser.desktop\n",
+        )
+        .unwrap();
+
+        migrate_legacy_mimeapps_in(&legacy, &target).unwrap();
+
+        let migrated = concat!(
+            "[Default Applications]\n",
+            "application/pdf=dev.enzim.Reader.desktop;dev.enzim.Browser.desktop\n",
+            "text/plain=dev.enzim.Text.desktop;org.example.Editor.desktop\n",
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), migrated);
+        assert!(!legacy.exists());
+        let backup = folder.path().join("enzui-mimeapps.list.bak");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), legacy_text);
+
+        migrate_legacy_mimeapps_in(&legacy, &target).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), migrated);
+
+        std::fs::write(&legacy, "[Default Applications]\n").unwrap();
+        migrate_legacy_mimeapps_in(&legacy, &target).unwrap();
+        assert!(!legacy.exists());
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), legacy_text);
+    }
+
+    #[test]
+    fn migration_respects_removed_associations() {
+        let folder = tempfile::tempdir().unwrap();
+        let legacy = folder.path().join("enzui-mimeapps.list");
+        let target = folder.path().join("mimeapps.list");
+        std::fs::write(
+            &legacy,
+            concat!(
+                "[Default Applications]\n",
+                "image/png=dev.enzim.Photos.desktop;\n",
+                "text/plain=dev.enzim.Text.desktop;org.example.Editor.desktop;\n",
+                "[Removed Associations]\n",
+                "video/mp4=org.example.OldPlayer.desktop;\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            &target,
+            concat!(
+                "[Default Applications]\n",
+                "application/pdf=dev.enzim.Reader.desktop\n",
+                "[Removed Associations]\n",
+                "image/png=dev.enzim.Photos.desktop;\n",
+                "text/plain=dev.enzim.Text.desktop;\n",
+            ),
+        )
+        .unwrap();
+
+        migrate_legacy_mimeapps_in(&legacy, &target).unwrap();
+
+        let text = std::fs::read_to_string(&target).unwrap();
+        let defaults = default_values(&text);
+        assert_eq!(
+            defaults.get("application/pdf").map(String::as_str),
+            Some("dev.enzim.Reader.desktop")
+        );
+        assert!(
+            !defaults.contains_key("image/png"),
+            "removed sole handler must not be resurrected"
+        );
+        assert_eq!(
+            defaults.get("text/plain").map(String::as_str),
+            Some("org.example.Editor.desktop")
+        );
+        let removed = removed_values(&text);
+        assert!(removed["image/png"].contains(&"dev.enzim.Photos.desktop".to_owned()));
+        assert!(removed["text/plain"].contains(&"dev.enzim.Text.desktop".to_owned()));
+        assert!(removed["video/mp4"].contains(&"org.example.OldPlayer.desktop".to_owned()));
+    }
+
+    #[test]
+    fn linked_lists_stay_links_and_a_chosen_app_is_no_longer_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        std::fs::write(
+            path("old"),
+            b"[Default Applications]\ntext/plain=a.desktop\n#\xff\n",
+        )
+        .unwrap();
+        std::fs::write(
+            path("new"),
+            "[Removed Associations]\ntext/plain=b.desktop;c.desktop;\n",
+        )
+        .unwrap();
+        let (legacy, target) = (path("enzui-mimeapps.list"), path("mimeapps.list"));
+        std::os::unix::fs::symlink(path("old"), &legacy).unwrap();
+        std::os::unix::fs::symlink(path("new"), &target).unwrap();
+
+        migrate_legacy_mimeapps_in(&legacy, &target).unwrap();
+        update_defaults(&target, &["text/plain"], "b.desktop").unwrap();
+
+        assert!(!legacy.is_symlink() && path("old").exists() && target.is_symlink());
+        assert_eq!(
+            std::fs::read_to_string(path("new")).unwrap(),
+            "[Removed Associations]\ntext/plain=c.desktop;\n\n[Default Applications]\ntext/plain=b.desktop\n"
+        );
+    }
 
     #[test]
     fn retired_assistant_associations_are_removed_without_losing_other_defaults() {

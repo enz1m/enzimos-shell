@@ -6,21 +6,56 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub(super) struct LauncherApp {
-    pub app: enzimos_shell::catalog::App,
-    pub installed: bool,
+    pub id: String,
+    pub name: String,
+    pub description: String,
     pub icon: Option<std::path::PathBuf>,
+    pub fallback_icon: String,
+    pub target: enzimos_shell::search::AppTarget,
+}
+
+impl LauncherApp {
+    pub(super) fn matches(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        query.is_empty()
+            || self.name.to_lowercase().contains(&query)
+            || self.description.to_lowercase().contains(&query)
+            || self.id.to_lowercase().contains(&query)
+    }
 }
 
 fn launcher_apps(root: &std::path::Path) -> Vec<LauncherApp> {
-    use enzimos_shell::catalog;
-    catalog::APPS
-        .iter()
-        .map(|&app| LauncherApp {
-            app,
-            installed: catalog::executable(root, app.id).is_file(),
-            icon: app.themed_icon(64),
+    let directories = enzimos_shell::search::catalogue::directories();
+    launcher_apps_from_dirs(root, &directories)
+}
+
+fn launcher_apps_from_dirs(
+    root: &std::path::Path,
+    directories: &[std::path::PathBuf],
+) -> Vec<LauncherApp> {
+    let mut apps: Vec<LauncherApp> = enzimos_shell::search::catalogue::scan(root, directories)
+        .into_iter()
+        .filter_map(|item| {
+            let enzimos_shell::search::Target::App(target) = item.target? else {
+                return None;
+            };
+            Some(LauncherApp {
+                id: item.id,
+                name: item.title,
+                description: item.subtitle,
+                icon: item.image,
+                fallback_icon: item.icon,
+                target,
+            })
         })
-        .collect()
+        .collect();
+    apps.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    apps
 }
 
 /// How long the chrome may stay hidden for an announced scale change, should
@@ -705,7 +740,7 @@ impl Shell {
                 self.query = query;
                 Task::none()
             }
-            Message::Launch(id) => {
+            Message::Launch(target) => {
                 if self.launching {
                     Task::none()
                 } else {
@@ -716,7 +751,7 @@ impl Shell {
                     let owner = self.launcher;
                     self.launch_inflight = Some((serial, owner));
                     Task::perform(
-                        async move { compositor.launch_app(&root, id).await },
+                        async move { compositor.launch_dock_app(&root, target).await },
                         move |result| Message::Launched(serial, owner, result),
                     )
                 }
@@ -1752,5 +1787,54 @@ impl Shell {
         } else {
             Task::none()
         }
+    }
+}
+
+
+#[cfg(test)]
+mod launcher_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn launcher_lists_installed_desktop_and_flatpak_apps_without_unbuilt_stubs() {
+        let dir = std::env::temp_dir().join(format!(
+            "enzim-launcher-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let sys_apps = dir.join("sys-applications");
+        let flatpak_apps = dir.join("flatpak-applications");
+        let empty_root = dir.join("empty-root");
+        fs::create_dir_all(&sys_apps).unwrap();
+        fs::create_dir_all(&flatpak_apps).unwrap();
+        fs::create_dir_all(&empty_root).unwrap();
+
+        fs::write(
+            sys_apps.join("dev.enzim.Files.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Files\nComment=Browse files\nExec=/bin/true\n",
+        )
+        .unwrap();
+        fs::write(
+            flatpak_apps.join("org.example.Reader.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Reader\nComment=Read documents\nExec=/bin/true\n",
+        )
+        .unwrap();
+
+        let apps = launcher_apps_from_dirs(&empty_root, &[sys_apps, flatpak_apps]);
+        assert!(apps.iter().any(|app| app.name == "Files"));
+        assert!(apps.iter().any(|app| app.name == "Reader"));
+        assert!(
+            apps.iter().all(|app| app.name != "System Monitor"),
+            "unbuilt hardcoded catalog stubs must not appear"
+        );
+        assert!(apps[0].name <= apps[apps.len() - 1].name);
+
+        let reader = apps.iter().find(|app| app.name == "Reader").unwrap();
+        assert!(reader.matches("read"));
+        assert!(reader.matches("documents"));
+        assert!(!reader.matches("calculator"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

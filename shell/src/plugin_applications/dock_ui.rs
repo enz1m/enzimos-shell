@@ -195,6 +195,7 @@ pub(crate) struct State {
     touch_cursor: bool,
     pub hide_serial: u64,
     hide_pending: bool,
+    peek_on_ready: bool,
     pub hidden: bool,
     pub fullscreen: bool,
     pub error: Option<String>,
@@ -268,6 +269,7 @@ impl Default for State {
             touch_cursor: false,
             hide_serial: 0,
             hide_pending: false,
+            peek_on_ready: false,
             hidden: false,
             fullscreen: false,
             error: None,
@@ -565,9 +567,11 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
         rows.push(MenuEntryModel::separator("windows"));
     }
     if let Some(app) = group.app.as_ref() {
+        let single_window = !group.windows.is_empty()
+            && enzimos_shell::search::catalogue::app_single_main_window(app);
         // An entry's own new-window action replaces the generic launch.
         let own_new_window = group.actions.iter().any(|action| action.id == "new-window");
-        if group.windows.is_empty() || !own_new_window {
+        if !single_window && (group.windows.is_empty() || !own_new_window) {
             let label = if group.windows.is_empty() {
                 tr("shell-open")
             } else if matches!(app, AppTarget::Prepared(id) if id != "enzimos-settings") {
@@ -578,6 +582,9 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
             rows.push(MenuEntryModel::command("new", label).icon("plus"));
         }
         for action in &group.actions {
+            if single_window && action.id == "new-window" {
+                continue;
+            }
             rows.push(action_row(action));
         }
     }
@@ -732,8 +739,18 @@ impl Shell {
         self.dock.hover_body = false;
         self.dock.hover_sensor = false;
         self.dock.touches.clear();
-        self.dock.hide_pending = false;
-        self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
+        let peek = (!was || self.dock.peek_on_ready)
+            && self.dock.preferences.enabled
+            && self.dock.preferences.position != Position::Bar;
+        let keep_peek = was
+            && self.dock.preferences.enabled
+            && self.dock.preferences.position != Position::Bar
+            && self.dock.hide_pending;
+        self.dock.peek_on_ready = peek;
+        self.dock.hide_pending = peek || keep_peek;
+        if !keep_peek {
+            self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
+        }
         self.dock.sent_policy = None;
         self.dock.search_model = MenuModel::new(vec![
             MenuEntryModel::command("open", tr("shell-open")),
@@ -757,6 +774,7 @@ impl Shell {
             self.dock.snapshot = None;
             self.dock.hidden = true;
             if let Some(id) = self.dock.window.take() {
+                self.dock.icons_ready = false;
                 if let Some(input) = self.surface_inputs.remove(&id) {
                     input.invalidate();
                 }
@@ -884,8 +902,10 @@ impl Shell {
         self.dock.hover_body = false;
         self.dock.hover_sensor = false;
         self.dock.touches.clear();
-        self.dock.hide_pending = false;
-        self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
+        if !self.dock.peek_on_ready {
+            self.dock.hide_pending = false;
+            self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
+        }
     }
 
     pub(crate) fn dock_rebuild(&mut self) {
@@ -967,14 +987,17 @@ impl Shell {
             self.dock.hover_body = false;
             self.dock.hover_sensor = false;
             self.dock.touches.clear();
-            self.dock.hide_pending = false;
-            self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
+            if !self.dock.peek_on_ready {
+                self.dock.hide_pending = false;
+                self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
+            }
         }
         self.dock.hidden = empty
             || self.dock.fullscreen
             || (dock::obscured(p, &geometry, &snapshot.windows)
                 && !self.dock.hovered
                 && !self.dock.hide_pending
+                && !self.dock.peek_on_ready
                 && self.dock.menu.is_none()
                 && self.dock.keyboard.is_none()
                 && self.dock.preview.preview.is_none());
@@ -1176,6 +1199,20 @@ impl Shell {
                 .map(|()| message(Event::Changed)),
         ])
     }
+    fn dock_maybe_start_peek(&mut self) -> Task<Message> {
+        if self.dock.peek_on_ready
+            && self.dock.window.is_some()
+            && self.dock.icons_ready
+            && !self.dock.entries.is_empty()
+            && !self.dock.fullscreen
+        {
+            self.dock.peek_on_ready = false;
+            self.dock.hidden = false;
+            self.dock_sync_reveal();
+            return self.dock_hide_after(Duration::from_millis(2500));
+        }
+        Task::none()
+    }
     fn dock_hide_after(&mut self, delay: Duration) -> Task<Message> {
         self.dock.hide_pending = true;
         self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
@@ -1327,6 +1364,7 @@ impl Shell {
                 if std::mem::take(&mut self.dock.dirty) {
                     tasks.push(self.dock_refresh());
                 }
+                tasks.push(self.dock_maybe_start_peek());
                 Task::batch(tasks)
             }
             Event::Prepared(generation, result) => {
@@ -1360,11 +1398,15 @@ impl Shell {
                 if self.dock.window == Some(id) && !self.dock.icons_ready {
                     self.dock.icons_ready = true;
                     self.dock_sync_reveal();
+                    return self.dock_maybe_start_peek();
                 }
                 Task::none()
             }
             Event::Hover(hovered) => {
                 if self.dock.touch_cursor || (self.dock.fullscreen && self.dock.menu.is_none()) {
+                    return Task::none();
+                }
+                if self.dock.hover_body == hovered {
                     return Task::none();
                 }
                 self.dock.hover_body = hovered;
@@ -1379,7 +1421,11 @@ impl Shell {
                     self.dock.hidden = false;
                     return self.dock_hide_after(Duration::from_millis(1600));
                 }
-                self.dock.hover_sensor = contact == EdgeContact::Enter;
+                let sensor = contact == EdgeContact::Enter;
+                if self.dock.hover_sensor == sensor {
+                    return Task::none();
+                }
+                self.dock.hover_sensor = sensor;
                 self.dock_pointer_hover()
             }
             Event::DragHover(target, hovered) => {

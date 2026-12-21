@@ -54,13 +54,22 @@ impl Shell {
         self.private_preview.window == Some(id)
     }
 
+    pub(crate) fn private_preview_active(&self) -> bool {
+        self.private_preview.window.is_some() || self.private_preview.preparing
+    }
+
     /// The room on the primary bar the window should cover now.
     fn private_preview_wanted(&self) -> Option<Rectangle> {
         let state = &self.private_preview;
         let (owner, room) = state.slot.as_ref()?;
-        (self.chrome_shown() && !state.fullscreen && self.plugin_bar_preview(owner).is_some())
-            .then(|| covering(*room))
-            .filter(|room| room.width >= 1.0 && room.height >= 1.0)
+        should_show_private_preview(
+            self.chrome_shown(),
+            state.fullscreen,
+            self.capture_active(),
+            self.plugin_bar_preview(owner).is_some(),
+        )
+        .then(|| covering(*room))
+        .filter(|room| room.width >= 1.0 && room.height >= 1.0)
     }
 
     pub(crate) fn private_preview_slot(&mut self, owner: String, room: Rectangle) -> Task<Message> {
@@ -245,5 +254,29 @@ mod tests {
         let settings = preview_window_settings(room);
         assert!(settings.resizable);
         assert_eq!(settings.size, room.size());
+    }
+}
+
+
+fn should_show_private_preview(
+    chrome_shown: bool,
+    fullscreen: bool,
+    capture_active: bool,
+    has_preview: bool,
+) -> bool {
+    chrome_shown && !fullscreen && !capture_active && has_preview
+}
+
+#[cfg(test)]
+mod private_preview_tests {
+    use super::should_show_private_preview;
+
+    #[test]
+    fn private_preview_hides_while_capture_overlay_is_active() {
+        assert!(should_show_private_preview(true, false, false, true));
+        assert!(!should_show_private_preview(true, false, true, true));
+        assert!(!should_show_private_preview(false, false, false, true));
+        assert!(!should_show_private_preview(true, true, false, true));
+        assert!(!should_show_private_preview(true, false, false, false));
     }
 }

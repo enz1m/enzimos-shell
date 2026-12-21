@@ -475,9 +475,11 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
                 })
                 .collect();
             let model = Some(text(entry, "model")).filter(|model| !model.is_empty());
+            let has_downloadable = models.iter().any(|m| !m.installed && !m.needs_runtime);
             let availability = match entry["state"].as_str() {
                 _ if entry["enabled"] == false => Availability::Off,
                 Some("ready") if model.is_some() => Availability::Ready,
+                Some("unavailable") if has_downloadable => Availability::NotInstalled,
                 Some("unavailable") => Availability::Unsupported,
                 Some("disabled") => Availability::Off,
                 _ => Availability::NotInstalled,
@@ -511,6 +513,22 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
             }
         })
         .collect()
+}
+
+/// Writing Tools' availability while it shares the chat models. The control
+/// interface calls the service unavailable whenever no model is installed;
+/// only the catalogue knows whether one can still be downloaded.
+#[must_use]
+pub fn shared_writing_availability(
+    control: &Availability,
+    catalogue: &Availability,
+) -> Availability {
+    match (control, catalogue) {
+        (Availability::Unsupported, Availability::NotInstalled | Availability::Downloading(_)) => {
+            catalogue.clone()
+        }
+        _ => control.clone(),
+    }
 }
 
 /// A runtime's name for people.
@@ -724,6 +742,15 @@ pub type BenchmarkKey = (String, String);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writing_without_a_model_is_not_unsupported() {
+        let shared = shared_writing_availability(
+            &Availability::Unsupported,
+            &Availability::NotInstalled,
+        );
+        assert_eq!(shared, Availability::NotInstalled);
+    }
 
     #[test]
     fn service_keys_round_trip() {

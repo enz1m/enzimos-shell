@@ -685,7 +685,7 @@ impl SettingsApp {
                 )
                 .id("assistant-run".into())
                 .kind(ButtonKind::Secondary)
-                .enabled(live && (state.running || !summary.roots.is_empty()))
+                .enabled(live)
                 .into_element(),
             )
             .into_element(),

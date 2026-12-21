@@ -614,6 +614,7 @@ fn recommended_worker() -> Result<(), String> {
     activity.finish(job, outcome);
     stop.clean_up();
     if installed && outcome != Outcome::Cancelled && local_ai::enabled() {
+        let _ = local_ai::ensure_gateway_ready();
         // Already running from an earlier download is as good as started.
         let _ = run_unit(
             ACCELERATION_UNIT,

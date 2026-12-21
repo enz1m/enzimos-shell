@@ -135,14 +135,15 @@ pub(crate) struct Greeter {
     pub face: bool,
     pub face_waiting: bool,
     pub power: bool,
+    pub pending_users: Option<Vec<crate::accounts::User>>,
 }
 
 impl Greeter {
     pub(crate) fn offers_fingerprint(&self) -> bool {
-        self.fingerprint && !self.choosing && self.prompt.is_none()
+        self.fingerprint && !self.choosing && !self.users.is_empty() && self.prompt.is_none()
     }
     pub(crate) fn offers_face(&self) -> bool {
-        self.face && !self.choosing && self.prompt.is_none()
+        self.face && !self.choosing && !self.users.is_empty() && self.prompt.is_none()
     }
     /// A fingerprint or face attempt holds the greetd conversation.
     pub(crate) fn biometric_waiting(&self) -> bool {

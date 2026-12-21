@@ -124,6 +124,17 @@ impl State {
                             .any(|m| m.id == c.model && m.levels.contains(level))
                 })
         });
+        if let Some(v) = self.blocked.as_ref().and_then(|id| catalogue.provider(id))
+            && v.kind == "local"
+            && v.confirmed
+            && let [only] = v.data.models.as_slice()
+        {
+            self.selected = Some(Choice {
+                provider: v.id.clone(),
+                model: only.id.clone(),
+            });
+            self.blocked = None;
+        }
         let c = self.draft();
         if self.needs_choice() {
             return;
@@ -259,7 +270,7 @@ impl Shell {
             Message::Close if state.open || state.effort_open => {
                 let trigger = if state.effort_open { EFFORT } else { TRIGGER };
                 state.close();
-                iced::widget::operation::focus(trigger)
+                super::focus_unless_composing(trigger)
             }
             Message::Restored(saved) => {
                 if let Some((snapshot, _)) = &saved {

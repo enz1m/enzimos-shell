@@ -621,23 +621,38 @@ impl Shell {
             .image
             .as_ref()
             .filter(|_| self.desired_settings.notifications.images);
-        let details = enz_button(
-            if expanded {
-                tr("shell-show-less")
-            } else {
-                tr("shell-read-full-message")
-            },
-            message(Message::HistoricalDetails(entry.id)),
-        )
-        .kind(ButtonKind::Quiet)
-        .size(ButtonSize::Sm)
-        .id(format!("historical-details:{}", entry.id).into())
-        .into_element();
+        let style = self.desired_settings.notifications.style;
+        let text = f32::from(self.metrics.text);
+        let mut width = f32::from(self.desired_settings.notifications.width);
+        if let Some(center) = &self.notification.center {
+            let padding =
+                center_padding(&center.geometry, self.bar, f32::from(self.metrics.radius));
+            width = center.geometry.width - padding.left - padding.right;
+        }
+        let actions = if expanded
+            || historical_body_truncated(style, width, text, &entry.summary, &entry.body, image)
+        {
+            let details = enz_button(
+                if expanded {
+                    tr("shell-show-less")
+                } else {
+                    tr("shell-read-full-message")
+                },
+                message(Message::HistoricalDetails(entry.id)),
+            )
+            .kind(ButtonKind::Quiet)
+            .size(ButtonSize::Sm)
+            .id(format!("historical-details:{}", entry.id).into())
+            .into_element();
+            vec![vec![details]]
+        } else {
+            Vec::new()
+        };
         let card = enzimos_shell::notifications::card::view(
             enzimos_shell::notifications::card::Card {
-                style: self.desired_settings.notifications.style,
+                style,
                 surface: card::Surface::Inset,
-                text: f32::from(self.metrics.text),
+                text,
                 radius: f32::from(self.metrics.radius),
                 icon: "history",
                 app_icon: None,
@@ -650,7 +665,7 @@ impl Shell {
                 unread: false,
                 image,
                 dismiss: None,
-                actions: vec![vec![details]],
+                actions,
                 height: None,
                 progress: None,
             },
@@ -1018,5 +1033,74 @@ fn relative_minutes(minutes: u64) -> String {
         1..=59 => tr!("shell-min-3", "arg0" => format!("{:}", minutes)),
         60..=1439 => format!("{} h", minutes / 60),
         _ => format!("{} d", minutes / 1440),
+    }
+}
+
+fn historical_body_truncated(
+    style: enzimos_shell::notifications::preferences::Style,
+    width: f32,
+    text: f32,
+    summary: &str,
+    body: &str,
+    image: Option<&enzimos_shell::notifications::payload::Image>,
+) -> bool {
+    card::height(&card::Extent {
+        style,
+        width,
+        text,
+        summary,
+        body,
+        body_lines: 0,
+        image,
+        action_rows: 0,
+        reply: false,
+        progress: false,
+    }) > card::height(&card::Extent {
+        style,
+        width,
+        text,
+        summary,
+        body,
+        body_lines: 4,
+        image,
+        action_rows: 0,
+        reply: false,
+        progress: false,
+    })
+}
+
+#[cfg(test)]
+mod historical_truncation_tests {
+    use super::historical_body_truncated;
+    use enzimos_shell::notifications::preferences::Style;
+
+    #[test]
+    fn one_line_history_notification_is_not_truncated() {
+        assert!(!historical_body_truncated(
+            enzimos_shell::notifications::preferences::Style::Standard,
+            340.0,
+            13.0,
+            "Reminder",
+            "Short one-line notification body.",
+            None,
+        ));
+    }
+
+    #[test]
+    fn multi_line_history_notification_is_truncated() {
+        let long = "Line 1
+Line 2
+Line 3
+Line 4
+Line 5
+Line 6";
+        assert!(historical_body_truncated(
+            enzimos_shell::notifications::preferences::Style::Standard,
+            340.0,
+            13.0,
+            "Reminder",
+            long,
+            None,
+        ));
     }
 }

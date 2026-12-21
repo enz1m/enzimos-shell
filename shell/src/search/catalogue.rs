@@ -843,6 +843,12 @@ fn directories_from(
         });
     roots.extend(dirs.into_iter().take(32));
     // A first user install can create these after the login environment was built.
+    if let Some(flatpak_user) = std::env::var_os("FLATPAK_USER_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        roots.push(flatpak_user.join("exports/share"));
+    }
     if let Some(data) = user_data {
         roots.push(data.join("flatpak/exports/share"));
     }

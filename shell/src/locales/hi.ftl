@@ -5921,6 +5921,13 @@ shell-user-switch-inhibited = एक एप्लिकेशन उपयोग
 
 shell-dictation-listening = सुनना…
 shell-dictation-streaming-english = अंग्रेजी स्ट्रीमिंग
+shell-dictation-kroko-title = Kroko अंग्रेज़ी
+shell-dictation-mode-streaming = लाइव स्ट्रीमिंग
+shell-dictation-mode-accurate = सटीक
+shell-dictation-active-badge = सक्रिय
+shell-dictation-streaming-detail = लाइव स्ट्रीमिंग · अंग्रेज़ी
+shell-dictation-active-streaming = बोलते समय शब्द दिखाई देते हैं (अंग्रेज़ी)। अन्य भाषाओं के लिए सटीक मॉडल चुनें।
+shell-dictation-active-accurate = बोलना समाप्त होने के बाद ट्रांसक्राइब करता है। लाइव स्ट्रीमिंग के लिए Kroko अंग्रेज़ी चुनें।
 shell-dictation-streaming-description = इस कंप्यूटर पर अंग्रेजी पहचानता है. अन्य भाषाओं के लिए फ़ॉलबैक स्पीच मॉडल का उपयोग बंद करें।
 shell-dictation-fallback-model = फ़ॉलबैक भाषण मॉडल
 shell-dictation-transcribing = प्रतिलेखन...

@@ -1004,17 +1004,7 @@ impl Compositor {
     /// Places the clipboard preview window over `room` on this process's bar, given in bar
     /// coordinates, before the window maps.
     pub async fn prepare_private_preview(&self, room: iced::Rectangle) -> Result<(), String> {
-        let lua = format!(
-            "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzim.Desktop' then \
-             local m=b.monitor local s='{w} {h}' \
-             hl.window_rule({{name='desktop-clipboard-preview-place',match={{class='^dev[.]enzim[.]ClipboardPreview$'}},monitor=m.name,\
-             move=string.format('%d %d',b.at.x-m.x+{x},b.at.y-m.y+{y}),size=s,min_size=s,max_size=s}}) return 'ok' end end return 'no bar'",
-            pid = std::process::id(),
-            x = room.x.round(),
-            y = room.y.round(),
-            w = room.width.round(),
-            h = room.height.round(),
-        );
+        let lua = prepare_private_preview_lua(std::process::id(), room);
         let reply = self.request(&["--batch", &format!("repl {lua}")]).await?;
         if reply.trim() == "ok" {
             Ok(())
@@ -1023,20 +1013,10 @@ impl Compositor {
         }
     }
 
-    /// Moves the clipboard preview window over `room` on this process's bar.
+    /// Moves the clipboard preview window over `room` on this process's bar and keeps its
+    /// first-map placement rule aligned without dynamic size limits.
     pub async fn move_private_preview(&self, room: iced::Rectangle) {
-        let lua = format!(
-            "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
-             if w.class=='dev.enzim.Desktop' then bar=w elseif w.class=='dev.enzim.ClipboardPreview' then preview=w end end end \
-             if bar and preview then hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
-             hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
-             hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end",
-            pid = std::process::id(),
-            x = room.x.round(),
-            y = room.y.round(),
-            w = room.width.round(),
-            h = room.height.round(),
-        );
+        let lua = move_private_preview_lua(std::process::id(), room);
         let _ = self.request(&["eval", &lua]).await;
     }
 
@@ -1423,6 +1403,70 @@ fn settings_matches_the_child_before_focus_order() {
     }
     assert_eq!(found.unwrap().pid, pid);
     assert!(Compositor::verified_settings_window(path, Some(pid), &windows).is_none());
+}
+
+// Use only static first-map geometry (`move` and `size`), never dynamic `min_size`/`max_size`:
+// named window rules append effects rather than replacing them, and dynamic size limits re-run
+// `clampWindowSize` on every compositor config update (such as a light/dark theme switch),
+// snapping a resized preview back to an earlier width and shifting its position.
+fn private_preview_place_rule(bar: &str, room: iced::Rectangle) -> String {
+    format!(
+        "local m={bar}.monitor local s='{w} {h}' \
+         hl.window_rule({{name='desktop-clipboard-preview-place',enabled=false}}) \
+         hl.window_rule({{name='desktop-clipboard-preview-bounds',match={{class='^dev[.]enzim[.]ClipboardPreview$'}},monitor=m.name,\
+         move=string.format('%d %d',{bar}.at.x-m.x+{x},{bar}.at.y-m.y+{y}),size=s}})",
+        x = room.x.round(),
+        y = room.y.round(),
+        w = room.width.round(),
+        h = room.height.round(),
+    )
+}
+
+fn prepare_private_preview_lua(pid: u32, room: iced::Rectangle) -> String {
+    let rule = private_preview_place_rule("b", room);
+    format!(
+        "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzim.Desktop' then \
+         {rule} return 'ok' end end return 'no bar'",
+    )
+}
+
+fn move_private_preview_lua(pid: u32, room: iced::Rectangle) -> String {
+    let rule = private_preview_place_rule("bar", room);
+    format!(
+        "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
+         if w.class=='dev.enzim.Desktop' then bar=w elseif w.class=='dev.enzim.ClipboardPreview' then preview=w end end end \
+         if bar then {rule} if preview then \
+         hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
+         hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
+         hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end end",
+        x = room.x.round(),
+        y = room.y.round(),
+        w = room.width.round(),
+        h = room.height.round(),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn private_preview_placement_uses_static_geometry_without_size_limits() {
+    let room = iced::Rectangle {
+        x: 1329.0,
+        y: 3.0,
+        width: 123.0,
+        height: 26.0,
+    };
+    let prepare = prepare_private_preview_lua(42, room);
+    let moved = move_private_preview_lua(42, room);
+    for lua in [&prepare, &moved] {
+        assert!(lua.contains("name='desktop-clipboard-preview-bounds'"));
+        assert!(lua.contains("local s='123 26'"));
+        assert!(lua.contains("size=s"));
+        assert!(!lua.contains("min_size"));
+        assert!(!lua.contains("max_size"));
+    }
+    assert!(moved.contains("bar.at.x-m.x+1329,bar.at.y-m.y+3"));
+    assert!(moved.contains("hl.dsp.window.resize({window=preview,x=123,y=26})"));
+    assert!(moved.contains("hl.dsp.window.move({window=preview,x=bar.at.x+1329,y=bar.at.y+3})"));
 }
 
 #[cfg(test)]

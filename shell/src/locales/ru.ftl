@@ -5921,6 +5921,13 @@ shell-user-switch-inhibited = Приложение препятствует пе
 
 shell-dictation-listening = Слушаю…
 shell-dictation-streaming-english = Потоковое английский
+shell-dictation-kroko-title = Kroko английский
+shell-dictation-mode-streaming = В реальном времени
+shell-dictation-mode-accurate = Точная
+shell-dictation-active-badge = Активна
+shell-dictation-streaming-detail = В реальном времени · Английский
+shell-dictation-active-streaming = Слова появляются во время речи (английский). Выберите точную модель для других языков.
+shell-dictation-active-accurate = Расшифровывает после завершения речи. Выберите Kroko английский для ввода в реальном времени.
 shell-dictation-streaming-description = Распознает английский на этом компьютере. Выключите, чтобы использовать резервную речевую модель для других языков.
 shell-dictation-fallback-model = Резервная речевая модель
 shell-dictation-transcribing = Расшифровка…

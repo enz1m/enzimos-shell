@@ -5921,6 +5921,13 @@ shell-user-switch-inhibited = 应用程序正在阻止用户切换。
 
 shell-dictation-listening = 正在听……
 shell-dictation-streaming-english = 流媒体英语
+shell-dictation-kroko-title = Kroko 英语
+shell-dictation-mode-streaming = 实时流式
+shell-dictation-mode-accurate = 高精度
+shell-dictation-active-badge = 当前使用
+shell-dictation-streaming-detail = 实时流式 · 英语
+shell-dictation-active-streaming = 边说边出字（英语）。其他语言请选择高精度模型。
+shell-dictation-active-accurate = 说完后转写。如需实时流式输入，请选择 Kroko 英语。
 shell-dictation-streaming-description = 在此电脑上识别英语。关闭以使用其他语言的后备语音模型。
 shell-dictation-fallback-model = 后备语音模型
 shell-dictation-transcribing = 正在抄写…

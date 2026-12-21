@@ -54,7 +54,7 @@ struct App {
     // Requests already answered. The broker may keep listing a request
     // whose agent session ended; it must not be asked again.
     answered: std::collections::HashSet<String>,
-    light: bool,
+    theme: EnzTheme,
 }
 
 const APP_ID: &str = "dev.enzim.AgentConsent";
@@ -206,30 +206,44 @@ impl Dialog {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
         (
             Self {
                 current: None,
                 queue: Vec::new(),
                 answered: Default::default(),
-                light,
+                theme: Self::appearance(),
             },
             Task::none(),
         )
     }
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
+    fn appearance_from(light: bool, document: &enzui_core::theme_file::ThemeDocument) -> EnzTheme {
+        use enzui_theme::EnzThemeMode;
+
+        let (mut theme, mode) = if light {
+            (EnzTheme::light(), EnzThemeMode::Light)
         } else {
-            EnzTheme::dark()
-        }
+            (EnzTheme::dark(), EnzThemeMode::Dark)
+        };
+        document.apply(&mut theme, mode);
+        theme
+    }
+    fn appearance() -> EnzTheme {
+        use enzui_core::theme_file::ThemePaths;
+
+        let light = enzimos_shell::settings::Store::from_environment()
+            .and_then(|s| s.load().ok())
+            .is_some_and(|s| s.light);
+        let store = enzimos_shell::theme_store::Store::read(&ThemePaths::from_env());
+        Self::appearance_from(light, store.document())
+    }
+    fn tokens(&self) -> EnzTheme {
+        self.theme.clone()
     }
     fn open_next(&mut self) -> Task<Message> {
         let Some(request) = self.queue.first().cloned() else {
             return Task::none();
         };
+        self.theme = Self::appearance();
         let mut dialog = Dialog::new(request);
         dialog.height = system_dialog::height(self.measured(&dialog), 360.0);
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
@@ -811,7 +825,7 @@ mod tests {
             current: Some(dialog),
             queue: Vec::new(),
             answered: Default::default(),
-            light: false,
+            theme: EnzTheme::dark(),
         };
         let icons = Icons {
             agent: IconSource::Named("user".into()),
@@ -993,4 +1007,17 @@ fn scoped_folders_include_the_parent_and_long_edits_keep_the_tail() {
     let edit = serde_json::json!({"document_id":"Notes","text":format!("{}END","é".repeat(8000))})
         .to_string();
     assert_eq!(summary::details(&edit), edit);
+}
+
+#[test]
+fn appearance_applies_desktop_theme_accent() {
+    use enzui_core::theme_file::{ThemeDocument, registry::TokenValue};
+    use enzui_theme::EnzThemeMode;
+
+    let mut doc = ThemeDocument::default();
+    let accent = iced::Color::from_rgb8(0xe0, 0x7a, 0x18);
+    assert!(doc.set("palette.accent", EnzThemeMode::Dark, TokenValue::Color(accent)));
+    let applied = App::appearance_from(false, &doc);
+    assert_eq!(applied.palette.accent, accent);
+    assert_ne!(applied.palette.accent, EnzTheme::dark().palette.accent);
 }

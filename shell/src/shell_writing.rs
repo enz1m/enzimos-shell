@@ -208,7 +208,12 @@ impl Shell {
             }
             WritingMessage::Model(cycle, result) if state.cycle == cycle => {
                 match result {
-                    Ok(model) => state.model = Some(model),
+                    Ok(model) => {
+                        state.model = Some(model);
+                        return iced::widget::operation::focus(iced::widget::Id::new(
+                            "writing-proofread",
+                        ));
+                    }
                     Err(error) => state.status = Some(error),
                 }
                 Task::none()
@@ -355,9 +360,13 @@ impl Shell {
         if state.selection.is_some() {
             let ready = state.model.is_some() && !state.generating;
             let action = |key, action| {
-                enz_button(tr(key), send(WritingMessage::Run(action)))
-                    .enabled(ready)
-                    .into_element()
+                let is_proofread = matches!(action, Action::Proofread);
+                let btn = enz_button(tr(key), send(WritingMessage::Run(action))).enabled(ready);
+                if is_proofread {
+                    btn.id("writing-proofread".into()).into_element()
+                } else {
+                    btn.into_element()
+                }
             };
             body = body.push(
                 row![

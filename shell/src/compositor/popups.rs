@@ -743,13 +743,22 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-overlay-geometry").into());
         }
-        let pointer = if class == "dev.enzim.WritingTools" {
-            let reply = self.request(&["-j", "cursorpos"]).await?;
-            let cursor: serde_json::Value =
-                serde_json::from_str(&reply).map_err(|_| tr("shell-invalid-overlay-geometry"))?;
-            cursor["x"].as_f64().zip(cursor["y"].as_f64())
+        let (pointer, anchored_to_window) = if class == "dev.enzim.WritingTools" {
+            let active = self
+                .request(&["-j", "activewindow"])
+                .await
+                .ok()
+                .and_then(|reply| serde_json::from_str::<serde_json::Value>(&reply).ok());
+            if let Some(pos) = writing_tools_window_anchor(active.as_ref(), width) {
+                (Some(pos), true)
+            } else {
+                let reply = self.request(&["-j", "cursorpos"]).await?;
+                let cursor: serde_json::Value = serde_json::from_str(&reply)
+                    .map_err(|_| tr("shell-invalid-overlay-geometry"))?;
+                (cursor["x"].as_f64().zip(cursor["y"].as_f64()), false)
+            }
         } else {
-            None
+            (None, false)
         };
         let mut output = self.desktop_output().await?;
         if let Some((x, y)) = pointer {
@@ -811,16 +820,23 @@ impl Compositor {
             let inset = f32::from(metrics.bar_band());
             let px = px as f32 - ox;
             let py = py as f32 - oy;
-            let below = py + 14.0;
-            let y = if below + height <= screen_height - inset {
-                below
+            if anchored_to_window {
+                (
+                    px.clamp(0.0, (screen_width - width).max(0.0)),
+                    py.clamp(inset, (screen_height - height - inset).max(inset)),
+                )
             } else {
-                py - height - 14.0
-            };
-            (
-                (px + 12.0).clamp(0.0, (screen_width - width).max(0.0)),
-                y.clamp(inset, (screen_height - height - inset).max(inset)),
-            )
+                let below = py + 14.0;
+                let y = if below + height <= screen_height - inset {
+                    below
+                } else {
+                    py - height - 14.0
+                };
+                (
+                    (px + 12.0).clamp(0.0, (screen_width - width).max(0.0)),
+                    y.clamp(inset, (screen_height - height - inset).max(inset)),
+                )
+            }
         } else {
             (x, y)
         };
@@ -998,5 +1014,39 @@ fn spread_address(address: &str) -> Result<String, String> {
         Ok(format!("'{address}'"))
     } else {
         Err(tr("shell-invalid-window").into())
+    }
+}
+
+fn writing_tools_window_anchor(
+    active: Option<&serde_json::Value>,
+    overlay_width: f32,
+) -> Option<(f64, f64)> {
+    let active = active?;
+    let ax = active["at"].get(0)?.as_f64()?;
+    let ay = active["at"].get(1)?.as_f64()?;
+    let aw = active["size"].get(0)?.as_f64()?;
+    let ah = active["size"].get(1)?.as_f64()?;
+    if aw <= 0.0 || ah <= 0.0 {
+        return None;
+    }
+    Some((ax + (aw - f64::from(overlay_width)) / 2.0, ay + 48.0))
+}
+
+#[cfg(test)]
+mod writing_anchor_tests {
+    use super::writing_tools_window_anchor;
+
+    #[test]
+    fn anchors_near_active_window_top_center() {
+        let active = serde_json::json!({"at": [400, 120], "size": [1000, 700]});
+        let (x, y) = writing_tools_window_anchor(Some(&active), 440.0).unwrap();
+        assert_eq!((x, y), (680.0, 168.0));
+    }
+
+    #[test]
+    fn returns_none_when_active_window_missing_or_empty() {
+        assert!(writing_tools_window_anchor(None, 440.0).is_none());
+        let empty = serde_json::json!({"at": [0, 0], "size": [0, 0]});
+        assert!(writing_tools_window_anchor(Some(&empty), 440.0).is_none());
     }
 }

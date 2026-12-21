@@ -10,7 +10,7 @@ use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     clickable::{ClickableTokens, enz_clickable},
     color_picker::enz_color_picker,
-    image::{EnzImageFit, enz_image},
+    image::{EnzImageFit, enz_image, enz_image_handle},
     motion::cross_fade,
     responsive_grid::{CellFn, enz_responsive_grid_keyed},
     text::{TextAlign, enz_text},
@@ -269,18 +269,7 @@ impl SettingsApp {
                 (name, tr("shell-live-wallpaper"))
             }
             WallpaperKind::Image => {
-                let chosen = self
-                    .wallpaper
-                    .gallery_choice
-                    .as_ref()
-                    .and_then(|id| {
-                        self.wallpaper
-                            .gallery
-                            .entries
-                            .iter()
-                            .find(|entry| &entry.id == id)
-                    })
-                    .or_else(|| self.wallpaper.bundled_entry(&shown));
+                let chosen = self.wallpaper.selected_still(&shown);
                 let name = match chosen {
                     Some(entry) => entry.title.clone(),
                     None if shown.kind == WallpaperKind::Image => {
@@ -294,16 +283,29 @@ impl SettingsApp {
         }
     }
 
-    fn still_tile<'a>(&'a self, entry: &'a GalleryEntry) -> (String, CellFn<'a, AppMessage>) {
+    fn still_tile<'a>(
+        &'a self,
+        entry: &'a GalleryEntry,
+        selected: bool,
+    ) -> (String, CellFn<'a, AppMessage>) {
+        self.picture_tile(
+            &entry.id,
+            &entry.title,
+            selected,
+            move || enz_image(entry.thumbnail.clone()),
+            Message::SelectGallery(self.wallpaper.gallery_generation, entry.id.clone()),
+        )
+    }
+
+    fn picture_tile<'a>(
+        &'a self,
+        id: &'a str,
+        title: &'a str,
+        selected: bool,
+        image: impl Fn() -> enzui_widgets::image::EnzImage + 'a,
+        action: Message,
+    ) -> (String, CellFn<'a, AppMessage>) {
         let palette = self.tokens().palette;
-        let selected = match &self.wallpaper.gallery_choice {
-            Some(id) => id == &entry.id,
-            None => self
-                .wallpaper
-                .bundled_entry(&self.settings.wallpaper)
-                .is_some_and(|shown| shown.id == entry.id),
-        };
-        let generation = self.wallpaper.gallery_generation;
         let tokens = ClickableTokens {
             border: if selected {
                 palette.accent
@@ -313,9 +315,9 @@ impl SettingsApp {
             ..ClickableTokens::from_palette(&palette)
         };
         (
-            entry.id.clone(),
+            id.to_owned(),
             Box::new(move || {
-                let image = enz_image(entry.thumbnail.clone())
+                let image = image()
                     .radius(10.0)
                     .alt_text("")
                     .height(Length::Fixed(100.0))
@@ -326,7 +328,7 @@ impl SettingsApp {
                     column![
                         image,
                         container(
-                            enz_text(&entry.title)
+                            enz_text(title)
                                 .size_px(self.text_px(12.0))
                                 .single_line_elided()
                                 .into_element()
@@ -334,10 +336,10 @@ impl SettingsApp {
                         .padding(iced::Padding::ZERO.left(4).right(4)),
                     ]
                     .spacing(5),
-                    message(Message::SelectGallery(generation, entry.id.clone())),
+                    message(action.clone()),
                 )
-                .id(format!("wallpaper-gallery-{}", entry.id).into())
-                .aria_label(tr!("shell-use-wallpaper", "arg0" => entry.title.clone()))
+                .id(format!("wallpaper-gallery-{id}").into())
+                .aria_label(tr!("shell-use-wallpaper", "arg0" => title.to_owned()))
                 .tokens(tokens)
                 // Keep border width constant so selection changes cannot reflow the grid.
                 .padding(4)
@@ -396,11 +398,13 @@ impl SettingsApp {
     fn still_gallery(&self) -> Element<'_, AppMessage> {
         let palette = self.tokens().palette;
         let entries = &self.wallpaper.gallery.entries;
+        let wallpaper = &self.settings.wallpaper;
+        let selected = self.wallpaper.selected_still(wallpaper);
         let mut body = column![].spacing(10);
         let included: Vec<_> = entries
             .iter()
             .filter(|entry| entry.included && self.shows_variant(entry))
-            .map(|entry| self.still_tile(entry))
+            .map(|entry| self.still_tile(entry, selected.is_some_and(|shown| shown.id == entry.id)))
             .collect();
         if !included.is_empty() {
             body = body
@@ -445,11 +449,27 @@ impl SettingsApp {
         .spacing(6)
         .align_y(iced::Alignment::Center);
         body = body.push(header);
-        let own: Vec<_> = entries
+        let mut own: Vec<_> = entries
             .iter()
             .filter(|entry| !entry.included)
-            .map(|entry| self.still_tile(entry))
+            .map(|entry| self.still_tile(entry, selected.is_some_and(|shown| shown.id == entry.id)))
             .collect();
+        if wallpaper.kind == WallpaperKind::Image
+            && selected.is_none()
+            && let Some(path) = wallpaper.image.as_deref()
+            && let Some(handle) = self.wallpaper.handle(path)
+        {
+            own.insert(
+                0,
+                self.picture_tile(
+                    "current",
+                    tr("shell-custom-image"),
+                    true,
+                    move || enz_image_handle(handle.clone()),
+                    Message::Kind(WallpaperKind::Image),
+                ),
+            );
+        }
         if own.is_empty() {
             body = body.push(
                 enz_text(if self.wallpaper.gallery_loading {

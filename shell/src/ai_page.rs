@@ -587,7 +587,8 @@ impl SettingsApp {
             if !installed || component.removable {
                 let label = if installed {
                     tr("shell-remove").to_owned()
-                } else if component.automatic == Some(enzimos_shell::ai_components::Automatic::Failed)
+                } else if component.automatic
+                    == Some(enzimos_shell::ai_components::Automatic::Failed)
                 {
                     tr("ai-component-retry").to_owned()
                 } else {
@@ -993,10 +994,11 @@ impl SettingsApp {
 
     fn service_runtime_row<'a>(&self, service: &AiService) -> Option<Element<'a, ParentMessage>> {
         let id = service.id;
-        let use_control = self.local_ai.control.as_ref().is_some_and(|snapshot| {
-            id != ServiceId::Transcription
-                && (id != ServiceId::Writing || snapshot.independent_writing)
-        });
+        let use_control = self
+            .local_ai
+            .control
+            .as_ref()
+            .is_some_and(|snapshot| id != ServiceId::Writing || snapshot.independent_writing);
         if service.runtimes.is_empty() {
             return None;
         }
@@ -1025,10 +1027,11 @@ impl SettingsApp {
         }
         let runtimes = service.runtimes.clone();
         let live = (use_control
-            || self
-                .local_ai
-                .inference()
-                .is_some_and(|inference| inference.persistent))
+            || (id != ServiceId::Transcription
+                && self
+                    .local_ai
+                    .inference()
+                    .is_some_and(|inference| inference.persistent)))
             && !self.local_ai.model_busy()
             && self.controls_live()
             && runtimes.len() > 1;
@@ -1056,11 +1059,16 @@ impl SettingsApp {
                 runtimes.iter().position(|r| *r == service.runtime),
                 live,
                 move |index| {
-                    runtimes.get(index).map(|runtime| {
+                    runtimes.get(index).and_then(|runtime| {
                         if use_control {
-                            Message::Control(ControlChange::Runtime(id, runtime.clone()))
+                            Some(Message::Control(ControlChange::Runtime(
+                                id,
+                                runtime.clone(),
+                            )))
+                        } else if id != ServiceId::Transcription {
+                            Some(Message::Set(Change::Backend(runtime.clone())))
                         } else {
-                            Message::Set(Change::Backend(runtime.clone()))
+                            None
                         }
                     })
                 },
@@ -1332,92 +1340,163 @@ impl SettingsApp {
             rows = rows.push(self.local_only_row());
         }
         let streaming_installed = local_ai::streaming_speech_installed();
-        if streaming_installed {
-            let ready = state
+        let streaming_ready = streaming_installed
+            && (state
                 .offers
                 .iter()
                 .filter(|offer| offer.streaming && offer.added)
                 .count()
                 == 2
                 || (state.offers.iter().all(|offer| !offer.streaming)
-                    && local_ai::streaming_speech_ready());
-            let row = settings_row(tr("shell-dictation-streaming-english"))
-                .subtitle(tr(if ready {
-                    "shell-dictation-streaming-description"
-                } else {
-                    "shell-dictation-streaming-download-description"
-                }))
-                .subtitle_wrap(true)
-                .icon("mic");
-            // Streaming English is the default engine: until its files are
-            // present the row offers the download rather than an off switch.
-            let row = if ready || !state.streaming_enabled {
-                row.switch(state.streaming_enabled && ready, |enabled| {
-                    send(Message::StreamingSpeech(enabled))
-                })
-                .enabled(live)
-            } else {
-                row.control(
-                    enz_button(tr("shell-download"), send(Message::StreamingSpeech(true)))
-                        .id("streaming-speech-download".into())
-                        .kind(ButtonKind::Secondary)
-                        .enabled(live)
-                        .into_element(),
-                )
-            };
-            rows = rows.push(self.mark_setting("ai/streaming-speech", row.into_element()));
-        }
+                    && local_ai::streaming_speech_ready()));
+        let streaming_active = streaming_ready && state.streaming_enabled;
         if let Some(inference) = state.inference()
             && state.enabled
         {
             let voice = inference.voice_model();
-            let title = if streaming_installed {
-                tr("shell-dictation-fallback-model")
+            let mut choices: Vec<(Option<String>, String)> = Vec::new();
+            if streaming_ready {
+                choices.push((
+                    None,
+                    format!(
+                        "{} — {}",
+                        tr("shell-dictation-kroko-title"),
+                        tr("shell-dictation-mode-streaming")
+                    ),
+                ));
+            }
+            for id in &inference.speech_models {
+                choices.push((
+                    Some(id.clone()),
+                    format!(
+                        "{} — {}",
+                        self.model_title(id),
+                        tr("shell-dictation-mode-accurate")
+                    ),
+                ));
+            }
+            let selected = if streaming_active {
+                Some(0)
             } else {
-                tr("shell-model-default-speech")
+                voice.and_then(|active| {
+                    choices
+                        .iter()
+                        .position(|(id, _)| id.as_deref() == Some(active))
+                })
             };
-            let subtitle = match voice {
-                Some(_) => tr("ai-speech-model-detail").to_owned(),
-                None if streaming_installed => {
-                    tr("shell-dictation-fallback-unavailable").to_owned()
-                }
-                None => tr("shell-voice-typing-needs-a-speech-model").to_owned(),
+            let subtitle = if streaming_active {
+                tr("shell-dictation-active-streaming").to_owned()
+            } else if voice.is_some() {
+                tr("shell-dictation-active-accurate").to_owned()
+            } else {
+                tr("shell-model-voice-choose").to_owned()
             };
-            let mut row = settings_row(title)
+            let mut row = settings_row(tr("shell-speech-model"))
                 .subtitle(subtitle)
                 .subtitle_wrap(true)
                 .icon("mic");
-            if !inference.speech_models.is_empty() {
-                let models = inference.speech_models.clone();
-                let selected = models.iter().position(|m| Some(m.as_str()) == voice);
+            if !choices.is_empty() {
+                let ids: Vec<Option<String>> = choices.iter().map(|(id, _)| id.clone()).collect();
+                let labels: Vec<String> = choices.into_iter().map(|(_, label)| label).collect();
                 row = row.control(
-                    enz_combo_box(
-                        "",
-                        models
-                            .iter()
-                            .map(|m| self.model_title(m).to_owned())
-                            .collect::<Vec<_>>(),
-                        None,
-                        |_| ParentMessage::Noop,
-                    )
-                    .id("local-ai-speech-model".into())
-                    .aria_label(tr("shell-speech-model"))
-                    .on_select_index(move |index| {
-                        models.get(index).map_or(ParentMessage::Noop, |id| {
-                            send(Message::SpeechDefault(id.clone()))
+                    enz_combo_box("", labels, None, |_| ParentMessage::Noop)
+                        .id("local-ai-speech-model".into())
+                        .aria_label(tr("shell-speech-model"))
+                        .on_select_index(move |index| match ids.get(index) {
+                            Some(None) => send(Message::StreamingSpeech(true)),
+                            Some(Some(id)) => send(Message::SelectVoiceModel(id.clone())),
+                            None => ParentMessage::Noop,
                         })
-                    })
-                    .selected_index(selected)
-                    .enabled(live)
-                    .width(220)
-                    .into_element(),
+                        .selected_index(selected)
+                        .enabled(live)
+                        .width(260)
+                        .into_element(),
                 );
             }
             rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
-            if let Some(row) = self.service_runtime_row(service) {
+            if streaming_active {
+                let cpu = runtime_title("cpu");
+                rows = rows.push(self.choice(
+                    "",
+                    tr("ai-runtime"),
+                    tr!("ai-runtime-only", "runtime" => cpu.clone()),
+                    "ai-runtime-transcription",
+                    vec![cpu],
+                    Some(0),
+                    false,
+                    |_| None,
+                ));
+            } else if let Some(row) = self.service_runtime_row(service) {
                 rows = rows.push(row);
             }
             rows = rows.push(self.sub_heading(tr("ai-models-title")));
+            if streaming_installed {
+                let kroko_offer = state
+                    .offers
+                    .iter()
+                    .find(|offer| offer.id == local_ai::STREAMING_ASSETS[0]);
+                let kroko_download = state.downloads.iter().find(|d| {
+                    local_ai::STREAMING_ASSETS.contains(&d.model.as_str()) && d.pending()
+                });
+                let status = if let Some(reading) = kroko_download {
+                    reading.label()
+                } else if streaming_active {
+                    format!(
+                        "{} · {}",
+                        tr("shell-dictation-streaming-detail"),
+                        tr("shell-dictation-active-badge")
+                    )
+                } else if streaming_ready {
+                    format!(
+                        "{} · {}",
+                        tr("shell-dictation-streaming-detail"),
+                        tr("shell-model-installed")
+                    )
+                } else {
+                    tr("shell-dictation-streaming-download-description").to_owned()
+                };
+                let mut kroko_row = settings_row(tr("shell-dictation-kroko-title"))
+                    .subtitle(status)
+                    .subtitle_wrap(true)
+                    .icon("mic");
+                if let Some(reading) = kroko_download {
+                    kroko_row = kroko_row.control(
+                        enz_button(
+                            tr("shell-cancel"),
+                            send(Message::CancelDownload(reading.model.clone())),
+                        )
+                        .id("streaming-speech-cancel".into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(self.controls_live())
+                        .into_element(),
+                    );
+                } else if streaming_ready {
+                    if kroko_offer.is_some_and(|offer| offer.removable) {
+                        kroko_row = kroko_row.control(
+                            enz_button(
+                                tr("shell-remove"),
+                                send(Message::RemoveModel(
+                                    local_ai::STREAMING_ASSETS[0].to_owned(),
+                                )),
+                            )
+                            .id("local-ai-model-remove-kroko-en-streaming".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(live)
+                            .into_element(),
+                        );
+                    }
+                } else {
+                    kroko_row = kroko_row.control(
+                        enz_button(tr("shell-download"), send(Message::StreamingSpeech(true)))
+                            .id("streaming-speech-download".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(live)
+                            .into_element(),
+                    );
+                }
+                rows =
+                    rows.push(self.mark_setting("ai/streaming-speech", kroko_row.into_element()));
+            }
             rows = self.benchmark_rows(rows, &inference.speech_models, true);
         }
         if state.enabled {

@@ -5921,6 +5921,13 @@ shell-user-switch-inhibited = Sebuah aplikasi mencegah peralihan pengguna.
 
 shell-dictation-listening = Mendengarkan…
 shell-dictation-streaming-english = Streaming bahasa Inggris
+shell-dictation-kroko-title = Kroko Inggris
+shell-dictation-mode-streaming = Streaming langsung
+shell-dictation-mode-accurate = Akurat
+shell-dictation-active-badge = Aktif
+shell-dictation-streaming-detail = Streaming langsung · Inggris
+shell-dictation-active-streaming = Kata muncul saat Anda berbicara (Inggris). Pilih model akurat untuk bahasa lain.
+shell-dictation-active-accurate = Mentranskripsi setelah Anda selesai berbicara. Pilih Kroko Inggris untuk streaming langsung.
 shell-dictation-streaming-description = Mengenali bahasa Inggris di komputer ini. Nonaktifkan untuk menggunakan model ucapan fallback untuk bahasa lain.
 shell-dictation-fallback-model = Model ucapan mundur
 shell-dictation-transcribing = Mentranskripsikan…

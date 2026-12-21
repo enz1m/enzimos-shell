@@ -5946,6 +5946,13 @@ shell-user-switch-inhibited = An application is preventing user switching.
 
 shell-dictation-listening = Listening…
 shell-dictation-streaming-english = Streaming English
+shell-dictation-kroko-title = Kroko English
+shell-dictation-mode-streaming = Live streaming
+shell-dictation-mode-accurate = Accurate
+shell-dictation-active-badge = Active
+shell-dictation-streaming-detail = Live streaming · English
+shell-dictation-active-streaming = Words appear as you speak (English). Choose an accurate model for other languages.
+shell-dictation-active-accurate = Transcribes after you finish speaking. Choose Kroko English for live streaming.
 shell-dictation-streaming-description = Recognizes English on this computer. Turn off to use the fallback speech model for other languages.
 shell-dictation-fallback-model = Fallback speech model
 shell-dictation-transcribing = Transcribing…

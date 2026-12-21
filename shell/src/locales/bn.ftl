@@ -5921,6 +5921,13 @@ shell-user-switch-inhibited = একটি অ্যাপ্লিকেশন 
 
 shell-dictation-listening = শোনা হচ্ছে...
 shell-dictation-streaming-english = ইংরেজি স্ট্রিমিং
+shell-dictation-kroko-title = Kroko ইংরেজি
+shell-dictation-mode-streaming = লাইভ স্ট্রিমিং
+shell-dictation-mode-accurate = নির্ভুল
+shell-dictation-active-badge = সক্রিয়
+shell-dictation-streaming-detail = লাইভ স্ট্রিমিং · ইংরেজি
+shell-dictation-active-streaming = কথা বলার সময়ই শব্দ দেখা যায় (ইংরেজি)। অন্যান্য ভাষার জন্য নির্ভুল মডেল বেছে নিন।
+shell-dictation-active-accurate = কথা বলা শেষ হলে ট্রান্সক্রাইব করে। লাইভ স্ট্রিমিংয়ের জন্য Kroko ইংরেজি বেছে নিন।
 shell-dictation-streaming-description = এই কম্পিউটারে ইংরেজি চিনতে পারে। অন্যান্য ভাষার জন্য ফলব্যাক স্পিচ মডেল ব্যবহার করতে বন্ধ করুন।
 shell-dictation-fallback-model = ফলব্যাক বক্তৃতা মডেল
 shell-dictation-transcribing = প্রতিলিপি করা হচ্ছে...

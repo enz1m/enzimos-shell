@@ -389,7 +389,6 @@ fn http_service(id: ServiceId, inputs: &HttpInputs<'_>) -> Service {
             };
             (runtimes, inference.preferences.backend.clone(), vec![other])
         }
-        // The speech worker runs on the processor only.
         (Some(_), Kind::Speech) => (vec!["cpu".to_owned()], "cpu".to_owned(), Vec::new()),
         (None, _) => (Vec::new(), String::new(), Vec::new()),
     };
@@ -746,5 +745,35 @@ mod tests {
                 "{id:?}"
             );
         }
+    }
+
+    #[test]
+    fn transcription_control_service_reports_available_accelerators() {
+        let services = serde_json::json!([
+            {
+                "id": "transcription",
+                "title": "Transcription",
+                "state": "ready",
+                "enabled": true,
+                "model": "whisper-base",
+                "runtime": "auto",
+                "runtimes": [
+                    {"id": "cpu", "available": true, "qualified": true, "selected": true},
+                    {"id": "openvino-gpu", "available": true, "qualified": false, "selected": false},
+                    {"id": "openvino-npu", "available": true, "qualified": true, "selected": false}
+                ]
+            }
+        ]);
+        let models = serde_json::json!([]);
+        let parsed = from_control(&services, &models);
+        let voice = parsed
+            .iter()
+            .find(|service| service.id == ServiceId::Transcription)
+            .unwrap();
+        assert_eq!(
+            voice.runtimes,
+            vec!["auto", "cpu", "openvino-gpu", "openvino-npu"]
+        );
+        assert_eq!(voice.runtime, "auto");
     }
 }

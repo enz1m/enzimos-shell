@@ -5921,6 +5921,13 @@ shell-user-switch-inhibited = アプリケーションがユーザーの切り�
 
 shell-dictation-listening = リスニング…
 shell-dictation-streaming-english = 英語のストリーミング
+shell-dictation-kroko-title = Kroko 英語
+shell-dictation-mode-streaming = ライブストリーミング
+shell-dictation-mode-accurate = 高精度
+shell-dictation-active-badge = 使用中
+shell-dictation-streaming-detail = ライブストリーミング · 英語
+shell-dictation-active-streaming = 話しながら文字が表示されます（英語）。他の言語には高精度モデルを選択してください。
+shell-dictation-active-accurate = 話し終わった後に文字起こしします。ライブ入力には Kroko 英語を選択してください。
 shell-dictation-streaming-description = このコンピュータでは英語を認識します。他の言語のフォールバック音声モデルを使用するには、オフにします。
 shell-dictation-fallback-model = フォールバック音声モデル
 shell-dictation-transcribing = 文字起こし中…

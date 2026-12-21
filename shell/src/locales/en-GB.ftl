@@ -419,3 +419,11 @@ ai-speed-test-queued = Queued — will start once current AI work finishes.
 ai-speed-test-queued-button = Queued
 
 shell-assistant-getting-ready-optimize = Getting the AI ready… optimising for this device
+
+shell-dictation-kroko-title = Kroko English
+shell-dictation-mode-streaming = Live streaming
+shell-dictation-mode-accurate = Accurate
+shell-dictation-active-badge = Active
+shell-dictation-streaming-detail = Live streaming · English
+shell-dictation-active-streaming = Words appear as you speak (English). Choose an accurate model for other languages.
+shell-dictation-active-accurate = Transcribes after you finish speaking. Choose Kroko English for live streaming.

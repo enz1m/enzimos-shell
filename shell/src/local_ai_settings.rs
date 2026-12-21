@@ -116,8 +116,8 @@ pub(super) enum Message {
     /// `enzimos-inference-models add`'s answer for a chosen file.
     ModelAdded(Result<String, String>),
     Dropped(enzui_widgets::file_drop::FileDrop),
-    /// Dictation uses this speech model.
-    SpeechDefault(String),
+    /// Switch Voice Typing to a batch speech model (turns off streaming).
+    SelectVoiceModel(String),
     StreamingSpeech(bool),
     StreamingSpeechSet(Result<(), String>),
     Fetch(String),
@@ -693,8 +693,7 @@ impl SettingsApp {
                         && inference.models.contains(&model)
                         && (runtime == "auto" || runtime == state.benchmark_runtime()))
                         || (service == ServiceId::Transcription
-                            && inference.speech_models.contains(&model)
-                            && runtime == "cpu")
+                            && inference.speech_models.contains(&model))
                 });
                 if bus.is_none() && !legacy {
                     return Task::none();
@@ -1132,12 +1131,19 @@ impl SettingsApp {
                 state.notice = result.err().map(|error| (Service::Inference, error));
                 return state.read();
             }
-            Message::SpeechDefault(id) => {
+            Message::SelectVoiceModel(id) => {
                 if state.model_busy() || !live {
                     return Task::none();
                 }
                 state.busy = Some(Service::Inference);
-                return tool_task(vec!["default".into(), id.into()], Message::ToolDone);
+                return blocking(
+                    move || {
+                        local_ai::set_streaming_speech_enabled(false)?;
+                        models_tool(&[std::ffi::OsStr::new("default"), std::ffi::OsStr::new(&id)])
+                            .map(|_| ())
+                    },
+                    Message::StreamingSpeechSet,
+                );
             }
             Message::Fetch(id) => {
                 if state.model_busy() || !live {
@@ -1658,6 +1664,24 @@ impl SettingsApp {
         for model in models {
             let mut row = crate::settings_app::settings_row(self.model_title(model).to_owned())
                 .icon(if speech { "mic" } else { "cpu" });
+            if speech {
+                let streaming_active = local_ai::streaming_speech_installed()
+                    && local_ai::streaming_speech_ready()
+                    && state.streaming_enabled;
+                let active = !streaming_active
+                    && state.inference().and_then(local_ai::Inference::voice_model)
+                        == Some(model.as_str());
+                let subtitle = if active {
+                    format!(
+                        "{} · {}",
+                        tr("shell-dictation-mode-accurate"),
+                        tr("shell-dictation-active-badge")
+                    )
+                } else {
+                    tr("shell-dictation-mode-accurate").to_owned()
+                };
+                row = row.subtitle(subtitle);
+            }
             if state
                 .offers
                 .iter()
@@ -1697,6 +1721,7 @@ impl SettingsApp {
         });
         for offer in state.offers.iter().filter(|offer| {
             offer.speech == speech
+                && !(speech && offer.streaming)
                 && (!offer.added || registered.is_none_or(|models| !models.contains(&offer.id)))
         }) {
             let current = state

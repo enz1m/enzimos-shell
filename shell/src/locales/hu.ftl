@@ -6489,6 +6489,7 @@ shell-live-no-points = Még nincsenek visszaállítási pontok
 shell-live-no-points-detail = A következő frissítés előtt automatikusan készül egy.
 shell-live-date-unavailable = A dátum nem érhető el
 shell-live-point-before-update = Egy frissítés előtt
+shell-live-point-initial-system = Kezdeti rendszer
 shell-live-point-before-updates = { $count ->
     [one] 1 frissítés előtt
    *[other] { $count } frissítés előtt

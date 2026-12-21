@@ -6548,6 +6548,7 @@ shell-live-no-points = 尚无恢复点
 shell-live-no-points-detail = 在下次更新之前会自动保存一个。
 shell-live-date-unavailable = 日期不可用
 shell-live-point-before-update = 更新前
+shell-live-point-initial-system = 初始系统
 shell-live-point-before-updates = { $count ->
     [one]1次更新前
    *[other]{ $count } 更新之前

@@ -6489,6 +6489,7 @@ shell-live-no-points = Ainda não há pontos de restauração
 shell-live-no-points-detail = Um é salvo automaticamente antes da próxima atualização.
 shell-live-date-unavailable = Data indisponível
 shell-live-point-before-update = Antes de uma atualização
+shell-live-point-initial-system = Sistema inicial
 shell-live-point-before-updates = { $count ->
     [one] Antes de 1 atualização
    *[other] Antes de { $count } atualizações

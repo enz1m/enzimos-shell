@@ -6489,6 +6489,7 @@ shell-live-no-points = Inga återställningspunkter än
 shell-live-no-points-detail = En sparas automatiskt före nästa uppdatering.
 shell-live-date-unavailable = Datum saknas
 shell-live-point-before-update = Före en uppdatering
+shell-live-point-initial-system = Ursprungligt system
 shell-live-point-before-updates = { $count ->
     [one] Före 1 uppdatering
    *[other] Före { $count } uppdateringar

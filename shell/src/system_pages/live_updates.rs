@@ -104,7 +104,9 @@ fn stage_text(stage: Option<Stage>) -> &'static str {
 }
 
 fn point_summary(point: &Point) -> String {
-    let mut parts = vec![if point.changes == 0 {
+    let mut parts = vec![if point.baseline {
+        tr("shell-live-point-initial-system").to_owned()
+    } else if point.changes == 0 {
         tr("shell-live-point-before-update").to_owned()
     } else {
         tr!("shell-live-point-before-updates", "count" => point.changes)

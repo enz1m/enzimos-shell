@@ -6548,6 +6548,7 @@ shell-live-no-points = Belum Ada Titik Pemulihan
 shell-live-no-points-detail = Satu disimpan secara otomatis sebelum pembaruan berikutnya.
 shell-live-date-unavailable = Tanggal tidak tersedia
 shell-live-point-before-update = Sebelum pembaruan
+shell-live-point-initial-system = Sistem awal
 shell-live-point-before-updates = { $count ->
     [one]Sebelum 1 pembaruan
    *[other]Sebelum { $count } diperbarui

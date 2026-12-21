@@ -6548,6 +6548,7 @@ shell-live-no-points = Точек восстановления пока нет
 shell-live-no-points-detail = Один сохраняется автоматически перед следующим обновлением.
 shell-live-date-unavailable = Дата недоступна
 shell-live-point-before-update = Перед обновлением
+shell-live-point-initial-system = Исходная система
 shell-live-point-before-updates = { $count ->
     [one]До 1 обновления
    *[other]До обновлений { $count }

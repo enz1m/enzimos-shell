@@ -6489,6 +6489,7 @@ shell-live-no-points = Nog geen herstelpunten
 shell-live-no-points-detail = Voor de volgende update wordt er automatisch een opgeslagen.
 shell-live-date-unavailable = Datum niet beschikbaar
 shell-live-point-before-update = Voor een update
+shell-live-point-initial-system = Beginsysteem
 shell-live-point-before-updates = { $count ->
     [one] Voor 1 update
    *[other] Voor { $count } updates

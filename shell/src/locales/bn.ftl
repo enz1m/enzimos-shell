@@ -6548,6 +6548,7 @@ shell-live-no-points = এখনো কোনো পুনরুদ্ধার 
 shell-live-no-points-detail = পরবর্তী আপডেটের আগে একটি স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়।
 shell-live-date-unavailable = তারিখ অনুপলব্ধ
 shell-live-point-before-update = একটি আপডেট আগে
+shell-live-point-initial-system = প্রাথমিক সিস্টেম
 shell-live-point-before-updates = { $count ->
     [one]1 আপডেটের আগে
    *[other]{ $count } আপডেটের আগে

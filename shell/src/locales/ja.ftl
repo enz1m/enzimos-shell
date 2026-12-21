@@ -6548,6 +6548,7 @@ shell-live-no-points = 復元ポイントはまだありません
 shell-live-no-points-detail = 1 つは次の更新の前に自動的に保存されます。
 shell-live-date-unavailable = 日付は利用できません
 shell-live-point-before-update = アップデート前
+shell-live-point-initial-system = 初期システム
 shell-live-point-before-updates = { $count ->
     [one]1アップデート前
    *[other]{ $count } 更新前

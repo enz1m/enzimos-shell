@@ -677,19 +677,8 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
     })
 }
 
-/// Whether the inference service reports the requested text model as resident.
-pub fn text_model_resident(model: &str) -> Option<bool> {
-    let (200, status) = exchange_with_timeout(
-        Service::Inference,
-        "GET",
-        "/status",
-        None,
-        Duration::from_millis(350),
-    )
-    .ok()?
-    else {
-        return None;
-    };
+/// Whether a `/status` payload reports the requested text model as resident.
+pub fn status_text_model_resident(status: &Value, model: &str) -> Option<bool> {
     let loaded = status.get("loaded_model")?;
     if loaded.is_null() {
         Some(false)
@@ -698,6 +687,22 @@ pub fn text_model_resident(model: &str) -> Option<bool> {
             .as_str()
             .map(|loaded| model.is_empty() || loaded == model)
     }
+}
+
+/// Whether the inference service reports the requested text model as resident.
+pub fn text_model_resident(model: &str) -> Option<bool> {
+    let (200, status) = exchange_with_timeout(
+        Service::Inference,
+        "GET",
+        "/status",
+        None,
+        Duration::from_millis(1000),
+    )
+    .ok()?
+    else {
+        return None;
+    };
+    status_text_model_resident(&status, model)
 }
 
 /// Reads one service's status and preferences.
@@ -1408,5 +1413,26 @@ mod tests {
         assert!(edit_providers(&mut config, &ProviderEdit::Remove("local".into())).is_err());
         assert!(edit_providers(&mut config, &online("bad", Some("two words"))).is_err());
         assert!(edit_providers(&mut config, &online("Bad Name", None)).is_err());
+    }
+
+    #[test]
+    fn text_model_residency_detects_unloaded_and_matching_models() {
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": null}), "qwen"),
+            Some(false)
+        );
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": "other"}), "qwen"),
+            Some(false)
+        );
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": "qwen"}), "qwen"),
+            Some(true)
+        );
+        assert_eq!(
+            status_text_model_resident(&json!({"loaded_model": "qwen"}), ""),
+            Some(true)
+        );
+        assert_eq!(status_text_model_resident(&json!({}), "qwen"), None);
     }
 }

@@ -1195,8 +1195,19 @@ impl Shell {
                         run.since.elapsed().as_millis()
                     );
                 }
-                run.loading_model = resident == Some(false);
-                run.checking_model = run.loading_model;
+                match resident {
+                    Some(false) => {
+                        run.loading_model = true;
+                        run.checking_model = true;
+                    }
+                    Some(true) => {
+                        run.loading_model = false;
+                        run.checking_model = false;
+                    }
+                    None => {
+                        run.checking_model = true;
+                    }
+                }
                 if run.checking_model
                     && let Some(model) = self.assistant.local_model.clone()
                 {
@@ -1243,6 +1254,9 @@ impl Shell {
                         if event["type"] == "turn.started" {
                             if let Some(model) = event["model"].as_str() {
                                 model.clone_into(&mut self.assistant.model);
+                                if self.assistant.session_provider.as_deref() == Some("local") {
+                                    self.assistant.local_model = Some(model.to_owned());
+                                }
                             }
                             if let Some(run) = self.assistant.running.as_mut() {
                                 run.started = !matches!(run.request, TurnRequest::Revise(_))

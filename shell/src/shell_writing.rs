@@ -21,6 +21,7 @@ const HEIGHT: f32 = 370.0;
 #[derive(Default)]
 pub(crate) struct WritingTools {
     cycle: u64,
+    request: u64,
     opening: bool,
     window: Option<window::Id>,
     selection: Option<Selection>,
@@ -28,6 +29,8 @@ pub(crate) struct WritingTools {
     instruction: String,
     last_action: Option<Action>,
     generating: bool,
+    loading_model: bool,
+    checking_model: bool,
     result: Option<String>,
     status: Option<String>,
     delivery: Option<(u64, String)>,
@@ -40,7 +43,8 @@ pub(crate) enum WritingMessage {
     Describe(String),
     Run(Action),
     Retry,
-    Result(u64, Result<String, String>),
+    ModelResident(u64, u64, Option<bool>),
+    Result(u64, u64, Result<String, String>),
     Replace,
     Copy,
     Copied(u64, bool, bool),
@@ -52,8 +56,24 @@ impl WritingTools {
         self.window == Some(id)
     }
 
-    fn accepts_result(&self, cycle: u64) -> bool {
-        self.cycle == cycle && self.generating
+    fn accepts_result(&self, cycle: u64, request: u64) -> bool {
+        self.cycle == cycle && self.request == request && self.generating
+    }
+
+    fn apply_model_residency(&mut self, resident: Option<bool>) {
+        match resident {
+            Some(false) => {
+                self.loading_model = true;
+                self.checking_model = true;
+            }
+            Some(true) => {
+                self.loading_model = false;
+                self.checking_model = false;
+            }
+            None => {
+                self.checking_model = true;
+            }
+        }
     }
 
     fn reset(&mut self) -> Option<window::Id> {
@@ -204,8 +224,28 @@ impl Shell {
                 .last_action
                 .clone()
                 .map_or_else(Task::none, |action| self.run_writing_action(action)),
-            WritingMessage::Result(cycle, result) if state.accepts_result(cycle) => {
+            WritingMessage::ModelResident(cycle, request, resident)
+                if state.accepts_result(cycle, request) && state.checking_model =>
+            {
+                state.apply_model_residency(resident);
+                if state.checking_model
+                    && let Some(model) = state.model.clone()
+                {
+                    return writing_model_residency(
+                        cycle,
+                        request,
+                        model,
+                        Duration::from_millis(250),
+                    );
+                }
+                Task::none()
+            }
+            WritingMessage::Result(cycle, request, result)
+                if state.accepts_result(cycle, request) =>
+            {
                 state.generating = false;
+                state.loading_model = false;
+                state.checking_model = false;
                 match result {
                     Ok(result) => state.result = Some(result),
                     Err(error) => state.status = Some(error),
@@ -263,19 +303,29 @@ impl Shell {
             return Task::none();
         }
         let (model, text) = (model.clone(), selection.text.clone());
+        let residency_model = model.clone();
         let cycle = state.cycle;
+        state.request = state.request.wrapping_add(1);
+        let request = state.request;
         state.last_action = Some(action.clone());
         state.generating = true;
+        state.loading_model = false;
+        state.checking_model = true;
         state.status = None;
         state.result = None;
-        Task::perform(
-            async move {
-                tokio::task::spawn_blocking(move || writing_tools::generate(&model, &action, &text))
+        Task::batch([
+            Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        writing_tools::generate(&model, &action, &text)
+                    })
                     .await
                     .unwrap_or_else(|_| Err(tr("writing-generation-error").into()))
-            },
-            move |result| Message::Writing(WritingMessage::Result(cycle, result)),
-        )
+                },
+                move |result| Message::Writing(WritingMessage::Result(cycle, request, result)),
+            ),
+            writing_model_residency(cycle, request, residency_model, Duration::ZERO),
+        ])
     }
 
     pub(crate) fn writing_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
@@ -360,8 +410,14 @@ impl Shell {
                 .as_ref()
                 .map(|selection| selection.text.as_str())
         });
+        let loading_label;
         let content = if state.generating {
-            tr("writing-generating")
+            if state.loading_model {
+                loading_label = format!("{}…", tr("shell-loading-model").trim_end_matches('…'));
+                loading_label.as_str()
+            } else {
+                tr("writing-generating")
+            }
         } else if state.model.is_none() && state.status.is_none() {
             tr("writing-loading-model")
         } else {
@@ -393,6 +449,24 @@ impl Shell {
             });
         Some(self.transient_glass(id, content, 22.0))
     }
+}
+
+fn writing_model_residency(
+    cycle: u64,
+    request: u64,
+    model: String,
+    delay: Duration,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            tokio::time::sleep(delay).await;
+            tokio::task::spawn_blocking(move || local_ai::text_model_resident(&model))
+                .await
+                .ok()
+                .flatten()
+        },
+        move |resident| Message::Writing(WritingMessage::ModelResident(cycle, request, resident)),
+    )
 }
 
 async fn capture(compositor: &Compositor) -> Result<Selection, String> {
@@ -494,4 +568,30 @@ async fn copy_text(text: &str) -> bool {
     .ok()
     .flatten()
         == Some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WritingTools;
+
+    #[test]
+    fn writing_model_residency_keeps_polling_across_misses_and_rejects_stale_requests() {
+        let mut state = WritingTools {
+            cycle: 1,
+            request: 2,
+            generating: true,
+            checking_model: true,
+            ..WritingTools::default()
+        };
+        assert!(!state.accepts_result(1, 1));
+        assert!(state.accepts_result(1, 2));
+        state.apply_model_residency(None);
+        assert!(!state.loading_model && state.checking_model);
+        state.apply_model_residency(Some(false));
+        assert!(state.loading_model && state.checking_model);
+        state.apply_model_residency(None);
+        assert!(state.loading_model && state.checking_model);
+        state.apply_model_residency(Some(true));
+        assert!(!state.loading_model && !state.checking_model);
+    }
 }

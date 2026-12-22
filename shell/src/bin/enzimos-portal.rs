@@ -2628,7 +2628,7 @@ impl App {
         footer = footer.push(Space::new().width(Length::Fill));
         footer = footer
             .push(enz_button(tr("shell-cancel"), Message::Cancel(window)).kind(ButtonKind::Secondary).id("chooser-cancel".into()).into_element())
-            .push(enz_button(accept, Message::Accept(window)).id("chooser-accept".into())
+            .push(enz_button(accept, Message::Accept(window)).kind(ButtonKind::Accent).id("chooser-accept".into())
                 .enabled(dialog.gate.armed() && dialog.can_accept()).into_element());
         let problem = (request.kind != Kind::Open && !dialog.name.trim().is_empty() || request.kind == Kind::SaveFiles)
             .then(|| dialog.choice().err())

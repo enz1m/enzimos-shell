@@ -2,7 +2,7 @@
 mod permissions;
 use super::{
     COMPOSER, Message, Screenshots, TRANSCRIPT, attachments, history, message, resize, shortcuts,
-    transcript::{Body, CHANGES, Call, Change, Decision, Row, ToolStatus, summarize},
+    transcript::{Body, CHANGES, Call, Change, Decision, Pixels, Row, ToolStatus, summarize},
 };
 use crate::{Message as ShellMessage, Shell, region};
 use enzimos_shell::ai_readiness::Readiness;
@@ -1706,23 +1706,42 @@ fn assistant_row<'a>(
         })
         .width(Length::Fill)
         .into(),
-        Body::Image { alt, image, path } => {
-            let picture: Element<'a, ShellMessage> = match image {
-                Some((handle, width, height)) => {
-                    let shown = (super::transcript::CONTENT_WIDTH).min(*width as f32);
-                    let tall = shown * *height as f32 / *width as f32;
-                    container(
-                        iced::widget::image(handle.clone())
-                            .width(Length::Fixed(shown))
-                            .height(Length::Fixed(tall))
-                            .border_radius(10.0),
-                    )
-                    .into()
+        Body::Image { alt, picture, path } => {
+            let room = picture.shown();
+            let picture: Element<'a, ShellMessage> = match (&picture.pixels, room) {
+                (Pixels::Ready(handle), Some(room)) => container(
+                    iced::widget::image(handle.clone())
+                        .width(Length::Fixed(room.width))
+                        .height(Length::Fixed(room.height))
+                        .border_radius(10.0),
+                )
+                .into(),
+                (Pixels::Missing, _) => {
+                    let text = enz_text(tr!("shell-image-unavailable-2", "arg0" => path.clone()))
+                        .size_px(SMALL)
+                        .color(muted)
+                        .into_element();
+                    match room {
+                        Some(room) => container(text).height(Length::Fixed(room.height)).into(),
+                        None => text,
+                    }
                 }
-                None => enz_text(tr!("shell-image-unavailable-2", "arg0" => path.clone()))
-                    .size_px(SMALL)
-                    .color(muted)
-                    .into_element(),
+                (_, room) => {
+                    let room = room.unwrap_or(Size::new(120.0, 10.0));
+                    let fill = mix(palette.surface, palette.text, 0.06);
+                    container(space())
+                        .width(Length::Fixed(room.width))
+                        .height(Length::Fixed(room.height))
+                        .style(move |_| container::Style {
+                            background: Some(fill.into()),
+                            border: iced::Border {
+                                radius: 10.0.into(),
+                                ..iced::Border::default()
+                            },
+                            ..container::Style::default()
+                        })
+                        .into()
+                }
             };
             let mut column = column![picture].spacing(4);
             if !alt.is_empty() {

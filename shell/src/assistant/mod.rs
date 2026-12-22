@@ -98,7 +98,9 @@ pub(crate) enum Message {
     BlurTarget(u64, Option<String>),
     Close,
     Sessions(Result<Vec<SessionRow>, String>),
-    Loaded(String, Result<Value, String>),
+    Loaded(String, Result<(Value, transcript::Sizes), String>),
+    /// A picture of a chat was read: the chat's count, the path and the pixels.
+    Pictured(u64, String, transcript::Picture),
     Created(String, Result<client::Opened, String>),
     ModelResident(u64, Option<bool>),
     Turn(u64, client::TurnEvent),
@@ -352,10 +354,47 @@ pub(crate) struct State {
     pub scroll: f32,
     pub viewport: f32,
     pub away: bool,
+    /// The chat and picture being read.
+    reading: Option<(u64, String)>,
     pub now: Option<Instant>,
 }
 
 impl State {
+    /// Reads the open chat's next picture, one at a time and those on screen first.
+    fn read_picture(&mut self) -> Task<ShellMessage> {
+        if self.panel.is_none() {
+            return Task::none();
+        }
+        let top = if self.away {
+            self.scroll
+        } else {
+            self.transcript.geometry().total_height() - self.viewport
+        };
+        let Some(next) = self.transcript.next_picture(top, top + self.viewport) else {
+            return Task::none();
+        };
+        // A read for a chat that is gone does not hold back this one.
+        if self
+            .reading
+            .as_ref()
+            .is_some_and(|(chat, _)| *chat == next.0)
+        {
+            return Task::none();
+        }
+        self.reading = Some(next.clone());
+        let (chat, path) = next;
+        perform(async move {
+            let file = path.clone();
+            let picture = tokio::task::spawn_blocking(move || transcript::decode(&file))
+                .await
+                .unwrap_or(transcript::Picture {
+                    size: None,
+                    pixels: transcript::Pixels::Missing,
+                });
+            Message::Pictured(chat, path, picture)
+        })
+    }
+
     fn dismiss_after_blur(&self, serial: u64, class: Option<&str>) -> bool {
         serial == self.focus_serial
             && !matches!(
@@ -672,6 +711,15 @@ fn export(id: String) -> Task<ShellMessage> {
             Ok(exported)
         }
         .await;
+        let result = match result {
+            Ok(chat) => tokio::task::spawn_blocking(move || {
+                let sizes = transcript::sizes(chat["items"].as_array().map_or(&[], Vec::as_slice));
+                (chat, sizes)
+            })
+            .await
+            .map_err(|error| error.to_string()),
+            Err(error) => Err(error),
+        };
         Message::Loaded(id, result)
     })
 }
@@ -1052,7 +1100,7 @@ impl Shell {
 
     pub(crate) fn assistant_message(&mut self, msg: Message) -> Task<ShellMessage> {
         let before = self.assistant.readiness_key();
-        let task = self.assistant_update(msg);
+        let task = Task::batch([self.assistant_update(msg), self.assistant.read_picture()]);
         if self.assistant.readiness_key() == before {
             return task;
         }
@@ -1556,7 +1604,7 @@ impl Shell {
                 self.assistant.approval_busy = false;
                 self.assistant.export_failed = result.is_err();
                 match result {
-                    Ok(value) => {
+                    Ok((value, sizes)) => {
                         self.assistant.approval_mode = ApprovalMode::read(&value["approval_mode"]);
                         self.assistant.screenshots = Screenshots::read(&value["screenshots"]);
                         value["model"]
@@ -1571,9 +1619,10 @@ impl Shell {
                             value["reasoning_effort"].as_str().map(str::to_owned);
                         self.assistant.completed = value["last_turn_revision"].as_u64();
                         self.assistant.interrupted = value["interrupted"] == true;
-                        self.assistant
-                            .transcript
-                            .load(value["items"].as_array().map_or(&[][..], Vec::as_slice));
+                        self.assistant.transcript.load(
+                            value["items"].as_array().map_or(&[][..], Vec::as_slice),
+                            sizes,
+                        );
                         if self.assistant.interrupted {
                             self.assistant.transcript.interrupt();
                         }
@@ -2195,6 +2244,14 @@ impl Shell {
                     viewport.content_bounds().height,
                 );
                 self.assistant.away = !enzui_widgets::tail_follow::is_at_end(distance);
+                Task::none()
+            }
+            Message::Pictured(chat, path, picture) => {
+                let state = &mut self.assistant;
+                state.scroll = state
+                    .transcript
+                    .pictured(chat, &path, picture, state.scroll);
+                state.reading.take_if(|reading| *reading == (chat, path));
                 Task::none()
             }
             Message::Latest => {

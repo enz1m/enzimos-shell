@@ -1,5 +1,9 @@
 use super::Message;
 use iced::futures::{SinkExt, StreamExt};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::retry_on_intr,
+};
 use std::os::fd::AsFd;
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
@@ -197,6 +201,13 @@ pub(super) fn panel() -> impl iced::futures::Stream<Item = Message> {
                 }
                 socket
                     .async_io(tokio::io::Interest::READABLE, || {
+                        // libwayland reports success when there is nothing to read, so Tokio
+                        // has to hear it from here or it would never wait.
+                        let mut fds = [PollFd::new(&connection, PollFlags::IN)];
+                        let ready = retry_on_intr(|| poll(&mut fds, Some(&Timespec::default())))?;
+                        if ready == 0 {
+                            return Err(std::io::ErrorKind::WouldBlock.into());
+                        }
                         let Some(guard) = connection.prepare_read() else {
                             return Ok(());
                         };

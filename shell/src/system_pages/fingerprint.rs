@@ -417,7 +417,12 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-fingerprint-remove"),
-                            wrap(FingerprintMessage::Delete(Some(finger.clone()))),
+                            crate::settings_app::removal::remove(
+                                finger_label(finger),
+                                tr("shell-remove-fingerprint-loss"),
+                                format!("fingerprint-remove-{index}"),
+                                wrap(FingerprintMessage::Delete(Some(finger.clone()))),
+                            ),
                         )
                         .kind(ButtonKind::DestructiveOutlined)
                         .size(ButtonSize::Sm)
@@ -531,10 +536,17 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-fingerprint-remove-all"),
-                            wrap(FingerprintMessage::Delete(None)),
+                            crate::settings_app::removal::ask(
+                                tr("shell-remove-all-fingerprints-question").to_owned(),
+                                tr("shell-remove-all-sign-in-loss"),
+                                tr("shell-fingerprint-remove-all"),
+                                "fingerprint-remove-all",
+                                wrap(FingerprintMessage::Delete(None)),
+                            ),
                         )
                         .kind(ButtonKind::DestructiveOutlined)
                         .size(ButtonSize::Sm)
+                        .id("fingerprint-remove-all".into())
                         .enabled(writable)
                         .into_element(),
                     )

@@ -302,6 +302,11 @@ impl SettingsApp {
             Some(focus) => host.scoped_to(focus).into_element(),
             None => host.into_element(),
         };
+        let page = enzui_widgets::confirm_dialog::confirm_dialog_host(
+            page,
+            self.removal_dialog(),
+            |event| Message::Removal(removal::Message::Dialog(event)),
+        );
         let mut notices = Vec::new();
         if let Some(error) = &self.error {
             notices.push(

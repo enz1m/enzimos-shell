@@ -41,7 +41,6 @@ pub(super) struct Users {
     name: Option<String>,
     new: Option<NewUser>,
     password: Option<(u32, PasswordFields)>,
-    confirm: Option<u32>,
 }
 #[derive(Clone)]
 enum Pending {
@@ -121,8 +120,6 @@ pub(super) enum Message {
     DismissNotice,
     NoticeExpired(u64),
     Create,
-    Remove(Option<u32>),
-    ConfirmRemove,
 }
 fn msg(value: Message) -> Parent {
     Parent::Users(value)
@@ -426,7 +423,6 @@ impl SettingsApp {
                 self.users.new = None;
                 self.users.password = None;
                 self.users.name = None;
-                self.users.confirm = None;
                 self.users.notice = None;
                 self.users.notice_detail = None;
             }
@@ -435,7 +431,6 @@ impl SettingsApp {
                 if self.users.selected != Some(uid) {
                     self.users.selected = Some(uid);
                     self.users.password = None;
-                    self.users.confirm = None;
                 }
                 self.users.name = Some(name.chars().take(160).collect());
             }
@@ -502,7 +497,6 @@ impl SettingsApp {
             Message::New(open) => {
                 self.users.new = open.then(NewUser::default);
                 self.users.password = None;
-                self.users.confirm = None;
                 if open {
                     self.highlighted = Some("users/new");
                     self.reveal_pending = true;
@@ -655,12 +649,6 @@ impl SettingsApp {
                         admin: n.admin,
                         password: n.passwords.value.clone(),
                     }));
-                }
-            }
-            Message::Remove(uid) => self.users.confirm = uid,
-            Message::ConfirmRemove => {
-                if let Some(uid) = self.users.confirm.take() {
-                    return self.users_message(Message::Apply(Action::Remove(uid)));
                 }
             }
             _ => {}
@@ -978,33 +966,20 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-remove-2"),
-                            msg(Message::Remove(Some(account.uid))),
+                            super::removal::remove(
+                                &account.display,
+                                tr("shell-remove-account-loss"),
+                                format!("user-remove-{}", account.uid),
+                                msg(Message::Apply(Action::Remove(account.uid))),
+                            ),
                         )
                         .id(format!("user-remove-{}", account.uid).into())
                         .kind(ButtonKind::DestructiveOutlined)
                         .size(enzui_widgets::button::ButtonSize::Sm)
-                        .enabled(writable && data.removable(account.uid) && u.confirm.is_none())
+                        .enabled(writable && data.removable(account.uid))
                         .into_element(),
                     )
                     .into_element(),
-            );
-        }
-        if u.confirm == Some(account.uid) {
-            controls = controls.push(enz_banner(tr("shell-remove-this-account-its-home-files-will-remain-on-disk-this-cannot-be-undone")).tone(BannerTone::Warning).into_element());
-            controls = controls.push(
-                row![
-                    iced::widget::Space::new().width(Length::Fill),
-                    enz_button(tr("shell-cancel"), msg(Message::Remove(None)))
-                        .id("user-remove-cancel".into())
-                        .kind(ButtonKind::Secondary)
-                        .into_element(),
-                    enz_button(tr("shell-remove-account-2"), msg(Message::ConfirmRemove))
-                        .id("user-remove-confirm".into())
-                        .kind(ButtonKind::Destructive)
-                        .enabled(writable && admin && data.removable(account.uid))
-                        .into_element()
-                ]
-                .spacing(8),
             );
         }
         controls = controls.push(row![

@@ -237,7 +237,12 @@ impl SettingsApp {
                                 .into_element(),
                                 enzui_widgets::toolbar_icon::enz_toolbar_icon(
                                     "x",
-                                    Self::request(Request::BluetoothRemove(device.address.clone()))
+                                    crate::settings_app::removal::forget(
+                                        &device.name,
+                                        tr("shell-forget-device-loss"),
+                                        format!("bluetooth-remove-{index}"),
+                                        Self::request(Request::BluetoothRemove(device.address.clone())),
+                                    )
                                 )
                                 .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => enzimos_shell::i18n::argument(&(device.name))))
                                 .tooltip(tr("shell-forget-device"))
@@ -415,7 +420,12 @@ impl SettingsApp {
                         .into_element(),
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "trash-2",
-                            Self::request(Request::PrinterRemove(printer.name.clone()))
+                            crate::settings_app::removal::remove(
+                                &printer.name.replace('_', " "),
+                                tr("shell-remove-printer-loss"),
+                                format!("printer-remove-{index}"),
+                                Self::request(Request::PrinterRemove(printer.name.clone())),
+                            )
                         )
                         .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
                         .tooltip(tr("shell-remove-printer"))

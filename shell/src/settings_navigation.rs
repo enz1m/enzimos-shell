@@ -342,6 +342,7 @@ impl SettingsApp {
         self.file_chooser_leave();
         self.startup.close();
         self.sandbox_leave();
+        self.removal = None;
         self.developer_leave();
         self.remote_leave();
         self.phone_leave();

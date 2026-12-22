@@ -190,7 +190,12 @@ impl SettingsApp {
             actions = actions.push(
                 enz_button(
                     tr("shell-forget-network"),
-                    Self::request(Request::Forget(connection.clone())),
+                    crate::settings_app::removal::forget(
+                        &connection,
+                        tr("shell-forget-network-loss"),
+                        "network-forget",
+                        Self::request(Request::Forget(connection.clone())),
+                    ),
                 )
                 .kind(ButtonKind::Destructive)
                 .size(ButtonSize::Sm)
@@ -1115,12 +1120,24 @@ impl SettingsApp {
             );
             if point.saved {
                 trailing = trailing.push(
-                    enz_toolbar_icon("x", Self::request(Request::Forget(point.ssid.clone())))
-                        .id(format!("wifi-forget-{}", point.ssid).into())
-                        .aria_label(tr!("shell-forget-2", "arg0" => point.ssid.clone()))
-                        .tooltip(tr("shell-forget"))
-                        .enabled(self.system_writes())
-                        .into_element(),
+                    enz_toolbar_icon(
+                        "x",
+                        crate::settings_app::removal::forget(
+                            &point.ssid,
+                            if point.secure {
+                                tr("shell-forget-network-loss")
+                            } else {
+                                tr("shell-forget-open-network-loss")
+                            },
+                            format!("wifi-forget-{}", point.ssid),
+                            Self::request(Request::Forget(point.ssid.clone())),
+                        ),
+                    )
+                    .id(format!("wifi-forget-{}", point.ssid).into())
+                    .aria_label(tr!("shell-forget-2", "arg0" => point.ssid.clone()))
+                    .tooltip(tr("shell-forget"))
+                    .enabled(self.system_writes())
+                    .into_element(),
                 );
             } else {
                 trailing = trailing.push(iced::widget::Space::new().width(28.0));
@@ -1509,7 +1526,7 @@ impl SettingsApp {
                             row![
                                 if vpn.active { self.caption(tr("shell-turn-the-vpn-off-to-remove-it")) } else { iced::widget::Space::new().into() },
                                 iced::widget::Space::new().width(Length::Fill),
-                                enz_button(tr("shell-remove-vpn"), Self::request(Request::VpnRemove(vpn.uuid.clone())))
+                                enz_button(tr("shell-remove-vpn"), crate::settings_app::removal::remove(&vpn.name, tr("shell-remove-vpn-loss"), format!("vpn-remove-{}", vpn.uuid), Self::request(Request::VpnRemove(vpn.uuid.clone()))))
                                     .id(format!("vpn-remove-{}", vpn.uuid).into())
                                     .kind(ButtonKind::DestructiveOutlined)
                                     .size(ButtonSize::Sm)

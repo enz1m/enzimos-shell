@@ -430,7 +430,7 @@ impl SettingsApp {
                 } else {
                     face.label.clone()
                 };
-                let mut entry = crate::settings_app::settings_row(label).icon("smile");
+                let mut entry = crate::settings_app::settings_row(label.clone()).icon("smile");
                 if let Some(date) = face.added.split_whitespace().next().filter(|d| !d.is_empty()) {
                     entry = entry.subtitle(tr!("shell-face-added-on", "arg0" => date.to_owned()));
                 }
@@ -439,7 +439,12 @@ impl SettingsApp {
                         .control(
                             enz_button(
                                 tr("shell-face-remove"),
-                                wrap(FaceMessage::Remove(Some(face.id.clone()))),
+                                crate::settings_app::removal::remove(
+                                    &label,
+                                    tr("shell-remove-face-loss"),
+                                    format!("face-remove-{index}"),
+                                    wrap(FaceMessage::Remove(Some(face.id.clone()))),
+                                ),
                             )
                             .kind(ButtonKind::DestructiveOutlined)
                             .size(ButtonSize::Sm)
@@ -505,12 +510,21 @@ impl SettingsApp {
                     crate::settings_app::settings_row(tr("shell-face-remove-all-label"))
                         .icon("trash-2")
                         .control(
-                            enz_button(tr("shell-face-remove-all"), wrap(FaceMessage::Remove(None)))
-                                .kind(ButtonKind::DestructiveOutlined)
-                                .size(ButtonSize::Sm)
-                                .id("face-remove-all".into())
-                                .enabled(writable)
-                                .into_element(),
+                            enz_button(
+                                tr("shell-face-remove-all"),
+                                crate::settings_app::removal::ask(
+                                    tr("shell-remove-all-faces-question").to_owned(),
+                                    tr("shell-remove-all-sign-in-loss"),
+                                    tr("shell-face-remove-all"),
+                                    "face-remove-all",
+                                    wrap(FaceMessage::Remove(None)),
+                                ),
+                            )
+                            .kind(ButtonKind::DestructiveOutlined)
+                            .size(ButtonSize::Sm)
+                            .id("face-remove-all".into())
+                            .enabled(writable)
+                            .into_element(),
                         )
                         .into_element(),
                 );

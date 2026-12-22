@@ -47,6 +47,8 @@ mod plugins_settings;
 mod previews;
 #[path = "quick_search_settings.rs"]
 mod quick_search_settings;
+#[path = "settings_removal.rs"]
+mod removal;
 #[path = "sandbox_settings.rs"]
 mod sandbox_settings;
 #[path = "settings_sections.rs"]
@@ -129,6 +131,7 @@ enum Message {
     Plugin(plugins_settings::Message),
     Shortcuts(shortcuts_settings::Message),
     Sandbox(sandbox_settings::Message),
+    Removal(removal::Message),
     Background(background_settings::Message),
     Assistant(assistant_settings::Message),
     LocalAi(local_ai_settings::Message),
@@ -218,6 +221,7 @@ struct SettingsApp {
     search: quick_search_settings::State,
     shortcuts: shortcuts_settings::State,
     sandbox: sandbox_settings::State,
+    removal: Option<removal::State>,
     assistant: assistant_settings::State,
     local_ai: local_ai_settings::State,
     numeric: numeric::State,
@@ -340,6 +344,7 @@ impl SettingsApp {
             search: Default::default(),
             shortcuts: Default::default(),
             sandbox: Default::default(),
+            removal: None,
             background: Default::default(),
             assistant: Default::default(),
             local_ai: Default::default(),

@@ -142,3 +142,34 @@ fn repeated_reveal_restarts_the_highlight_and_reduced_motion_skips_the_fade() {
     assert_eq!(app.highlight.opacity(), 0.0);
     assert_eq!(app.highlight.subscription().units(), 0);
 }
+
+#[test]
+fn removal_waits_for_the_answer() {
+    use enzui_core::modal::DismissCause;
+    use enzui_widgets::confirm_dialog::ConfirmDialogEvent;
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let ask = || {
+        removal::forget(
+            "Home",
+            "",
+            "opener",
+            Message::Menu("forgotten".into(), true),
+        )
+    };
+    let answer = |cause| {
+        Message::Removal(removal::Message::Dialog(ConfirmDialogEvent::Resolved(
+            cause,
+        )))
+    };
+
+    let _ = app.update(ask());
+    let _ = app.update(answer(DismissCause::CancelAction));
+    assert!(app.menu.is_none() && app.removal_dialog().is_none());
+
+    let _ = app.update(ask());
+    assert!(app.menu.is_none());
+    let _ = app.update(answer(DismissCause::DefaultAction));
+    assert_eq!(app.menu.as_deref(), Some("forgotten"));
+}

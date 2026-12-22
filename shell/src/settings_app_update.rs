@@ -542,6 +542,7 @@ impl SettingsApp {
             Message::Plugin(message) => self.plugin_settings_message(message),
             Message::Shortcuts(event) => self.shortcuts_message(event),
             Message::Sandbox(message) => self.sandbox_message(message),
+            Message::Removal(message) => self.removal_message(message),
             Message::Assistant(message) => self.assistant_message(message),
             Message::LocalAi(message) => self.local_ai_message(message),
             Message::Noop => Task::none(),

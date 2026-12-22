@@ -253,8 +253,9 @@ impl SearchIndex {
                 title,
                 title_norm: normalize(title),
                 name: IndexedName::new(category.title_key(), language),
-                alias: (category == Category::Backups)
-                    .then(|| IndexedName::new("shell-history-backups-search-alias", language)),
+                alias: category
+                    .former_title_key()
+                    .map(|key| IndexedName::new(key, language)),
                 sections: page_sections,
                 entries: Vec::new(),
             });

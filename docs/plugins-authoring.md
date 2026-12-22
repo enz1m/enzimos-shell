@@ -54,13 +54,13 @@ host UI action retain their own lifetime when the plugin is disabled.
    scripts/package-plugin my-plugin ~/my-plugin.enzplugin
    ```
 
-5. Install it: Settings › Shell › Plugins › **Local package**, enter the
+5. Install it: Settings › Bar & Dock › Plugins › **Local package**, enter the
    absolute path, **Review package**, check the permissions it asks for, then
    **Install**. The element appears in the bar.
 6. To update it, bundle again and review/install again; the installed copy is
    bound to the package's content, so an edited file needs a new review.
 
-Settings › Shell › Plugins lists installed plugins with a switch to turn each
+Settings › Bar & Dock › Plugins lists installed plugins with a switch to turn each
 on or off. **Details** opens a dialog with its settings, **Review permissions**
 and **Remove**.
 
@@ -196,7 +196,7 @@ and a request without its grant fails.
 
 - `scripts/test-plugin-worker` checks worker isolation and lifecycle.
 - A plugin that faults shows **Stopped:** and the reason under its name in
-  Settings › Shell › Plugins. Turn it off and on to restart it.
+  Settings › Bar & Dock › Plugins. Turn it off and on to restart it.
 - The examples cover the main patterns: `cpu` (a timer and a panel),
   `clipboard` (a provider, blobs, a compact panel with a footer, actions with
   gestures) and `notifications` (a provider and snapshots).

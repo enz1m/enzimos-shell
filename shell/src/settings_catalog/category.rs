@@ -61,11 +61,11 @@ impl Category {
         Self::Disks,
         Self::PrivacySecurity,
         Self::Apps,
+        Self::Users,
         Self::Ai,
         Self::Agents,
         Self::Updates,
         Self::Backups,
-        Self::Users,
         Self::About,
         Self::DateTime,
         Self::Developer,
@@ -75,7 +75,7 @@ impl Category {
     pub fn folder(self) -> Option<Folder> {
         match self {
             Self::Input | Self::Keyboard | Self::Controllers => Some(Folder::InputDevices),
-            Self::About | Self::DateTime | Self::Developer | Self::Users => Some(Folder::System),
+            Self::About | Self::DateTime | Self::Developer => Some(Folder::System),
             _ => None,
         }
     }
@@ -117,7 +117,7 @@ impl Category {
     pub(super) fn title_key(self) -> &'static str {
         match self {
             Self::Appearance => "shell-appearance",
-            Self::Shell => "shell-shell",
+            Self::Shell => "shell-bar-and-dock",
             Self::Windows => "shell-windows",
             Self::Search => "shell-search",
             Self::Notifications => "shell-notifications",
@@ -136,17 +136,26 @@ impl Category {
             Self::Accessibility => "shell-accessibility",
             Self::Printers => "shell-printers",
             Self::Thunderbolt => "shell-thunderbolt",
-            Self::Disks => "shell-disks",
-            Self::DateTime => "shell-date-time",
+            Self::Disks => "shell-storage-and-memory",
+            Self::DateTime => "shell-language-and-time",
             Self::Developer => "shell-developer",
             Self::Updates => "shell-updates",
             Self::Backups => "shell-history-backups",
             Self::Ai => "ai-page-title",
             Self::Agents => "ai-assistant-page-title",
-            Self::Users => "shell-users",
+            Self::Users => "shell-users-and-family",
             Self::PrivacySecurity => "shell-privacy-security",
             Self::Apps => "shell-apps",
             Self::About => "shell-about",
+        }
+    }
+    /// The name the page had before, which search still finds.
+    pub(super) fn former_title_key(self) -> Option<&'static str> {
+        match self {
+            Self::Shell => Some("shell-shell"),
+            Self::DateTime => Some("shell-date-time"),
+            Self::Backups => Some("shell-history-backups-search-alias"),
+            _ => None,
         }
     }
     pub fn summary(self) -> &'static str {

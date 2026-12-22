@@ -32,7 +32,7 @@ Changing one appearance axis preserves the others and unrelated settings.
 
 ## Accounts and profile pictures
 
-Settings → System → Users uses AccountsService over the system bus. Users can
+Settings → Users & Family uses AccountsService over the system bus. Users can
 edit their own name and picture. Administrators unlock other-account controls
 through polkit; service calls request interactive authorization again whenever
 policy requires it. Account operations retain their system-bus authorization subject, and closing

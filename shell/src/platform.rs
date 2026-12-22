@@ -169,6 +169,7 @@ pub fn features(route: &str) -> &'static [Feature] {
         "power/mode" => &[Feature::PowerModes],
         "power/critical" | "power/memory" | "power/temporary_storage" => &[Feature::SystemService],
         "power/game_mode" | "power/game_priority" | "controls/game_mode" => &[Feature::GameMode],
+        "disks/list" => &[Feature::Disks],
         "apps/background" => &[Feature::BackgroundApps],
         _ => match route.split('/').next().unwrap_or(route) {
             "network" => &[Feature::Network],
@@ -176,7 +177,6 @@ pub fn features(route: &str) -> &'static [Feature] {
             "phone" => &[Feature::PhoneLink],
             "printers" => &[Feature::Printers],
             "thunderbolt" => &[Feature::Thunderbolt],
-            "disks" => &[Feature::Disks],
             "updates" => &[Feature::Updates],
             "backups" | "developer" | "remote" => &[Feature::SystemService],
             _ => &[],

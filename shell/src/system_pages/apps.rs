@@ -15,21 +15,10 @@ impl SettingsApp {
     ) -> iced::widget::Column<'a, Parent> {
         let route = "apps/defaults";
         let Some(Reading::Apps(apps)) = self.reading(Panel::Apps) else {
-            let loading = |route: &'static str, title: &'static str| {
-                self.section_card_for(route, column![self.mark_setting(route, self.loading_row())])
-                    .title(title)
-                    .into_element()
-            };
-            return self
-                .push_background_card(
-                    body.push(loading(route, tr("shell-default-apps")))
-                        .push(loading("apps/startup", tr("shell-startup-apps"))),
-                )
-                .push(loading("apps/permissions", tr("shell-app-permissions")))
-                .push(loading("apps/location", tr("shell-location")))
-                .push(loading("apps/screen_sharing", tr("shell-screen-sharing")))
-                .push(loading("apps/parental", tr("shell-parental-controls")))
-                .push(loading("apps/screen_time", tr("shell-screen-time")));
+            return self.push_background_card(
+                body.push(self.loading_card(route, tr("shell-default-apps")))
+                    .push(self.loading_card("apps/startup", tr("shell-startup-apps"))),
+            );
         };
         let mut rows = column![].spacing(2);
         for (index, kind) in Kind::ALL.into_iter().enumerate() {
@@ -48,11 +37,42 @@ impl SettingsApp {
         )
         .push(self.startup_card(&apps.startup));
         self.push_background_card(body)
-            .push(self.permissions_card(&apps.permissions))
-            .push(self.location_card(&apps.permissions))
-            .push(self.screen_sharing_card(&apps.screen_sharing, &apps.screen_sharing_names))
-            .push(self.parental_card(apps.supervised.as_deref()))
-            .push(self.screen_time_card(&apps.screen_time, &apps.app_names))
+    }
+    fn loading_card<'a>(&'a self, route: &'static str, title: &'static str) -> Element<'a, Parent> {
+        self.section_card_for(route, column![self.mark_setting(route, self.loading_row())])
+            .title(title)
+            .into_element()
+    }
+    pub(super) fn privacy_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let body = if let Some(Reading::Apps(apps)) = self.reading(Panel::Apps) {
+            body.push(self.permissions_card(&apps.permissions))
+                .push(self.location_card(&apps.permissions))
+                .push(self.screen_sharing_card(&apps.screen_sharing, &apps.screen_sharing_names))
+        } else {
+            body.push(self.loading_card("apps/permissions", tr("shell-app-permissions")))
+                .push(self.loading_card("apps/location", tr("shell-location")))
+                .push(self.loading_card("apps/screen_sharing", tr("shell-screen-sharing")))
+        };
+        if self.system.disk_unlock.applies() {
+            body.push(self.disk_unlock_panel())
+        } else {
+            body
+        }
+    }
+    pub(in crate::settings_app) fn family_cards<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        if let Some(Reading::Apps(apps)) = self.reading(Panel::Apps) {
+            body.push(self.parental_card(apps.supervised.as_deref()))
+                .push(self.screen_time_card(&apps.screen_time, &apps.app_names))
+        } else {
+            body.push(self.loading_card("apps/parental", tr("shell-parental-controls")))
+                .push(self.loading_card("apps/screen_time", tr("shell-screen-time")))
+        }
     }
     fn push_background_card<'a>(
         &'a self,
@@ -230,7 +250,11 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        self.section_card_for(route, column![self.mark_setting(route, rows)])
+        let restore =
+            self.switch_setting("windows/restore_apps", self.settings.restore_apps, |on| {
+                Parent::Change(enzimos_shell::settings::Change::RestoreApps(on))
+            });
+        self.section_card_for(route, column![self.mark_setting(route, rows), restore].spacing(2))
             .title(tr("shell-startup-apps"))
             .description(tr("shell-startup-apps-description"))
             .into_element()

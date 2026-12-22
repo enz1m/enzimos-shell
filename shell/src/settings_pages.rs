@@ -879,13 +879,6 @@ impl SettingsApp {
             .spacing(2),
         )
         .spacing(2);
-        let behavior = column![
-            take("windows/focus_pointer"),
-            self.switch_setting("windows/restore_apps", self.settings.restore_apps, |on| {
-                Message::Change(Change::RestoreApps(on))
-            }),
-        ]
-        .spacing(2);
         let body = body
             .push(
                 self.section_card_for("windows/tiling", layout)
@@ -900,7 +893,7 @@ impl SettingsApp {
                     .into_element(),
             )
             .push(
-                self.section_card_for("windows/focus_pointer", behavior)
+                self.section_card_for("windows/focus_pointer", take("windows/focus_pointer"))
                     .title(tr("shell-behavior"))
                     .into_element(),
             );
@@ -1177,7 +1170,7 @@ impl SettingsApp {
                     enz_text(tr("shell-disk-unlock-fallback")).into_element(),
                     enz_button(
                         tr("shell-disk-unlock"),
-                        Message::Page(Category::PrivacySecurity)
+                        Message::Reveal("privacy-security/disk-unlock")
                     )
                     .kind(ButtonKind::Secondary)
                     .into_element(),
@@ -1192,10 +1185,10 @@ impl SettingsApp {
                 if let Some(card) = self.fingerprint_card() {
                     body = body.push(card);
                 }
-                match self.face_card() {
-                    Some(card) => body.push(card),
-                    None => body,
+                if let Some(card) = self.face_card() {
+                    body = body.push(card);
                 }
+                self.family_cards(body)
             }
             Category::Shell => self.shell_page(body, enabled),
             Category::Windows => self.windows_page(body),

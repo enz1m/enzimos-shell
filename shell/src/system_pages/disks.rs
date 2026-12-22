@@ -596,7 +596,21 @@ impl SettingsApp {
             .view(self)
     }
 
-    pub(super) fn disks_page<'a>(
+    pub(super) fn disks_ready(&self) -> bool {
+        !self.offers(enzimos_shell::platform::Feature::Disks) || self.system.disks.disks.is_some()
+    }
+    pub(super) fn storage_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let body = if self.offers(enzimos_shell::platform::Feature::Disks) {
+            self.disks_page(body)
+        } else {
+            body
+        };
+        self.storage_cards(body)
+    }
+    fn disks_page<'a>(
         &'a self,
         mut body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {

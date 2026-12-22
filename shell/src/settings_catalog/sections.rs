@@ -298,16 +298,6 @@ pub const SECTIONS: &[Section] = &[
         route: "power/blank",
     },
     Section {
-        category: Category::Power,
-        label: "shell-memory-protection",
-        route: "power/memory",
-    },
-    Section {
-        category: Category::Power,
-        label: "shell-tmp-storage-heading",
-        route: "power/temporary_storage",
-    },
-    Section {
         category: Category::Input,
         label: "shell-mouse",
         route: "windows/pointer_speed",
@@ -383,9 +373,19 @@ pub const SECTIONS: &[Section] = &[
         route: "disks/list",
     },
     Section {
-        category: Category::PrivacySecurity,
-        label: "shell-disk-unlock",
-        route: "privacy-security/disk-unlock",
+        category: Category::Disks,
+        label: "shell-personal-storage",
+        route: "about/storage",
+    },
+    Section {
+        category: Category::Disks,
+        label: "shell-tmp-storage-heading",
+        route: "power/temporary_storage",
+    },
+    Section {
+        category: Category::Disks,
+        label: "shell-memory-protection",
+        route: "power/memory",
     },
     Section {
         category: Category::DateTime,
@@ -473,27 +473,32 @@ pub const SECTIONS: &[Section] = &[
         route: "apps/background",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
         label: "shell-app-permissions",
         route: "apps/permissions",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
         label: "shell-location",
         route: "apps/location",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
         label: "shell-screen-sharing",
         route: "apps/screen_sharing",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
+        label: "shell-disk-unlock",
+        route: "privacy-security/disk-unlock",
+    },
+    Section {
+        category: Category::Users,
         label: "shell-parental-controls",
         route: "apps/parental",
     },
     Section {
-        category: Category::Apps,
+        category: Category::Users,
         label: "shell-screen-time",
         route: "apps/screen_time",
     },

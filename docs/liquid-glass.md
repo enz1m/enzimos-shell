@@ -43,7 +43,7 @@ light ink over dark backdrops and dark ink over light ones. Content ink and glas
 tint must change together; styles with fixed or theme-owned ink retain that policy.
 Reduced motion settles optical displacement through the framework material policy.
 
-Settings > Shell > Placement offers a Shell material choice: Solid or Frosted
+Settings > Bar & Dock > Style offers a Shell material choice: Solid or Frosted
 glass. Floating panels, bar islands and the sidebar share this preference;
 panels attached to the continuous frame remain solid. Frosted glass uses a
 stronger dark tint, a lighter translucent fill in light mode and a broad blur

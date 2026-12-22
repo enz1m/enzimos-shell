@@ -320,14 +320,14 @@ pub(super) fn panel(category: Category) -> Option<Panel> {
         Category::Network => Panel::Network,
         Category::Bluetooth => Panel::Bluetooth,
         Category::Sound => Panel::Sound,
-        Category::Power => Panel::Power,
+        Category::Power | Category::Disks => Panel::Power,
         Category::Printers => Panel::Printers,
         Category::DateTime => Panel::DateTime,
         Category::About => Panel::About,
         Category::Updates => Panel::Updates,
         Category::Backups => Panel::Safety,
         Category::Agents => Panel::Agents,
-        Category::Apps => Panel::Apps,
+        Category::Apps | Category::PrivacySecurity | Category::Users => Panel::Apps,
         _ => return None,
     })
 }
@@ -381,6 +381,16 @@ impl SettingsApp {
         if route.starts_with("users/") {
             return self.users_ready();
         }
+        // These sit below cards that grow once they are read.
+        if matches!(route, "apps/parental" | "apps/screen_time") && !self.users_ready()
+            || route == "privacy-security/disk-unlock" && !self.system.disk_unlock.known()
+            || matches!(
+                route,
+                "about/storage" | "power/memory" | "power/temporary_storage"
+            ) && !self.disks_ready()
+        {
+            return false;
+        }
         if route.starts_with("ai/") {
             // The first inventory can change the height of every card above the target.
             return self.local_ai_ready();
@@ -391,15 +401,7 @@ impl SettingsApp {
         let panel =
             enzimos_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
         panel.is_none_or(|panel| self.system.readings.contains_key(&panel))
-            && (!matches!(
-                route,
-                "apps/background"
-                    | "apps/permissions"
-                    | "apps/location"
-                    | "apps/screen_sharing"
-                    | "apps/parental"
-                    | "apps/screen_time"
-            ) || self.background_ready())
+            && (route != "apps/background" || self.background_ready())
     }
 
     /// Detects what this computer offers, at most every 30 s.
@@ -426,11 +428,10 @@ impl SettingsApp {
             .is_none_or(|platform| platform.offers(feature))
     }
     pub(super) fn category_available(&self, category: Category) -> bool {
-        if category == Category::PrivacySecurity {
-            self.system.disk_unlock.applies()
-        } else {
-            enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
-        }
+        enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
+    }
+    pub(super) fn disk_unlock_shown(&self) -> bool {
+        self.system.disk_unlock.applies()
     }
     pub(super) fn disk_unlock_fell_back(&self) -> bool {
         self.system.disk_unlock.fell_back()
@@ -448,6 +449,7 @@ impl SettingsApp {
     pub(super) fn route_shown(&self, entry: enzimos_shell::settings_catalog::Entry) -> bool {
         self.category_available(entry.category())
             && self.local_ai_route_shown(entry.route)
+            && (entry.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
             && ((entry.route == "display/brightness" && self.system.is_demo())
                 || enzimos_shell::platform::shows(self.system.platform.as_ref(), entry.route))
     }
@@ -539,6 +541,7 @@ impl SettingsApp {
                 self.read_users(),
                 self.fingerprint_read(force),
                 self.face_read(force),
+                self.read_panel(force),
             ]);
         }
         if self.page == Category::Developer {
@@ -568,10 +571,10 @@ impl SettingsApp {
             return Task::batch([space, files, self.read_panel(force)]);
         }
         if self.page == Category::Disks {
-            return self.disks_read(force);
+            return Task::batch([self.disks_read(force), self.read_panel(force)]);
         }
         if self.page == Category::PrivacySecurity {
-            return self.read_disk_unlock(force);
+            return Task::batch([self.read_disk_unlock(force), self.read_panel(force)]);
         }
         let firmware = if self.page == Category::Updates {
             Task::batch([
@@ -1608,7 +1611,7 @@ impl SettingsApp {
         let mut body = body;
         if matches!(
             self.page,
-            Category::Thunderbolt | Category::Disks | Category::Developer
+            Category::Thunderbolt | Category::Developer
         ) && let Some(notice) = self.demo_notice()
         {
             body = body.push(notice);
@@ -1633,8 +1636,8 @@ impl SettingsApp {
             Category::Googlebook => body.push(self.googlebook_page()),
             Category::Printers => self.printers_page(body),
             Category::Thunderbolt => self.thunderbolt_page(body),
-            Category::Disks => self.disks_page(body),
-            Category::PrivacySecurity => body.push(self.disk_unlock_panel()),
+            Category::Disks => self.storage_page(body),
+            Category::PrivacySecurity => self.privacy_page(body),
             Category::DateTime => self.datetime_page(body),
             Category::About => self.about_page(body),
             Category::Updates => self.updates_page(body),

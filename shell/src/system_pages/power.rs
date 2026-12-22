@@ -296,8 +296,6 @@ impl SettingsApp {
                 .description(tr("shell-what-happens-when-the-computer-is-left-alone"))
                 .into_element(),
         )
-        .push(self.memory_card(power.as_ref()))
-        .push(self.tmp_storage_card(power.as_ref()))
     }
     fn game_mode_card<'a>(&'a self, power: Option<&Power>) -> Element<'a, Parent> {
         use enzimos_shell::game_mode::preferences::OptionKey;
@@ -392,6 +390,48 @@ impl SettingsApp {
                 "shell-helps-games-run-smoothly-changes-apply-the-next-time-a-game-starts",
             ))
             .into_element()
+    }
+    fn personal_storage_card(&self) -> Element<'_, Parent> {
+        let busy = self.system.reading_storage;
+        let mut storage = column![
+            self.mark_setting(
+                "about/storage",
+                crate::settings_app::settings_row(tr("shell-personal-folder-sizes"))
+                    .icon("hard-drive")
+                    .action(
+                        if busy { tr("shell-calculating-storage") } else { tr("shell-calculate-storage") },
+                        Parent::System(Message::ReadHomeStorage)
+                    )
+                    .enabled(!busy && self.controls_live())
+                    .into_element()
+            )
+        ].spacing(2);
+        match &self.system.home_storage {
+            Some(Ok(rows)) => {
+                for (label, size) in rows {
+                    storage = storage.push(self.property_row(label.clone(), bytes(*size)));
+                }
+            }
+            Some(Err(message)) => storage = storage.push(self.caption_row(message.clone())),
+            None => {}
+        }
+        self.section_card_for("about/storage", storage)
+            .title(tr("shell-personal-storage"))
+            .description(tr("shell-personal-storage-description"))
+            .into_element()
+    }
+    /// What the Storage & Memory page shows under the disks.
+    pub(super) fn storage_cards<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let power = match self.reading(Panel::Power) {
+            Some(Reading::Power(power)) => Some(power),
+            _ => None,
+        };
+        body.push(self.personal_storage_card())
+            .push(self.tmp_storage_card(power.as_ref()))
+            .push(self.memory_card(power.as_ref()))
     }
     fn memory_card<'a>(&'a self, power: Option<&Power>) -> Element<'a, Parent> {
         let route = "power/memory";
@@ -1129,29 +1169,6 @@ impl SettingsApp {
             self.property_row(enzimos_shell::i18n::tr("shell-disk"), disk),
         ]
         .spacing(2);
-        let busy = self.system.reading_storage;
-        let mut storage = column![
-            self.mark_setting(
-                "about/storage",
-                crate::settings_app::settings_row(tr("shell-personal-folder-sizes"))
-                    .icon("hard-drive")
-                    .action(
-                        if busy { tr("shell-calculating-storage") } else { tr("shell-calculate-storage") },
-                        Parent::System(Message::ReadHomeStorage)
-                    )
-                    .enabled(!busy && self.controls_live())
-                    .into_element()
-            )
-        ].spacing(2);
-        match &self.system.home_storage {
-            Some(Ok(rows)) => {
-                for (label, size) in rows {
-                    storage = storage.push(self.property_row(label.clone(), bytes(*size)));
-                }
-            }
-            Some(Err(message)) => storage = storage.push(self.caption_row(message.clone())),
-            None => {}
-        }
         let mut problems = column![].spacing(2);
         match &about.crashes {
             None => {
@@ -1189,10 +1206,6 @@ impl SettingsApp {
         body.push(self.section_card_for("about/device", device).title(tr("shell-device")).into_element())
             .push(self.section_card_for("about/system", system).title(tr("shell-system")).into_element())
             .push(self.section_card_for("about/hardware", hardware).title(tr("shell-hardware")).into_element())
-            .push(self.section_card_for("about/storage", storage)
-                .title(tr("shell-personal-storage"))
-                .description(tr("shell-personal-storage-description"))
-                .into_element())
             .push(
                 self.section_card_for("about/problems", problems)
                     .title(tr("shell-problem-reports"))

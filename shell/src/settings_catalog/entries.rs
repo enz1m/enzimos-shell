@@ -752,13 +752,6 @@ pub static ENTRIES: &[Entry] = &[
         "shell-mouse-hover-focus-windows"
     ),
     entry!(
-        Windows,
-        "windows/restore_apps",
-        "shell-reopen-apps-after-login",
-        "shell-behavior",
-        "shell-restore-session-reopen-apps-windows-login-startup-resume-remember"
-    ),
-    entry!(
         Search,
         "quick-search/enabled",
         "shell-enable-quick-search",
@@ -1494,20 +1487,6 @@ pub static ENTRIES: &[Entry] = &[
         "shell-lid-close-laptop-suspend-lock"
     ),
     entry!(
-        Power,
-        "power/memory",
-        "shell-memory-protection",
-        "shell-memory-protection",
-        "shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap"
-    ),
-    entry!(
-        Power,
-        "power/temporary_storage",
-        "shell-tmp-storage-title",
-        "shell-tmp-storage-heading",
-        "shell-tmp-storage-keywords"
-    ),
-    entry!(
         Input,
         "windows/pointer_speed",
         "shell-pointer-speed",
@@ -1795,11 +1774,25 @@ pub static ENTRIES: &[Entry] = &[
         "shell-disks-search-keywords"
     ),
     entry!(
-        PrivacySecurity,
-        "privacy-security/disk-unlock",
-        "shell-disk-unlock",
-        "shell-disk-unlock",
-        "shell-disk-unlock-search-keywords"
+        Disks,
+        "about/storage",
+        "shell-personal-storage",
+        "shell-personal-storage",
+        "shell-personal-folder-sizes"
+    ),
+    entry!(
+        Disks,
+        "power/temporary_storage",
+        "shell-tmp-storage-title",
+        "shell-tmp-storage-heading",
+        "shell-tmp-storage-keywords"
+    ),
+    entry!(
+        Disks,
+        "power/memory",
+        "shell-memory-protection",
+        "shell-memory-protection",
+        "shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap"
     ),
     entry!(
         Developer,
@@ -2111,13 +2104,6 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         About,
-        "about/storage",
-        "shell-personal-storage",
-        "shell-personal-storage",
-        "shell-personal-folder-sizes"
-    ),
-    entry!(
-        About,
         "about/problems",
         "shell-problem-reports",
         "shell-problem-reports",
@@ -2153,41 +2139,55 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Apps,
+        "windows/restore_apps",
+        "shell-reopen-apps-after-login",
+        "shell-startup-apps",
+        "shell-restore-session-reopen-apps-windows-login-startup-resume-remember"
+    ),
+    entry!(
+        Apps,
         "apps/background",
         "shell-background-apps",
         "shell-background-apps",
         "shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
         "apps/permissions",
         "shell-app-permissions",
         "shell-app-permissions",
         "shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
         "apps/location",
         "shell-location-services",
         "shell-location",
         "shell-location-gps-geoclue-where-position-privacy"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
         "apps/screen_sharing",
         "shell-screen-sharing",
         "shell-screen-sharing",
         "shell-screen-sharing-keywords"
     ),
     entry!(
-        Apps,
+        PrivacySecurity,
+        "privacy-security/disk-unlock",
+        "shell-disk-unlock",
+        "shell-disk-unlock",
+        "shell-disk-unlock-search-keywords"
+    ),
+    entry!(
+        Users,
         "apps/parental",
         "shell-parental-controls",
         "shell-parental-controls",
         "shell-parental-controls-child-children-family-restrict-apps-supervised-account-mal"
     ),
     entry!(
-        Apps,
+        Users,
         "apps/screen_time",
         "shell-keep-screen-time-history",
         "shell-screen-time",

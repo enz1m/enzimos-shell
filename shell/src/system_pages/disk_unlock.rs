@@ -100,6 +100,10 @@ impl DiskUnlock {
             .is_some_and(|status| status["available"] == true || status["encrypted"] == true)
     }
 
+    pub(super) fn known(&self) -> bool {
+        self.status.is_some()
+    }
+
     pub(super) fn fell_back(&self) -> bool {
         self.status
             .as_ref()

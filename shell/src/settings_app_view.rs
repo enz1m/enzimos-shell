@@ -351,7 +351,7 @@ impl SettingsApp {
         let sidebar_theme = theme.clone();
         let top_level_tokens = SidebarRowTokens {
             row_padding_x: 4.0,
-            icon_gap: 3.0,
+            icon_gap: 4.0,
             row_height: (36.0 * scale).max(36.0),
             ..row_tokens
         };
@@ -362,6 +362,7 @@ impl SettingsApp {
             .tokens(
                 ShellTokens::default()
                     .sidebar_width(theme.sizing.sidebar_width + 24.0)
+                    .content_minimum(460.0)
                     .pane_gutter(0.0),
             )
             .breakpoints(theme.breakpoints)
@@ -682,6 +683,7 @@ impl SettingsApp {
             },
         )
         .icon(icon)
+        .title_weight(enzui_theme::WeightRung::Medium)
         .id(format!("settings-category-{id}"))
         .tokens(tokens)
         .content(content.into());

@@ -863,9 +863,18 @@ impl SettingsApp {
         .spacing(10);
         if groups.is_empty() {
             return results.push(
-                enz_text(tr("shell-no-matching-settings"))
-                    .muted_on(self.tokens().palette.surface)
-                    .into_element(),
+                enzui_widgets::status_page::enz_status_page(
+                    tr!("shell-no-settings-match", "query" => self.filter.trim().to_owned()),
+                )
+                .icon("search")
+                .description(tr("shell-no-settings-match-hint"))
+                .primary_action(
+                    enzui_core::Action::new("clear-search", Message::Filter(String::new()))
+                        .with_label(tr("shell-clear-settings-search")),
+                )
+                .primary_action_emphasis(enzui_widgets::action_emphasis::ActionEmphasis::Neutral)
+                .id_prefix("settings-search-empty")
+                .into_element(),
             );
         }
 
@@ -924,10 +933,17 @@ impl SettingsApp {
                 .aria_label(entry.title())
                 .into_element()
             };
+            // The heading already opens a setting that shares its name.
+            let shown: Vec<_> = group
+                .controls
+                .iter()
+                .copied()
+                .filter(|entry| entry.title() != group.title)
+                .collect();
             let mut controls = column![].spacing(2).extend(
-                group.controls.iter().take(PREVIEW_CONTROLS).copied().map(control_row)
+                shown.iter().take(PREVIEW_CONTROLS).copied().map(control_row)
             );
-            let hidden = group.controls.len().saturating_sub(PREVIEW_CONTROLS);
+            let hidden = shown.len().saturating_sub(PREVIEW_CONTROLS);
             if hidden > 0 {
                 let expanded = self.expanded_search_groups.contains(route);
                 let (label, accessibility, chevron) = if expanded {
@@ -962,7 +978,7 @@ impl SettingsApp {
                 );
                 if expanded {
                     controls = controls.extend(
-                        group.controls.iter().copied().skip(PREVIEW_CONTROLS).map(control_row)
+                        shown.iter().copied().skip(PREVIEW_CONTROLS).map(control_row)
                     );
                 }
             }
@@ -975,7 +991,7 @@ impl SettingsApp {
             // The preview buttons are positional. Rebuild the card if their
             // destinations change while a pointer or keyboard press is active.
             let mut key = route.to_owned();
-            for entry in group.controls.iter().take(PREVIEW_CONTROLS) {
+            for entry in shown.iter().take(PREVIEW_CONTROLS) {
                 key.push('\0');
                 key.push_str(entry.route);
             }

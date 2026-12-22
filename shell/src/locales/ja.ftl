@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = �
 shell-gaps-apply-per-window-edge-in-logical-pixels = ウィンドウの間と画面の端の周囲のスペース。
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = ウィンドウの境界線、コーナー、アニメーション。アニメーション速度 100% は正常です。高いほど速いです。
 shell-behavior = 行動
-shell-no-matching-settings = 一致する設定がありません
 shell-a-continuous-edge-with-joined-panels = パネルが結合された連続エッジ
 shell-floating-pills-separate-or-connected = 浮遊錠剤 · 分離または接続
 shell-body-text-in-menus-panels-and-dialogs = メニュー、パネル、ダイアログの本文テキスト。

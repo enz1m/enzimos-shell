@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Kr
 shell-gaps-apply-per-window-edge-in-logical-pixels = Utrymme mellan fönster och runt skärmens kanter.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Fönsterkanter, hörn och animeringar. Animeringshastighet 100 % är normalt; högre är snabbare.
 shell-behavior = Beteende
-shell-no-matching-settings = Inga matchande inställningar
 shell-a-continuous-edge-with-joined-panels = En sammanhängande kant med sammanfogade paneler
 shell-floating-pills-separate-or-connected = Flytande piller · separata eller sammanfogade
 shell-body-text-in-menus-panels-and-dialogs = Brödtext i menyer, paneler och dialogrutor.

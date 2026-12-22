@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Me
 shell-gaps-apply-per-window-edge-in-logical-pixels = Ruang antara jendela dan sekitar tepi layar.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Batas jendela, sudut, dan animasi. Kecepatan animasi 100% normal; lebih tinggi lebih cepat.
 shell-behavior = Perilaku
-shell-no-matching-settings = Tidak ada pengaturan yang cocok
 shell-a-continuous-edge-with-joined-panels = Tepi yang berkesinambungan dengan panel yang digabungkan
 shell-floating-pills-separate-or-connected = Pil mengambang · terpisah atau terhubung
 shell-body-text-in-menus-panels-and-dialogs = Teks isi dalam menu, panel, dan dialog.

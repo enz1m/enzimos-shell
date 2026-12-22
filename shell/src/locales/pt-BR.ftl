@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Re
 shell-gaps-apply-per-window-edge-in-logical-pixels = Espaço entre as janelas e ao redor das bordas da tela.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Bordas, cantos e animações das janelas. Velocidade de animação 100% é o normal; maior é mais rápido.
 shell-behavior = Comportamento
-shell-no-matching-settings = Nenhuma configuração correspondente
 shell-a-continuous-edge-with-joined-panels = Uma borda contínua com painéis unidos
 shell-floating-pills-separate-or-connected = Pílulas flutuantes · separadas ou conectadas
 shell-body-text-in-menus-panels-and-dialogs = Texto do corpo em menus, painéis e caixas de diálogo.

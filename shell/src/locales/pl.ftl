@@ -2364,7 +2364,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Wy
 shell-gaps-apply-per-window-edge-in-logical-pixels = Odstęp między oknami i wokół krawędzi ekranu.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Obramowania okien, rogi i animacje. Szybkość animacji 100% to normalna; wyższa jest szybsza.
 shell-behavior = Zachowanie
-shell-no-matching-settings = Brak pasujących ustawień
 shell-a-continuous-edge-with-joined-panels = Ciągła krawędź z połączonymi panelami
 shell-floating-pills-separate-or-connected = Pływające kapsułki · oddzielne lub połączone
 shell-body-text-in-menus-panels-and-dialogs = Tekst w menu, panelach i oknach dialogowych.

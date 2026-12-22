@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Ve
 shell-gaps-apply-per-window-edge-in-logical-pixels = Ruimte tussen vensters en langs de randen van het scherm.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Vensterranden, hoeken en animaties. Animatiesnelheid 100% is normaal; hoger is sneller.
 shell-behavior = Gedrag
-shell-no-matching-settings = Geen overeenkomende instellingen
 shell-a-continuous-edge-with-joined-panels = Een doorlopende rand met verbonden panelen
 shell-floating-pills-separate-or-connected = Zwevende pillen · los of verbonden
 shell-body-text-in-menus-panels-and-dialogs = Hoofdtekst in menu’s, panelen en dialoogvensters.

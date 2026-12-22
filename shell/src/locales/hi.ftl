@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = �
 shell-gaps-apply-per-window-edge-in-logical-pixels = खिड़कियों के बीच और स्क्रीन के किनारों के आसपास का स्थान।
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = विंडो बॉर्डर, कोने और एनिमेशन। एनिमेशन गति 100% सामान्य है; उच्चतर तेज़ है.
 shell-behavior = व्यवहार
-shell-no-matching-settings = कोई मेल खाती सेटिंग नहीं
 shell-a-continuous-edge-with-joined-panels = जुड़े हुए पैनलों के साथ एक सतत किनारा
 shell-floating-pills-separate-or-connected = तैरती हुई गोलियाँ · अलग या जुड़ी हुई
 shell-body-text-in-menus-panels-and-dialogs = मेनू, पैनल और संवादों में मुख्य पाठ।

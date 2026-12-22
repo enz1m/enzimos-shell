@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = �
 shell-gaps-apply-per-window-edge-in-logical-pixels = 窗口之间和屏幕边缘周围的空间。
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = 窗口边框、角和动画。动画速度100%为正常；越高则越快。
 shell-behavior = 行为
-shell-no-matching-settings = 没有匹配的设置
 shell-a-continuous-edge-with-joined-panels = 带有连接面板的连续边缘
 shell-floating-pills-separate-or-connected = 漂浮药丸·单独或相连
 shell-body-text-in-menus-panels-and-dialogs = 菜单、面板和对话框中的正文文本。

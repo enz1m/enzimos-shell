@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Н
 shell-gaps-apply-per-window-edge-in-logical-pixels = Пространство между окнами и по краям экрана.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Границы окон, углы и анимация. Скорость анимации 100% — это нормально; выше – быстрее.
 shell-behavior = Поведение
-shell-no-matching-settings = Нет соответствующих настроек
 shell-a-continuous-edge-with-joined-panels = Сплошной край с соединенными панелями
 shell-floating-pills-separate-or-connected = Плавающие таблетки · отдельные или соединенные
 shell-body-text-in-menus-panels-and-dialogs = Основной текст в меню, панелях и диалогах.

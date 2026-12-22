@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = �
 shell-gaps-apply-per-window-edge-in-logical-pixels = জানালা এবং পর্দার প্রান্তের চারপাশে স্থান।
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = উইন্ডো সীমানা, কোণ এবং অ্যানিমেশন. অ্যানিমেশন গতি 100% স্বাভাবিক; উচ্চতর দ্রুত।
 shell-behavior = আচরণ
-shell-no-matching-settings = কোন মিল সেটিংস
 shell-a-continuous-edge-with-joined-panels = সংযুক্ত প্যানেল সহ একটি অবিচ্ছিন্ন প্রান্ত
 shell-floating-pills-separate-or-connected = ভাসমান বড়ি · পৃথক বা সংযুক্ত
 shell-body-text-in-menus-panels-and-dialogs = মেনু, প্যানেল এবং ডায়ালগে বডি টেক্সট।

@@ -2362,7 +2362,6 @@ shell-requires-a-current-managed-desktop-this-session-will-not-be-restarted = Fr
 shell-gaps-apply-per-window-edge-in-logical-pixels = Térköz az ablakok között és a képernyő szélei körül.
 shell-borders-and-corners-drawn-around-application-windows-and-how-they-animate-sp = Ablakszegélyek, sarkok és animációk. A 100%-os animációs sebesség a normál; a nagyobb gyorsabb.
 shell-behavior = Működés
-shell-no-matching-settings = Nincs egyező beállítás
 shell-a-continuous-edge-with-joined-panels = Folyamatos szél csatlakoztatott panelekkel
 shell-floating-pills-separate-or-connected = Lebegő kapszulák · különálló vagy összekapcsolt
 shell-body-text-in-menus-panels-and-dialogs = Törzsszöveg menükben, panelekben és párbeszédablakokban.

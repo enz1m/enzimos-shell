@@ -675,6 +675,7 @@ impl Shell {
                     &self.tokens().iced_theme(),
                     enzimos_shell::reveal::Reveal {
                         shape_input: false,
+                        open_input: false,
                         column: None,
                         shape: enzimos_shell::reveal::Shape::Overview {
                             left: self.desktop_edges().0 as f32,

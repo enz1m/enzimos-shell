@@ -254,6 +254,9 @@ pub struct Reveal {
     pub color: Color,
     /// Limit input to the panel shape when its window contains unused space.
     pub shape_input: bool,
+    /// Take input across the whole window, whatever its shape, while a menu
+    /// that can reach past the panel is open.
+    pub open_input: bool,
     /// The height of a window that reaches the frame's opposite edge, for a
     /// panel that can grow until it joins that edge as well.
     pub column: Option<Column>,
@@ -488,6 +491,7 @@ impl Reveal {
             radius,
             color,
             shape_input: false,
+            open_input: false,
             column: None,
         }
     }

@@ -66,6 +66,7 @@ pub struct TriggerLayout {
     pub corner: AssistantCorner,
     /// The button grows out of the frame's corner instead of floating.
     pub joined: bool,
+    pub radius: f32,
     /// The resting button, output-local.
     pub rest: Rectangle,
 }
@@ -83,6 +84,8 @@ pub struct PanelLayout {
     pub side: iced::alignment::Horizontal,
     /// The window reaches the desktop's far edge, so the body can as well.
     pub tall: bool,
+    /// Full height is on offer, here or on the side without a dock.
+    pub can_fill: bool,
 }
 
 fn bar_on_edge(bar: BarEdge, corner: AssistantCorner) -> bool {
@@ -127,16 +130,6 @@ impl Surroundings {
     }
 }
 
-/// The radius the frame's corner button and its joins take.
-#[must_use]
-pub fn button_radius(metrics: Metrics) -> f32 {
-    if metrics.islands.is_none() {
-        f32::from(metrics.radius).min(22.0)
-    } else {
-        ISLAND_BUTTON / 2.0
-    }
-}
-
 /// The button window's layout for an output of `screen` logical pixels.
 #[must_use]
 pub fn trigger_layout(
@@ -147,35 +140,6 @@ pub fn trigger_layout(
     use crate::reveal::Attachment;
     let (top, bottom) = around.bands();
     let right = corner.right();
-    let joined = around.metrics.islands.is_none();
-    let (attachment, button, inset, join) = if joined {
-        (
-            if right {
-                Attachment::RightFrame
-            } else {
-                Attachment::LeftFrame
-            },
-            FRAME_BUTTON,
-            0.0,
-            button_radius(around.metrics),
-        )
-    } else {
-        (
-            Attachment::Island {
-                center: if right {
-                    BUTTON_WIDTH - ISLAND_BUTTON / 2.0
-                } else {
-                    ISLAND_BUTTON / 2.0
-                },
-                seed_width: ISLAND_BUTTON,
-            },
-            Size::new(ISLAND_BUTTON, ISLAND_BUTTON),
-            BUTTON_INSET,
-            0.0,
-        )
-    };
-    let side = around.side(right) + inset;
-    let edge = if corner.bottom() { bottom } else { top } + inset;
     let place = |size: Size, side: f32, edge: f32| {
         Rectangle::new(
             iced::Point::new(
@@ -193,6 +157,60 @@ pub fn trigger_layout(
             size,
         )
     };
+    let side = around.side(right);
+    let edge = if corner.bottom() { bottom } else { top };
+    // The widest button decides, so its words never open over the dock.
+    let reach = Size::new(BUTTON_WIDTH + BUTTON_INSET, ISLAND_BUTTON + BUTTON_INSET);
+    let dock = around
+        .dock
+        .filter(|dock| dock.body.intersects(&place(reach, side, edge)));
+    let joined = around.metrics.islands.is_none() && dock.is_none();
+    let (attachment, button, inset, radius) = if joined {
+        (
+            if right {
+                Attachment::RightFrame
+            } else {
+                Attachment::LeftFrame
+            },
+            FRAME_BUTTON,
+            0.0,
+            f32::from(around.metrics.radius).min(22.0),
+        )
+    } else {
+        (
+            Attachment::Island {
+                center: if right {
+                    BUTTON_WIDTH - ISLAND_BUTTON / 2.0
+                } else {
+                    ISLAND_BUTTON / 2.0
+                },
+                seed_width: ISLAND_BUTTON,
+            },
+            Size::new(ISLAND_BUTTON, ISLAND_BUTTON),
+            BUTTON_INSET,
+            ISLAND_BUTTON / 2.0,
+        )
+    };
+    let (mut side, mut edge) = (side + inset, edge + inset);
+    if let Some(dock) = dock {
+        let body = dock.body;
+        if dock.vertical {
+            side = DOCK_GAP
+                + if right {
+                    screen.width - body.x
+                } else {
+                    body.x + body.width
+                };
+        } else {
+            edge = DOCK_GAP
+                + if corner.bottom() {
+                    screen.height - body.y
+                } else {
+                    body.y + body.height
+                };
+        }
+    }
+    let join = if joined { radius } else { 0.0 };
     let body = Size::new(BUTTON_WIDTH + join, button.height + join);
     let m = crate::reveal::margins(corner.bottom(), attachment);
     TriggerLayout {
@@ -208,6 +226,7 @@ pub fn trigger_layout(
         attachment,
         corner,
         joined,
+        radius,
         rest: place(button, side, edge),
     }
 }
@@ -233,7 +252,21 @@ pub fn panel_layout(
             let side = around.side(right);
             let edge = if corner.bottom() { bottom } else { top };
             let height = PANEL_HEIGHT.min(screen.height - top - bottom - 24.0);
-            let width = f32::from(MAX_ASSISTANT_WIDTH).min(screen.width - 2.0 * side - 24.0);
+            let beside = around
+                .dock
+                .filter(|dock| {
+                    dock.vertical && (dock.body.center_x() > screen.width / 2.0) == right
+                })
+                .map_or(0.0, |dock| {
+                    let inner = if right {
+                        screen.width - dock.body.x
+                    } else {
+                        dock.body.x + dock.body.width
+                    };
+                    (inner + DOCK_GAP - side).max(0.0)
+                });
+            let width = f32::from(MAX_ASSISTANT_WIDTH)
+                .min(screen.width - 2.0 * side - beside - 24.0);
             let body = Rectangle::new(
                 iced::Point::new(
                     if right {
@@ -252,14 +285,7 @@ pub fn panel_layout(
             // A dock beside the corner keeps its place: the panel stands next to it.
             let dock = around.dock.filter(|dock| dock.body.intersects(&body));
             let (aside, lifted) = match dock.map(|dock| (dock.body, dock.vertical)) {
-                Some((dock, true)) => (
-                    if right {
-                        screen.width - dock.x + DOCK_GAP - side
-                    } else {
-                        dock.x + dock.width + DOCK_GAP - side
-                    },
-                    0.0,
-                ),
+                Some((_, true)) => (beside, 0.0),
                 Some((dock, _)) if corner.bottom() => (0.0, screen.height - dock.y + DOCK_GAP - edge),
                 Some((dock, _)) => (0.0, dock.y + dock.height + DOCK_GAP - edge),
                 None => (0.0, 0.0),
@@ -328,6 +354,7 @@ pub fn panel_layout(
                     Horizontal::Left
                 },
                 tall,
+                can_fill: framed && dock.is_none_or(|dock| dock.vertical),
             }
         }
         Spot::Bar => {
@@ -372,6 +399,7 @@ pub fn panel_layout(
                 bottom: true,
                 side: Horizontal::Center,
                 tall: false,
+                can_fill: false,
             }
         }
     };

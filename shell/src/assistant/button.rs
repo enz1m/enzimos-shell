@@ -2,7 +2,7 @@
 
 use super::{Message, Notice, message};
 use crate::{Message as ShellMessage, Shell, region};
-use enzimos_shell::compositor::{BUTTON_WIDTH, FRAME_BUTTON, ISLAND_BUTTON, button_radius};
+use enzimos_shell::compositor::{BUTTON_WIDTH, FRAME_BUTTON, ISLAND_BUTTON};
 use enzimos_shell::{i18n::tr, morph::Morph, tr};
 use enzui_widgets::{
     icon::enz_icon,
@@ -150,12 +150,12 @@ impl Shell {
                 ..PressableTokens::from_palette(&palette)
             })
             .padding(0)
-            .radius(button_radius(self.metrics))
+            .radius(layout.radius)
             .id("assistant-open".into())
             .aria_label(label)
             .width(Length::Fill)
             .into_element();
-        let radius = button_radius(self.metrics);
+        let radius = layout.radius;
         let bottom = layout.corner.bottom();
         let (left_join, right_join) = layout.attachment.insets(radius);
         let far_join = layout.attachment.join(radius);

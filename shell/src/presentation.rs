@@ -481,7 +481,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
                     *rect += origin;
                 }
             }
-            if island || self.fit.is_some() || self.reveal.is_some_and(|reveal| reveal.shape_input)
+            let open = self.interactive && self.reveal.is_some_and(|reveal| reveal.open_input);
+            if !open
+                && (island
+                    || self.fit.is_some()
+                    || self.reveal.is_some_and(|reveal| reveal.shape_input))
             {
                 match &frame {
                     Some(frame) if self.interactive && frame.extended => {

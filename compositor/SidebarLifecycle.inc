@@ -28,7 +28,7 @@ static void init(HANDLE handle) {
           std::pair{"pocket", setPocket}, std::pair{"pocket_state", pocketState},
           std::pair{"hold_pocket", holdPocketApi}, std::pair{"repin", repin},
           std::pair{"supports", supports}, std::pair{"size_limits", sizeLimits},
-          std::pair{"window_conflict", windowConflict}, std::pair{"owner_alive", ownerAliveApi},
+          std::pair{"window_conflict", windowConflict}, std::pair{"window_parent", windowParent}, std::pair{"owner_alive", ownerAliveApi},
           std::pair{"prepare", prepare}, std::pair{"restore", restore},
           std::pair{"relocated", relocated}, std::pair{"show", show}, std::pair{"hide", hide},
           std::pair{"status", status}, std::pair{"client_resize_disabled", clientResizeDisabled},

@@ -266,6 +266,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
             end
         end
         dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
+        if is_minimized and enzui_dock_restore_family then enzui_dock_restore_family(w) end
         dispatch(hl.dsp.focus({window=w}))
     end)
     return {ok=true}

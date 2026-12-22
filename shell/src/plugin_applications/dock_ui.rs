@@ -110,6 +110,8 @@ pub(crate) enum Event {
     Hide(u64),
     Frame(window::Id, Instant),
     KeyboardReady(window::Id, Result<(), String>),
+    /// A press on the dock, from the mouse (`true`) or a finger.
+    Press(bool),
     Click(String),
     Launch(String),
     DropFolders(FileDrop),
@@ -170,6 +172,9 @@ pub(crate) struct State {
     pinned: usize,
     strip: dock_motion::Strip,
     keyboard: Option<KeyboardNavigation>,
+    last_click: Option<(String, Instant)>,
+    /// The window that had focus when the mouse pressed; the press itself moves focus here.
+    pressed_from: Option<WindowTarget>,
     pub bar_scroll: enzui_widgets::scroll_view::ScrollGeometryCell,
     dock_scroll: enzui_widgets::scroll_view::ScrollGeometryCell,
     reveal: dock_motion::Track,
@@ -242,6 +247,8 @@ impl Default for State {
             pinned: 0,
             strip: Default::default(),
             keyboard: None,
+            last_click: None,
+            pressed_from: None,
             bar_scroll: Default::default(),
             dock_scroll: Default::default(),
             reveal: Default::default(),
@@ -1088,6 +1095,7 @@ impl Shell {
             id,
             previous,
         });
+        self.dock.pressed_from = None;
         self.dock.preview.clear();
         self.dock.hidden = false;
         let compositor = self.compositor.clone();
@@ -1186,9 +1194,32 @@ impl Shell {
         } else {
             Subscription::none()
         };
+        let pressed_in = if self.dock.preferences.position == Position::Bar {
+            Some(self.panel)
+        } else {
+            self.dock.window
+        };
+        let press = pressed_in.map_or_else(Subscription::none, |target| {
+            subscription::filter_map_with_interest(
+                ("dock-press", target),
+                iced::event::Interest::POINTER,
+                move |event| {
+                    let subscription::Event::Interaction { window, event, .. } = event else {
+                        return None;
+                    };
+                    let mouse = match event {
+                        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => true,
+                        iced::Event::Touch(iced::touch::Event::FingerPressed { .. }) => false,
+                        _ => return None,
+                    };
+                    (window == target).then(|| message(Event::Press(mouse)))
+                },
+            )
+        });
         Subscription::batch([
             animation,
             touch,
+            press,
             enzimos_shell::launcher_badges::subscription(generation)
                 .map(|(generation, badges)| message(Event::Badges(generation, badges))),
             self.compositor
@@ -1294,6 +1325,16 @@ impl Shell {
                             .unwrap_or_else(Task::none)
                     }
                 }
+            }
+            Event::Press(mouse) => {
+                self.dock.pressed_from = self
+                    .dock
+                    .snapshot
+                    .as_ref()
+                    .filter(|_| mouse)
+                    .and_then(|snapshot| snapshot.windows.iter().find(|w| w.active))
+                    .map(|window| window.target.clone());
+                Task::none()
             }
             Event::Preview(event) => self.dock_preview_event(event),
             Event::Changed => self.dock_refresh(),
@@ -1522,8 +1563,29 @@ impl Shell {
                     return Task::none();
                 };
                 let group = entry.group.clone();
+                let pressed_from = self.dock.pressed_from.take();
+                let now = Instant::now();
+                let interval = enzui_core::desktop_settings::input().double_click_time;
+                let repeated = self
+                    .dock
+                    .last_click
+                    .replace((id.clone(), now))
+                    .is_some_and(|(last, at)| last == id && now.duration_since(at) <= interval);
                 if let Some(builtin) = group.builtin {
                     return self.dock_builtin(builtin);
+                }
+                let sole = self
+                    .dock
+                    .snapshot
+                    .as_ref()
+                    .and_then(|snapshot| dock::sole_window(&group, &snapshot.windows));
+                if let Some(window) = sole {
+                    // The second press of a double click undoes a minimize and never causes one.
+                    let minimize = !repeated
+                        && pressed_from
+                            .is_some_and(|from| group.windows.iter().any(|w| w.target == from));
+                    let action = if minimize { "minimize" } else { "activate" };
+                    return self.dock_windows(vec![window.target.clone()], action);
                 }
                 if group.windows.len() > 1 {
                     let origin = if self.dock.preferences.position == Position::Bar {
@@ -2447,7 +2509,12 @@ impl Shell {
             if running {
                 semantics = semantics.selected(active);
             }
-            if count > 1 {
+            let sole = self
+                .dock
+                .snapshot
+                .as_ref()
+                .and_then(|snapshot| dock::sole_window(group, &snapshot.windows));
+            if count > 1 && sole.is_none() {
                 let expanded = self.dock.menu.as_ref().is_some_and(|menu| menu.id == id);
                 semantics = semantics
                     .expanded_state_only(expanded)

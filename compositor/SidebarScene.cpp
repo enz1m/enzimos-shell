@@ -295,6 +295,15 @@ static PHLWINDOW find(lua_State *L) {
             return w;
     return {};
 }
+static int windowParent(lua_State *L) {
+    const auto window = find(L);
+    const auto parent = window ? window->backend().parent() : nullptr;
+    if (parent)
+        lua_pushstring(L, address(parent).c_str());
+    else
+        lua_pushnil(L);
+    return 1;
+}
 static bool selected(lua_State *L) {
     return app && lua_isstring(L, 1) && address(app.lock()) == lua_tostring(L, 1);
 }

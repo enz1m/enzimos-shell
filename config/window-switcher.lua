@@ -128,6 +128,7 @@ function enzui_switcher_commit()
             end
             local raised = hl.dispatch(hl.dsp.window.alter_zorder({window=entry.window,mode="top"}))
             if not raised or raised.ok ~= true then return raised or {ok=false} end
+            if enzui_dock_restore_family then enzui_dock_restore_family(entry.window) end
             return hl.dispatch(hl.dsp.focus({window=entry.window}))
         end)
         hl.config({cursor={no_warps=warps}})

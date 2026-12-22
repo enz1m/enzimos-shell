@@ -589,6 +589,8 @@ pub struct Window {
     pub active: bool,
     pub urgent: bool,
     pub minimized: bool,
+    /// The address of the window this dialog belongs to.
+    pub parent: Option<String>,
 }
 impl Window {
     fn group_id(&self) -> String {
@@ -615,6 +617,17 @@ pub struct Group {
     pub windows: Vec<Window>,
     /// The app's desktop-entry actions, offered in its menu.
     pub actions: Vec<crate::search::EntryAction>,
+}
+/// The app's only window on any desktop, not counting its dialogs.
+pub fn sole_window<'a>(group: &Group, windows: &'a [Window]) -> Option<&'a Window> {
+    let id = group.windows.first()?.group_id();
+    let own: Vec<_> = windows.iter().filter(|w| w.group_id() == id).collect();
+    let mut main = own.iter().filter(|w| {
+        !own.iter()
+            .any(|other| w.parent.as_ref() == Some(&other.target.address))
+    });
+    let window = main.next()?;
+    main.next().is_none().then_some(*window)
 }
 fn stable_window_order(left: &Window, right: &Window) -> std::cmp::Ordering {
     left.target
@@ -1136,7 +1149,15 @@ impl crate::compositor::Compositor {
                         tags.iter().any(|tag| tag == "enzui-borderless-fullscreen")
                     }),
                 minimized: value["hidden"] == true || workspace <= 0,
+                parent: None,
             });
+        }
+        let mut seen = BTreeSet::new();
+        if !windows.iter().all(|window| seen.insert(window.group_id())) {
+            let parents = self.window_parents().await;
+            for window in &mut windows {
+                window.parent = parents.get(&window.target.address).cloned();
+            }
         }
         let scale = output["scale"]
             .as_f64()
@@ -1163,6 +1184,16 @@ impl crate::compositor::Compositor {
             output_id: output["id"].as_i64().unwrap_or(0),
             desktop: output["activeWorkspace"]["id"].as_i64().unwrap_or(1),
         })
+    }
+    async fn window_parents(&self) -> std::collections::HashMap<String, String> {
+        let lua = format!(
+            "{}\nlocal t={{}} for _,w in ipairs(hl.get_windows()) do local p=enzui_dock_parent(w.address) if p then t[#t+1]=string.format('\"%s\":\"%s\"',w.address,p) end end return '{{'..table.concat(t,',')..'}}'",
+            include_str!("../../../../config/dock-policy.lua"),
+        );
+        let Ok(text) = self.request(&["repl", &lua]).await else {
+            return Default::default();
+        };
+        serde_json::from_str(&text).unwrap_or_default()
     }
     pub async fn prepare_dock(&self, snapshot: &Snapshot) -> Result<(), String> {
         let lua = format!(

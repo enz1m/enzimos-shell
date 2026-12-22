@@ -397,7 +397,7 @@ impl Default for CompositorPreferences {
             border_color: 0,
             border_custom: 0x0a84ff,
             border_opacity: 80,
-            border_inactive_opacity: 20,
+            border_inactive_opacity: 0,
             rounding: None,
             animations: true,
             animation_rate: 150,

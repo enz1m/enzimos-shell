@@ -446,7 +446,7 @@ function enzui_drag_maximize_theme(accent, radius)
         enzui_apply_window_borders()
     elseif hl.window_rule then
         pcall(hl.window_rule, { name = "enzui-tiled-focus", match = { float = false },
-            border_color = "rgba(" .. accent .. "cc) rgba(55585d33)" })
+            border_color = "rgba(" .. accent .. "cc) rgba(55585d00)" })
     end
     return true
 end

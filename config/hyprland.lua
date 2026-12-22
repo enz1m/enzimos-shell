@@ -31,7 +31,7 @@ end
 hl.config({
     general = {
         gaps_in = 6, gaps_out = 12, float_gaps = 12, border_size = 2, resize_on_border = true,
-        col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d30)" },
+        col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d00)" },
     },
     decoration = {
         rounding = 12,

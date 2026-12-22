@@ -491,30 +491,26 @@ impl SettingsApp {
         )
     }
 
+    /// Shown only when the theme file has something to say: it could not be read,
+    /// or it holds values this page does not edit.
     fn theme_file_setting(&self) -> Element<'_, Message> {
-        let store = &self.theme;
-        let status: String = match store.load() {
-            Load::Absent => {
-                tr("shell-no-theme-file-yet-choosing-above-creates-one-that-every-enzui-app-reads")
-                    .into()
-            }
+        let studio = self.theme.studio_tokens();
+        let status = match self.theme.load() {
             Load::Unusable(reason) => {
                 tr!("shell-this-theme-file-was-left-untouched-because", "arg0" => reason.clone())
             }
-            Load::Loaded { .. } => {
-                let studio = store.studio_tokens();
-                if studio == 0 {
-                    tr("shell-shared-with-every-enzui-app-edited-here-and-in-theme-studio").into()
-                } else {
-                    enzimos_shell::i18n::count("theme-studio-kept", studio)
-                }
+            Load::Loaded { .. } if studio > 0 => {
+                enzimos_shell::i18n::count("theme-studio-kept", studio)
+            }
+            Load::Absent | Load::Loaded { .. } => {
+                return self.mark_setting("appearance/theme_file", iced::widget::space());
             }
         };
-
         let row = crate::settings_app::settings_row(tr("shell-theme-file"))
             .icon(enzimos_shell::settings_catalog::icon("appearance/theme_file").unwrap_or(""))
             .id_prefix("control-appearance/theme_file")
             .subtitle(status)
+            .subtitle_wrap(true)
             .enabled(self.controls_live())
             .into_element();
         self.mark_setting("appearance/theme_file", row)

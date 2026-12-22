@@ -74,21 +74,27 @@ pub fn weights(family: &str) -> Vec<u16> {
         (!regular || face.style == fontdb::Style::Normal)
             && face.families.iter().any(|(n, _)| n == family)
     }) {
-        weights.push(face.weight.0);
-        db.with_face_data(face.id, |bytes, index| {
-            if let Ok(face) = ttf_parser::Face::parse(bytes, index) {
-                for axis in face.variation_axes() {
-                    if axis.tag == ttf_parser::Tag::from_bytes(b"wght") {
-                        weights.extend((100..=900).step_by(100).filter(|w| {
-                            f32::from(*w) >= axis.min_value && f32::from(*w) <= axis.max_value
-                        }));
-                    }
-                }
-            }
-        });
+        weights.extend(face_weights(db, face));
     }
     weights.sort_unstable();
     weights.dedup();
+    weights
+}
+
+/// The weights one face draws: its own, and every step a variable face covers.
+pub(crate) fn face_weights(db: &fontdb::Database, face: &fontdb::FaceInfo) -> Vec<u16> {
+    let mut weights = vec![face.weight.0];
+    db.with_face_data(face.id, |bytes, index| {
+        if let Ok(face) = ttf_parser::Face::parse(bytes, index) {
+            for axis in face.variation_axes() {
+                if axis.tag == ttf_parser::Tag::from_bytes(b"wght") {
+                    weights.extend((100..=900).step_by(100).filter(|w| {
+                        f32::from(*w) >= axis.min_value && f32::from(*w) <= axis.max_value
+                    }));
+                }
+            }
+        }
+    });
     weights
 }
 

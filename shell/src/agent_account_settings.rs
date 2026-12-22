@@ -1,12 +1,15 @@
 //! Settings › AI: the user's own accounts with agent programs.
 use super::{Message as ParentMessage, SettingsApp, local_ai_settings, settings_row};
 use enzimos_shell::{
-    agent_accounts::{self, Account, Window},
+    agent_accounts::{self, Account, CLAUDE_ACCOUNTS, Window},
     agent_harness,
     i18n::tr,
     tr,
 };
-use enzui_widgets::button::{ButtonKind, enz_button};
+use enzui_widgets::{
+    button::{ButtonKind, enz_button},
+    combo_box::enz_combo_box,
+};
 use iced::{
     Element, Task,
     futures::{SinkExt as _, channel::mpsc::Sender},
@@ -14,6 +17,7 @@ use iced::{
 };
 use std::time::{Duration, Instant};
 
+const CLAUDE: &str = "agent-claude";
 /// How old a shown account may get while the page is open.
 const AGE: Duration = Duration::from_secs(5 * 60);
 
@@ -25,6 +29,8 @@ pub(super) struct State {
     job: Option<Job>,
     serial: u64,
     error: Option<(&'static str, String)>,
+    /// The chosen kind of Claude account.
+    claude: usize,
 }
 
 /// The operation in progress. Dropping it cancels the work.
@@ -47,8 +53,9 @@ pub(super) enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     /// Install or update the program if needed, offer it in the Assistant and sign in if needed.
+    /// Claude Code has several kinds of account to choose from first.
     Add,
-    SignIn,
+    SignIn(Option<&'static str>),
     SignOut,
     Remove,
 }
@@ -62,6 +69,7 @@ pub(super) enum Message {
     Page(u64, String),
     Done(u64, Result<(), String>),
     Cancel,
+    ClaudeAccount(usize),
     CopyLink,
     Copied(u64, bool),
 }
@@ -72,6 +80,7 @@ fn send(message: Message) -> ParentMessage {
 
 async fn sign_in(
     agent: &'static str,
+    account: Option<&'static str>,
     serial: u64,
     output: &mut Sender<ParentMessage>,
 ) -> Result<(), String> {
@@ -79,12 +88,11 @@ async fn sign_in(
         .send(send(Message::Step(serial, Step::SigningIn)))
         .await;
     let mut unopened = false;
-    agent_accounts::request("agents.sign_in", Some(agent), |page| {
+    agent_accounts::sign_in(agent, account, |page| {
         unopened = local_ai_settings::open_page(&page).is_err();
         let _ = output.try_send(send(Message::Page(serial, page)));
     })
     .await
-    .map(|_| ())
     .map_err(|error| {
         if unopened {
             tr("shell-the-browser-could-not-be-opened").into()
@@ -117,18 +125,18 @@ async fn perform(
                 let _ = output
                     .send(send(Message::Step(serial, Step::Installing)))
                     .await;
-                agent_accounts::request("agents.install", Some(agent), |_| ()).await?;
+                agent_accounts::request("agents.install", agent).await?;
                 status = agent_accounts::status(agent).await?;
             }
             set_added(agent, true).await?;
-            if status.signed_in {
+            if status.signed_in || agent == CLAUDE {
                 Ok(())
             } else {
-                sign_in(agent, serial, output).await
+                sign_in(agent, None, serial, output).await
             }
         }
-        Action::SignIn => sign_in(agent, serial, output).await,
-        Action::SignOut => agent_accounts::request("agents.sign_out", Some(agent), |_| ())
+        Action::SignIn(account) => sign_in(agent, account, serial, output).await,
+        Action::SignOut => agent_accounts::request("agents.sign_out", agent)
             .await
             .map(|_| ()),
         Action::Remove => Ok(()),
@@ -171,6 +179,7 @@ impl State {
                     }
                 }
             }
+            Message::ClaudeAccount(index) => self.claude = index,
             Message::Run(agent, action) => {
                 if !live || self.job.is_some() {
                     return Task::none();
@@ -236,6 +245,18 @@ impl State {
             Message::Step(..) | Message::Page(..) | Message::Done(..) | Message::Copied(..) => {}
         }
         Task::none()
+    }
+
+    fn claude_accounts<'a>(&self, enabled: bool) -> Element<'a, ParentMessage> {
+        let names = CLAUDE_ACCOUNTS.map(|(_, name, _)| tr(name).to_owned());
+        enz_combo_box("", names.into(), None, |_| ParentMessage::Noop)
+            .aria_label(tr("shell-agent-claude-account"))
+            .on_select_index(|index| send(Message::ClaudeAccount(index)))
+            .selected_index(Some(self.claude))
+            .enabled(enabled)
+            .width(190)
+            .id("agent-claude-account".into())
+            .into_element()
     }
 
     fn reread(&mut self, live: bool) -> Task<ParentMessage> {
@@ -307,10 +328,17 @@ impl State {
                 details.push(error.clone());
             } else if account.installed {
                 details.push(tr("shell-not-signed-in").into());
+                let kind = (agent == CLAUDE)
+                    .then(|| CLAUDE_ACCOUNTS.get(self.claude))
+                    .flatten();
+                if let Some((_, _, detail)) = kind {
+                    details.push(tr(detail).into());
+                    actions = actions.push(self.claude_accounts(editable));
+                }
                 actions = actions.push(button(
                     "shell-sign-in",
                     "sign-in",
-                    Message::Run(agent, Action::SignIn),
+                    Message::Run(agent, Action::SignIn(kind.map(|kind| kind.0))),
                     editable,
                 ));
             } else {
@@ -329,7 +357,12 @@ impl State {
                 editable,
             ));
         } else {
-            details.push(tr!("shell-agent-account-add",
+            let text = if agent == CLAUDE {
+                "shell-agent-account-add-choose"
+            } else {
+                "shell-agent-account-add"
+            };
+            details.push(tr!(text,
                 "agent" => name, "vendor" => agent_accounts::vendor(agent)));
             actions = actions.push(button(
                 "shell-add",

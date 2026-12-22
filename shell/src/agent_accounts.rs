@@ -173,19 +173,52 @@ fn own_page(url: &str) -> bool {
     })
 }
 
-/// Runs one `agents.*` operation. Dropping the future cancels it. `page`
-/// receives the company's sign-in page.
-pub async fn request(
-    method: &str,
-    agent: Option<&str>,
-    mut page: impl FnMut(String),
-) -> Result<Value, String> {
+/// The kinds of account Claude Code signs in to, with their name and use.
+pub const CLAUDE_ACCOUNTS: [(&str, &str, &str); 3] = [
+    (
+        "subscription",
+        "shell-agent-claude-subscription",
+        "shell-agent-claude-subscription-detail",
+    ),
+    (
+        "console",
+        "shell-agent-claude-console",
+        "shell-agent-claude-console-detail",
+    ),
+    (
+        "sso",
+        "shell-agent-claude-sso",
+        "shell-agent-claude-sso-detail",
+    ),
+];
+
+/// Runs one `agents.*` operation. Dropping the future cancels it.
+pub async fn request(method: &str, agent: &str) -> Result<Value, String> {
+    call(json!({"method": method, "agent": agent}), |_| ()).await
+}
+
+/// Signs in with the agent's own program. `page` receives the company's
+/// sign-in page. Dropping the future cancels it.
+pub async fn sign_in(
+    agent: &str,
+    account: Option<&str>,
+    page: impl FnMut(String),
+) -> Result<(), String> {
+    let mut body = json!({"method": "agents.sign_in", "agent": agent});
+    if let Some(account) = account {
+        body["account"] = json!(account);
+    }
+    call(body, page).await.map(|_| ())
+}
+
+async fn call(mut body: Value, mut page: impl FnMut(String)) -> Result<Value, String> {
     let unknown = || tr("shell-the-service-answered-in-an-unknown-form").to_owned();
     let silent = || tr("shell-the-service-did-not-answer").to_owned();
     let stream = agent_harness::connect()?;
     stream.set_nonblocking(true).map_err(|_| silent())?;
     let mut stream = tokio::net::UnixStream::from_std(stream).map_err(|_| silent())?;
-    let mut line = json!({"schema_version": 1, "method": method, "agent": agent}).to_string();
+    body["schema_version"] = json!(1);
+    let mut line = body.to_string();
     line.push('\n');
     stream
         .write_all(line.as_bytes())
@@ -238,7 +271,7 @@ pub async fn read() -> Result<Vec<Account>, String> {
 }
 
 pub async fn status(id: &str) -> Result<Account, String> {
-    let rows = request("agents.status", Some(id), |_| ()).await?;
+    let rows = request("agents.status", id).await?;
     Account::parse(&rows[0])
         .ok_or_else(|| tr("shell-the-service-answered-in-an-unknown-form").to_owned())
 }

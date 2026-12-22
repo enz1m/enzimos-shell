@@ -563,6 +563,18 @@ local function at_drop(point,g)
     local x=s.side=="left" and g.pane_x or g.pane_x+g.pane_w-width
     return inside(point,{x=x,y=g.pane_y},{x=width,y=g.pane_h})
 end
+-- Windows released in the outermost strip snap to the edge; the rest of the sidebar pins them.
+local EDGE_SNAP_DEPTH=12 -- drag-maximize.lua's TRIGGER_DEPTH
+local function at_pin_drop(point,g)
+    local m=g.monitor
+    local depth=s.side=="left" and point.x-m.x or m.x+enzui_output_w(m)-point.x
+    return depth>=EDGE_SNAP_DEPTH and at_drop(point,g)
+end
+function enzui_sidebar_takes_drop(output)
+    if s.enabled==false or s.output~=output then return false end
+    local g=geometry()
+    return g~=nil and at_pin_drop(hl.get_cursor_pos(),g)
+end
 local function repin_entry(id)
     local e=find(id);local api=scene()
     if not e or not owned(e) or not api or (s.native_version or 0)<6 then return false end
@@ -658,7 +670,7 @@ function enzui_sidebar_release()
             end
         else
             local g=geometry()
-            if g and at_drop(hl.get_cursor_pos(),g) then
+            if g and at_pin_drop(hl.get_cursor_pos(),g) then
                 s.pending={candidates=drag.candidates or {},point=hl.get_cursor_pos()}
             end
         end
@@ -854,7 +866,7 @@ tick_once=function()
         elseif pending.unpin then enzui_sidebar_unpin(pending.unpin,true)
         elseif pending.candidates then
             local point=hl.get_cursor_pos();local g=geometry()
-            if g and at_drop(point,g) and math.abs(point.x-pending.point.x)+math.abs(point.y-pending.point.y)<=2 then
+            if g and at_pin_drop(point,g) and math.abs(point.x-pending.point.x)+math.abs(point.y-pending.point.y)<=2 then
                 for _,candidate in ipairs(pending.candidates) do
                     local ok,result=pcall(candidate_drag,candidate,true)
                     if ok and result then
@@ -905,14 +917,14 @@ tick_once=function()
     end
     local g=geometry()
     local reveal=false
-    if g and (floating() or at_drop(hl.get_cursor_pos(),g)) then
+    if g and (floating() or at_pin_drop(hl.get_cursor_pos(),g)) then
         for _,candidate in ipairs(drag.candidates or {}) do
             local ok,result=pcall(candidate_drag,candidate,false)
             if ok and result then reveal=true;break end
         end
     end
     if reveal~=s.reveal then s.reveal=reveal;emit() end
-    pocket_hint(reveal,reveal and g and at_drop(hl.get_cursor_pos(),g))
+    pocket_hint(reveal,reveal and g and at_pin_drop(hl.get_cursor_pos(),g))
 end
 function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,pin_scope,enabled,dock_shares_edge)
     if enabled==nil then enabled=true end

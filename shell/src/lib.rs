@@ -167,6 +167,7 @@ pub mod theme_presets;
 pub mod theme_store;
 pub mod thermal;
 pub mod thunderbolt;
+pub mod tile_drag;
 pub mod titlebar_theme;
 pub mod user_accounts;
 pub mod user_switch;

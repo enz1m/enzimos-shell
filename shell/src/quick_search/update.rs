@@ -1,5 +1,3 @@
-use super::geometry::BLANK_HEIGHT;
-
 /// Holds the card height briefly while other result providers respond.
 const HEIGHT_SETTLE: Duration = Duration::from_millis(60);
 use super::{
@@ -102,13 +100,12 @@ impl Shell {
                 self.search.feedback = None;
                 self.search.alias = None;
                 self.search.preedit = None;
-                self.search.browse_all_apps = false;
-                self.search.app_scroll_carry = 0.0;
                 self.search.model.error = None;
                 self.search.model.set_query(String::new());
                 self.search.model.set_category(category);
                 self.search.file_query = None;
                 self.search.file_results.clear();
+                self.launcher_reset();
                 self.search_recompute();
                 let epoch = self.search.epoch;
                 let refresh = if self.search.overview {
@@ -153,7 +150,7 @@ impl Shell {
                 self.create_search_window(size)
             }
             Message::RefreshApps(epoch) if epoch == self.search.epoch && self.search.showing => {
-                self.search_scan_apps(true)
+                Task::batch([self.search_scan_apps(true), self.launcher_read_places()])
             }
             Message::Prepared(epoch, result)
                 if epoch == self.search.epoch && self.search.showing =>
@@ -262,6 +259,7 @@ impl Shell {
                 self.search.model.set_query(String::new());
                 self.search.model.results.clear();
                 self.search.model.selected = None;
+                self.launcher_reset();
                 let compositor = self.compositor.clone();
                 perform(
                     async move { compositor.park_search(epoch).await },
@@ -323,11 +321,9 @@ impl Shell {
                     self.search.height_epoch = self.search.height_epoch.wrapping_add(1);
                     Some(self.search.height_epoch)
                 };
-                self.search.pending_browse_collapse = false;
                 self.search.feedback = None;
-                if self.search.browse_all_apps && !query.trim().is_empty() {
-                    self.search.browse_all_apps = false;
-                    self.search.model.set_category(None);
+                if self.search.model.query.trim().is_empty() {
+                    self.launcher_reset();
                 }
                 self.search.model.set_query(query);
                 self.search.file_results.clear();
@@ -354,7 +350,6 @@ impl Shell {
                 ])
             }
             Message::Category(category) if self.search.showing => {
-                self.search.browse_all_apps = false;
                 if self.search.alias.is_some()
                     || self.search.action_busy
                     || self.search.preedit.is_some()
@@ -363,7 +358,6 @@ impl Shell {
                 }
                 let from = self.search_paint_height();
                 self.search.height_motion = None;
-                self.search.pending_browse_collapse = false;
                 let Some(revision) = self.search.source_revision.checked_add(1) else {
                     self.search.feedback =
                         Some(tr("shell-search-source-switches-exhausted").into());
@@ -393,127 +387,13 @@ impl Shell {
                     refresh,
                 ])
             }
-            Message::BrowseApps(expanded)
-                if self.search.showing
-                    && self.search.blank_apps()
-                    && self.search.model.query.trim().is_empty() =>
-            {
-                if !expanded && self.search.pending_browse_collapse {
-                    return iced::widget::operation::focus("quick-search-input");
-                }
-                let from = self.search_paint_height();
-                if !expanded
-                    && self.search.browse_all_apps
-                    && self.search.visible
-                    && self.search_height_motion_enabled()
-                {
-                    self.search.pending_browse_collapse = true;
-                    // A frame-attached card keeps its join at the closed height.
-                    let compact = self
-                        .search
-                        .geometry
-                        .as_ref()
-                        .map_or(BLANK_HEIGHT, |geometry| geometry.0.height.min(BLANK_HEIGHT))
-                        + self.search.island.map_or(0.0, |island| {
-                            island.attachment.join(f32::from(self.metrics.radius))
-                        });
-                    self.animate_search_height(from, compact);
-                    return iced::widget::operation::focus("quick-search-input");
-                }
-                self.search.pending_browse_collapse = false;
-                self.search.app_scroll_carry = 0.0;
-                self.search.browse_all_apps = expanded;
-                self.search
-                    .model
-                    .set_category(expanded.then_some(Category::Apps));
-                self.search_recompute();
-                self.animate_search_height(from, self.search_surface_size().height);
-                iced::widget::operation::focus("quick-search-input")
-            }
-            Message::ScrollApps(delta)
-                if self.search.showing
-                    && self.search.browse_all_apps
-                    && !self.search.pending_browse_collapse
-                    && self.search.model.category == Some(Category::Apps)
-                    && self.search.model.query.trim().is_empty() =>
-            {
-                if delta.is_finite() {
-                    let total = self.search.app_scroll_carry + delta.clamp(-24.0, 24.0);
-                    let rows = total.trunc() as isize;
-                    self.search.app_scroll_carry = total.fract();
-                    let last = self
-                        .search
-                        .model
-                        .results
-                        .len()
-                        .saturating_sub(self.search_capacity());
-                    self.search.model.window_start = self
-                        .search
-                        .model
-                        .window_start
-                        .saturating_add_signed(rows)
-                        .min(last);
-                }
-                Task::none()
-            }
+            Message::Launcher(event) => self.launcher_event(event),
             Message::Navigate(delta)
                 if self.search.showing
                     && self.search.alias.is_none()
                     && self.search.preedit.is_none() =>
             {
-                if self.search.browse_all_apps && self.search.model.query.trim().is_empty() {
-                    let capacity = self.search_capacity();
-                    let start = self.search.model.window_start;
-                    if self.search.model.selected_index().is_none_or(|index| {
-                        index < start || index >= start.saturating_add(capacity)
-                    }) && !self.search.model.results.is_empty()
-                    {
-                        let index = if delta < 0 {
-                            (start + capacity.saturating_sub(1))
-                                .min(self.search.model.results.len() - 1)
-                        } else {
-                            start.min(self.search.model.results.len() - 1)
-                        };
-                        self.search.model.selected =
-                            Some(self.search.model.results[index].id.clone());
-                        self.search.model.explicit_selection = true;
-                        self.search.model.invalidate();
-                        self.search.model.visible(capacity);
-                        return iced::widget::operation::focus("quick-search-input");
-                    }
-                }
-                let at = self.search.model.selected_index().unwrap_or(0);
-                let next = at.saturating_add_signed(delta);
-                if delta > 0
-                    && !self.search.browse_all_apps
-                    && self.search.model.query.trim().is_empty()
-                    && self.search.model.category.is_none()
-                    && self.search.blank_apps()
-                    && next >= search::TOP_APPS
-                    && search::browse_installed_apps(
-                        self.search.apps.iter(),
-                        &self.search.preferences,
-                        search::TOP_APPS + 1,
-                    )
-                    .len()
-                        > search::TOP_APPS
-                {
-                    let from = self.search_paint_height();
-                    self.search.browse_all_apps = true;
-                    self.search.model.set_category(Some(Category::Apps));
-                    self.search_recompute();
-                    self.search.model.move_selection(next as isize);
-                    self.animate_search_height(from, self.search_surface_size().height);
-                } else if delta < 0
-                    && at == 0
-                    && self.search.browse_all_apps
-                    && self.search.model.query.trim().is_empty()
-                    && self.search.model.category == Some(Category::Apps)
-                {
-                    return self.search_message(Message::BrowseApps(false));
-                } else {
-                    self.search.model.move_selection(delta);
-                }
+                self.search.model.move_selection(delta);
                 let capacity = self.search_capacity();
                 self.search.model.visible(capacity);
                 iced::widget::operation::focus("quick-search-input")
@@ -546,24 +426,12 @@ impl Shell {
                         self.spread_message(action)
                     };
                 }
-                // On the blank page the top apps are one row of icons: the
-                // side arrows move along it and Down opens every app below.
-                let top_row = self.search.model.query.trim().is_empty()
-                    && !self.search.browse_all_apps
-                    && self.search.model.category.is_none()
-                    && self.search.blank_apps();
+                if self.search.launcher_shown() {
+                    return self
+                        .launcher_key(&key, modifiers, repeat)
+                        .unwrap_or_else(Task::none);
+                }
                 match key {
-                    Key::Named(Named::ArrowRight) if top_row => {
-                        self.search_message(Message::Navigate(1))
-                    }
-                    Key::Named(Named::ArrowLeft) if top_row => {
-                        self.search_message(Message::Navigate(-1))
-                    }
-                    Key::Named(Named::ArrowDown) if top_row => {
-                        let open = self.search_message(Message::BrowseApps(true));
-                        self.search.model.selected = None;
-                        Task::batch([open, self.search_message(Message::Navigate(1))])
-                    }
                     Key::Named(Named::ArrowDown) => self.search_message(Message::Navigate(1)),
                     Key::Named(Named::ArrowUp) => self.search_message(Message::Navigate(-1)),
                     Key::Named(Named::PageDown) => {
@@ -576,15 +444,6 @@ impl Shell {
                         self.search_message(Message::AliasSave)
                     }
                     Key::Named(Named::Enter) if !repeat => {
-                        if self.search.browse_all_apps
-                            && self.search.model.selected_index().is_some_and(|index| {
-                                index < self.search.model.window_start
-                                    || index
-                                        >= self.search.model.window_start + self.search_capacity()
-                            })
-                        {
-                            return Task::none();
-                        }
                         if let Some(item) = self.search.model.selected_item() {
                             self.search_message(Message::Activate(Ticket {
                                 generation,
@@ -598,6 +457,26 @@ impl Shell {
                     }
                     _ => Task::none(),
                 }
+            }
+            Message::ShowInFiles(id) if self.search.showing => {
+                let shown = self.search.launcher.places.recent.iter();
+                let Some(file) = shown
+                    .chain(&self.search.model.results)
+                    .find(|item| item.id == id)
+                    .and_then(|item| match &item.target {
+                        Some(Target::File { path, .. }) => Some(path.clone()),
+                        _ => None,
+                    })
+                else {
+                    return Task::none();
+                };
+                let compositor = self.compositor.clone();
+                let root = self.root.clone();
+                let open = perform(
+                    async move { compositor.show_in_files(&root, &file).await },
+                    Message::Opened,
+                );
+                Task::batch([self.close_search(), open])
             }
             Message::Activate(ticket)
                 if self.search.showing
@@ -681,6 +560,7 @@ impl Shell {
                         }
                     },
                     target @ (Target::App(_)
+                    | Target::Folder(_)
                     | Target::Window(_)
                     | Target::Settings(_)
                     | Target::SettingsSection(_)) => {
@@ -702,7 +582,7 @@ impl Shell {
                         ),
                     target => {
                         self.search.action_busy = true;
-                        self.search.feedback = Some(tr("shell-opening").into());
+                        self.search_note(tr("shell-opening"));
                         let compositor = self.compositor.clone();
                         let root = self.root.clone();
                         let epoch = self.search.epoch;
@@ -769,6 +649,7 @@ impl Shell {
                         Ok(apps) => {
                             self.search.apps = apps;
                             self.search.apps_ready = true;
+                            self.launcher_rebuild();
                             self.search_find_providers();
                             let check = self.search_check_activation();
                             self.search_recompute();
@@ -1041,18 +922,9 @@ impl Shell {
                     .search
                     .height_motion
                     .is_some_and(|motion| motion.finished(Instant::now()))
-                    || !self.search_height_motion_enabled()
-                        && (self.search.height_motion.is_some()
-                            || self.search.pending_browse_collapse)
+                    || !self.search_height_motion_enabled() && self.search.height_motion.is_some()
                 {
                     self.search.height_motion = None;
-                    if self.search.pending_browse_collapse {
-                        self.search.pending_browse_collapse = false;
-                        self.search.app_scroll_carry = 0.0;
-                        self.search.browse_all_apps = false;
-                        self.search.model.set_category(None);
-                        self.search_recompute();
-                    }
                 }
                 Task::none()
             }

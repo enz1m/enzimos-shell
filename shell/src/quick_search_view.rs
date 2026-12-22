@@ -6,12 +6,8 @@ use enzimos_shell::search::Ticket;
 use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
-    listbox_shape::{listbox, listbox_option},
     motion::{MotionEffect, motion},
-    offset_scrollbar::enz_offset_scrollbar,
-    pressable::{PressableStyle, enz_pressable},
     search_field::enz_search_field,
-    semantics_container::SemanticsContainer,
     text::{TextSize, enz_text},
     text_field::enz_text_field,
     toolbar_icon::enz_toolbar_icon,
@@ -55,32 +51,25 @@ impl Shell {
         let visible = enzui_core::palette::window_from(
             state.model.results.len(),
             capacity.max(1),
-            if state.browse_all_apps {
-                None
-            } else {
-                state.model.selected_index()
-            },
+            state.model.selected_index(),
             state.model.window_start,
         );
-        let blank_apps = state.model.query.trim().is_empty()
-            && (state.model.category.is_none() || state.browse_all_apps)
-            && state.blank_apps()
-            && state.alias.is_none()
-            && !composing;
-        let active = state
-            .model
-            .selected_index()
-            .filter(|index| !composing && visible.contains(*index))
-            .and_then(|index| state.model.results.get(index))
-            .map(|item| {
-                if blank_apps && !state.browse_all_apps {
-                    format!("quick-app-{}", item.id).into()
-                } else {
-                    enzui_core::identity::derive_id("quick-search-result", &item.id)
-                }
-            });
+        let launcher = state.launcher_shown();
+        let active = if launcher {
+            state.launcher.at.and_then(|spot| {
+                let item = state.launcher.item(spot)?;
+                Some(super::launcher_view::spot_id(spot, item))
+            })
+        } else {
+            state
+                .model
+                .selected_index()
+                .filter(|index| !composing && visible.contains(*index))
+                .and_then(|index| state.model.results.get(index))
+                .map(|item| enzui_core::identity::derive_id("quick-search-result", &item.id))
+        };
         let input = enz_search_field(&state.model.query, |query| message(Message::Query(query)))
-            .placeholder(tr("shell-search-2"))
+            .placeholder(tr("shell-search-apps-files-and-settings"))
             .palette(input_palette)
             .id("quick-search-input")
             .radius(input_radius)
@@ -108,19 +97,20 @@ impl Shell {
         let heading = iced::widget::stack![input, composing_icon].width(Length::Fill);
         let failure = self.search_failure();
         let feedback = failure.or(state.feedback.as_deref());
-        let presentation_key = format!(
-            "{}:{}:{}:{}:{}:{:?}:{feedback:?}",
-            state.model.generation,
-            if state.browse_all_apps {
-                0
-            } else {
-                visible.start
-            },
-            visible.len,
-            size.width.to_bits(),
-            size.height.to_bits(),
-            state.alias.as_ref().map(|a| &a.0)
-        );
+        let presentation_key = if launcher {
+            // One tree while it shows, so it keeps its scroll position.
+            format!("launcher:{}", state.launcher.opening)
+        } else {
+            format!(
+                "{}:{}:{}:{}:{}:{:?}:{feedback:?}",
+                state.model.generation,
+                visible.start,
+                visible.len,
+                size.width.to_bits(),
+                size.height.to_bits(),
+                state.alias.as_ref().map(|a| &a.0)
+            )
+        };
         let feedback_view = feedback.map(|text| {
             enz_text(text)
                 .size(TextSize::Caption)
@@ -139,186 +129,48 @@ impl Shell {
             .spacing(6)
             .width(Length::Fill)
             .height(Length::Fill);
-        let mut footer: Option<Element<'_, ShellMessage>> = None;
-        if blank_apps {
-            let top = &state.top_apps;
-            // Equal-width app slots fill the row; names remain visible for pointer and keys.
-            let mut cards = row![].spacing(4).width(Length::Fill);
-            for (index, item) in top.iter().enumerate() {
-                // While the full list is open, keys move through the list.
-                let chosen = !state.browse_all_apps && state.model.selected_index() == Some(index);
-                let selected = chosen && state.model.explicit_selection;
-                let glyph = match &item.image {
-                    Some(path) => enzimos_shell::icon_theme::source(path).into_element(46.0),
-                    None => enz_icon(&item.icon)
-                        .size(28.0)
-                        .tint(palette.text_muted)
-                        .into_element(),
-                };
-                let highlight = super::results::selection_fill(&palette);
-                let tile: Element<'_, ShellMessage> = container(
-                    column![
-                        container(glyph).center_x(Length::Fill).center_y(60),
-                        enz_text(&item.title)
-                            .size_px(enzui_theme::text_scale::effective().apply_px(12.0))
-                            .single_line_elided()
-                            .full_width()
-                            .align(enzui_widgets::text::TextAlign::Center)
-                            .announce(false)
-                            .into_element(),
-                    ]
-                    .spacing(2)
-                    .width(Length::Fill),
-                )
-                .padding(iced::Padding::ZERO.left(4.0).right(4.0).bottom(4.0))
-                .width(Length::Fill)
-                .style(move |_| container::Style {
-                    background: selected.then_some(highlight.into()),
-                    border: iced::Border {
-                        radius: 14.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .into();
-                let action =
-                    enz_pressable(tile, message(Message::Activate(state.model.ticket(item))))
-                        .style(PressableStyle::Plain)
-                        .semantics(listbox_option(
-                            item.title.clone(),
-                            chosen,
-                            index + 1,
-                            top.len(),
-                        ))
-                        .id(format!("quick-app-{}", item.id).into())
-                        .radius(14.0)
-                        .padding(0)
-                        .width(Length::Fill)
-                        .into_element();
-                let action = enzui_widgets::tooltip::enz_tooltip(
-                    action,
-                    item.title.clone(),
-                    iced::widget::tooltip::Position::Bottom,
-                );
-                cards =
-                    cards.push(container(self.dock_search_host(item, action)).width(Length::Fill));
-            }
-            if top.is_empty() {
+        if launcher {
+            body = column![self.search_launcher_view()].width(Length::Fill);
+            if let Some(text) = feedback {
                 body = body.push(
-                    enz_text(if state.apps_busy {
-                        tr("shell-finding-installed-applications")
-                    } else {
-                        tr("shell-no-installed-applications-yet")
-                    })
-                    .size_px(enzui_theme::text_scale::effective().apply_px(13.0))
-                    .muted_on(palette.surface_elevated)
-                    .into_element(),
-                );
-            } else {
-                body = body.push(SemanticsContainer::new(
-                    cards,
-                    listbox(tr("shell-recommended")),
-                ));
-            }
-            let browsing = state.browse_all_apps;
-            footer = Some(
-                row![
-                    // Not "Settings": the Settings app is often among the apps.
-                    enz_toolbar_icon("settings", message(Message::Settings))
-                        .aria_label(tr("shell-quick-search-settings"))
-                        .tooltip(tr("shell-quick-search-settings"))
-                        .enabled(state.alias.is_none() && !composing)
-                        .id("quick-search-settings".into())
-                        .into_element(),
-                    iced::widget::space().width(Length::Fill),
-                    enz_pressable(
-                        row![
-                            enz_text(tr("shell-all-apps"))
-                                .size_px(enzui_theme::text_scale::effective().apply_px(12.0))
-                                .color(palette.text_muted)
-                                .into_element(),
-                            enz_icon(if browsing {
-                                "chevron-up"
+                    container(
+                        enz_text(text)
+                            .size(TextSize::Caption)
+                            .lines(2)
+                            .ellipsis(iced::widget::text::Ellipsis::End)
+                            .full_width()
+                            .color(if failure.is_some() {
+                                palette.tone_error_fg
                             } else {
-                                "chevron-down"
+                                palette.text_muted
                             })
-                            .size(14.0)
-                            .tint(palette.text_muted)
                             .into_element(),
-                        ]
-                        .spacing(5)
-                        .align_y(iced::Alignment::Center)
-                        .into(),
-                        message(Message::BrowseApps(!browsing)),
                     )
-                    .style(PressableStyle::Plain)
-                    .aria_label(if browsing {
-                        tr("shell-recommended")
-                    } else {
-                        tr("shell-show-all-installed-apps")
-                    })
-                    .radius(button_radius)
-                    .id(if browsing {
-                        "quick-search-top-apps"
-                    } else {
-                        "quick-search-all-apps"
-                    }
-                    .into())
-                    .enabled(state.apps_ready && !state.action_busy)
-                    .padding(4)
-                    .width(Length::Shrink)
-                    .into_element(),
-                ]
-                .align_y(iced::Alignment::Center)
-                .width(Length::Fill)
-                .into(),
-            );
-        }
-        if (!blank_apps || state.browse_all_apps) && capacity > 0 {
+                    .padding([0, 8])
+                    .center_y(self.launcher_layout().notice),
+                );
+            }
+        } else if capacity > 0 {
             let list = self.search_results(visible.start, visible.len, compact);
-            let list: Element<'_, ShellMessage> = if state.browse_all_apps {
-                let row = super::support::row_pitch(compact);
-                let start = visible.start;
-                enz_offset_scrollbar(list)
-                    .content_len(row * state.model.results.len() as f32)
-                    .viewport_len(row * visible.len as f32)
-                    .offset(row * start as f32)
-                    .backdrop(palette.solid_backdrop(palette.surface))
-                    .on_scroll_to(move |px| {
-                        message(Message::ScrollApps((px / row).round() - start as f32))
-                    })
-                    .on_wheel(|delta| {
-                        let amount = match delta {
-                            iced::mouse::ScrollDelta::Lines { y, .. } => y,
-                            iced::mouse::ScrollDelta::Pixels { y, .. } => y / 32.0,
-                        };
-                        message(Message::ScrollApps(-amount))
-                    })
-                    .into()
-            } else {
-                iced::widget::mouse_area(list)
-                    .on_scroll(|delta| {
-                        let amount = match delta {
-                            iced::mouse::ScrollDelta::Lines { y, .. } => y,
-                            iced::mouse::ScrollDelta::Pixels { y, .. } => y / 32.0,
-                        };
-                        message(Message::Navigate(if amount > 0.0 {
-                            -3
-                        } else if amount < 0.0 {
-                            3
-                        } else {
-                            0
-                        }))
-                    })
-                    .into()
-            };
-            body = body.push(list);
+            body = body.push(iced::widget::mouse_area(list).on_scroll(|delta| {
+                let amount = match delta {
+                    iced::mouse::ScrollDelta::Lines { y, .. } => y,
+                    iced::mouse::ScrollDelta::Pixels { y, .. } => y / 32.0,
+                };
+                message(Message::Navigate(if amount > 0.0 {
+                    -3
+                } else if amount < 0.0 {
+                    3
+                } else {
+                    0
+                }))
+            }));
         }
         let mut alias_footer: Option<Element<'_, ShellMessage>> = None;
         if let Some((id, title)) = &state.alias {
             let identity = format!("{}:{id}", state.epoch);
             let mut footer = Vec::new();
-            if let Some(feedback) = feedback_view {
+            if let Some(feedback) = feedback_view.filter(|_| !launcher) {
                 footer.push((format!("{identity}:feedback"), feedback));
             }
             footer.push((
@@ -377,7 +229,7 @@ impl Shell {
                     .into(),
             );
         } else {
-            if let Some(feedback) = feedback_view {
+            if let Some(feedback) = feedback_view.filter(|_| !launcher) {
                 body = body.push(feedback);
             }
             let selected = state.model.selected_item();
@@ -448,7 +300,7 @@ impl Shell {
                 ),
                 source,
             )]);
-            if !blank_apps && !state.browse_all_apps {
+            if !launcher {
                 body = body.push(
                     row![
                         container(source).width(Length::Fixed(if size.width < 400.0 {
@@ -497,7 +349,7 @@ impl Shell {
                 );
             }
         }
-        if composing && state.alias.is_none() {
+        if composing && state.alias.is_none() && !launcher {
             body = column![
                 enz_text(enzimos_shell::i18n::tr("shell-composing"))
                     .size(TextSize::Caption)
@@ -505,7 +357,7 @@ impl Shell {
                     .into_element(),
             ];
         }
-        let show_results = expanded || blank_apps;
+        let show_results = expanded || launcher;
         let result_body: Element<'_, ShellMessage> = if show_results {
             body.into()
         } else {
@@ -519,7 +371,13 @@ impl Shell {
                 } else {
                     Length::Fixed(0.0)
                 });
-        let mut content = column![heading, results].spacing(if show_results { 6 } else { 0 });
+        let mut content = column![heading, results].spacing(if launcher {
+            super::launcher::TOP
+        } else if show_results {
+            6.0
+        } else {
+            0.0
+        });
         if let Some(footer) = alias_footer {
             content = content.push(footer);
         }
@@ -535,31 +393,11 @@ impl Shell {
             + 0.0722 * palette.surface_elevated.b
             > 0.5;
         let card_radius = f32::from(self.metrics.radius);
-        // Keep the app rows at their final layout and reveal them through the
-        // space above the footer. The footer itself uses the current height.
+        // Keep the content at its final layout while the card's height moves.
         let settled =
             self.search_surface_size().height - join - 2.0 * CARD_OUTER_PADDING - CARD_PADDING.y();
-        let content: Element<'_, ShellMessage> = if let Some(footer) = footer {
-            use super::support::{FOOTER_GAP, FOOTER_HEIGHT};
-            column![
-                container(enzimos_shell::natural_height::natural_height(
-                    content,
-                    settled - FOOTER_HEIGHT - FOOTER_GAP,
-                ))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .clip(true),
-                container(footer)
-                    .height(FOOTER_HEIGHT)
-                    .align_y(iced::Alignment::Center),
-            ]
-            .spacing(FOOTER_GAP)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-        } else {
-            enzimos_shell::natural_height::natural_height(content, settled).into()
-        };
+        let content: Element<'_, ShellMessage> =
+            enzimos_shell::natural_height::natural_height(content, settled).into();
         let card = container(content)
             .id("quick-search-visible-card")
             .padding(CARD_PADDING)
@@ -671,6 +509,7 @@ impl Shell {
         };
         enzui_widgets::keyboard_capture::keyboard_precapture(content, |key, modifiers| {
             source_chord(key, modifiers).is_some()
+                || self.launcher_takes_tab(key, modifiers)
                 || self.activities_window_key(key, modifiers).is_some()
         })
     }

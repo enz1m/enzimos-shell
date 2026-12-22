@@ -1038,8 +1038,16 @@ impl Compositor {
                     )
                     .into());
                 }
-                command.args(["open", "--"]).arg(path);
+                command.args(["open", "--"]).arg(&path);
+                spawn_desktop_application(command).await?;
+                if !directory {
+                    let _ =
+                        tokio::task::spawn_blocking(move || crate::chooser_places::remember(&path))
+                            .await;
+                }
+                return Ok(());
             }
+            Target::Folder(path) => return self.open_dock_folder(root, &path).await,
             Target::Web(url) => {
                 if super::web_url(&url).is_none() {
                     return Err(tr("shell-only-http-s-addresses-can-be-opened").into());
@@ -1097,6 +1105,29 @@ impl Compositor {
         {
             return Err(tr("shell-dock-folder-unavailable").into());
         }
+        self.open_in_files(root, path).await
+    }
+
+    /// Opens the folder a file is in, with the file selected.
+    pub async fn show_in_files(&self, root: &Path, path: &Path) -> Result<(), String> {
+        // Files unpacks an archive and installs an extension it is given.
+        const ACTED_ON: [&str; 13] = [
+            "enzfiles", "zip", "tar", "gz", "tgz", "xz", "txz", "zst", "bz2", "7z", "rar", "iso",
+            "img",
+        ];
+        let acted_on = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ACTED_ON
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(extension))
+            });
+        let shown = if acted_on { path.parent() } else { Some(path) };
+        self.open_in_files(root, shown.unwrap_or(path)).await
+    }
+
+    async fn open_in_files(&self, root: &Path, path: &Path) -> Result<(), String> {
         let desktop_id = crate::catalog::desktop_id("enzim-files").expect("registered Files app");
         let executable = crate::catalog::executable(root, "enzim-files");
         let mut command = if executable.is_file() {

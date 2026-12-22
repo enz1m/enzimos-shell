@@ -126,12 +126,7 @@ impl Shell {
                     .preferences
                     .shows(enzimos_shell::search::Category::Apps) =>
             {
-                let message = if self.search.showing {
-                    crate::quick_search::Message::Toggle
-                } else {
-                    crate::quick_search::Message::Show(Some(enzimos_shell::search::Category::Apps))
-                };
-                self.update(Message::QuickSearch(message))
+                self.update(Message::QuickSearch(crate::quick_search::Message::Toggle))
             }
             Command::Launcher => self.update(Message::ShowLauncher),
             Command::Search if self.search.preferences.enabled => {

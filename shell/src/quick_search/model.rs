@@ -52,10 +52,7 @@ pub(crate) struct State {
     pub configured: bool,
     pub model: Model,
     pub preferences: Preferences,
-    pub(super) browse_all_apps: bool,
-    /// The recommended apps, kept above the full list while it is open.
-    pub(super) top_apps: Vec<enzimos_shell::search::Item>,
-    pub(super) app_scroll_carry: f32,
+    pub(super) launcher: super::launcher::Launcher,
     pub(super) epoch: u64,
     pub(super) focus_revision: u64,
     pub(super) source_revision: u64,
@@ -71,7 +68,6 @@ pub(crate) struct State {
     pub(super) height_hold: Option<f32>,
     pub(super) height_due: Option<Instant>,
     pub(super) height_epoch: u64,
-    pub(super) pending_browse_collapse: bool,
     pub(super) layout_busy: bool,
     pub(super) layout_revision: u64,
     pub(super) preedit: Option<String>,
@@ -126,7 +122,7 @@ impl State {
             && self.model.query.is_empty()
             && self.preedit.is_none()
             && self.model.category.is_none()
-            && !self.browse_all_apps
+            && self.launcher.at.is_none()
             && self.alias.is_none()
             && !self.action_busy
     }
@@ -166,10 +162,11 @@ pub(crate) enum Message {
         text: Option<String>,
     },
     Category(Option<Category>),
-    BrowseApps(bool),
-    ScrollApps(f32),
+    Launcher(super::launcher::Event),
     Navigate(isize),
     Activate(Ticket),
+    /// Open the folder a file result is in.
+    ShowInFiles(String),
     Key(
         window::Id,
         u64,

@@ -346,7 +346,7 @@ impl Shell {
         };
         let epoch = self.search.epoch;
         self.search.action_busy = true;
-        self.search.feedback = Some(tr("shell-opening").into());
+        self.search_note(tr("shell-opening"));
         iced::window::request_activation_token(window).map(move |result| {
             super::support::message(Message::ProviderToken(
                 epoch,

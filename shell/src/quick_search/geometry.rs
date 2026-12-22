@@ -2,8 +2,8 @@ use super::{
     model::{HeightMotion, Message},
     results,
     support::{
-        CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE, RECOMMENDED_HEIGHT, SEARCH_CHROME, message,
-        perform, result_capacity, row_pitch, source_chord,
+        CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE, SEARCH_CHROME, message, perform,
+        result_capacity, row_pitch, source_chord,
     },
 };
 use crate::{Message as ShellMessage, Shell};
@@ -18,6 +18,12 @@ use std::{
 };
 
 impl Shell {
+    /// Says what is going on; the launcher only makes room for problems.
+    pub(super) fn search_note(&mut self, text: &str) {
+        if !self.search.launcher_shown() {
+            self.search.feedback = Some(text.into());
+        }
+    }
     pub(super) fn search_failure(&self) -> Option<&str> {
         let state = &self.search;
         state
@@ -37,31 +43,17 @@ impl Shell {
                 }
             })
     }
-    /// The card's height apart from its result rows; the full app list
-    /// keeps the recommended apps above it.
-    pub(super) fn search_chrome(&self) -> f32 {
-        SEARCH_CHROME
-            + if self.search.browse_all_apps {
-                RECOMMENDED_HEIGHT
-            } else {
-                0.0
-            }
-    }
     pub(super) fn search_expanded(&self) -> bool {
         !self.search.model.query.trim().is_empty()
-            || self.search.model.category.is_some()
-            || self.search.browse_all_apps
+            || self.search.model.category.is_some() && !self.search.launcher_shown()
             || self.search.alias.is_some()
-            || self.search.preedit.is_some()
+            || self.search.preedit.is_some() && !self.search.launcher_shown()
     }
     /// Reserves space for the configured result rows and two group headings above the shared
     /// minimum.
     pub(super) fn search_height_limit(&self) -> f32 {
-        self.search_height_limit_with(self.search_chrome())
-    }
-    fn search_height_limit_with(&self, chrome: f32) -> f32 {
         let row = row_pitch(self.search.preferences.compact);
-        (chrome
+        (SEARCH_CHROME
             + row * f32::from(self.search.preferences.rows)
             + 2.0 * results::GROUP_HEADING_HEIGHT)
             .max(520.0)
@@ -72,7 +64,9 @@ impl Shell {
             .geometry
             .as_ref()
             .map_or(iced::Size::new(620.0, 760.0), |g| g.0);
-        let height: f32 = if self.search.alias.is_some() || self.search.preedit.is_some() {
+        let height: f32 = if self.search.alias.is_some()
+            || self.search.preedit.is_some() && !self.search.launcher_shown()
+        {
             520.0
         } else if self.search_expanded() {
             let window = enzui_core::palette::window_from(
@@ -89,7 +83,7 @@ impl Shell {
                 .search_failure()
                 .or(self.search.feedback.as_deref())
                 .is_some();
-            (self.search_chrome()
+            (SEARCH_CHROME
                 + row_pitch(self.search.preferences.compact) * window.len.max(1) as f32
                 + results::GROUP_HEADING_HEIGHT * headings as f32
                 + if feedback { 40.0 } else { 0.0 })
@@ -114,17 +108,17 @@ impl Shell {
         if self.search.overview {
             Self::overview_search_height()
         } else if self.search.blank_apps() {
-            BLANK_HEIGHT
+            self.launcher_height()
         } else {
             112.0
         }
     }
     pub(super) fn search_window_extent(&self) -> iced::Size {
         let mut size = self.search_surface_size();
-        // Reserve room for the full list so changes in card height do not recenter the mapped
-        // window.
+        // Reserve room for results and the launcher so changes in card height do not recenter
+        // the mapped window.
         let limit = if self.search.preferences.shows(Category::Apps) {
-            self.search_height_limit_with(SEARCH_CHROME + RECOMMENDED_HEIGHT)
+            self.search_height_limit().max(self.launcher_height())
         } else {
             self.search_height_limit()
         };
@@ -142,6 +136,8 @@ impl Shell {
             size.width += m.left + m.right;
             size.height += m.top + m.bottom;
         }
+        // The compositor shows the window once it has exactly this size.
+        size.height = size.height.ceil();
         size
     }
     pub(super) fn search_height_motion_enabled(&self) -> bool {
@@ -239,17 +235,13 @@ impl Shell {
             .as_ref()
             .map_or(iced::Size::new(620.0, 760.0), |g| g.0);
         size.height = size.height.min(self.search_height_limit());
-        if !self.search_expanded() && self.search.blank_apps() {
-            return 4;
-        }
         let feedback = self
             .search_failure()
             .or(self.search.feedback.as_deref())
             .is_some();
-        let chrome = self.search_chrome();
         let mut rows = result_capacity(
             size,
-            chrome,
+            SEARCH_CHROME,
             self.search.preferences.compact,
             self.search.preferences.rows,
             feedback,
@@ -267,7 +259,7 @@ impl Shell {
                 .heading_count(&(window.start..window.end()));
             let occupied = row_pitch(self.search.preferences.compact) * window.len as f32
                 + results::GROUP_HEADING_HEIGHT * headings as f32;
-            if occupied <= size.height - chrome - if feedback { 40.0 } else { 0.0 } {
+            if occupied <= size.height - SEARCH_CHROME - if feedback { 40.0 } else { 0.0 } {
                 break;
             }
             rows -= 1;
@@ -285,7 +277,11 @@ impl Shell {
                         repeat,
                         ..
                     }) => {
-                        let search_key = status == iced::event::Status::Ignored
+                        let tab = matches!(
+                            key,
+                            iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
+                        );
+                        let search_key = status == iced::event::Status::Ignored && !tab
                             || source_chord(&key, modifiers).is_some()
                             || matches!(
                                 key,
@@ -294,16 +290,24 @@ impl Shell {
                                         | iced::keyboard::key::Named::ArrowRight
                                 )
                             );
-                        (search_key || crate::window_spread::activities_key_candidate(&key))
+                        (search_key || tab || crate::window_spread::activities_key_candidate(&key))
                             .then_some((id, key, modifiers, repeat, search_key))
                     }
                     _ => None,
                 },
             )
-            .with((self.search.model.generation, self.activities))
+            .with((
+                self.search.model.generation,
+                self.activities,
+                self.search.launcher_shown(),
+            ))
             .filter_map(
-                |((generation, activities), (id, key, modifiers, repeat, search_key))| {
-                    (search_key || activities)
+                |((generation, activities, launcher), (id, key, modifiers, repeat, search_key))| {
+                    let tab = matches!(
+                        key,
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
+                    );
+                    (search_key || activities || launcher && tab)
                         .then(|| message(Message::Key(id, generation, key, modifiers, repeat)))
                 },
             )
@@ -464,7 +468,6 @@ impl Shell {
         self.search.height_motion = None;
         self.search.height_hold = None;
         self.search.height_due = None;
-        self.search.pending_browse_collapse = false;
         let discard = self
             .search
             .window
@@ -492,7 +495,6 @@ impl Shell {
         self.search.height_motion = None;
         self.search.height_hold = None;
         self.search.height_due = None;
-        self.search.pending_browse_collapse = false;
         if let Some(id) = self.search.window {
             self.pending_surface_focus.remove(&id);
         }
@@ -585,7 +587,3 @@ impl Shell {
         }
     }
 }
-
-/// The blank page: search field, heading, one row of app icons and the All
-/// apps link.
-pub(super) const BLANK_HEIGHT: f32 = 216.0;

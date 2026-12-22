@@ -1,4 +1,4 @@
-use enzimos_shell::i18n::tr;
+use enzimos_shell::{chooser_places, i18n::tr};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
@@ -70,7 +70,12 @@ pub struct Preferences {
     pub exclusions: Vec<String>,
     pub recent: bool,
     pub usage: BTreeMap<String, u32>,
+    /// Apps pinned to the launcher's first rows, in order, and favorite
+    /// settings and actions.
     pub favorites: Vec<String>,
+    /// Folders pinned beside the apps, and the usual ones removed from there.
+    pub places: Vec<String>,
+    pub places_hidden: Vec<String>,
     pub aliases: BTreeMap<String, String>,
     pub clipboard_minutes: u16,
     pub clipboard_generation: u64,
@@ -104,6 +109,8 @@ impl Default for Preferences {
             recent: true,
             usage: BTreeMap::new(),
             favorites: Vec::new(),
+            places: Vec::new(),
+            places_hidden: Vec::new(),
             aliases: BTreeMap::new(),
             clipboard_minutes: 30,
             clipboard_generation: 0,
@@ -154,6 +161,10 @@ pub enum Change {
     ClearUsage,
     RecordUse(String),
     Favorite(String, bool),
+    /// The pinned apps in their new order.
+    ArrangeApps(Vec<String>),
+    /// A folder shown beside the apps or not.
+    Place(String, bool),
     Alias(String, Option<String>),
     ClipboardMinutes(u16),
     ClearClipboard,
@@ -170,6 +181,7 @@ impl Change {
             | (Self::Alias(a, _), Self::Alias(b, _))
             | (Self::Root(a, _), Self::Root(b, _))
             | (Self::ExcludedRoot(a, _), Self::ExcludedRoot(b, _))
+            | (Self::Place(a, _), Self::Place(b, _))
             | (Self::Provider(a, _), Self::Provider(b, _)) => a == b,
             (Self::RecordUse(_), Self::RecordUse(_)) => false,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
@@ -198,8 +210,8 @@ fn provider_key(value: &str) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
         })
 }
-fn paths(values: &[String]) -> bool {
-    values.len() <= 8
+fn paths(values: &[String], most: usize) -> bool {
+    values.len() <= most
         && values.iter().all(|value| {
             value.len() <= 2048
                 && Path::new(value).is_absolute()
@@ -258,8 +270,10 @@ impl Preferences {
                 .iter()
                 .enumerate()
                 .any(|(i, c)| self.categories[..i].contains(c))
-            || !paths(&self.roots)
-            || !paths(&self.exclusions)
+            || !paths(&self.roots, 8)
+            || !paths(&self.exclusions, 8)
+            || !paths(&self.places, super::places::MAX_PLACES)
+            || !paths(&self.places_hidden, super::places::MAX_PLACES)
             || self.usage.len() > 128
             || self.favorites.len() > 32
             || self.aliases.len() > 32
@@ -324,6 +338,30 @@ impl Preferences {
                 next.favorites.retain(|entry| entry != key);
                 if *value {
                     next.favorites.push(key.clone());
+                }
+            }
+            Change::ArrangeApps(apps) => {
+                next.favorites
+                    .retain(|entry| !entry.starts_with("app:") || !apps.contains(entry));
+                let rest = std::mem::take(&mut next.favorites);
+                next.favorites = apps.iter().cloned().chain(rest).collect();
+            }
+            Change::Place(path, shown) => {
+                next.places.retain(|entry| entry != path);
+                next.places_hidden.retain(|entry| entry != path);
+                // Folders that are gone cannot be removed by hand, so they
+                // give way when a list is full.
+                if *shown {
+                    if next.places.len() >= super::places::MAX_PLACES {
+                        next.places.retain(|entry| Path::new(entry).is_dir());
+                    }
+                    next.places.push(path.clone());
+                } else if chooser_places::is_offered(Path::new(path)) {
+                    if next.places_hidden.len() >= super::places::MAX_PLACES {
+                        next.places_hidden
+                            .retain(|entry| chooser_places::is_offered(Path::new(entry)));
+                    }
+                    next.places_hidden.push(path.clone());
                 }
             }
             Change::Alias(key, value) => {

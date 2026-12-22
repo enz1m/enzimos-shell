@@ -36,14 +36,6 @@ use iced::{
 };
 
 impl State {
-    pub(crate) fn app_tiles_visible(&self) -> bool {
-        self.model.query.trim().is_empty()
-            && self.model.category.is_none()
-            && !self.browse_all_apps
-            && self.preferences.shows(Category::Apps)
-            && self.alias.is_none()
-            && self.preedit.is_none()
-    }
     pub(super) fn file_wait_notice(&self) -> Option<&'static str> {
         if !self.preferences.shows(Category::Files)
             || self.preferences.roots.is_empty()
@@ -198,6 +190,7 @@ impl Shell {
                 },
                 ..Default::default()
             });
+            let row_id = enzui_core::identity::derive_id("quick-search-result", &item.id);
             let action = enz_pressable(
                 cell.into(),
                 message(Message::Activate(state.model.ticket(item))),
@@ -206,10 +199,7 @@ impl Shell {
             .enabled(state.alias.is_none() && state.preedit.is_none() && !state.action_busy)
             .radius(6.0)
             .embedded(true)
-            .id(enzui_core::identity::derive_id(
-                "quick-search-result",
-                &item.id,
-            ))
+            .id(row_id.clone())
             .semantics(listbox_option(
                 format!(
                     "{}, {}, {}, {}",
@@ -233,16 +223,12 @@ impl Shell {
                 }
                 _ => action,
             };
-            let action = self.dock_search_host(item, action);
-            let result = if state.browse_all_apps || state.pending_browse_collapse {
-                action
-            } else {
-                enz_tooltip(
-                    action,
-                    item.action_hint(),
-                    iced::widget::tooltip::Position::Bottom,
-                )
-            };
+            let action = self.dock_search_host(item, row_id, action);
+            let result = enz_tooltip(
+                action,
+                item.action_hint(),
+                iced::widget::tooltip::Position::Bottom,
+            );
             let expressive = state
                 .preferences
                 .animations
@@ -259,10 +245,7 @@ impl Shell {
                     enzui_widgets::motion::MotionEffect::Fade,
                 )
                 .expressive(Some(enzui_theme::ExpressiveMotion::FastEffects));
-                if state.browse_all_apps
-                    || state.pending_browse_collapse
-                    || state.model.explicit_selection
-                {
+                if state.model.explicit_selection {
                     entrance.into()
                 } else {
                     entrance.enter_on_mount().into()

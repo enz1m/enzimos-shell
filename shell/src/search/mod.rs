@@ -1,13 +1,12 @@
 use enzimos_shell::tr;
 use enzimos_shell::{i18n::tr, settings_catalog::SearchRank};
-/// How many apps the launcher's blank page shows in its icon row.
-pub const TOP_APPS: usize = 6;
 pub const MAX_APP_RESULTS: usize = 2048;
 
 pub mod calculator;
 pub mod catalogue;
 pub mod compositor;
 pub mod files;
+pub mod places;
 pub mod preferences;
 pub mod providers;
 
@@ -57,6 +56,8 @@ pub enum Target {
         identity: catalogue::FileIdentity,
         directory: bool,
     },
+    /// A folder opened in Files.
+    Folder(PathBuf),
     Web(String),
     Clipboard(u64),
     /// One of an app's own results, opened by that app.
@@ -490,6 +491,23 @@ impl<'a> PreparedToken<'a> {
         subsequence_chars(text_chars, &self.chars)
     }
 }
+/// Apps offered first until the person has used some, in this order.
+const EVERYDAY_APPS: [&str; 13] = [
+    "dev.enzim.Browser",
+    "dev.enzim.Files",
+    "dev.enzim.Mail",
+    "dev.enzim.Messages",
+    "dev.enzim.Calendar",
+    "dev.enzim.Photos",
+    "dev.enzim.Music",
+    "dev.enzim.Text",
+    "dev.enzim.Maps",
+    "dev.enzim.Store",
+    "dev.enzim.Settings",
+    "dev.enzim.Terminal",
+    "dev.enzim.Calculator",
+];
+/// Installed apps, favorites and the most used first.
 pub fn browse_installed_apps<'a>(
     items: impl IntoIterator<Item = &'a Item>,
     preferences: &Preferences,
@@ -613,13 +631,10 @@ fn rank_bounded<'a>(
                 } else {
                     0
                 },
-                match &item.target {
-                    Some(Target::App(AppTarget::Prepared(id))) => crate::catalog::APPS
-                        .iter()
-                        .position(|app| app.id == id)
-                        .unwrap_or(6),
-                    _ => 7,
-                },
+                item.theme_icon
+                    .as_deref()
+                    .and_then(|icon| EVERYDAY_APPS.iter().position(|app| *app == icon))
+                    .unwrap_or(EVERYDAY_APPS.len()),
                 if item.category == Category::Clipboard || item.settings_rank.is_some() {
                     ordinal
                 } else {

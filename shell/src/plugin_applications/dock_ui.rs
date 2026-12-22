@@ -129,7 +129,12 @@ pub(crate) enum Event {
     IconBounds(u64, String, Origin, Option<iced::Rectangle>),
     Done(u64, Result<(), String>),
     PolicyPublished(Result<(), String>),
-    Search(Box<enzimos_shell::search::Item>, ContextMenuEvent),
+    /// A menu event of an app in Search, with the widget it belongs to.
+    Search(
+        Box<enzimos_shell::search::Item>,
+        iced::advanced::widget::Id,
+        ContextMenuEvent,
+    ),
     SearchSaved(Result<(), String>),
 }
 pub(crate) fn message(event: Event) -> Message {
@@ -222,7 +227,7 @@ pub(crate) struct State {
     )>,
     search_saving: bool,
     pub search_offer: Option<Box<enzimos_shell::plugins::store::Record>>,
-    pub search_item: Option<enzimos_shell::search::Item>,
+    pub search_item: Option<(enzimos_shell::search::Item, iced::advanced::widget::Id)>,
     pub search_state: ContextMenuState,
 }
 impl Default for State {
@@ -604,7 +609,9 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
     }
     if !group.windows.is_empty() {
         rows.push(MenuEntryModel::command("close", tr("shell-close-all-windows")).icon("x"));
-        rows.push(MenuEntryModel::command("force-close", tr("shell-force-close")).icon("octagon-x"));
+        rows.push(
+            MenuEntryModel::command("force-close", tr("shell-force-close")).icon("octagon-x"),
+        );
     }
     if group.pinned || (group.app.is_some() && p.pins.len() < 32) {
         if !rows.is_empty() {
@@ -636,6 +643,27 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
     rows.push(MenuEntryModel::command("settings", tr("shell-dock-settings")).icon("settings"));
     MenuModel::new(rows)
 }
+/// The folder a search result stands for.
+fn folder(item: &enzimos_shell::search::Item) -> Option<&std::path::Path> {
+    match &item.target {
+        Some(
+            Target::Folder(path)
+            | Target::File {
+                path,
+                directory: true,
+                ..
+            },
+        ) => Some(path),
+        _ => None,
+    }
+}
+fn has_menu(item: &enzimos_shell::search::Item) -> bool {
+    matches!(
+        item.target,
+        Some(Target::App(_) | Target::Folder(_) | Target::File { .. })
+    )
+}
+
 impl Shell {
     fn dock_folder_target<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
         if self.dock_owner().is_none_or(|claim| {
@@ -651,7 +679,7 @@ impl Shell {
     }
 
     pub(crate) fn dock_sync(&mut self) -> Task<Message> {
-        if self.dock.search_item.as_ref().is_some_and(|item| {
+        if self.dock.search_item.as_ref().is_some_and(|(item, _)| {
             !self.search.showing
                 || !self
                     .search
@@ -1825,7 +1853,7 @@ impl Shell {
                     self.dock_refresh()
                 }
             }
-            Event::Search(item, event) => self.dock_search_menu(*item, event),
+            Event::Search(item, id, event) => self.dock_search_menu(*item, id, event),
             Event::SearchSaved(result) => {
                 self.dock.search_saving = false;
                 match result {
@@ -2997,18 +3025,17 @@ impl Shell {
     pub(crate) fn dock_search_host<'a>(
         &'a self,
         item: &enzimos_shell::search::Item,
+        id: iced::advanced::widget::Id,
         action: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        if !matches!(item.target, Some(Target::App(_)))
-            || (!self.dock_active() && !self.dock_can_offer_opt_in() && item.actions.is_empty())
-        {
+        if !has_menu(item) {
             return action;
         }
         let state = if self
             .dock
             .search_item
             .as_ref()
-            .is_some_and(|known| known.id == item.id)
+            .is_some_and(|(_, known)| *known == id)
         {
             &self.dock.search_state
         } else {
@@ -3016,7 +3043,7 @@ impl Shell {
         };
         let item = item.clone();
         enz_context_menu_host(action, &self.dock.search_model, state, move |event| {
-            message(Event::Search(Box::new(item.clone()), event))
+            message(Event::Search(Box::new(item.clone()), id.clone(), event))
         })
         .into()
     }
@@ -3064,17 +3091,16 @@ impl Shell {
     fn dock_search_menu(
         &mut self,
         item: enzimos_shell::search::Item,
+        id: iced::advanced::widget::Id,
         event: ContextMenuEvent,
     ) -> Task<Message> {
         if let ContextMenuEvent::Invoked(invocation) = event {
-            if !matches!(item.target, Some(Target::App(_))) {
+            if !has_menu(&item) {
                 return Task::none();
             }
+            let app = item.is_installed_app();
             let active = self.dock_active();
-            let dock = active || self.dock_can_offer_opt_in();
-            if !dock && item.actions.is_empty() {
-                return Task::none();
-            }
+            let dock = app && (active || self.dock_can_offer_opt_in());
             let pin_id =
                 item.dock_pin_id(|id| self.dock.preferences.pins.iter().any(|pin| pin == id));
             let pinned = active && self.dock.preferences.pins.iter().any(|id| id == pin_id);
@@ -3092,10 +3118,40 @@ impl Shell {
             };
             let mut rows = vec![MenuEntryModel::command("open", tr("shell-open"))];
             rows.extend(item.actions.iter().map(action_row));
-            if dock {
-                if !item.actions.is_empty() {
-                    rows.push(MenuEntryModel::separator("dock"));
+            rows.push(MenuEntryModel::separator("search"));
+            if app {
+                let first = self.search.preferences.favorites.contains(&item.id);
+                rows.push(
+                    MenuEntryModel::command(
+                        if first { "unpin-app" } else { "pin-app" },
+                        if first {
+                            tr("shell-unpin-from-apps")
+                        } else {
+                            tr("shell-pin-to-apps")
+                        },
+                    )
+                    .icon(if first { "pin-off" } else { "pin" }),
+                );
+            } else if let Some(folder) = folder(&item) {
+                rows.push(if self.search.has_place(folder) {
+                    MenuEntryModel::command("hide-place", tr("shell-remove-from-places"))
+                        .icon("pin-off")
+                } else {
+                    MenuEntryModel::command("add-place", tr("shell-pin-to-places")).icon("pin")
+                });
+            } else {
+                rows.push(
+                    MenuEntryModel::command("show-in-files", tr("shell-show-in-files"))
+                        .icon("folder"),
+                );
+                if item.id.starts_with("recent:") {
+                    rows.push(
+                        MenuEntryModel::command("clear-recent", tr("shell-clear-recent-files"))
+                            .icon("trash-2"),
+                    );
                 }
+            }
+            if dock {
                 rows.push(
                     MenuEntryModel::command(
                         if active { "pin" } else { "enable-and-pin" },
@@ -3116,22 +3172,18 @@ impl Shell {
                 ));
             }
             self.dock.search_model = MenuModel::new(rows);
-            let restore = if self.search.app_tiles_visible() {
-                iced::advanced::widget::Id::from(format!("quick-app-{}", item.id))
-            } else {
-                enzui_core::identity::derive_id("quick-search-result", &item.id)
-            };
-            self.dock
-                .search_state
-                .open_with_restore(invocation, FocusRestoreTarget::Widget(restore));
-            self.dock.search_item = Some(item);
+            self.dock.search_state.open_with_restore(
+                invocation,
+                FocusRestoreTarget::Widget("quick-search-input".into()),
+            );
+            self.dock.search_item = Some((item, id));
             return Task::none();
         }
         if self
             .dock
             .search_item
             .as_ref()
-            .is_none_or(|current| current.id != item.id)
+            .is_none_or(|(_, current)| *current != id)
         {
             return Task::none();
         }
@@ -3156,6 +3208,24 @@ impl Shell {
                 let ticket = self.search.model.ticket(&item);
                 self.search_message(crate::quick_search::Message::Activate(ticket))
             }
+            Some(action @ ("pin-app" | "unpin-app")) => {
+                self.search_message(crate::quick_search::Message::Launcher(
+                    crate::quick_search::LauncherEvent::Pin(item.id, action == "pin-app"),
+                ))
+            }
+            Some(action @ ("add-place" | "hide-place")) => folder(&item)
+                .map(std::path::Path::to_path_buf)
+                .map_or_else(Task::none, |path| {
+                    self.search_message(crate::quick_search::Message::Launcher(
+                        crate::quick_search::LauncherEvent::Place(path, action == "add-place"),
+                    ))
+                }),
+            Some("show-in-files") => {
+                self.search_message(crate::quick_search::Message::ShowInFiles(item.id))
+            }
+            Some("clear-recent") => self.search_message(crate::quick_search::Message::Launcher(
+                crate::quick_search::LauncherEvent::ClearRecent,
+            )),
             Some(id) if id.starts_with("action:") => {
                 let id = id.trim_start_matches("action:");
                 item.actions

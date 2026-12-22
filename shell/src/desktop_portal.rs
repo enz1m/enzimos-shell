@@ -481,6 +481,17 @@ impl Chooser {
                 filter,
                 choices,
             } => {
+                if request.kind == Kind::Open
+                    // A browser may be asking for a private window.
+                    && !crate::search::catalogue::is_browser(&request.app_id)
+                {
+                    let files = paths.clone();
+                    std::mem::drop(tokio::task::spawn_blocking(move || {
+                        for path in files.iter().filter(|path| path.is_file()) {
+                            crate::chooser_places::remember(path);
+                        }
+                    }));
+                }
                 let mut results = HashMap::new();
                 let uris: Vec<String> = paths.iter().map(|p| uri(p)).collect();
                 results.insert("uris".to_owned(), owned(Value::from(uris)));

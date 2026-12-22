@@ -26,19 +26,12 @@ impl Shell {
             self.search.height_motion = None;
             self.search.height_hold = None;
             self.search.height_due = None;
-            if self.search.pending_browse_collapse {
-                self.search.pending_browse_collapse = false;
-                self.search.browse_all_apps = false;
-                self.search.app_scroll_carry = 0.0;
-                self.search.model.set_category(None);
-                self.search_recompute();
-            }
         }
         if let Some(change) = self.search.pending_desktop.clone() {
             let mut test = self.desired_settings.clone();
             if test.preview(change).is_ok() && test == self.desired_settings {
                 self.search.pending_desktop = None;
-                self.search.feedback = Some(tr("shell-desktop-preference-saved").into());
+                self.search_note(tr("shell-desktop-preference-saved"));
             }
         }
         if !changed {
@@ -61,7 +54,7 @@ impl Shell {
             let mut test = preferences.clone();
             if test.preview(change).is_ok() && test == preferences {
                 self.search.pending_preference = None;
-                self.search.feedback = Some(tr("shell-preference-saved").into());
+                self.search_note(tr("shell-preference-saved"));
             }
         }
         let clipboard = self.search.clipboard.configure(
@@ -117,10 +110,12 @@ impl Shell {
         } else {
             Task::none()
         };
+        self.launcher_rebuild();
         self.search_recompute();
         Task::batch([
             close,
             clipboard,
+            self.launcher_read_places(),
             self.search_scan_apps(false),
             self.search_read_windows(),
             self.search_index(),
@@ -443,43 +438,15 @@ impl Shell {
             return;
         }
         if self.search.model.query.trim().is_empty()
-            && (self.search.model.category.is_none() || self.search.browse_all_apps)
+            && matches!(self.search.model.category, None | Some(Category::Apps))
         {
-            if !self.search.blank_apps() {
-                self.search.top_apps.clear();
-                self.search.model.replace(Vec::new());
-                return;
-            }
-            let limit = if self.search.browse_all_apps {
-                search::MAX_APP_RESULTS
+            let results = if self.search.blank_apps() {
+                self.search.launcher.results()
             } else {
-                search::TOP_APPS
+                Vec::new()
             };
-            let installed = search::browse_installed_apps(
-                self.search.apps.iter(),
-                &self.search.preferences,
-                limit,
-            );
-            self.search.top_apps = installed.iter().take(search::TOP_APPS).cloned().collect();
-            self.search.model.replace(if self.search.browse_all_apps {
-                // The full list is a catalogue to scan, so it is alphabetical;
-                // usage ranking only chooses the top apps.
-                let mut installed = installed;
-                installed.sort_by_cached_key(|item| item.title.to_lowercase());
-                installed
-            } else {
-                installed
-            });
-            let capacity = self.search_capacity();
-            if self.search.browse_all_apps {
-                self.search.model.window_start = self
-                    .search
-                    .model
-                    .window_start
-                    .min(self.search.model.results.len().saturating_sub(capacity));
-            } else {
-                self.search.model.visible(capacity);
-            }
+            self.search.model.replace(results);
+            self.search.model.selected = None;
             return;
         }
         self.search.context = Some((

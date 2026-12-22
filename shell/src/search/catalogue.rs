@@ -591,22 +591,22 @@ fn scan_catalogue(
         } else if let Some(id) = crate::catalog::desktop_id(app.id) {
             absent.push((result.len(), format!("{id}.desktop")));
         }
-        result.push(
-            Item::new(
-                format!("app:{}", app.id),
-                Category::Apps,
-                app.display_name(),
-                if installed {
-                    app.display_description()
-                } else {
-                    tr("shell-not-installed-in-this-desktop")
-                },
-                tr("shell-open"),
-                app.icon,
-                installed.then(|| Target::App(AppTarget::Prepared(app.id.into()))),
-            )
-            .with_image(app.themed_icon(48)),
-        );
+        let mut item = Item::new(
+            format!("app:{}", app.id),
+            Category::Apps,
+            app.display_name(),
+            if installed {
+                app.display_description()
+            } else {
+                tr("shell-not-installed-in-this-desktop")
+            },
+            tr("shell-open"),
+            app.icon,
+            installed.then(|| Target::App(AppTarget::Prepared(app.id.into()))),
+        )
+        .with_image(app.themed_icon(48));
+        item.theme_icon = app.theme_icon.map(str::to_owned);
+        result.push(item);
     }
     let mut seen = BTreeMap::new();
     let mut flatpaks = Vec::new();
@@ -826,6 +826,16 @@ pub(crate) fn find_icon_for_app_id(id: &str, size: u32, pixels: u32) -> Option<P
             candidates
                 .iter()
                 .find_map(|name| crate::icon_theme::lookup_for_output(name, size, pixels))
+        })
+}
+/// Whether an app is a web browser, or not known not to be one.
+pub fn is_browser(id: &str) -> bool {
+    installed_entry(id)
+        .and_then(|path| fs::read_to_string(path).ok())
+        .is_none_or(|text| {
+            desktop_fields(&text, "[Desktop Entry]")
+                .get("Categories")
+                .is_some_and(|names| names.split(';').any(|name| name == "WebBrowser"))
         })
 }
 /// A running app ID's display name from its desktop entry, when one exists.

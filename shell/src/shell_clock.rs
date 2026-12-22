@@ -33,6 +33,43 @@ pub(crate) enum ClockMessage {
     OpenCalendar,
 }
 
+/// Moves the clock to a new time zone when it is set, not at the next minute.
+pub(crate) fn time_zone_subscription() -> iced::Subscription<Message> {
+    iced::Subscription::run(|| {
+        iced::stream::channel(1, async |mut output| {
+            loop {
+                let _: Option<()> = follow_time_zone(&mut output).await;
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            }
+        })
+    })
+}
+
+async fn follow_time_zone(
+    output: &mut iced::futures::channel::mpsc::Sender<Message>,
+) -> Option<()> {
+    use iced::futures::{SinkExt, StreamExt};
+    let system = enzimos_shell::bus::system().await?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.timedate1")
+        .ok()?
+        .interface("org.freedesktop.DBus.Properties")
+        .ok()?
+        .member("PropertiesChanged")
+        .ok()?
+        .build();
+    let mut changes = zbus::MessageStream::for_match_rule(rule, &system, Some(4))
+        .await
+        .ok()?;
+    loop {
+        changes.next().await?.ok()?;
+        // chrono rereads the local zone at most once a second.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        output.send(Message::Tick).await.ok()?;
+    }
+}
+
 fn today() -> Date {
     use chrono::Datelike;
     let now = chrono::Local::now().date_naive();

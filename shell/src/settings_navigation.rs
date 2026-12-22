@@ -184,6 +184,7 @@ impl SettingsApp {
         if entering {
             self.navigation.reset_scroll();
         }
+        self.leave_page_error(section.category);
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
         self.navigation.request(route);
@@ -283,6 +284,13 @@ impl SettingsApp {
         self.navigation.push_back(from);
     }
 
+    /// A failed change is reported on the page it was made on.
+    pub(super) fn leave_page_error(&mut self, target: Category) {
+        if target != self.page {
+            self.error = None;
+        }
+    }
+
     /// Activates a titlebar history button. Keyboard traversal continues from
     /// its partner when the pressed button disables itself.
     pub(super) fn history_button(&mut self, forward: bool) -> Task<Message> {
@@ -329,6 +337,7 @@ impl SettingsApp {
             }
             self.navigation.forward.push(current);
         }
+        self.leave_page_error(target.page);
         self.prewarm = None;
         self.file_chooser_leave();
         self.startup.close();

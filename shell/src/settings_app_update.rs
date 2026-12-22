@@ -336,6 +336,7 @@ impl SettingsApp {
                     .filter(|entry| !self.route_refused(entry.route))
                 {
                     self.record_history(entry.category(), Some(entry.route));
+                    self.leave_page_error(entry.category());
                     self.sandbox_leave();
                     self.developer_leave();
                     self.remote_leave();
@@ -566,6 +567,7 @@ impl SettingsApp {
             Message::HistoryButton(forward) => self.history_button(forward),
             Message::Page(page) => {
                 self.record_history(page, None);
+                self.leave_page_error(page);
                 self.prewarm = None;
                 self.file_chooser_leave();
                 self.startup.close();

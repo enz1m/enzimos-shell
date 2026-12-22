@@ -1755,6 +1755,8 @@ fn explain(tool: &str, line: &str) -> String {
         && (lower.contains("authenticationfailed") || lower.contains("authentication"))
     {
         tr("shell-pairing-was-rejected-put-the-device-in-pairing-mode-and-try-again").into()
+    } else if matches!(tool, "timedatectl" | "hostnamectl") && lower.contains("timed out") {
+        tr("shell-administrator-authorization-timed-out").into()
     } else if line.is_empty() {
         tr!("shell-could-not-complete-the-change", "arg0" => tool.to_owned())
     } else {

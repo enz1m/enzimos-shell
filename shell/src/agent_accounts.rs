@@ -172,6 +172,7 @@ pub fn error(code: &str) -> Option<String> {
         }
         "update-failed" => tr!("shell-agent-account-update-failed", "agent" => name),
         "updating" => tr!("shell-agent-account-is-updating", "agent" => name),
+        "too-many" => tr("shell-agent-account-too-many").into(),
         "in-use" => tr!("shell-agent-account-in-use", "agent" => name),
         "foreign" => tr!("shell-agent-account-foreign", "agent" => name, "path" => detail),
         "sign-in-timeout" => tr!("shell-agent-account-sign-in-timeout", "agent" => name),

@@ -6572,6 +6572,7 @@ shell-agent-account-install-failed-with = { $agent } could not be installed: { $
 shell-agent-account-update-failed = { $agent } could not be updated. Check your connection, then try again.
 shell-agent-account-update-failed-with = { $agent } could not be updated: { $message }
 shell-agent-account-is-updating = { $agent } is being updated. Wait for it to finish, then try again.
+shell-agent-account-too-many = Three agent chats are already running. Wait for one to finish or stop one, then send your message again.
 shell-agent-account-in-use = A chat is using { $agent }. Wait for it to finish or stop it, then try again.
 shell-agent-account-foreign = { $agent } at { $path } was installed another way. Update it the way you installed it.
 shell-agent-account-sign-in-timeout = Signing in to { $agent } took too long. Try again.

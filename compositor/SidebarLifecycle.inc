@@ -21,7 +21,7 @@ static void init(HANDLE handle) {
           std::pair{"supports_islands", islandsSupportedApi}, std::pair{"supports_dock", dockSupportedApi}, std::pair{"bar_mode", barMode},
           std::pair{"bar_regions", setBarRegions}, std::pair{"bar_regions_state", barRegionsState}, std::pair{"input_at", inputAt}, std::pair{"panel_frame", panelFrame}, std::pair{"rail_frames", railFrames}, std::pair{"chrome_accent", setChromeAccent},
           std::pair{"rail", setRail}, std::pair{"rail_state", railState},
-          std::pair{"icon_drop", takeIconDrop}, std::pair{"cancel_icon_drop", cancelIconDrop}, std::pair{"icon_feedback", beginIconFeedback}, std::pair{"dock_travel", dockTravel}, std::pair{"spring_rest", springRest}, std::pair{"drag_active", pinDragActive}, std::pair{"drag_drop", pinDragDrop}, std::pair{"drag_state", pinDragState},
+          std::pair{"icon_drop", takeIconDrop}, std::pair{"cancel_icon_drop", cancelIconDrop}, std::pair{"icon_feedback", beginIconFeedback}, std::pair{"dock_travel", dockTravel}, std::pair{"spring_rest", springRest}, std::pair{"drag_active", pinDragActive}, std::pair{"drag_drop", pinDragDrop}, std::pair{"drag_state", pinDragState}, std::pair{"touch_handle", touchHandle},
           std::pair{"tiling_mode", tilingMode}, std::pair{"place_tile", placeTile},
           std::pair{"fullscreen_area", setWorkAreaViewport}, std::pair{"rail_context", railContext},
           std::pair{"anchor_panel", anchorPanel}, std::pair{"panel_state", panelState},
@@ -72,24 +72,9 @@ static void init(HANDLE handle) {
     buttonListener = Event::bus()->m_events.input.mouse.button.listen(
         [](const IPointer::SButtonEvent &event, Event::SCallbackInfo &info) {
             const auto point = g_pInputManager->getMouseCoordsInternal();
-            if (event.button == 272 && !event.state && chromeHeld) {
-                chromeHeld = false;
-                g_layoutManager->endDragTarget();
-                updateChromeCursor();
+            if (event.button == 272 && (event.state ? holdChrome(point) : releaseChrome())) {
                 info.cancelled = true;
                 return;
-            }
-            if (event.button == 272 && event.state && !g_layoutManager->dragController()->target() &&
-                (detachTab().containsPoint(point) || resizeGrip().containsPoint(point))) {
-                const bool resize = resizeGrip().containsPoint(point);
-                g_layoutManager->beginDragTarget(app->layoutTarget(), resize ? MBIND_RESIZE : MBIND_MOVE,
-                                                 resize ? std::optional<Layout::eRectCorner>{right ? Layout::CORNER_BOTTOMLEFT : Layout::CORNER_BOTTOMRIGHT} : std::nullopt, true);
-                chromeHeld = bool(g_layoutManager->dragController()->target());
-                if (chromeHeld) {
-                    updateChromeCursor();
-                    info.cancelled = true;
-                    return;
-                }
             }
             if (event.button == 272) {
                 if (event.state != 0) {
@@ -120,6 +105,7 @@ static void init(HANDLE handle) {
                 info.cancelled = true;
             }
         });
+    listenChromeTouch();
     pinMotionListener = g_layoutManager->dragController()->m_events.motion.listen([] { samplePinDrag(); });
     pinEndedListener = g_layoutManager->dragController()->m_events.ended.listen([] {
         if (pinDrag.window) {
@@ -128,7 +114,12 @@ static void init(HANDLE handle) {
             pinDrag.dropped = true;
         }
     });
-    iconMotionListener = Event::bus()->m_events.input.mouse.move.listen([](const Vector2D&, Event::SCallbackInfo&) {
+    iconMotionListener = Event::bus()->m_events.input.mouse.move.listen([](const Vector2D&, Event::SCallbackInfo& info) {
+        // The compositor would move a dragged window to the pointer, away from the finger.
+        if (chromeTouch && chromeTouch->dragging && draggingApp()) {
+            info.cancelled = true;
+            return;
+        }
         updateChromeCursor();
         if (iconFeedback.active) {
             damage();
@@ -365,6 +356,7 @@ static void exit(HANDLE handle) {
     buttonListener.reset();
     axisListener.reset();
     iconMotionListener.reset();
+    forgetChromeTouch();
     pinMotionListener.reset();
     pinEndedListener.reset();
     pinDrag = {};
@@ -395,7 +387,7 @@ static void exit(HANDLE handle) {
     g_pHyprRenderer->currentPass().removeAllOfType("EnzSidebarIconFeedback");
     g_pHyprRenderer->currentPass().removeAllOfType("EnzControlShape");
     for (const auto *name :
-         {"version", "configure", "search_dim", "overview_backdrop", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "dock_travel", "spring_rest", "drag_active", "drag_drop", "drag_state", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
+         {"version", "configure", "search_dim", "overview_backdrop", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "dock_travel", "spring_rest", "drag_active", "drag_drop", "drag_state", "touch_handle", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
           "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "workspace_swipe", "settle_spread_opacity", "wallpaper_transition_state", "finish", "counters", "surface_state", "chrome_accent"})
         HyprlandAPI::removeLuaFunction(handle, "enzui_sidebar_scene", name);
     bar.reset();

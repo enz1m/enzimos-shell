@@ -616,9 +616,11 @@ function enzui_sidebar_press()
     local point=cursor();local g=geometry();if not g then return end
     if s.shown then
         local e=find(s.shown)
-        if e and owned(e) and inside(point,e.window.at,e.window.size) then
+        local api=scene()
+        local touched=s.touch and api and api.touch_handle and api.touch_handle(point.x,point.y)
+        if e and owned(e) and (touched or inside(point,e.window.at,e.window.size)) then
             local grip=s.side=="right" and e.window.at.x+6 or e.window.at.x+e.window.size.x-28
-            local resizing=e.window.size.y>=160 and point.x>=grip
+            local resizing=touched=="grip" or not touched and e.window.size.y>=160 and point.x>=grip
                 and point.x<grip+22
                 and point.y>=e.window.at.y+e.window.size.y-28
                 and point.y<e.window.at.y+e.window.size.y-6

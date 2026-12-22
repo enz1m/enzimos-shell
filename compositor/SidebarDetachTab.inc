@@ -15,7 +15,7 @@ class DetachTabPass final : public IPassElement {
         const auto box = detachTab();
         if (box.w <= 0)
             return elements;
-        const bool hovered = box.containsPoint(g_pInputManager->getMouseCoordsInternal());
+        const bool hovered = (chromeTouch && !chromeTouch->resize) || box.containsPoint(g_pInputManager->getMouseCoordsInternal());
         const auto local = box.copy().translate(-output->m_position);
         auto rect = [&](CBox bounds, CHyprColor color, int radius) {
             elements.push_back(makeUnique<CRectPassElement>(CRectPassElement::SRectData{.box=bounds.copy().scale(output->m_scale).round(), .color=color, .round=int(std::round(radius * output->m_scale))}));
@@ -31,7 +31,7 @@ class DetachTabPass final : public IPassElement {
         const auto grip = resizeGrip();
         if (grip.w > 0) {
             const auto localGrip = grip.copy().translate(-output->m_position);
-            const auto accent = resizeHover ? chromeAccent : CHyprColor{0.62F, 0.64F, 0.69F, 0.70F};
+            const auto accent = resizeHover || (chromeTouch && chromeTouch->resize) ? chromeAccent : CHyprColor{0.62F, 0.64F, 0.69F, 0.70F};
             rect({localGrip.x + (right ? 4 : 6), localGrip.y + 16, 12, 3}, accent, 1);
             rect({localGrip.x + (right ? 4 : 15), localGrip.y + 7, 3, 12}, accent, 1);
         }

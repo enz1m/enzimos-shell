@@ -369,6 +369,10 @@ enzui_sidebar_cancel_drag();assert(enzui_sidebar.pending.repin==id and held_pock
 enzui_sidebar_tick();assert(enzui_sidebar.pending.repin==id and phase=="dragging")
 phase="detached";enzui_sidebar_tick();assert(repins==3 and phase=="opening")
 phase="open";enzui_sidebar_tick()
+-- A finger beside the pane can hold its handle.
+native.touch_handle=function(x)return x>=app.at.x+app.size.x and "handle" or nil end
+touch("down",app.at.x+app.size.x+10,app.at.y+app.size.y/2)
+assert(enzui_sidebar.shown==id and enzui_sidebar.drag.entry==id and not enzui_sidebar.drag.resizing);touch("cancel",0,0)
 point={x=app.at.x+20,y=app.at.y+20};enzui_sidebar_press()
 phase="dragging";app.at={x=500,y=240};point={x=520,y=260};enzui_sidebar_tick()
 enzui_sidebar_release();phase="detached";enzui_sidebar_tick()

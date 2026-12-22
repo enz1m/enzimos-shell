@@ -10,8 +10,14 @@
 //! row, so the window rarely needs to grow; when it would, [`refit`] tells the
 //! prompt to reopen at the new height. When the content gets shorter again the
 //! prompt shrinks in place with [`shrink`], keeping its top edge.
+//!
+//! A prompt takes its colours, fonts and text size from [`theme`], or from
+//! [`themes`] when it also follows later changes.
 
-use enzui_theme::{Palette, WeightRung};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
+use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
+use enzui_theme::font_source::{DesktopFontBackend, FontPreferenceEvent, SettingsFileFontBackend};
+use enzui_theme::{EnzTheme, EnzThemeMode, Palette, WeightRung};
 use enzui_widgets::icon::enz_icon;
 use enzui_widgets::text::{TextSize, TextTone, enz_text};
 use iced::widget::{Space, column, container, row};
@@ -30,6 +36,52 @@ const LABEL_GAP: f32 = 6.0;
 const SYMBOL: f32 = 20.0;
 const MIN_HEIGHT: f32 = 120.0;
 const MAX_HEIGHT: f32 = 640.0;
+
+/// The colour mode for the desktop's light setting.
+pub fn theme_mode(light: bool) -> EnzThemeMode {
+    if light {
+        EnzThemeMode::Light
+    } else {
+        EnzThemeMode::Dark
+    }
+}
+
+/// The desktop's theme, already loaded, and its feeds. A prompt is measured
+/// before it opens, so it can't wait for the feeds to deliver the text size.
+pub fn themes() -> (ThemeIntegration, iced::Task<ThemeEvent>) {
+    let (themes, boot, loaded) = load_themes();
+    (themes, iced::Task::batch([boot, loaded]))
+}
+
+/// The desktop's theme as it is now. Loading it also publishes the text size;
+/// the task gives the renderer the desktop's font.
+pub fn theme<M: Send + 'static>() -> (EnzTheme, iced::Task<M>) {
+    let (themes, _, loaded) = load_themes();
+    (themes.theme().clone(), loaded.discard())
+}
+
+fn load_themes() -> (
+    ThemeIntegration,
+    iced::Task<ThemeEvent>,
+    iced::Task<ThemeEvent>,
+) {
+    let (mut themes, boot) = ThemeIntegration::boot_with(
+        ThemeIntegrationConfig::from_env()
+            .shared_theme_only()
+            .follow_system_theme(false),
+    );
+    let theme = ThemeLoadOp::new(&ThemePaths::from_env().without_app(), 0).execute();
+    let fonts = SettingsFileFontBackend::from_env().read();
+    let loaded = iced::Task::batch([
+        themes.update(ThemeEvent::Loaded(theme)),
+        themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
+    ]);
+    let light = crate::settings::Store::from_environment()
+        .and_then(|s| s.load().ok())
+        .is_some_and(|s| s.light);
+    themes.set_mode_override(Some(theme_mode(light)));
+    (themes, boot, loaded)
+}
 
 /// The symbol and title that open every prompt.
 pub fn header<'a, M: 'a>(icon: &'static str, title: impl Into<String>) -> Element<'a, M> {

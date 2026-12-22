@@ -52,7 +52,7 @@ struct Dialog {
 struct App {
     current: Option<Dialog>,
     waiting: VecDeque<Ask>,
-    light: bool,
+    theme: EnzTheme,
 }
 
 fn field_id(index: usize) -> String {
@@ -61,24 +61,15 @@ fn field_id(index: usize) -> String {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
+        let (theme, themed) = system_dialog::theme();
         (
             Self {
                 current: None,
                 waiting: VecDeque::new(),
-                light,
+                theme,
             },
-            Task::none(),
+            themed,
         )
-    }
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
-        } else {
-            EnzTheme::dark()
-        }
     }
     fn open(&mut self, ask: Ask) -> Task<Message> {
         let settings = enzimos_shell::settings::Store::from_environment().and_then(|store| {
@@ -88,6 +79,8 @@ impl App {
             Some(watch)
         });
         i18n::initialize();
+        let (theme, themed) = system_dialog::theme();
+        self.theme = theme;
         let count = ask.fields.len();
         let mut dialog = Dialog {
             ask,
@@ -105,7 +98,8 @@ impl App {
         ));
         dialog.window = window;
         self.current = Some(dialog);
-        open.discard()
+        themed
+            .chain(open.discard())
             .chain(iced::widget::operation::focus(field_id(0)))
     }
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -202,10 +196,10 @@ impl App {
         let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
             return Space::new().into();
         };
-        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+        system_dialog::surface(self.measured(dialog), &self.theme.palette)
     }
     fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         let ask = &dialog.ask;
         let (icon, title) = match ask.kind {
             Kind::Vpn => (
@@ -233,10 +227,10 @@ impl App {
         } else if ask.kind == Kind::Vpn {
             system_dialog::message(
                 tr("shell-the-vpn-asks-for-this-each-time-it-connects-it-is-not-saved"),
-                &palette,
+                palette,
             )
         } else {
-            system_dialog::message(tr("shell-the-network-needs-this-to-connect"), &palette)
+            system_dialog::message(tr("shell-the-network-needs-this-to-connect"), palette)
         };
         let mut sections = vec![system_dialog::header(icon, title), explanation];
         if let Some(message) = &ask.message {
@@ -264,7 +258,7 @@ impl App {
                 &i18n::current().text(&field.label),
                 Note::None,
                 input,
-                &palette,
+                palette,
             ));
         }
         let reveal = ask.fields.iter().any(|f| f.secret).then(|| {
@@ -371,7 +365,7 @@ fn main() -> iced::Result {
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)
             .title(|_: &App, _| tr("shell-network-sign-in").to_owned())
-            .theme(|app: &App, _| app.tokens().iced_theme())
+            .theme(|app: &App, _| app.theme.iced_theme())
             .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

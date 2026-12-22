@@ -8,8 +8,7 @@ use enzui_core::atomic_state;
 use enzui_core::context_menu::{InvocationKind, Point as MenuPoint};
 use enzui_core::file_browser::{FileBrowserModel, FileEntry, SortKey};
 use enzui_core::menu_model::{MenuEntryModel, MenuModel};
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
-use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_icons::file_type::FileTypeTable;
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::chooser_places::{self as places, Place};
@@ -19,9 +18,9 @@ use enzimos_shell::desktop_portal::{
 };
 use enzimos_shell::drives;
 use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::system_dialog;
 use enzimos_shell::tr;
-use enzui_theme::font_source::{DesktopFontBackend, FontPreferenceEvent, SettingsFileFontBackend};
-use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_theme::EnzTheme;
 use enzui_widgets::app_chooser::AppChooserEvent;
 use enzui_widgets::context_menu_host::{
     ContextMenuEvent, ContextMenuState, apply_event, enz_optional_point_context_menu_host,
@@ -272,14 +271,6 @@ fn focus_name(window: window::Id, name: &str) -> Task<Message> {
             },
         ),
     ))
-}
-
-fn theme_mode(light: bool) -> EnzThemeMode {
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
 }
 
 fn scroll_to(window: window::Id, y: f32) -> Task<Message> {
@@ -966,23 +957,7 @@ fn writable(folder: &Path, targets: &[PathBuf]) -> Result<Vec<PathBuf>, String> 
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (mut themes, boot) = ThemeIntegration::boot_with(
-            ThemeIntegrationConfig::from_env()
-                .shared_theme_only()
-                .follow_system_theme(false),
-        );
-        // A prompt is measured before it opens. The first one can't wait for
-        // the feeds to deliver the text size.
-        let theme = ThemeLoadOp::new(&ThemePaths::from_env().without_app(), 0).execute();
-        let fonts = SettingsFileFontBackend::from_env().read();
-        let text = Task::batch([
-            themes.update(ThemeEvent::Loaded(theme)),
-            themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
-        ]);
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
-        themes.set_mode_override(Some(theme_mode(light)));
+        let (themes, boot) = system_dialog::themes();
         let folder_state = last_folder_path();
         let size_state = atomic_state::xdg_state_path("enzimos", "chooser-size")
             .ok()
@@ -1022,7 +997,7 @@ impl App {
                 drives: None,
                 drives_loading: false,
             },
-            Task::batch([boot, text]).map(|event| Message::Theme(Box::new(event))),
+            boot.map(|event| Message::Theme(Box::new(event))),
         )
     }
     fn tokens(&self) -> &EnzTheme {
@@ -1413,7 +1388,7 @@ impl App {
                 match event.lock().ok().and_then(|mut e| e.take()) {
                     Some(Event::Appearance { light }) => {
                         i18n::initialize();
-                        self.themes.set_mode_override(Some(theme_mode(light)));
+                        self.themes.set_mode_override(Some(system_dialog::theme_mode(light)));
                     }
                     Some(Event::Begin(request, reply)) => {
                         i18n::initialize();

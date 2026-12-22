@@ -1,13 +1,13 @@
 //! enzUI password dialogs for the system credential service.
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
-use enzui_security::secret::SecretText;
 use enzimos_shell::{
     arm_delay::ArmGate,
     i18n::{self, tr},
     keyring_prompt::{App as Asker, Command, Event, Kind},
     system_dialog::{self, Note},
 };
-use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_security::secret::SecretText;
+use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     icon::enz_icon,
@@ -207,22 +207,9 @@ fn light() -> bool {
         .is_some_and(|s| s.light)
 }
 
-fn mode(light: bool) -> EnzThemeMode {
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
-}
-
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (mut themes, boot) = ThemeIntegration::boot_with(
-            ThemeIntegrationConfig::from_env()
-                .shared_theme_only()
-                .follow_system_theme(false),
-        );
-        themes.set_mode_override(Some(mode(light())));
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,
@@ -248,7 +235,8 @@ impl App {
             return Task::none();
         };
         i18n::initialize();
-        self.themes.set_mode_override(Some(mode(light())));
+        self.themes
+            .set_mode_override(Some(system_dialog::theme_mode(light())));
         let mut dialog = Dialog::new(id, kind, label, login, app);
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         dialog.height = height;
@@ -763,10 +751,7 @@ mod tests {
         App {
             current: None,
             waiting: VecDeque::new(),
-            themes: ThemeIntegration::boot_with(
-                ThemeIntegrationConfig::from_env().shared_theme_only(),
-            )
-            .0,
+            themes: system_dialog::themes().0,
         }
     }
 
@@ -884,5 +869,4 @@ mod tests {
         type_into(&mut app, Field::Password, "typed-elsewhere");
         assert!(app.current.as_ref().unwrap().password.is_empty());
     }
-
 }

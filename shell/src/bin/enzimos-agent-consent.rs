@@ -206,35 +206,16 @@ impl Dialog {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
+        let (theme, themed) = system_dialog::theme();
         (
             Self {
                 current: None,
                 queue: Vec::new(),
                 answered: Default::default(),
-                theme: Self::appearance(),
+                theme,
             },
-            Task::none(),
+            themed,
         )
-    }
-    fn appearance_from(light: bool, document: &enzui_core::theme_file::ThemeDocument) -> EnzTheme {
-        use enzui_theme::EnzThemeMode;
-
-        let (mut theme, mode) = if light {
-            (EnzTheme::light(), EnzThemeMode::Light)
-        } else {
-            (EnzTheme::dark(), EnzThemeMode::Dark)
-        };
-        document.apply(&mut theme, mode);
-        theme
-    }
-    fn appearance() -> EnzTheme {
-        use enzui_core::theme_file::ThemePaths;
-
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
-        let store = enzimos_shell::theme_store::Store::read(&ThemePaths::from_env());
-        Self::appearance_from(light, store.document())
     }
     fn tokens(&self) -> EnzTheme {
         self.theme.clone()
@@ -243,7 +224,8 @@ impl App {
         let Some(request) = self.queue.first().cloned() else {
             return Task::none();
         };
-        self.theme = Self::appearance();
+        let (theme, themed) = system_dialog::theme();
+        self.theme = theme;
         let mut dialog = Dialog::new(request);
         dialog.height = system_dialog::height(self.measured(&dialog), 360.0);
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
@@ -261,7 +243,7 @@ impl App {
             Message::Icons(request_id, result.ok())
         });
         self.current = Some(dialog);
-        Task::batch([open.map(Message::Shown), icons])
+        Task::batch([themed, open.map(Message::Shown), icons])
     }
     // The compositor fixes height at map time. Expanding details or wrapping actions
     // can require a fresh window and a new arming delay.

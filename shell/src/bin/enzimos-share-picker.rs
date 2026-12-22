@@ -82,7 +82,7 @@ struct App {
     after_restart: bool,
     gate: ArmGate,
     window_id: Option<window::Id>,
-    light: bool,
+    theme: EnzTheme,
     reply: Reply,
 }
 
@@ -140,9 +140,7 @@ impl App {
                 )
             })
             .collect();
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
+        let (theme, themed) = enzimos_shell::system_dialog::theme();
         let first = outputs.first().map(|o| (o.name.clone(), o.full_region()));
         let (id, open) = window::open(window::Settings {
             size: iced::Size::new(560.0, 600.0),
@@ -180,18 +178,10 @@ impl App {
             after_restart: false,
             gate: ArmGate::default(),
             window_id: Some(id),
-            light,
+            theme,
             reply: Reply(None),
         };
-        (app, open.map(Message::Shown))
-    }
-
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
-        } else {
-            EnzTheme::dark()
-        }
+        (app, Task::batch([themed, open.map(Message::Shown)]))
     }
 
     fn output(&self, name: &str) -> Option<&Output> {
@@ -334,7 +324,7 @@ impl App {
         message: Message,
         selected: bool,
     ) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         let text = column![
             enz_text(title.clone()).single_line_elided().into_element(),
             enz_text(detail)
@@ -379,7 +369,7 @@ impl App {
     }
 
     fn empty(&self, text: &'static str) -> Element<'_, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         container(enz_text(tr(text)).muted_on(palette.surface).into_element())
             .padding(12)
             .into()
@@ -439,7 +429,7 @@ impl App {
         if self.outputs.is_empty() {
             return self.empty("shell-share-picker-no-screens");
         }
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         let mut content = column(self.outputs.iter().map(|output| {
             self.source_row(
                 enz_icon("monitor").size(28.0).into_element(),
@@ -526,7 +516,7 @@ impl App {
 
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
-            let palette = self.tokens().palette;
+            let palette = &self.theme.palette;
             let heading = match &self.app_name {
                 Some(name) => tr!("shell-share-picker-title-app", "app" => name.clone()),
                 None => tr("shell-share-picker-title").to_owned(),
@@ -575,6 +565,7 @@ impl App {
                     Message::Remember
                 )
                 .description(tr("shell-share-picker-remember-detail"))
+                .wrap(true)
                 .enabled(!keeps_after_restart)
                 .id("share-remember".into())
                 .into_element(),
@@ -592,6 +583,7 @@ impl App {
                     } else {
                         "shell-share-picker-after-restart-windows"
                     }))
+                    .wrap(true)
                     .enabled(persistable)
                     .id("share-after-restart".into())
                     .into_element(),
@@ -671,7 +663,7 @@ fn main() -> iced::Result {
             App::view,
         )
         .title(|_: &App, _| tr("shell-share-picker-window-title").to_owned())
-        .theme(|app: &App, _| app.tokens().iced_theme())
+        .theme(|app: &App, _| app.theme.iced_theme())
         .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

@@ -1,15 +1,15 @@
 //! The enzUI GnuPG pinentry: asks for passphrases and confirmations for
 //! gpg-agent in the desktop's own dialog. Without a Wayland display it hands
 //! the conversation to the terminal pinentry.
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
-use enzui_security::secret::SecretText;
 use enzimos_shell::{
     arm_delay::ArmGate,
     i18n::{self, tr},
     pinentry::{Answer, Kind, Request, Session, Step},
     system_dialog::{self, Note},
 };
-use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_security::secret::SecretText;
+use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     text_field::enz_text_field,
@@ -103,25 +103,9 @@ struct App {
     themes: ThemeIntegration,
 }
 
-fn mode() -> EnzThemeMode {
-    let light = enzimos_shell::settings::Store::from_environment()
-        .and_then(|s| s.load().ok())
-        .is_some_and(|s| s.light);
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
-}
-
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (mut themes, boot) = ThemeIntegration::boot_with(
-            ThemeIntegrationConfig::from_env()
-                .shared_theme_only()
-                .follow_system_theme(false),
-        );
-        themes.set_mode_override(Some(mode()));
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,

@@ -5,10 +5,10 @@
     reason = "This command writes its result or probe protocol to stdout; diagnostics use stderr."
 )]
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::system_dialog::{self, Note, Refit};
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -33,16 +33,14 @@ struct App {
     error: Option<String>,
     announced: bool,
     checking: bool,
-    light: bool,
+    theme: EnzTheme,
     window: window::Id,
     height: f32,
 }
 
 impl App {
     fn new(path: String, label: String) -> (Self, Task<Message>) {
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
+        let (theme, themed) = system_dialog::theme();
         let mut app = Self {
             path,
             label,
@@ -50,19 +48,12 @@ impl App {
             error: None,
             announced: false,
             checking: false,
-            light,
+            theme,
             window: window::Id::unique(),
             height: 0.0,
         };
         let open = app.open();
-        (app, open)
-    }
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
-        } else {
-            EnzTheme::dark()
-        }
+        (app, Task::batch([themed, open]))
     }
     fn open(&mut self) -> Task<Message> {
         self.height = system_dialog::height(self.measured(), 260.0);
@@ -133,10 +124,10 @@ impl App {
         i18n::localizer().view(|| self.body())
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
-        system_dialog::surface(self.measured(), &self.tokens().palette)
+        system_dialog::surface(self.measured(), &self.theme.palette)
     }
     fn body(&self) -> Element<'_, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         let input = enz_text_field("", "", self.passphrase.expose_secret(), |text| {
             Message::Passphrase(SecretText::new(text))
         })
@@ -154,9 +145,9 @@ impl App {
                 ),
                 system_dialog::message(
                     tr("shell-this-drive-is-encrypted-enter-its-passphrase-to-open-it"),
-                    &palette,
+                    palette,
                 ),
-                system_dialog::field(tr("shell-passphrase"), note, input, &palette),
+                system_dialog::field(tr("shell-passphrase"), note, input, palette),
             ],
             system_dialog::actions(
                 None,
@@ -219,7 +210,7 @@ fn main() -> iced::Result {
             App::view,
         )
         .title(|app: &App, _| tr!("shell-unlock-3", "arg0" => app.label.clone()))
-        .theme(|app: &App, _| app.tokens().iced_theme())
+        .theme(|app: &App, _| app.theme.iced_theme())
         .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

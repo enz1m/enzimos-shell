@@ -906,6 +906,17 @@ impl Compositor {
         Ok(outputs.into_iter().map(oriented_output).collect())
     }
 
+    /// The focused output's height in logical pixels, without the space the
+    /// shell reserves at its top and bottom.
+    pub async fn usable_height(&self) -> Option<f32> {
+        let outputs = self.desktop_outputs().await.ok()?;
+        let output = outputs.first()?;
+        let reserved = |edge: usize| output["reserved"][edge].as_f64();
+        let height = output["height"].as_f64()? / output["scale"].as_f64()?;
+        let usable = (height - reserved(1)? - reserved(3)?) as f32;
+        (usable.is_finite() && usable > 0.0).then_some(usable)
+    }
+
     /// How the primary output differs from the one the shell's frame was made
     /// for: another output, size or rotation needs a new shell; a scale or
     /// origin change on the same output needs only the bar placed again.

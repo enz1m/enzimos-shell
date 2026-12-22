@@ -35,7 +35,10 @@ const ACTIONS_GAP: f32 = 20.0;
 const LABEL_GAP: f32 = 6.0;
 const SYMBOL: f32 = 20.0;
 const MIN_HEIGHT: f32 = 120.0;
+/// The tallest prompt at the standard text size; larger text raises it.
 const MAX_HEIGHT: f32 = 640.0;
+/// The gap a tall prompt keeps from the edges of the usable screen.
+const SCREEN_MARGIN: f32 = 16.0;
 
 /// The colour mode for the desktop's light setting.
 pub fn theme_mode(light: bool) -> EnzThemeMode {
@@ -236,10 +239,41 @@ pub fn height<M>(body: Element<'_, M>, fallback: f32) -> f32 {
             .get_or_init(Measurer::new)
             .as_ref()
             .map_or(fallback, |measurer| {
-                (measurer.height(body, WIDTH - 2.0 * PADDING) + 2.0 * PADDING)
-                    .clamp(MIN_HEIGHT, MAX_HEIGHT)
-                    .ceil()
+                let height = measurer.height(body, WIDTH - 2.0 * PADDING) + 2.0 * PADDING;
+                let limit = if height > MAX_HEIGHT {
+                    max_height()
+                } else {
+                    MAX_HEIGHT
+                };
+                height.clamp(MIN_HEIGHT, limit).ceil()
             })
+    })
+}
+
+/// The tallest a prompt may be: it grows with the text size, up to the usable
+/// height of the focused screen.
+fn max_height() -> f32 {
+    let wanted = enzui_theme::text_scale::effective().apply_px(MAX_HEIGHT);
+    if wanted <= MAX_HEIGHT {
+        return MAX_HEIGHT;
+    }
+    // The caller may already be inside an async runtime, which can't block on another.
+    let usable = std::thread::spawn(|| {
+        let compositor = crate::compositor::Compositor::from_environment().ok()?;
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?
+            .block_on(compositor.usable_height())
+    })
+    .join()
+    .ok()
+    .flatten();
+    usable.map_or(MAX_HEIGHT, |usable| {
+        wanted
+            .min(usable - 2.0 * SCREEN_MARGIN)
+            .max(MIN_HEIGHT)
+            .floor()
     })
 }
 

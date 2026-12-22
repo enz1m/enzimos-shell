@@ -5800,6 +5800,7 @@ writing-preferences-error = Inställningarna för Skrivverktyg kunde inte sparas
 writing-enabled = Aktivera Skrivverktyg
 writing-settings-description = Korrekturläs, skriv om och sammanfatta markerad text med en modell på enheten.
 writing-model = Föredragen skrivmodell
+writing-needs-model = Hämta en modell för att använda skrivverktygen.
 writing-automatic = Automatisk (standard på enheten)
 writing-shortcut = Kortkommando för Skrivverktyg
 writing-shortcut-edit = Redigera kortkommando

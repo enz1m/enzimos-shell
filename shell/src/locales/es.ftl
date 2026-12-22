@@ -5800,6 +5800,7 @@ writing-preferences-error = No se pudieron guardar los ajustes de Herramientas d
 writing-enabled = Activar Herramientas de escritura
 writing-settings-description = Corrige, reescribe y resume texto seleccionado con un modelo en el dispositivo.
 writing-model = Modelo de escritura preferido
+writing-needs-model = Descarga un modelo para usar las herramientas de escritura.
 writing-automatic = Automático (modelo predeterminado del dispositivo)
 writing-shortcut = Atajo de Herramientas de escritura
 writing-shortcut-edit = Editar atajo

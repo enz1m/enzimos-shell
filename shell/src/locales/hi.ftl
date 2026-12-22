@@ -5844,6 +5844,7 @@ writing-preferences-error = लेखन उपकरण सेटिंग स�
 writing-enabled = लेखन उपकरण सक्षम करें
 writing-settings-description = ऑन-डिवाइस मॉडल के साथ चयनित टेक्स्ट को प्रूफ़रीड करें, पुनः लिखें और सारांशित करें।
 writing-model = पसंदीदा लेखन मॉडल
+writing-needs-model = लेखन उपकरण का उपयोग करने के लिए एक मॉडल डाउनलोड करें।
 writing-automatic = स्वचालित (डिवाइस पर डिफ़ॉल्ट)
 writing-shortcut = लेखन उपकरण शॉर्टकट
 writing-shortcut-edit = शॉर्टकट संपादित करें

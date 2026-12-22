@@ -5844,6 +5844,7 @@ writing-preferences-error = 无法保存书写工具设置。
 writing-enabled = 启用书写工具
 writing-settings-description = 使用设备上的模型校对、重写和总结所选文本。
 writing-model = 首选写作模式
+writing-needs-model = 下载模型以使用书写工具。
 writing-automatic = 自动（设备上默认）
 writing-shortcut = 书写工具快捷方式
 writing-shortcut-edit = 编辑快捷方式

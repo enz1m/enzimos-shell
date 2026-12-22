@@ -5869,6 +5869,7 @@ writing-preferences-error = Writing Tools settings could not be saved.
 writing-enabled = Enable Writing Tools
 writing-settings-description = Proofread, rewrite and summarize selected text with an on-device model.
 writing-model = Preferred writing model
+writing-needs-model = Download a model to use Writing Tools.
 writing-automatic = Automatic (on-device default)
 writing-shortcut = Writing Tools shortcut
 writing-shortcut-edit = Edit shortcut

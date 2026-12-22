@@ -1801,6 +1801,7 @@ impl SettingsApp {
         &self,
         mut rows: iced::widget::Column<'a, ParentMessage>,
         speech: bool,
+        id_prefix: &str,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
         let live = !state.model_busy() && self.controls_live();
@@ -1870,7 +1871,7 @@ impl SettingsApp {
             if let Some((label, action, enabled)) = button {
                 row = row.control(
                     enz_button(label, send(action))
-                        .id(format!("local-ai-model-fetch-{}", offer.id).into())
+                        .id(format!("{id_prefix}-{}", offer.id).into())
                         .kind(ButtonKind::Secondary)
                         .enabled(enabled)
                         .into_element(),

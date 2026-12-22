@@ -5800,6 +5800,7 @@ writing-preferences-error = Impossibile salvare le impostazioni di Strumenti di 
 writing-enabled = Attiva Strumenti di scrittura
 writing-settings-description = Correggi, riscrivi e riassumi il testo selezionato con un modello sul dispositivo.
 writing-model = Modello di scrittura preferito
+writing-needs-model = Scarica un modello per usare gli strumenti di scrittura.
 writing-automatic = Automatico (predefinito sul dispositivo)
 writing-shortcut = Scorciatoia di Strumenti di scrittura
 writing-shortcut-edit = Modifica la scorciatoia

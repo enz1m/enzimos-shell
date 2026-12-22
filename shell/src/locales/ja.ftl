@@ -5844,6 +5844,7 @@ writing-preferences-error = ライティングツールの設定を保存でき�
 writing-enabled = 書き込みツールを有効にする
 writing-settings-description = オンデバイスモデルを使用して、選択したテキストを校正、書き直し、要約します。
 writing-model = 推奨されるライティングモデル
+writing-needs-model = 筆記用具を使用するには、モデルをダウンロードしてください。
 writing-automatic = 自動 (デバイス上のデフォルト)
 writing-shortcut = 書き込みツールのショートカット
 writing-shortcut-edit = ショートカットを編集する

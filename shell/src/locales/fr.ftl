@@ -5800,6 +5800,7 @@ writing-preferences-error = Impossible d’enregistrer les paramètres des Outil
 writing-enabled = Activer les Outils d’écriture
 writing-settings-description = Relisez, réécrivez et résumez le texte sélectionné avec un modèle sur l’appareil.
 writing-model = Modèle d’écriture préféré
+writing-needs-model = Téléchargez un modèle pour utiliser les outils d’écriture.
 writing-automatic = Automatique (modèle par défaut sur l’appareil)
 writing-shortcut = Raccourci des Outils d’écriture
 writing-shortcut-edit = Modifier le raccourci

@@ -5800,6 +5800,7 @@ writing-preferences-error = Az Írási eszközök beállításai nem menthetők.
 writing-enabled = Írási eszközök engedélyezése
 writing-settings-description = Kijelölt szöveg helyesírás-ellenőrzése, átírása és összefoglalása eszközön futó modellel.
 writing-model = Előnyben részesített írási modell
+writing-needs-model = Az Írási eszközök használatához töltsön le egy modellt.
 writing-automatic = Automatikus (eszközön futó alapértelmezés)
 writing-shortcut = Írási eszközök billentyűparancsa
 writing-shortcut-edit = Billentyűparancs szerkesztése

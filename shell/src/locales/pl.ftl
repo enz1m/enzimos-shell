@@ -5836,6 +5836,7 @@ writing-preferences-error = Nie można zapisać ustawień Narzędzi pisania.
 writing-enabled = Włącz Narzędzia pisania
 writing-settings-description = Sprawdzaj pisownię, redaguj i podsumowuj zaznaczony tekst za pomocą modelu na urządzeniu.
 writing-model = Preferowany model pisania
+writing-needs-model = Pobierz model, aby korzystać z narzędzi pisania.
 writing-automatic = Automatyczny (domyślny na urządzeniu)
 writing-shortcut = Skrót Narzędzi pisania
 writing-shortcut-edit = Edytuj skrót

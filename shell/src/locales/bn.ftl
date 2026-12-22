@@ -5844,6 +5844,7 @@ writing-preferences-error = লেখার সরঞ্জাম সেটি�
 writing-enabled = লেখার টুল সক্রিয় করুন
 writing-settings-description = একটি অন-ডিভাইস মডেলের সাথে নির্বাচিত পাঠ্য প্রুফরিড, পুনর্লিখন এবং সংক্ষিপ্ত করুন।
 writing-model = পছন্দের লেখার মডেল
+writing-needs-model = লেখার সরঞ্জাম ব্যবহার করতে একটি মডেল ডাউনলোড করুন।
 writing-automatic = স্বয়ংক্রিয় (অন-ডিভাইস ডিফল্ট)
 writing-shortcut = রাইটিং টুলস শর্টকাট
 writing-shortcut-edit = শর্টকাট সম্পাদনা করুন

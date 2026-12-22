@@ -5844,6 +5844,7 @@ writing-preferences-error = Не удалось сохранить настро�
 writing-enabled = Включить инструменты записи
 writing-settings-description = Корректируйте, переписывайте и обобщайте выделенный текст с помощью модели на устройстве.
 writing-model = Предпочтительная модель письма
+writing-needs-model = Загрузите модель, чтобы использовать инструменты для письма.
 writing-automatic = Автоматически (по умолчанию на устройстве)
 writing-shortcut = Ярлык инструментов для письма
 writing-shortcut-edit = Изменить ярлык

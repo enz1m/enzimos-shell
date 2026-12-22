@@ -5800,6 +5800,7 @@ writing-preferences-error = Die Einstellungen der Schreibtools konnten nicht ges
 writing-enabled = Schreibtools aktivieren
 writing-settings-description = Markierten Text mit einem Modell auf dem Gerät korrekturlesen, umschreiben und zusammenfassen.
 writing-model = Bevorzugtes Schreibmodell
+writing-needs-model = Laden Sie ein Modell herunter, um die Schreibtools zu verwenden.
 writing-automatic = Automatisch (Standard auf dem Gerät)
 writing-shortcut = Tastenkürzel für Schreibtools
 writing-shortcut-edit = Tastenkürzel bearbeiten

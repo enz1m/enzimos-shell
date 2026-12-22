@@ -5800,6 +5800,7 @@ writing-preferences-error = Instellingen van Schrijfhulpmiddelen konden niet wor
 writing-enabled = Schrijfhulpmiddelen inschakelen
 writing-settings-description = Proeflees, herschrijf en vat geselecteerde tekst samen met een model op het apparaat.
 writing-model = Voorkeursmodel voor schrijven
+writing-needs-model = Download een model om de schrijfhulpmiddelen te gebruiken.
 writing-automatic = Automatisch (standaard op het apparaat)
 writing-shortcut = Sneltoets voor Schrijfhulpmiddelen
 writing-shortcut-edit = Sneltoets bewerken

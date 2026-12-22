@@ -5800,6 +5800,7 @@ writing-preferences-error = Não foi possível salvar as configurações das Fer
 writing-enabled = Ativar Ferramentas de escrita
 writing-settings-description = Revise, reescreva e resuma o texto selecionado com um modelo no dispositivo.
 writing-model = Modelo de escrita preferido
+writing-needs-model = Baixe um modelo para usar as ferramentas de escrita.
 writing-automatic = Automático (padrão do dispositivo)
 writing-shortcut = Atalho das Ferramentas de escrita
 writing-shortcut-edit = Editar atalho

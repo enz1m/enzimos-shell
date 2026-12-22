@@ -5844,6 +5844,7 @@ writing-preferences-error = Setelan Alat Tulis tidak dapat disimpan.
 writing-enabled = Aktifkan Alat Tulis
 writing-settings-description = Koreksi, tulis ulang, dan rangkum teks yang dipilih dengan model di perangkat.
 writing-model = Model penulisan yang disukai
+writing-needs-model = Unduh model untuk menggunakan Alat Tulis.
 writing-automatic = Otomatis (default pada perangkat)
 writing-shortcut = Pintasan Alat Penulisan
 writing-shortcut-edit = Sunting pintasan

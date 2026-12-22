@@ -4672,7 +4672,6 @@ shell-exact-value = { $arg0 }，精确值{ $arg1 }
 shell-shell-style-2 = { $arg0 } 外壳样式
 shell-window-layout-2 = { $arg0 } 窗口布局
 shell-percent = , { $arg0 } 百分比
-shell-and-more = ，以及 { $arg0 } 更多
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 };打开通知中心
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — 单击另一个窗口，或使用箭头键
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · 输入捕获 · Esc 关闭
@@ -5146,8 +5145,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = 现场活动
 shell-close-live-activity = 关闭直播活动
-shell-no-live-activity = 目前没有后台工作
-shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 };开启直播活动
 shell-activity-percent = { $arg0 }%
 
 # Paired phone companion

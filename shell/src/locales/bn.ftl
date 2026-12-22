@@ -4672,7 +4672,6 @@ shell-exact-value = { $arg0 }, সঠিক মান{ $arg1 }
 shell-shell-style-2 = { $arg0 } শেল শৈলী
 shell-window-layout-2 = { $arg0 } উইন্ডো লেআউট
 shell-percent = , { $arg0 } শতাংশ
-shell-and-more = , এবং { $arg0 } আরো
 shell-open-notification-center = { $arg0 }_{ $arg1 }_{ $arg2 }_{ $arg3 }; বিজ্ঞপ্তি কেন্দ্র খুলুন
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — অন্য উইন্ডোতে ক্লিক করুন, অথবা তীর কী ব্যবহার করুন
 shell-enter-captures-esc-closes = { $arg0 }_{ $arg1 } · ক্যাপচার লিখুন · Esc বন্ধ
@@ -5146,8 +5145,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = লাইভ কার্যকলাপ
 shell-close-live-activity = লাইভ কার্যকলাপ বন্ধ করুন
-shell-no-live-activity = এই মুহূর্তে কোনো ব্যাকগ্রাউন্ড কাজ নেই
-shell-open-live-activity = { $arg0 }_{ $arg1 }_{ $arg2 }_{ $arg3 }; খোলা লাইভ কার্যকলাপ
 shell-activity-percent = { $arg0 }%
 
 # Paired phone companion

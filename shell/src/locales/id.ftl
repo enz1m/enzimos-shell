@@ -4672,7 +4672,6 @@ shell-exact-value = { $arg0 }, nilai persisnya{ $arg1 }
 shell-shell-style-2 = { $arg0 } gaya cangkang
 shell-window-layout-2 = { $arg0 } tata letak jendela
 shell-percent = , { $arg0 } persen
-shell-and-more = , dan { $arg0 } lainnya
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; buka pusat notifikasi
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — klik jendela lain, atau gunakan tombol panah
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · Masukkan tangkapan · Esc tutup
@@ -5146,8 +5145,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = Aktivitas langsung
 shell-close-live-activity = Tutup aktivitas langsung
-shell-no-live-activity = Tidak ada pekerjaan latar belakang saat ini
-shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; aktivitas langsung terbuka
 shell-activity-percent = { $arg0 }%
 
 # Paired phone companion

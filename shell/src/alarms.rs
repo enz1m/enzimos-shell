@@ -160,6 +160,22 @@ pub enum Notice {
     Ring(Card),
     Missed(Card),
     Stop(Source),
+    /// The running timer, or none.
+    Timer(Option<Countdown>),
+}
+
+/// The running timer: its end since the epoch and its length, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Countdown {
+    pub end: i64,
+    pub total: i64,
+}
+
+impl Countdown {
+    pub fn left(self) -> Duration {
+        let left = self.end - Now::read().wall;
+        Duration::from_millis(u64::try_from(left).unwrap_or_default())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -208,6 +224,8 @@ impl Ring {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Timer {
     end: i64,
+    #[serde(default)]
+    total: i64,
     /// The end on the clock that runs through sleep and ignores changes of the time of day.
     #[serde(skip)]
     boot_end: Option<i64>,
@@ -239,7 +257,37 @@ impl Now {
     }
 }
 
+impl Timer {
+    fn new(length: i64, now: Now) -> Self {
+        Self {
+            end: now.wall + length,
+            total: length,
+            boot_end: Some(now.boot + length),
+        }
+    }
+}
+
 impl Book {
+    fn countdown(&self) -> Option<Countdown> {
+        self.timer.as_ref().map(|timer| Countdown {
+            end: timer.end,
+            total: timer.total,
+        })
+    }
+
+    /// Adds to the running timer, or stops it.
+    fn adjust_timer(&mut self, more: Option<i64>) {
+        match (more, &mut self.timer) {
+            (Some(more), Some(timer)) if timer.total + more <= MAX_TIMER as i64 => {
+                timer.end += more;
+                timer.total += more;
+                timer.boot_end = timer.boot_end.map(|end| end + more);
+            }
+            (Some(_), _) => {}
+            (None, timer) => *timer = None,
+        }
+    }
+
     fn advance<Tz: TimeZone>(&mut self, now: Now, zone: &Tz) -> Vec<Notice> {
         let wall = now.wall;
         let mut notices = Vec::new();
@@ -353,6 +401,9 @@ impl Book {
 
     fn answer(&mut self, source: Source, answer: Answer, now: Now) {
         let ringing = self.rings.iter().any(|ring| ring.source == source);
+        if source == Source::Timer && ringing && answer == Answer::Snooze {
+            self.timer = Some(Timer::new(MINUTE, now));
+        }
         if let Source::Alarm(id) = source
             && let Some(entry) = self.alarms.iter_mut().find(|entry| entry.alarm.id == id)
         {
@@ -388,6 +439,8 @@ enum Request {
     Set(Alarm, oneshot::Sender<zbus::fdo::Result<u32>>),
     Remove(u32, oneshot::Sender<zbus::fdo::Result<()>>),
     Timer(u64, oneshot::Sender<zbus::fdo::Result<()>>),
+    TimerLeft(oneshot::Sender<u64>),
+    AdjustTimer(Option<i64>),
     Preview(String),
     Ringing(oneshot::Sender<Vec<Ringing>>),
     Answer(Source, Answer),
@@ -410,6 +463,15 @@ fn request(request: Request) {
 /// Answers the card of a ringing alarm or timer.
 pub fn answer(source: Source, answer: Answer) {
     request(Request::Answer(source, answer));
+}
+
+/// Gives the running timer one more minute.
+pub fn extend_timer() {
+    request(Request::AdjustTimer(Some(MINUTE)));
+}
+
+pub fn stop_timer() {
+    request(Request::AdjustTimer(None));
 }
 
 /// Shows what is ringing again, after the notification service restarted.
@@ -587,6 +649,16 @@ impl Api {
             return Err(zbus::fdo::Error::InvalidArgs("Timer is too long".into()));
         }
         self.ask(|reply| Request::Timer(remaining, reply)).await?
+    }
+
+    /// The milliseconds left on the running timer, 0 without one.
+    async fn timer(
+        &self,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<u64> {
+        self.authorize(connection, &header).await?;
+        self.ask(Request::TimerLeft).await
     }
 
     /// Plays a sound once. An empty name stops it.
@@ -824,6 +896,7 @@ async fn serve(output: &mut Sender<Notice>) -> Result<(), String> {
         .map_err(failed)?;
     let mut saved = serde_json::to_vec(&book).unwrap_or_default();
     let mut shown: Vec<Card> = Vec::new();
+    let mut told = None;
     let mut quiet = false;
     let mut player: Option<Player> = None;
     // Plays for as long as it is held.
@@ -844,6 +917,11 @@ async fn serve(output: &mut Sender<Notice>) -> Result<(), String> {
         {
             shown.retain(|card| card.source != source);
             let _ = output.send(Notice::Stop(source)).await;
+        }
+        let countdown = book.countdown();
+        if told != Some(countdown) {
+            told = Some(countdown);
+            let _ = output.send(Notice::Timer(countdown)).await;
         }
         if book.rings.is_empty() {
             player = None;
@@ -908,12 +986,14 @@ async fn serve(output: &mut Sender<Notice>) -> Result<(), String> {
                     Request::Timer(remaining, reply) => {
                         let remaining = remaining as i64;
                         book.rings.retain(|ring| ring.source != Source::Timer);
-                        book.timer = (remaining > 0).then(|| Timer {
-                            end: now.wall + remaining,
-                            boot_end: Some(now.boot + remaining),
-                        });
+                        book.timer = (remaining > 0).then(|| Timer::new(remaining, now));
                         let _ = reply.send(Ok(()));
                     }
+                    Request::TimerLeft(reply) => {
+                        let left = book.countdown().map_or(0, |timer| timer.end - now.wall);
+                        let _ = reply.send(u64::try_from(left).unwrap_or_default());
+                    }
+                    Request::AdjustTimer(more) => book.adjust_timer(more),
                     Request::Preview(sound) => {
                         _preview = (!sound.is_empty() && player.is_none())
                             .then(|| Player::once(sound));
@@ -1044,10 +1124,8 @@ mod tests {
 
         // A timer keeps its length when the time of day is set.
         let start = at("2026-01-02T12:00");
-        book.timer = Some(Timer {
-            end: start.wall + 5 * MINUTE,
-            boot_end: Some(start.boot + 5 * MINUTE),
-        });
+        book.timer = Some(Timer::new(4 * MINUTE, start));
+        book.adjust_timer(Some(MINUTE));
         let set = |minutes: i64| Now {
             wall: start.wall - 60 * MINUTE + minutes * MINUTE,
             boot: start.boot + minutes * MINUTE,

@@ -1010,23 +1010,11 @@ impl Shell {
         .into_element()
     }
 
-    fn recording_indicator(&self) -> Option<Element<'_, Message>> {
+    pub(crate) fn recording_indicator(&self) -> Option<Element<'_, Message>> {
         let recording = self.recording.as_ref()?;
         let elapsed = enzimos_shell::recording::elapsed_text(recording.started.elapsed());
-        let danger = self.tokens().palette.destructive;
-        let dot = container(iced::widget::space())
-            .width(10)
-            .height(10)
-            .style(move |_| container::Style {
-                background: Some(danger.into()),
-                border: iced::Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
         let content = row![
-            dot,
+            crate::shell_activity::recording_dot(self.tokens().palette.destructive),
             enz_text(elapsed.clone())
                 .size_px(f32::from(self.metrics.text))
                 .weight_rung(enzui_theme::WeightRung::Medium)
@@ -1061,7 +1049,10 @@ impl Shell {
     // Recording and privacy indicators stay on the bar when a custom layout
     // leaves out the Control Center item.
     fn capture_status_shown(&self) -> bool {
-        !self.controls_placed() && (self.recording.is_some() || self.privacy.any())
+        !self.controls_placed()
+            && (self.privacy.any()
+                || self.recording.is_some()
+                    && !enzimos_shell::desktop_session::mode().managed())
     }
 
     fn capture_status(&self) -> Option<Element<'_, Message>> {
@@ -1069,7 +1060,9 @@ impl Shell {
             return None;
         }
         let mut status = row![].spacing(8).align_y(iced::Alignment::Center);
-        if let Some(recording) = self.recording_indicator() {
+        if !enzimos_shell::desktop_session::mode().managed()
+            && let Some(recording) = self.recording_indicator()
+        {
             status = status.push(recording);
         }
         if let Some(dots) = control_center::privacy_dots(self) {
@@ -1101,18 +1094,7 @@ impl Shell {
         let access = self
             .remote_sharing
             .filter(|_| self.desired_settings.sharing_indicator)?;
-        let danger = self.tokens().palette.destructive;
-        let dot = container(iced::widget::space())
-            .width(10)
-            .height(10)
-            .style(move |_| container::Style {
-                background: Some(danger.into()),
-                border: iced::Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+        let dot = crate::shell_activity::recording_dot(self.tokens().palette.destructive);
         let content = row![
             dot,
             enz_text(enzimos_shell::i18n::tr("shell-sharing"))
@@ -1162,7 +1144,7 @@ impl Shell {
                     .chain([item.id().to_owned()])
             })
             .chain(
-                self.has_visible_activity()
+                self.live_apart()
                     .then(|| "builtin.activity".to_owned()),
             )
             .chain(
@@ -1221,13 +1203,16 @@ impl Shell {
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {
                 let mut corner = row![].spacing(8).align_y(iced::Alignment::Center);
-                if let Some(recording) = self.recording_indicator() {
+                // The clock shows it in a desktop with a panel for it.
+                if !enzimos_shell::desktop_session::mode().managed()
+                    && let Some(recording) = self.recording_indicator()
+                {
                     corner = corner.push(recording);
                 }
                 Some(corner.push(control_center::status_button(self)).into())
             }
             "builtin.clock" if enzimos_shell::desktop_session::mode().managed() => {
-                Some(self.notification_clock())
+                Some(self.live_clock())
             }
             "builtin.clock" => Some(
                 container(
@@ -1292,9 +1277,8 @@ impl Shell {
     ) -> Option<Element<'_, Message>> {
         let middle = section == enzimos_shell::bar_layout::Section::Middle;
         let end = section == enzimos_shell::bar_layout::Section::End;
-        // First in the end section, beside the bell: a centred clock never moves.
         let activity = end
-            .then(|| self.activity_item())
+            .then(|| self.live_item())
             .flatten()
             .map(|view| ("builtin.activity", view));
         let sharing = middle

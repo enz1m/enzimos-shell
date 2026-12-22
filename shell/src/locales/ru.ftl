@@ -4672,7 +4672,6 @@ shell-exact-value = { $arg0 }, точное значение{ $arg1 }
 shell-shell-style-2 = { $arg0 } стиль оболочки
 shell-window-layout-2 = { $arg0 } макет окна
 shell-percent = , { $arg0 } процентов
-shell-and-more = и еще { $arg0 }
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; открыть центр уведомлений
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — щелкните другое окно или используйте клавиши со стрелками.
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · Ввод снимков · Esc закрывается
@@ -5146,8 +5145,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = Живая деятельность
 shell-close-live-activity = Закрыть прямую трансляцию
-shell-no-live-activity = Сейчас фоновой работы нет.
-shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; открыть живую активность
 shell-activity-percent = { $arg0 }%
 
 # Paired phone companion

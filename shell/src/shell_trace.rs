@@ -21,6 +21,7 @@ impl Message {
             Self::GlassBound(..) => "GlassBound",
             Self::GlassBackdrop(..) => "GlassBackdrop",
             Self::Media(..) => "Media",
+            Self::Live(..) => "Live",
             Self::LightBarTick
             | Self::LightBarRetry
             | Self::LightBarPower(..)

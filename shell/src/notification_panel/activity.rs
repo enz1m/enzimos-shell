@@ -21,7 +21,7 @@ impl Shell {
             && self.overview.is_none()
             && !self.overview_opening
             && self.plugin.pane.is_none()
-            && self.has_visible_activity()
+            && self.has_live_items()
     }
 
     pub(super) fn activity_hover(&mut self, trigger: bool, inside: bool) -> Task<ShellMessage> {
@@ -97,7 +97,7 @@ impl Shell {
     }
 
     pub(crate) fn sync_activity_panel(&mut self) -> Task<ShellMessage> {
-        if self.has_visible_activity() {
+        if self.has_live_items() {
             return self.refit_activity_panel();
         }
         self.notification.activity.trigger_hovered = false;

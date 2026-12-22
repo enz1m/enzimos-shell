@@ -4772,7 +4772,6 @@ shell-exact-value = { $arg0 }, exact value{ $arg1 }
 shell-shell-style-2 = { $arg0 } shell style
 shell-window-layout-2 = { $arg0 } window layout
 shell-percent = , { $arg0 } percent
-shell-and-more = , and { $arg0 } more
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; open notification center
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — click another window, or use the arrow keys
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · Enter captures · Esc closes
@@ -5254,8 +5253,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = Live activity
 shell-close-live-activity = Close live activity
-shell-no-live-activity = No background work right now
-shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; open live activity
 shell-activity-percent = { $arg0 }%
 shell-activity-step = Step { $arg0 } of { $arg1 }
 shell-activity-step-short = { $arg0 }/{ $arg1 }
@@ -7245,3 +7242,9 @@ shell-remove-tag = Remove { $arg0 }
 shell-your-text = Your text
 shell-app-wants-attention = Wants your attention
 shell-app-does-not-answer = This app is not answering.
+
+shell-live-title = What is going on
+shell-live-open = { $items }. Show what is going on
+shell-live-timer = Timer
+shell-live-recording = Recording the screen
+shell-live-one-more-minute = 1 more minute

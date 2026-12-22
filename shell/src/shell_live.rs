@@ -1,0 +1,715 @@
+//! What is going on right now: beside the clock, and in the panel under it.
+//!
+//! One thing gets words and the others are rings. A recording always keeps its
+//! red dot and time, and something that ends says so before the rest.
+
+use super::view::{Look, PANEL_WIDTH, divider, figure_text, symbol};
+use super::{ActivityMessage, Message, Shell, activity_trigger, percent};
+use enzimos_shell::activity::{self, Request, State};
+use enzimos_shell::activity_panel::{self, Action, Figure, Phase, Row};
+use enzimos_shell::alarms::{self, Answer, Countdown, Notice, Source};
+use enzimos_shell::bar_layout::Section;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::recording::elapsed_text;
+use enzimos_shell::tr;
+use enzui_core::semantics::{Role, Semantics};
+use enzui_theme::WeightRung;
+use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+use enzui_widgets::clickable::enz_clickable;
+use enzui_widgets::gauge::{GaugeTokens, enz_gauge};
+use enzui_widgets::icon::enz_icon;
+use enzui_widgets::reveal_width::reveal_width;
+use enzui_widgets::scroll_view::enz_scroll_view;
+use enzui_widgets::semantics_container::SemanticsContainer;
+use enzui_widgets::text::enz_text;
+use iced::widget::{column, container, mouse_area, row, space, stack};
+use iced::{Alignment, Border, Color, Element, Length, Task};
+use std::time::{Duration, Instant};
+
+const CLOCK: &str = "builtin.clock";
+const RINGS: usize = 3;
+/// How many fit on a bar narrower than [`NARROW`].
+const NARROW_RINGS: usize = 1;
+const NARROW: f32 = 1100.0;
+const WORDS: f32 = 220.0;
+const NARROW_WORDS: f32 = 110.0;
+/// A failure has words this long, then it is a ring until it is dismissed.
+const SPEAKS: Duration = Duration::from_secs(10);
+/// A ring moves in this many steps, so it is drawn only when it looks different.
+const RING_STEPS: u32 = 48;
+const SECOND: Duration = Duration::from_secs(1);
+const PANEL_RING: f32 = 32.0;
+
+/// The timer that the alarm service runs, also while Clock is closed.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Live {
+    timer: Option<Countdown>,
+    time_up: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum LiveMessage {
+    ExtendTimer,
+    StopTimer,
+    /// Answers the timer that rings; `true` for one more minute.
+    TimeUp(bool),
+}
+
+enum What<'a> {
+    TimeUp,
+    Timer(Countdown),
+    Job(Box<Row<'a>>),
+}
+
+struct Item<'a> {
+    what: What<'a>,
+    /// It has just ended and says so.
+    speaks: bool,
+    ends_in: Option<Duration>,
+}
+
+/// News of an end first, then whatever ends soonest.
+fn order(speaks: bool, ends_in: Option<Duration>) -> (bool, Duration) {
+    (!speaks, ends_in.unwrap_or(Duration::MAX))
+}
+
+/// Clock tells of its timer as background work too. The alarm service knows it
+/// better, except while it is paused.
+fn is_running_clock_timer(job: &activity::Job) -> bool {
+    job.app_id == alarms::CLIENT
+        && job.work.job.starts_with("clock-0-")
+        && (job.outcome.is_some() || job.work.state == State::Running)
+}
+
+fn countdown_text(left: Duration) -> String {
+    // The last second counts as one, so the timer ends when it reads zero.
+    elapsed_text(left + Duration::from_millis(999))
+}
+
+fn timer_share(timer: Countdown) -> f32 {
+    let total = timer.total.max(1) as f32;
+    (timer.left().as_millis() as f32 / total).clamp(0.0, 1.0)
+}
+
+fn job_share(row: &Row<'_>) -> Option<f32> {
+    if row.phase == Phase::Running {
+        activity::fraction(row.job)
+    } else {
+        None
+    }
+}
+
+fn figure(row: &Row<'_>) -> Option<String> {
+    Some(match activity_panel::figure(row.job)? {
+        Figure::Percent(value) => percent(f32::from(value) / 100.0),
+        Figure::Step { current, total } => {
+            tr!("shell-activity-step-short", "arg0" => current.to_string(), "arg1" => total.to_string())
+        }
+    })
+}
+
+impl Item<'_> {
+    fn share(&self) -> Option<f32> {
+        match &self.what {
+            What::TimeUp => None,
+            What::Timer(timer) => Some(timer_share(*timer)),
+            What::Job(row) => job_share(row),
+        }
+    }
+
+    /// What a screen reader says for it.
+    fn name(&self) -> String {
+        match &self.what {
+            What::TimeUp => tr("shell-alarm-timer").into(),
+            What::Timer(timer) => format!(
+                "{}, {}",
+                tr("shell-live-timer"),
+                countdown_text(timer.left())
+            ),
+            What::Job(row) => {
+                let label = &row.job.work.label;
+                match row.phase {
+                    Phase::Failed => format!("{label}, {}", tr("shell-failed")),
+                    Phase::Done => format!("{label}, {}", tr("shell-done")),
+                    Phase::Running => figure(row)
+                        .map_or_else(|| label.clone(), |figure| format!("{label}, {figure}")),
+                }
+            }
+        }
+    }
+}
+
+impl Shell {
+    fn live_items(&self) -> Vec<Item<'_>> {
+        let now = Instant::now();
+        let received = self
+            .activity
+            .snapshot
+            .as_ref()
+            .map_or(now, |snapshot| snapshot.received);
+        let mut items: Vec<Item<'_>> = self
+            .activity_rows()
+            .into_iter()
+            .filter(|row| !is_running_clock_timer(row.job))
+            .map(|row| {
+                let age =
+                    Duration::from_millis(row.job.age_ms) + now.saturating_duration_since(received);
+                Item {
+                    speaks: match row.phase {
+                        Phase::Running => false,
+                        Phase::Done => true,
+                        Phase::Failed => age < SPEAKS,
+                    },
+                    ends_in: (row.phase == Phase::Running)
+                        .then_some(row.job.work.eta_ms)
+                        .flatten()
+                        .map(|eta| Duration::from_millis(eta).saturating_sub(age)),
+                    what: What::Job(Box::new(row)),
+                }
+            })
+            .collect();
+        items.extend(self.live.timer.map(|timer| Item {
+            what: What::Timer(timer),
+            speaks: false,
+            ends_in: Some(timer.left()),
+        }));
+        items.extend(self.live.time_up.then_some(Item {
+            what: What::TimeUp,
+            speaks: true,
+            ends_in: None,
+        }));
+        items.sort_by_key(|item| order(item.speaks, item.ends_in));
+        items
+    }
+
+    pub(crate) fn has_live_items(&self) -> bool {
+        self.recording.is_some() || !self.live_items().is_empty()
+    }
+
+    /// Whether the bar shows the clock, which what is going on stands beside.
+    fn clock_placed(&self) -> bool {
+        Section::ALL.iter().any(|section| {
+            self.desired_settings
+                .layout
+                .items(*section)
+                .iter()
+                .any(|item| item.enabled() && item.id() == CLOCK)
+        })
+    }
+
+    /// Whether what is going on needs a place of its own.
+    pub(crate) fn live_apart(&self) -> bool {
+        !self.clock_placed() && self.has_live_items()
+    }
+
+    /// The item of the bar that the panel opens from.
+    pub(crate) fn live_anchor(&self) -> &'static str {
+        if self.clock_placed() {
+            "bar-island-builtin.clock"
+        } else {
+            "bar-island-builtin.activity"
+        }
+    }
+
+    pub(crate) fn live_message(&mut self, message: LiveMessage) -> Task<Message> {
+        match message {
+            LiveMessage::ExtendTimer => alarms::extend_timer(),
+            LiveMessage::StopTimer => alarms::stop_timer(),
+            LiveMessage::TimeUp(more) => alarms::answer(
+                Source::Timer,
+                if more {
+                    Answer::Snooze
+                } else {
+                    Answer::Dismiss
+                },
+            ),
+        }
+        self.quiet = true;
+        Task::none()
+    }
+
+    pub(crate) fn live_alarm(&mut self, notice: &Notice) -> Task<Message> {
+        match notice {
+            Notice::Timer(timer) => self.live.timer = *timer,
+            Notice::Ring(card) if card.source == Source::Timer => self.live.time_up = true,
+            Notice::Stop(Source::Timer) => self.live.time_up = false,
+            _ => return Task::none(),
+        }
+        self.sync_activity_panel()
+    }
+
+    /// How often what is shown changes by itself.
+    pub(super) fn live_tick(&self) -> Option<Duration> {
+        let items = self.live_items();
+        if self.activity_panel_window().is_some() {
+            return items
+                .iter()
+                .any(|item| item.ends_in.is_some())
+                .then_some(SECOND);
+        }
+        if items.iter().any(|item| {
+            item.speaks && matches!(&item.what, What::Job(row) if row.phase == Phase::Failed)
+        }) {
+            return Some(SECOND);
+        }
+        let timer = self.live.timer?;
+        let in_words = self.recording.is_none()
+            && items
+                .first()
+                .is_some_and(|item| matches!(item.what, What::Timer(_)));
+        Some(if in_words {
+            SECOND
+        } else {
+            (Duration::from_millis(timer.total.unsigned_abs()) / RING_STEPS).max(SECOND)
+        })
+    }
+
+    pub(super) fn live_ticked(&mut self) {
+        // The bar shows only the date and the time over an open panel.
+        self.redraw_only = match self.activity_panel_window() {
+            Some(_) if self.notification.passive_activity_open() => None,
+            None if !self.secondary_bars.is_empty() => None,
+            Some(panel) => Some(panel),
+            None => Some(self.panel),
+        };
+    }
+
+    fn live_symbol<'a>(&self, item: &Item<'_>, size: f32, look: &Look) -> Element<'a, Message> {
+        let (name, tint) = match &item.what {
+            What::TimeUp => ("circle-check", look.ok),
+            What::Timer(_) => ("timer", look.fg),
+            What::Job(row) => match row.phase {
+                Phase::Running => return symbol(row.job, size, look.fg),
+                Phase::Failed => ("circle-alert", look.err),
+                Phase::Done => ("circle-check", look.ok),
+            },
+        };
+        enz_icon(name).size(size).tint(tint).into_element()
+    }
+
+    fn live_ring<'a>(&self, item: &Item<'_>, size: f32, look: &Look) -> Element<'a, Message> {
+        let glyph = container(self.live_symbol(item, (size * 0.52).round(), look)).center(size);
+        let failed = matches!(&item.what, What::Job(row) if row.phase == Phase::Failed);
+        let steps = RING_STEPS as f32;
+        let tokens = GaugeTokens {
+            track_color: if failed { look.err } else { look.track },
+            ..GaugeTokens::from_palette(&self.tokens().palette)
+        };
+        let share = item.share().unwrap_or(0.0);
+        let ring = enz_gauge((share * steps).ceil() / steps)
+            .diameter(size)
+            .track_width(if size < 30.0 { 2.0 } else { 2.5 })
+            .value_text("")
+            .fill(look.accent)
+            .tokens(tokens)
+            // Each step lands at once instead of being animated.
+            .reduced_motion(true)
+            .into_element();
+        stack![ring, glyph].into()
+    }
+
+    fn live_words<'a>(&self, item: &Item<'_>, look: &Look) -> Element<'a, Message> {
+        let text = look.text;
+        let room = if self.bar_size.width < NARROW {
+            NARROW_WORDS
+        } else {
+            WORDS
+        };
+        let label = |label: &str, weight| {
+            container(
+                enz_text(label.to_owned())
+                    .size_px(text)
+                    .weight_rung(weight)
+                    .color(look.fg)
+                    .single_line_elided()
+                    .into_element(),
+            )
+            .width(Length::Shrink.max(room))
+        };
+        let mut words = row![self.live_symbol(item, look.icon, look)]
+            .spacing(7)
+            .align_y(Alignment::Center);
+        match &item.what {
+            What::TimeUp => {
+                words = words.push(label(tr("shell-alarm-timer"), WeightRung::Semibold));
+            }
+            What::Timer(timer) => {
+                words = words.push(figure_text(countdown_text(timer.left()), text, look.fg));
+            }
+            What::Job(row) => {
+                words = words.push(label(
+                    &row.job.work.label,
+                    if row.phase == Phase::Running {
+                        WeightRung::Medium
+                    } else {
+                        WeightRung::Semibold
+                    },
+                ));
+                let state = match row.phase {
+                    Phase::Running => figure(row),
+                    Phase::Failed => Some(tr("shell-failed").to_owned()),
+                    Phase::Done => Some(tr("shell-done").to_owned()),
+                };
+                if let Some(state) = state {
+                    words = words.push(figure_text(state, text, look.muted));
+                }
+            }
+        }
+        words.into()
+    }
+
+    /// The answers to something that has just ended, on the bar.
+    fn live_answers<'a>(&self, item: &Item<'_>) -> Vec<Element<'a, Message>> {
+        let answer = |label: &'static str, id: &'static str, message| {
+            enz_button(label, message)
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(id.into())
+                .into_element()
+        };
+        match &item.what {
+            What::TimeUp => vec![
+                answer(
+                    tr("shell-live-one-more-minute"),
+                    "live-more-time",
+                    Message::Live(LiveMessage::TimeUp(true)),
+                ),
+                answer(
+                    tr("shell-stop"),
+                    "live-time-up",
+                    Message::Live(LiveMessage::TimeUp(false)),
+                ),
+            ],
+            What::Job(row) if row.phase == Phase::Failed && row.retry == Action::Offered => {
+                vec![answer(
+                    tr("shell-try-again"),
+                    "live-retry",
+                    Message::Activity(ActivityMessage::Ask(Request::Retry, row.job.id.clone())),
+                )]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What is going on, for the bar.
+    fn live_part(&self) -> Element<'_, Message> {
+        use crate::notification_panel::Message as Panel;
+        let items = self.live_items();
+        let look = self.activity_look();
+        let mut part = row![].spacing(4).align_y(Alignment::Center);
+        if let Some(recording) = self.recording_indicator() {
+            part = part.push(recording);
+        }
+        let in_words = usize::from(
+            items
+                .first()
+                .is_some_and(|item| item.speaks || self.recording.is_none()),
+        );
+        if let Some(first) = items.first() {
+            let size = f32::from(self.metrics.icon) + 7.0;
+            let room = if self.bar_size.width < NARROW {
+                NARROW_RINGS
+            } else {
+                RINGS
+            };
+            let mut shown = row![].spacing(8).align_y(Alignment::Center);
+            if in_words > 0 {
+                shown = shown.push(self.live_words(first, &look));
+            }
+            let others = &items[in_words..];
+            // One more fits in place of its count.
+            let rings = if others.len() == room + 1 {
+                room + 1
+            } else {
+                room
+            };
+            for item in others.iter().take(rings) {
+                shown = shown.push(self.live_ring(item, size, &look));
+            }
+            if others.len() > rings {
+                shown = shown.push(figure_text(
+                    format!("+{}", others.len() - rings),
+                    look.text,
+                    look.muted,
+                ));
+            }
+            let names: Vec<_> = items.iter().map(Item::name).collect();
+            part = part.push(
+                mouse_area(activity_trigger(
+                    shown.into(),
+                    self.metrics,
+                    tr!("shell-live-open", "items" => names.join("; ")),
+                ))
+                .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
+                .on_exit(Message::Notification(Panel::ActivityTriggerHover(false))),
+            );
+            if in_words > 0 {
+                let mut answers = self.live_answers(first).into_iter().peekable();
+                let any = answers.peek().is_some();
+                part = answers.fold(part, iced::widget::Row::push);
+                if any {
+                    part = part.push(space().width(f32::from(self.metrics.bar_padding(4))));
+                }
+            }
+        }
+        part.into()
+    }
+
+    /// What is going on, in a bar without the clock.
+    pub(crate) fn live_item(&self) -> Option<Element<'_, Message>> {
+        self.live_apart().then(|| self.live_part())
+    }
+
+    /// The clock, which grows to show what is going on. The date makes room
+    /// for it, and comes back while the panel below shows it all.
+    pub(crate) fn live_clock(&self) -> Element<'_, Message> {
+        use crate::notification_panel::Message as Panel;
+        let look = self.activity_look();
+        let open =
+            self.activity_panel_window().is_some() && !self.notification.passive_activity_open();
+        let grown = !open && self.has_live_items();
+        let words = |text: &str| {
+            enz_text(text.to_owned())
+                .size_px(look.text)
+                .weight_rung(WeightRung::Medium)
+                .announce(false)
+                .into_element()
+        };
+        let (date, time) = self.clock.rsplit_once("   ").unwrap_or(("", &self.clock));
+        let clock = enzimos_shell::bar_item::trigger(
+            enz_clickable(
+                row![
+                    reveal_width(
+                        container(words(date)).padding(iced::Padding::default().right(12.0)),
+                        !grown
+                    ),
+                    words(time),
+                ]
+                .align_y(Alignment::Center),
+                Message::Notification(if open {
+                    Panel::ToggleActivity
+                } else {
+                    Panel::ToggleCalendar
+                }),
+            ),
+            self.metrics,
+        )
+        .align_y(Alignment::Center)
+        .aria_label(tr!("shell-open-the-calendar", "arg0" => self.clock.clone()))
+        .id("clock-trigger".into())
+        .into_element();
+        let part: Element<'_, Message> = if grown {
+            let line = look.divider;
+            row![
+                container(space())
+                    .width(1)
+                    .height(16)
+                    .style(move |_| container::Style {
+                        background: Some(line.into()),
+                        ..Default::default()
+                    }),
+                self.live_part(),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            space().into()
+        };
+        row![clock, reveal_width(part, grown)]
+            .align_y(Alignment::Center)
+            .into()
+    }
+
+    fn live_row_height(&self) -> f32 {
+        2.0 * activity_panel::ROW_PADDING + PANEL_RING.max(ButtonSize::Sm.tokens().height)
+    }
+
+    /// Finished rows can be cleared together once there are several.
+    fn live_clearable(items: &[Item<'_>]) -> bool {
+        items
+            .iter()
+            .filter(|item| matches!(&item.what, What::Job(row) if row.phase != Phase::Running))
+            .count()
+            > 1
+    }
+
+    pub(crate) fn activity_panel_size(&self) -> iced::Size {
+        let items = self.live_items();
+        let m = self.panel_metrics();
+        let rows = items.len() + usize::from(self.recording.is_some());
+        let recording = if self.recording.is_some() {
+            self.live_row_height()
+        } else {
+            0.0
+        };
+        let items_height: f32 = items
+            .iter()
+            .map(|item| match &item.what {
+                What::Job(row) => activity_panel::row_height(row, m),
+                _ => self.live_row_height(),
+            })
+            .sum();
+        let header = if Self::live_clearable(&items) {
+            activity_panel::HEADER + m.gap
+        } else {
+            0.0
+        };
+        let height =
+            2.0 * m.inset + header + recording + items_height + rows.saturating_sub(1) as f32;
+        iced::Size::new(
+            PANEL_WIDTH,
+            height.min(activity_panel::MAX_PANEL_HEIGHT).ceil(),
+        )
+    }
+
+    /// A row of the panel for something other than background work.
+    fn live_row<'a>(
+        &self,
+        ring: Element<'a, Message>,
+        label: &'static str,
+        value: Option<String>,
+        buttons: Vec<Element<'a, Message>>,
+        look: &Look,
+    ) -> Element<'a, Message> {
+        let summary = value
+            .iter()
+            .fold(label.to_owned(), |all, value| format!("{all}, {value}"));
+        let mut content = row![
+            container(ring).center(PANEL_RING),
+            enz_text(label)
+                .size_px(look.text)
+                .weight_rung(WeightRung::Semibold)
+                .color(look.fg)
+                .single_line_elided()
+                .width(Length::Fill)
+                .into_element(),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        if let Some(value) = value {
+            content = content.push(figure_text(value, look.text, look.muted));
+        }
+        let content = buttons.into_iter().fold(content, iced::widget::Row::push);
+        SemanticsContainer::new(
+            container(content)
+                .padding([0.0, 12.0])
+                .center_y(self.live_row_height()),
+            Semantics::new(Role::Group).label(summary),
+        )
+        .into()
+    }
+
+    pub(crate) fn activity_view(&self) -> Element<'_, Message> {
+        let look = self.activity_look();
+        let m = self.panel_metrics();
+        let items = self.live_items();
+        let button = |label: &'static str, id: &'static str, message| {
+            enz_button(label, message)
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(id.into())
+                .into_element()
+        };
+        let mut rows: Vec<Element<'_, Message>> = Vec::new();
+        if let Some(recording) = &self.recording {
+            rows.push(self.live_row(
+                recording_dot(self.tokens().palette.destructive),
+                tr("shell-live-recording"),
+                Some(elapsed_text(recording.started.elapsed())),
+                vec![button(
+                    tr("shell-stop"),
+                    "live-stop-recording",
+                    Message::StopRecording,
+                )],
+                &look,
+            ));
+        }
+        let received = self.activity.snapshot.as_ref().map(|s| s.received);
+        for item in &items {
+            rows.push(match &item.what {
+                What::Job(row) => self.activity_row(row, &look, received),
+                What::TimeUp => self.live_row(
+                    self.live_symbol(item, 20.0, &look),
+                    tr("shell-alarm-timer"),
+                    None,
+                    self.live_answers(item),
+                    &look,
+                ),
+                What::Timer(timer) => self.live_row(
+                    self.live_ring(item, PANEL_RING, &look),
+                    tr("shell-live-timer"),
+                    Some(countdown_text(timer.left())),
+                    vec![
+                        button(
+                            tr("shell-live-one-more-minute"),
+                            "live-extend-timer",
+                            Message::Live(LiveMessage::ExtendTimer),
+                        ),
+                        button(
+                            tr("shell-stop"),
+                            "live-stop-timer",
+                            Message::Live(LiveMessage::StopTimer),
+                        ),
+                    ],
+                    &look,
+                ),
+            });
+        }
+        let mut group = column![].width(Length::Fill);
+        for (index, row) in rows.into_iter().enumerate() {
+            if index > 0 {
+                group = group.push(divider(look.divider));
+            }
+            group = group.push(row);
+        }
+        let fill = look.group;
+        let group = SemanticsContainer::new(
+            container(group)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(fill.into()),
+                    border: Border {
+                        radius: 14.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            Semantics::new(Role::Group).label(tr("shell-live-title")),
+        );
+        let mut content = column![].spacing(m.gap);
+        if Self::live_clearable(&items) {
+            content = content.push(
+                container(
+                    enz_button(tr("shell-clear"), Message::Activity(ActivityMessage::Clear))
+                        .kind(ButtonKind::Ghost)
+                        .size(ButtonSize::Sm)
+                        .aria_label(tr("shell-clear-finished-tasks"))
+                        .into_element(),
+                )
+                .height(activity_panel::HEADER)
+                .align_right(Length::Fill),
+            );
+        }
+        content
+            .push(enz_scroll_view(group).height(Length::Fill).into_element())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+}
+
+pub(crate) fn recording_dot<'a>(danger: Color) -> Element<'a, Message> {
+    container(space())
+        .width(10)
+        .height(10)
+        .style(move |_| container::Style {
+            background: Some(danger.into()),
+            border: Border {
+                radius: 5.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
+}

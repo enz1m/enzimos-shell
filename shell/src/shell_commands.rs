@@ -233,7 +233,7 @@ impl Shell {
             Ok(None) => {}
             Err(error) => self.notice = Some(error),
         }
-        Task::none()
+        self.sync_activity_panel()
     }
 
     pub(crate) fn stop_recording(&mut self) -> Task<Message> {
@@ -243,7 +243,7 @@ impl Shell {
         let Some(recording) = self.recording.take() else {
             return Task::none();
         };
-        Task::perform(
+        let saved = Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || recording.stop())
                     .await
@@ -254,7 +254,8 @@ impl Shell {
                     })
             },
             Message::RecordingSaved,
-        )
+        );
+        Task::batch([saved, self.sync_activity_panel()])
     }
 
     // Hands the keyboard back to the app used last once a closed panel's

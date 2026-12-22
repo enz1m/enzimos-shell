@@ -4672,7 +4672,6 @@ shell-exact-value = { $arg0 }, सटीक मान{ $arg1 }
 shell-shell-style-2 = { $arg0 } शैल शैली
 shell-window-layout-2 = { $arg0 } विंडो लेआउट
 shell-percent = , { $arg0 } प्रतिशत
-shell-and-more = , और { $arg0 } अधिक
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; अधिसूचना केंद्र खोलें
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } - किसी अन्य विंडो पर क्लिक करें, या तीर कुंजियों का उपयोग करें
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · कैप्चर दर्ज करें · Esc बंद हो जाता है
@@ -5146,8 +5145,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = सजीव गतिविधि
 shell-close-live-activity = लाइव गतिविधि बंद करें
-shell-no-live-activity = अभी कोई पृष्ठभूमि कार्य नहीं
-shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; लाइव गतिविधि खोलें
 shell-activity-percent = { $arg0 }%
 
 # Paired phone companion

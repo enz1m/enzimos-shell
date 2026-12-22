@@ -65,19 +65,6 @@ pub enum Figure {
     },
 }
 
-/// What the bar item shows.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Bar<'a> {
-    Running {
-        lead: &'a Job,
-        /// One track per running job, at most three.
-        tracks: Vec<Meter>,
-        count: usize,
-    },
-    Done(&'a Job),
-    Failed(&'a Job),
-}
-
 /// Shell-side state the service does not keep.
 #[derive(Clone, Debug, Default)]
 pub struct Tray {
@@ -296,28 +283,6 @@ pub fn figure(job: &Job) -> Option<Figure> {
     }
 }
 
-/// What the bar item shows for `rows`: a failure first, then running work.
-#[must_use]
-pub fn bar<'a>(rows: &[Row<'a>]) -> Option<Bar<'a>> {
-    if let Some(row) = rows.iter().find(|row| row.phase == Phase::Failed) {
-        return Some(Bar::Failed(row.job));
-    }
-    let running: Vec<&Row<'a>> = rows
-        .iter()
-        .filter(|row| row.phase == Phase::Running)
-        .collect();
-    if let Some(lead) = running.first() {
-        return Some(Bar::Running {
-            lead: lead.job,
-            tracks: running.iter().take(3).map(|row| meter(row.job)).collect(),
-            count: running.len(),
-        });
-    }
-    rows.iter()
-        .find(|row| row.phase == Phase::Done)
-        .map(|row| Bar::Done(row.job))
-}
-
 /// Sizes the panel's layout uses, in logical pixels.
 #[derive(Clone, Copy, Debug)]
 pub struct Metrics {
@@ -380,29 +345,6 @@ pub fn row_height(row: &Row<'_>, m: Metrics) -> f32 {
     }
     let gaps = (lines.len() - 1) as f32 * LINE_GAP;
     ROW_PADDING * 2.0 + lines.iter().sum::<f32>() + gaps
-}
-
-/// The panel's height: it hugs its rows up to [`MAX_PANEL_HEIGHT`].
-#[must_use]
-pub fn panel_height(rows: &[Row<'_>], m: Metrics) -> f32 {
-    let content = if rows.is_empty() {
-        m.body
-    } else {
-        rows.iter().map(|row| row_height(row, m)).sum::<f32>() + (rows.len() - 1) as f32
-    };
-    (m.inset * 2.0 + HEADER + m.gap + content)
-        .min(MAX_PANEL_HEIGHT)
-        .ceil()
-}
-
-/// Whether the running lead's figure counts down, so the panel needs a clock.
-#[must_use]
-pub fn counting(rows: &[Row<'_>]) -> bool {
-    rows.iter().any(|row| {
-        row.phase == Phase::Running
-            && row.job.work.state == State::Running
-            && row.job.work.eta_ms.is_some()
-    })
 }
 
 #[cfg(test)]

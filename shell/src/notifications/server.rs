@@ -658,6 +658,7 @@ impl Service {
             }
             Notice::Ring(card) => (card, true),
             Notice::Missed(card) => (card, false),
+            Notice::Timer(_) => return Ok(()),
         };
         let mut origin = Origin::internal("alarm-clock")?;
         origin.label = tr("shell-alarm-clock").into();

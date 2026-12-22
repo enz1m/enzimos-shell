@@ -93,25 +93,6 @@ impl Shell {
             enzimos_shell::shortcuts::subscription().map(|event| message(Message::Shortcut(event))),
         ])
     }
-    pub(crate) fn notification_clock(&self) -> Element<'_, ShellMessage> {
-        enzimos_shell::bar_item::trigger(
-            enzui_widgets::clickable::enz_clickable(
-                row![
-                    enz_text(&self.clock)
-                        .size_px(f32::from(self.metrics.text))
-                        .weight_rung(enzui_theme::WeightRung::Medium)
-                        .into_element()
-                ]
-                .align_y(iced::Alignment::Center),
-                message(Message::ToggleCalendar),
-            ),
-            self.metrics,
-        )
-        .align_y(iced::Alignment::Center)
-        .aria_label(tr!("shell-open-the-calendar", "arg0" => self.clock.clone()))
-        .id("clock-trigger".into())
-        .into_element()
-    }
     pub(crate) fn notification_bell(&self) -> Element<'_, ShellMessage> {
         let count = self.notification.unread();
         let mut content = row![
@@ -337,7 +318,7 @@ impl Shell {
         let trigger = match self.notification.content {
             Content::Calendar => "clock-trigger",
             Content::Notifications => "notifications-trigger",
-            Content::Activity => "bar-activity",
+            Content::Activity => self.live_anchor(),
         };
         enzimos_shell::widget_bounds::bounds(panel, trigger).then(move |anchor| match anchor {
             Some(anchor) => Task::done(message(Message::Anchor(serial, Some(anchor)))),
@@ -352,7 +333,7 @@ impl Shell {
     ) -> Task<ShellMessage> {
         self.cancel_panel_action();
         let same = self.notification.content == content;
-        if content == Content::Activity && !self.has_visible_activity() {
+        if content == Content::Activity && !self.has_live_items() {
             return Task::none();
         }
         if same && self.notification.activity.passive {
@@ -836,9 +817,10 @@ impl Shell {
                 })
             }
             Message::Alarm(notice) => {
+                let live = self.live_alarm(&notice);
                 self.notification.waiting_alarms.push(notice);
                 self.post_alarms();
-                Task::none()
+                live
             }
             Message::SetupWork(work) => {
                 self.notification.send(Command::SetupWork(work));

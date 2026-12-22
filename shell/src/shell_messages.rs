@@ -39,6 +39,7 @@ pub(super) enum Message {
     // Backdrop measurement or adaptive-ink animation wake.
     GlassBackdrop(bool),
     Media(shell_media::MediaMessage),
+    Live(crate::shell_activity::LiveMessage),
     LightBarTick,
     LightBarPower(shell_light_bar::power::Event),
     LightBarPeak(u64, (u8, [u8; 3])),

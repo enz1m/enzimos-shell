@@ -91,6 +91,7 @@ struct Shell {
     notification: notification_panel::State,
     desktop_update_pending: bool,
     activity: shell_activity::Activity,
+    live: shell_activity::Live,
     osd: shell_osd::Osd,
     dictation: shell_dictation::Dictation,
     glass_windows: std::collections::HashMap<window::Id, enzimos_shell::surface_input::SurfaceInput>,
@@ -410,6 +411,7 @@ impl Shell {
             notification: Default::default(),
             desktop_update_pending: false,
             activity: Default::default(),
+            live: Default::default(),
             osd: Default::default(),
             dictation: Default::default(),
             glass_windows: std::collections::HashMap::new(),
@@ -915,6 +917,7 @@ impl Shell {
                 }
             }
             Message::Activity(message) => self.activity_message(message),
+            Message::Live(message) => self.live_message(message),
             Message::Command(command) => self.run_command(command),
             Message::OverviewSwipe(swipe) => self.activities_swipe(swipe),
             Message::Osd(message) => self.osd_message(message),

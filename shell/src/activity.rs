@@ -471,14 +471,6 @@ pub fn fraction(job: &Job) -> Option<f32> {
         .map(|p| (p.done as f64 / p.total as f64) as f32)
 }
 
-/// Whether the bar needs a clock to count an estimate down.
-#[must_use]
-pub fn counting(jobs: &[&Job]) -> bool {
-    jobs.iter().any(|job| {
-        job.outcome.is_none() && job.work.state == State::Running && job.work.eta_ms.is_some()
-    })
-}
-
 #[derive(Clone, Debug)]
 pub enum Event {
     /// A new connection; requests go through this handle until it ends.

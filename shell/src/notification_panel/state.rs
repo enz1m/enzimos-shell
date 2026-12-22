@@ -68,6 +68,9 @@ impl State {
     pub(crate) fn owns_center(&self, id: window::Id) -> bool {
         self.center.as_ref().is_some_and(|pane| pane.window == id)
     }
+    pub(crate) fn passive_activity_open(&self) -> bool {
+        self.activity.passive
+    }
     pub(crate) fn passive_activity(&self, id: window::Id) -> bool {
         self.activity.passive && self.owns_center(id)
     }

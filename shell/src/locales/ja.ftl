@@ -4672,7 +4672,6 @@ shell-exact-value = { $arg0 }、正確な値{ $arg1 }
 shell-shell-style-2 = { $arg0 } シェル スタイル
 shell-window-layout-2 = { $arg0 } ウィンドウのレイアウト
 shell-percent = 、{ $arg0 }パーセント
-shell-and-more = 、{ $arg0 } 詳細
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 };通知センターを開く
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — 別のウィンドウをクリックするか、矢印キーを使用します
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · キャプチャを入力 · Esc で閉じる
@@ -5146,8 +5145,6 @@ shell-pinentry-ok = OK
 
 shell-live-activity = ライブ活動
 shell-close-live-activity = ライブアクティビティを閉じる
-shell-no-live-activity = 現在バックグラウンド作業はありません
-shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 };ライブアクティビティを開く
 shell-activity-percent = { $arg0 }%
 
 # Paired phone companion

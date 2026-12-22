@@ -24,6 +24,8 @@ const AGE: Duration = Duration::from_secs(5 * 60);
 #[derive(Default)]
 pub(super) struct State {
     accounts: Option<Vec<Account>>,
+    /// The programs on this computer.
+    found: Vec<&'static str>,
     reading: bool,
     read: Option<Instant>,
     job: Option<Job>,
@@ -46,15 +48,17 @@ struct Job {
 pub(super) enum Step {
     Starting,
     Installing,
+    Updating,
     SigningIn,
     Leaving,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
-    /// Install or update the program if needed, offer it in the Assistant and sign in if needed.
+    /// Install the program if needed, offer it in the Assistant and sign in if needed.
     /// Claude Code has several kinds of account to choose from first.
     Add,
+    Update,
     SignIn(Option<&'static str>),
     SignOut,
     Remove,
@@ -63,7 +67,7 @@ pub(super) enum Action {
 #[derive(Clone, Debug)]
 pub(super) enum Message {
     Refresh,
-    Loaded(Result<Vec<Account>, String>),
+    Loaded(Result<Vec<Account>, String>, Vec<&'static str>),
     Run(&'static str, Action),
     Step(u64, Step),
     Page(u64, String),
@@ -121,7 +125,7 @@ async fn perform(
     match action {
         Action::Add => {
             let mut status = agent_accounts::status(agent).await?;
-            if !status.installed || status.outdated {
+            if !status.installed {
                 let _ = output
                     .send(send(Message::Step(serial, Step::Installing)))
                     .await;
@@ -129,11 +133,19 @@ async fn perform(
                 status = agent_accounts::status(agent).await?;
             }
             set_added(agent, true).await?;
-            if status.signed_in || agent == CLAUDE {
+            if status.signed_in || status.outdated || agent == CLAUDE {
                 Ok(())
             } else {
                 sign_in(agent, None, serial, output).await
             }
+        }
+        Action::Update => {
+            let _ = output
+                .send(send(Message::Step(serial, Step::Updating)))
+                .await;
+            agent_accounts::request("agents.update", agent)
+                .await
+                .map(|_| ())
         }
         Action::SignIn(account) => sign_in(agent, account, serial, output).await,
         Action::SignOut => agent_accounts::request("agents.sign_out", agent)
@@ -163,11 +175,12 @@ impl State {
                     return Task::none();
                 }
                 self.reading = true;
-                return Task::perform(agent_accounts::read(), |result| {
-                    send(Message::Loaded(result))
+                return Task::perform(agent_accounts::read(), |(accounts, found)| {
+                    send(Message::Loaded(accounts, found))
                 });
             }
-            Message::Loaded(result) => {
+            Message::Loaded(result, found) => {
+                self.found = found;
                 self.reading = false;
                 self.read = Some(Instant::now());
                 match result {
@@ -279,12 +292,13 @@ impl State {
                 .enabled(enabled)
                 .into_element()
         };
-        let mut actions = row![].spacing(8);
+        let mut actions = row![].spacing(8).align_y(iced::Center);
         let mut details = Vec::new();
         if let Some(job) = self.job.as_ref().filter(|job| job.agent == agent) {
             details.push(match (job.step, &job.page) {
                 (Step::Installing, _) => tr!("shell-agent-account-installing",
                     "agent" => name, "vendor" => agent_accounts::vendor(agent)),
+                (Step::Updating, _) => tr!("shell-agent-account-updating", "agent" => name),
                 (Step::SigningIn, Some(_)) => tr("ai-chatgpt-waiting").into(),
                 _ => tr("shell-checking").into(),
             });
@@ -318,12 +332,6 @@ impl State {
                 ));
             } else if account.outdated {
                 details.push(tr!("shell-agent-account-outdated-here", "agent" => name));
-                actions = actions.push(button(
-                    "shell-agent-account-update",
-                    "update",
-                    Message::Run(agent, Action::Add),
-                    editable,
-                ));
             } else if let Some(error) = &account.error {
                 details.push(error.clone());
             } else if account.installed {
@@ -343,12 +351,25 @@ impl State {
                 ));
             } else {
                 details.push(tr("shell-not-installed").into());
+                details.push(tr!("shell-agent-account-install-how",
+                    "agent" => name, "vendor" => agent_accounts::vendor(agent)));
                 actions = actions.push(button(
                     "shell-install",
                     "install",
                     Message::Run(agent, Action::Add),
                     editable,
                 ));
+            }
+            if account.installed {
+                details.extend(version(account));
+                if account.own && (account.update.is_some() || account.outdated) {
+                    actions = actions.push(button(
+                        "shell-agent-account-update",
+                        "update",
+                        Message::Run(agent, Action::Update),
+                        editable,
+                    ));
+                }
             }
             actions = actions.push(button(
                 "shell-remove",
@@ -357,15 +378,16 @@ impl State {
                 editable,
             ));
         } else {
-            let text = if agent == CLAUDE {
-                "shell-agent-account-add-choose"
+            let found = self.found.contains(&agent);
+            details.push(tr!("shell-agent-account-add", "vendor" => agent_accounts::vendor(agent)));
+            details.push(if found {
+                tr!("shell-agent-account-add-found", "agent" => name)
             } else {
-                "shell-agent-account-add"
-            };
-            details.push(tr!(text,
-                "agent" => name, "vendor" => agent_accounts::vendor(agent)));
+                tr!("shell-agent-account-install-how",
+                    "agent" => name, "vendor" => agent_accounts::vendor(agent))
+            });
             actions = actions.push(button(
-                "shell-add",
+                if found { "shell-add" } else { "shell-install" },
                 "add",
                 Message::Run(agent, Action::Add),
                 editable,
@@ -385,6 +407,18 @@ impl State {
             .control(actions)
             .into_element()
     }
+}
+
+/// The program's version, and how it is updated.
+fn version(account: &Account) -> Option<String> {
+    let version = account.version.clone()?;
+    Some(match (&account.update, &account.path) {
+        (_, Some(path)) if !account.own => tr!("shell-agent-account-version-elsewhere",
+            "version" => version, "path" => path.clone()),
+        (Some(update), _) => tr!("shell-agent-account-version-update", "version" => version,
+            "update" => update.clone(), "vendor" => agent_accounts::vendor(&account.id)),
+        _ => tr!("shell-agent-account-version", "version" => version),
+    })
 }
 
 fn plan_title(plan: &str) -> String {

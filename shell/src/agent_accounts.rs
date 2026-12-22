@@ -8,15 +8,15 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 /// The provider kind the model picker gives an agent program.
 pub const KIND: &str = "agent";
 
-/// Provider name, program name and the company it belongs to.
-const AGENTS: [(&str, &str, &str); 3] = [
-    ("agent-codex", "Codex", "OpenAI"),
-    ("agent-claude", "Claude Code", "Anthropic"),
-    ("agent-antigravity", "Antigravity", "Google"),
+/// Provider name, program name, the company it belongs to and its command.
+const AGENTS: [(&str, &str, &str, &str); 3] = [
+    ("agent-codex", "Codex", "OpenAI", "codex"),
+    ("agent-claude", "Claude Code", "Anthropic", "claude"),
+    ("agent-antigravity", "Antigravity", "Google", "agy"),
 ];
 
 pub fn ids() -> impl Iterator<Item = &'static str> {
-    AGENTS.iter().map(|(id, _, _)| *id)
+    AGENTS.iter().map(|agent| agent.0)
 }
 
 #[must_use]
@@ -35,6 +35,19 @@ pub fn vendor(id: &str) -> &'static str {
         .map_or("", |agent| agent.2)
 }
 
+/// The programs that are already on this computer, wherever they came from.
+fn found() -> Vec<&'static str> {
+    let mut folders: Vec<_> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    folders.extend(std::env::home_dir().map(|home| home.join(".local/bin")));
+    AGENTS
+        .iter()
+        .filter(|agent| folders.iter().any(|folder| folder.join(agent.3).is_file()))
+        .map(|agent| agent.0)
+        .collect()
+}
+
 /// One of the plan's usage windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
@@ -49,6 +62,12 @@ pub struct Window {
 pub struct Account {
     pub id: String,
     pub installed: bool,
+    /// Where the program is, and whether its company's installer keeps it.
+    pub path: Option<String>,
+    pub own: bool,
+    pub version: Option<String>,
+    /// The newer version its company offers.
+    pub update: Option<String>,
     pub outdated: bool,
     pub signed_in: bool,
     pub email: Option<String>,
@@ -70,6 +89,10 @@ impl Account {
         Some(Self {
             id: name(row["agent"].as_str()?).and_then(|_| text("agent"))?,
             installed: row["installed"] == true,
+            path: text("path"),
+            own: row["own"] == true,
+            version: text("version"),
+            update: text("update"),
             outdated: row["outdated"] == true,
             signed_in: row["signed_in"] == true,
             email: text("email"),
@@ -140,7 +163,17 @@ pub fn error(code: &str) -> Option<String> {
         "busy" => tr!("shell-agent-account-busy", "agent" => name),
         "no-answer" => tr!("shell-agent-account-no-answer", "agent" => name),
         "does-not-start" => tr!("shell-agent-account-does-not-start", "agent" => name),
+        "install-failed" if !detail.is_empty() => {
+            tr!("shell-agent-account-install-failed-with", "agent" => name, "message" => detail)
+        }
         "install-failed" => tr!("shell-agent-account-install-failed", "agent" => name),
+        "update-failed" if !detail.is_empty() => {
+            tr!("shell-agent-account-update-failed-with", "agent" => name, "message" => detail)
+        }
+        "update-failed" => tr!("shell-agent-account-update-failed", "agent" => name),
+        "updating" => tr!("shell-agent-account-is-updating", "agent" => name),
+        "in-use" => tr!("shell-agent-account-in-use", "agent" => name),
+        "foreign" => tr!("shell-agent-account-foreign", "agent" => name, "path" => detail),
         "sign-in-timeout" => tr!("shell-agent-account-sign-in-timeout", "agent" => name),
         _ => tr!("shell-agent-account-stopped", "agent" => name),
     })
@@ -256,9 +289,16 @@ async fn call(mut body: Value, mut page: impl FnMut(String)) -> Result<Value, St
     }
 }
 
-/// The accounts the user added, starting the harness if it is needed.
-pub async fn read() -> Result<Vec<Account>, String> {
-    let added = tokio::task::spawn_blocking(added).await.unwrap_or_default();
+/// The accounts the user added, starting the harness if it is needed, and the
+/// programs on this computer.
+pub async fn read() -> (Result<Vec<Account>, String>, Vec<&'static str>) {
+    let (added, found) = tokio::task::spawn_blocking(|| (added(), found()))
+        .await
+        .unwrap_or_default();
+    (accounts(added).await, found)
+}
+
+async fn accounts(added: Vec<&'static str>) -> Result<Vec<Account>, String> {
     let mut accounts = Vec::new();
     if added.is_empty() {
         return Ok(accounts);

@@ -9,7 +9,7 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 24 then
+if enzui_panel_policy_installed ~= 25 then
     local function consent_window(window)
         return window and (window.class == "dev.enzim.AssistantPanel"
             or window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent")
@@ -190,8 +190,7 @@ if enzui_panel_policy_installed ~= 24 then
                 }
             end
             local x = side == "left" and wx or (wx + ww - half_w)
-            hl.dispatch(hl.dsp.window.resize({ window = window, x = half_w, y = wh }))
-            return hl.dispatch(hl.dsp.window.move({ window = window, x = x, y = wy }))
+            return enzui_place_window(window, { x = x, y = wy, width = half_w, height = wh })
         end)
     end
     bind("SUPER + Left", snap_window("left"))
@@ -227,7 +226,7 @@ if enzui_panel_policy_installed ~= 24 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 24
+    enzui_panel_policy_installed = 25
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it, and a

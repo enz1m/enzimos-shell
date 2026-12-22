@@ -5,11 +5,11 @@ use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     secure_field::enz_secure_field,
-    text::{TextSize, enz_text},
+    text::enz_text,
 };
 use iced::{
     Element, Task,
-    widget::{column, row},
+    widget::{column, container, row},
 };
 use serde_json::Value;
 
@@ -189,7 +189,11 @@ impl SettingsApp {
     }
 
     pub(super) fn disk_unlock_panel(&self) -> Element<'_, Parent> {
-        self.mark_setting("privacy-security/disk-unlock", self.disk_unlock_body())
+        const ROUTE: &str = "privacy-security/disk-unlock";
+        let body = container(self.disk_unlock_body()).padding([10, 16]);
+        self.section_card_for(ROUTE, self.mark_setting(ROUTE, body))
+            .title(tr("shell-disk-unlock"))
+            .into_element()
     }
 
     fn disk_unlock_body(&self) -> Element<'_, Parent> {
@@ -206,11 +210,9 @@ impl SettingsApp {
             };
             return body.push(enz_text(tr(label))).into();
         };
-        body = body
-            .push(enz_text(tr("shell-disk-unlock")).size(TextSize::Title2))
-            .push(enz_text(
-                enzimos_shell::tr!("shell-disk-unlock-current", "arg0" => current.label()),
-            ));
+        body = body.push(enz_text(
+            enzimos_shell::tr!("shell-disk-unlock-current", "arg0" => current.label()),
+        ));
         if state.fell_back() {
             body = body.push(enz_text(tr("shell-disk-unlock-fallback")));
         }
@@ -223,7 +225,7 @@ impl SettingsApp {
         let mut choices = row![].spacing(8);
         for choice in [Mode::Passphrase, Mode::Tpm, Mode::Pin] {
             if choice != Mode::Passphrase || current != Mode::Passphrase {
-                let kind = if state.chosen == Some(choice) {
+                let kind = if state.chosen.unwrap_or(current) == choice {
                     ButtonKind::Accent
                 } else {
                     ButtonKind::Secondary

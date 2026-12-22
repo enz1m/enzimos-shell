@@ -11,11 +11,11 @@ use iced::widget::{column, row};
 /// Space limits offered for the backup drive.
 const LIMITS: [Option<u64>; 6] = [
     None,
-    Some(50 << 30),
-    Some(100 << 30),
-    Some(250 << 30),
-    Some(500 << 30),
-    Some(1 << 40),
+    Some(50_000_000_000),
+    Some(100_000_000_000),
+    Some(250_000_000_000),
+    Some(500_000_000_000),
+    Some(1_000_000_000_000),
 ];
 /// Free space home history keeps on this computer.
 const FLOORS: [u32; 5] = [10, 15, 20, 25, 30];

@@ -1051,6 +1051,8 @@ impl SystemSettings {
             cpu: read("/proc/cpuinfo").and_then(|t| parse::cpu_model(&t)),
             threads: std::thread::available_parallelism().ok().map(usize::from),
             memory_kib: read("/proc/meminfo").and_then(|t| parse::memory_kib(&t)),
+            installed_memory: read("/run/udev/data/+dmi:id")
+                .and_then(|t| crate::memory_size::installed(&t)),
             gpus,
             disk,
         }

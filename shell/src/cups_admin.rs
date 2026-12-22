@@ -2,7 +2,6 @@
 //! Account-local defaults, queue reads and own-job cancellation use local CUPS tools.
 
 use enzimos_shell::i18n::tr;
-use enzimos_shell::tr;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
 
@@ -393,14 +392,10 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
 }
 
 fn human_size(bytes: &str) -> String {
-    match bytes.parse::<u64>() {
-        Ok(b) if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1 << 20))))
-        }
-        Ok(b) if b >= 1024 => tr!("shell-kb-3", "arg0" => format!("{:}", b / 1024)),
-        Ok(b) => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),
-        Err(_) => String::new(),
-    }
+    bytes
+        .parse()
+        .map(enzui_widgets::file_browser::format_bytes)
+        .unwrap_or_default()
 }
 
 /// Whether an advertised printer address is a plain IPP(S) URI: no

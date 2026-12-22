@@ -636,23 +636,7 @@ pub async fn erase(expected: &Disk, disk: &str, table: &str) -> Result<(), Strin
     call::<_, ()>(disk, "Block", "Format", &(table, options())).await
 }
 
-/// Size text, base 10 like drive makers print it.
-#[must_use]
-pub fn size_text(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["MB", "GB", "TB", "PB"];
-    let mut value = bytes as f64 / 1_000_000.0;
-    let mut unit = 0;
-    while value >= 1000.0 && unit + 1 < UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
-    }
-    let number = if value >= 10.0 {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.1}")
-    };
-    format!("{} {}", enzimos_shell::i18n::number(number), UNITS[unit])
-}
+pub use enzui_widgets::file_browser::format_bytes as size_text;
 
 /// Sample data for the Settings preview.
 #[must_use]

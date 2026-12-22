@@ -1,10 +1,12 @@
 use super::*;
 use crate::settings_app::row_form::RowForm;
 use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::memory_size::memory_text;
 use enzimos_shell::system_settings::{
     About, Backed, Clock, Power, critical_confirmation, critical_label, critical_risk,
     memory_detail, memory_label, profile_label,
 };
+use enzui_widgets::file_browser::format_bytes as bytes;
 use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
@@ -51,7 +53,7 @@ fn memory_status(
     } else if running && policy.running_mode.as_deref() == Some(policy.mode.as_str()) {
         let using = policy
             .memory_bytes
-            .map(|b| tr!("shell-uses-mb-of-memory", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / 1_000_000.0))))
+            .map(|b| tr!("shell-uses-mb-of-memory", "arg0" => memory_text(b)))
             .unwrap_or_default();
         ("shield-check", tr("shell-guard-running").into(), using)
     } else if running && policy.running_mode.is_none() {
@@ -78,21 +80,6 @@ fn memory_status(
             tr("shell-guard-status-is-unconfirmed").into(),
             tr!("shell-is-chosen-the-system-has-not-confirmed-whether-the-guard-is-running", "arg0" => memory_label(&policy.mode).to_owned()),
         )
-    }
-}
-
-fn bytes(value: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut size = value as f64;
-    let mut unit = 0;
-    while size >= 1000.0 && unit + 1 < UNITS.len() {
-        size /= 1000.0;
-        unit += 1;
-    }
-    if size >= 100.0 || unit == 0 {
-        format!("{size:.0} {}", UNITS[unit])
-    } else {
-        format!("{size:.1} {}", UNITS[unit])
     }
 }
 
@@ -1118,10 +1105,11 @@ impl SettingsApp {
             (Some(cpu), None) => cpu.clone(),
             _ => unknown(),
         };
-        let memory = about.memory_kib.map_or_else(
-            unknown,
-            |kib| tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", kib as f64 / 1024.0 / 1024.0))),
-        );
+        let (memory_name, memory) = match (about.installed_memory, about.memory_kib) {
+            (Some(installed), _) => ("shell-memory", memory_text(installed)),
+            (None, Some(usable)) => ("shell-usable-memory", memory_text(usable * 1024)),
+            (None, None) => ("shell-memory", unknown()),
+        };
         let graphics = if about.gpus.is_empty() {
             unknown()
         } else {
@@ -1136,7 +1124,7 @@ impl SettingsApp {
                 "about/hardware",
                 self.property_row(enzimos_shell::i18n::tr("shell-processor"), processor)
             ),
-            self.property_row(enzimos_shell::i18n::tr("shell-memory"), memory),
+            self.property_row(enzimos_shell::i18n::tr(memory_name), memory),
             self.property_row(enzimos_shell::i18n::tr("shell-graphics"), graphics),
             self.property_row(enzimos_shell::i18n::tr("shell-disk"), disk),
         ]

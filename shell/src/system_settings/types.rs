@@ -580,7 +580,10 @@ pub struct About {
     pub kernel: Option<String>,
     pub cpu: Option<String>,
     pub threads: Option<usize>,
+    /// The memory the system can use, less than what is fitted.
     pub memory_kib: Option<u64>,
+    /// The fitted memory in bytes, when the firmware reports it.
+    pub installed_memory: Option<u64>,
     pub gpus: Vec<String>,
     pub disk: Option<(u64, u64)>,
     /// What the enzimOS backend reports, on enzimOS.

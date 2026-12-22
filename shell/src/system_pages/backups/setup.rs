@@ -383,7 +383,7 @@ impl SettingsApp {
                     let row_for = |index: usize, candidate: &backup_setup::Candidate| -> Element<'a, Parent> {
                         let label = if candidate.label.is_empty() { candidate.model.clone() } else { format!("{} · {}", candidate.model, candidate.label) };
                         let label = if label.trim().is_empty() { tr("shell-unnamed-drive").to_owned() } else { label };
-                        let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), |bytes| tr!("shell-gib-2", "arg0" => format!("{:}", bytes / (1 << 30))));
+                        let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), enzui_widgets::file_browser::format_bytes);
                         let reason = match candidate.reason.as_str() {
                             "unsupported-device-type" => tr("shell-this-device-type-is-not-supported"),
                             "existing-btrfs-required" => tr("shell-an-existing-btrfs-filesystem-is-required"),

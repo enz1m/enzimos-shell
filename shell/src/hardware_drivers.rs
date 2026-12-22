@@ -333,15 +333,7 @@ pub async fn rebuild(package: String, kernel: String) -> Result<(), String> {
     }
 }
 
-/// A size in bytes as megabytes, for download and disk use.
-pub fn size_text(bytes: u64) -> String {
-    let megabytes = bytes as f64 / 1_000_000.0;
-    if megabytes >= 10.0 {
-        format!("{megabytes:.0} MB")
-    } else {
-        format!("{megabytes:.1} MB")
-    }
-}
+pub use enzui_widgets::file_browser::format_bytes as size_text;
 
 /// What a notification should say, if anything new happened since the last one.
 #[derive(Clone, Debug, PartialEq, Eq)]

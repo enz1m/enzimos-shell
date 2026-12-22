@@ -315,21 +315,6 @@ fn image_for(entry: &FileEntry, height: f32) -> Option<Element<'static, Message>
     })
 }
 
-fn size_text(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1 << 30 => {
-            tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 30))))
-        }
-        b if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 20))))
-        }
-        b if b >= 1 << 10 => {
-            tr!("shell-kb-3", "arg0" => format!("{:}", b.div_ceil(1024)))
-        }
-        b => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),
-    }
-}
-
 impl Dialog {
     fn new(request: Request, reply: oneshot::Sender<Outcome>, last_folder: Option<&Path>) -> Self {
         let folder = request
@@ -2433,7 +2418,7 @@ impl App {
         let mut facts: Vec<String> = Vec::new();
         facts.push(enzui_widgets::file_browser::kind_label(entry));
         if !entry.is_navigable() && !entry.is_broken_link() {
-            facts.push(size_text(entry.size));
+            facts.push(enzui_widgets::file_browser::format_bytes(entry.size));
         }
         if let Some(modified) = entry.modified {
             let when = enzimos_shell::i18n::local_timestamp(

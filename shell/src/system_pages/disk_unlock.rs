@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: MIT
 use super::{Message as System, Parent, SettingsApp};
-use enzui_core::form::SecretText;
 use enzimos_shell::i18n::tr;
+use enzui_core::form::SecretText;
 use enzui_widgets::{
-    button::{ButtonKind, enz_button},
+    button::{ButtonKind, ButtonSize, enz_button},
+    dialog_actions::dialog_action,
+    modal_host::{ModalHostEvent, focus_wrap_operation},
     secure_field::enz_secure_field,
-    text::{TextSize, enz_text},
+    task_dialog::enz_task_dialog,
+    text::{TextSize, TextTone, enz_text},
 };
-use iced::{
-    Element, Task,
-    widget::{column, row},
-};
+use iced::{Element, Task, widget::column};
 use serde_json::Value;
 
 const MAX_FAILED_READS: u8 = 5;
 const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+const AUTOMATIC_ROW: &str = "disk-unlock-automatic";
+const PIN_ROW: &str = "disk-unlock-pin";
+const PASSPHRASE: &str = "disk-unlock-passphrase";
+
+fn focus(id: &'static str) -> Task<Parent> {
+    iced::widget::operation::focus(iced::widget::Id::new(id))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::settings_app) enum Mode {
@@ -30,14 +38,6 @@ impl Mode {
             Self::Tpm => "tpm",
             Self::Pin => "pin",
         }
-    }
-
-    fn label(self) -> &'static str {
-        tr(match self {
-            Self::Passphrase => "shell-disk-unlock-passphrase",
-            Self::Tpm => "shell-disk-unlock-tpm",
-            Self::Pin => "shell-disk-unlock-pin",
-        })
     }
 
     fn from_status(value: &Value) -> Option<Self> {
@@ -62,6 +62,25 @@ pub(super) struct DiskUnlock {
     failed_reads: u8,
 }
 impl DiskUnlock {
+    fn close(&mut self) {
+        self.chosen = None;
+        self.error = None;
+        self.password = None;
+        self.pin = None;
+        self.reveal = false;
+    }
+
+    fn ready(&self) -> bool {
+        let text = |secret: &Option<SecretText>, valid: fn(&str) -> bool| {
+            secret
+                .as_ref()
+                .is_some_and(|secret| valid(secret.expose_secret()))
+        };
+        !self.busy
+            && text(&self.password, valid_passphrase)
+            && (self.chosen != Some(Mode::Pin) || text(&self.pin, valid_pin))
+    }
+
     pub(super) fn available(&self) -> bool {
         self.status.as_ref().and_then(Mode::from_status).is_some()
     }
@@ -82,8 +101,21 @@ pub(in crate::settings_app) enum Message {
     Pin(SecretText),
     Reveal,
     Cancel,
+    Host(ModalHostEvent),
     Apply,
     Applied(Result<Value, String>),
+}
+
+pub(in crate::settings_app) fn host(event: ModalHostEvent) -> Parent {
+    send(Message::Host(event))
+}
+
+fn valid_passphrase(value: &str) -> bool {
+    (1..=1000).contains(&value.len()) && !value.chars().any(char::is_control)
+}
+
+fn valid_pin(value: &str) -> bool {
+    (4..=16).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn send(message: Message) -> Parent {
@@ -92,7 +124,7 @@ fn send(message: Message) -> Parent {
 
 impl SettingsApp {
     pub(in crate::settings_app) fn disk_unlock_leave(&mut self) {
-        let _ = self.disk_unlock_event(Message::Cancel);
+        self.system.disk_unlock.close();
     }
 
     pub(super) fn read_disk_unlock(&mut self, force: bool) -> Task<Parent> {
@@ -123,7 +155,7 @@ impl SettingsApp {
             Message::Applied(Err(error)) => {
                 state.busy = false;
                 state.error = Some(error);
-                return self.read_disk_unlock(true);
+                return Task::batch([self.read_disk_unlock(true), focus(PASSPHRASE)]);
             }
             // Retry an initial read that races backend activation before exposing the page.
             Message::Status(Ok(status)) => {
@@ -144,29 +176,32 @@ impl SettingsApp {
             Message::Applied(Ok(status)) => {
                 state.busy = false;
                 state.status = Some(status);
-                state.error = None;
+                state.close();
             }
             Message::Choose(mode) if writable && !state.busy => {
+                state.close();
                 state.chosen = Some(mode);
-                state.password = None;
-                state.pin = None;
-                state.reveal = false;
-                state.error = None;
+                return focus(PASSPHRASE);
             }
             Message::Password(text) => state.password = Some(text),
             Message::Pin(text) => state.pin = Some(text),
             Message::Reveal => state.reveal = !state.reveal,
-            Message::Cancel => {
-                state.chosen = None;
-                state.error = None;
-                state.password = None;
-                state.pin = None;
-                state.reveal = false;
+            // The change can't be taken back once it was sent, so its dialog stays.
+            Message::Cancel | Message::Host(ModalHostEvent::Dismissed(_)) if !state.busy => {
+                let pin = state.status.as_ref().and_then(Mode::from_status) == Some(Mode::Pin)
+                    || state.chosen == Some(Mode::Pin);
+                state.close();
+                return focus(if pin { PIN_ROW } else { AUTOMATIC_ROW });
             }
-            Message::Apply if writable && !state.busy => {
-                if let (Some(mode), Some(password)) = (state.chosen.take(), state.password.take()) {
+            Message::Host(event) => {
+                return focus_wrap_operation(event)
+                    .map_or_else(Task::none, iced::advanced::widget::operate);
+            }
+            Message::Apply if writable && state.ready() => {
+                if let (Some(mode), Some(password)) = (state.chosen, state.password.take()) {
                     let pin = state.pin.take();
                     state.reveal = false;
+                    state.error = None;
                     state.busy = true;
                     let system = self.system_backend();
                     return Task::perform(
@@ -189,100 +224,176 @@ impl SettingsApp {
     }
 
     pub(super) fn disk_unlock_panel(&self) -> Element<'_, Parent> {
-        self.mark_setting("privacy-security/disk-unlock", self.disk_unlock_body())
+        const ROUTE: &str = "privacy-security/disk-unlock";
+        self.section_card_for(ROUTE, self.mark_setting(ROUTE, self.disk_unlock_rows()))
+            .title(tr("shell-disk-unlock"))
+            .description(tr("shell-disk-unlock-description"))
+            .into_element()
     }
 
-    fn disk_unlock_body(&self) -> Element<'_, Parent> {
+    fn disk_unlock_rows(&self) -> Element<'_, Parent> {
         let state = &self.system.disk_unlock;
-        let mut body = column![].spacing(16);
-        if let Some(error) = &state.error {
-            body = body.push(enz_text(error.as_str()));
-        }
         let Some(current) = state.status.as_ref().and_then(Mode::from_status) else {
-            let label = if state.busy {
-                "shell-disk-unlock-loading"
+            return if state.busy || state.status.is_none() {
+                self.loading_row()
             } else {
-                "shell-disk-unlock-unavailable"
+                self.info_row(
+                    "hard-drive",
+                    tr("shell-disk-unlock-automatic"),
+                    tr("shell-disk-unlock-unavailable"),
+                )
             };
-            return body.push(enz_text(tr(label))).into();
         };
-        body = body
-            .push(enz_text(tr("shell-disk-unlock")).size(TextSize::Title2))
-            .push(enz_text(
-                enzimos_shell::tr!("shell-disk-unlock-current", "arg0" => current.label()),
-            ));
-        if state.fell_back() {
-            body = body.push(enz_text(tr("shell-disk-unlock-fallback")));
-        }
-        if state.busy {
-            return body.push(enz_text(tr("shell-disk-unlock-applying"))).into();
-        }
-        if !self.system_writes_allowed() {
-            return body.into();
-        }
-        let mut choices = row![].spacing(8);
-        for choice in [Mode::Passphrase, Mode::Tpm, Mode::Pin] {
-            if choice != Mode::Passphrase || current != Mode::Passphrase {
-                let kind = if state.chosen == Some(choice) {
-                    ButtonKind::Accent
+        let automatic = current != Mode::Passphrase;
+        let live = self.system_writes_allowed() && !state.busy && self.controls_live();
+        let mut unlock = crate::settings_app::settings_row(tr("shell-disk-unlock-automatic"))
+            .icon("hard-drive")
+            .subtitle(tr(match current {
+                _ if state.fell_back() => "shell-disk-unlock-automatic-failed",
+                Mode::Tpm => "shell-disk-unlock-automatic-on",
+                Mode::Pin => "shell-disk-unlock-automatic-pin",
+                Mode::Passphrase => "shell-disk-unlock-automatic-off",
+            }))
+            .subtitle_wrap(true)
+            .enabled(live)
+            .id(AUTOMATIC_ROW.into())
+            .switch(automatic, |on| {
+                send(Message::Choose(if on {
+                    Mode::Tpm
                 } else {
-                    ButtonKind::Secondary
-                };
-                choices = choices.push(
-                    enz_button(choice.label(), send(Message::Choose(choice)))
-                        .kind(kind)
-                        .into_element(),
-                );
-            }
+                    Mode::Passphrase
+                }))
+            });
+        if state.fell_back() {
+            unlock = unlock.suffix(
+                enz_button(
+                    tr("shell-disk-unlock-set-up-again"),
+                    send(Message::Choose(current)),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .enabled(live)
+                .id("disk-unlock-repair".into()),
+            );
         }
-        body = body.push(choices);
-        if let Some(choice) = state.chosen {
-            let password = state
+        let pin = crate::settings_app::settings_row(tr("shell-disk-unlock-ask-pin"))
+            .icon("grid-3x3")
+            .subtitle(tr(if automatic {
+                "shell-disk-unlock-ask-pin-detail"
+            } else {
+                "shell-disk-unlock-ask-pin-needs"
+            }))
+            .subtitle_wrap(true)
+            .enabled(live && automatic)
+            .id(PIN_ROW.into())
+            .switch(current == Mode::Pin, |on| {
+                send(Message::Choose(if on { Mode::Pin } else { Mode::Tpm }))
+            });
+        let passphrase = crate::settings_app::settings_row(tr("shell-disk-unlock-passphrase"))
+            .icon("key-round")
+            .subtitle(tr(if automatic {
+                "shell-disk-unlock-passphrase-backup"
+            } else {
+                "shell-disk-unlock-passphrase-used"
+            }))
+            .subtitle_wrap(true)
+            .control(
+                enz_text(tr("shell-disk-unlock-always-on"))
+                    .size(TextSize::Footnote)
+                    .tone(TextTone::Muted),
+            );
+        column![
+            unlock.into_element(),
+            pin.into_element(),
+            passphrase.into_element()
+        ]
+        .into()
+    }
+
+    /// Confirms a change with the disk passphrase, and a new PIN where one is set.
+    pub(in crate::settings_app) fn disk_unlock_dialog(&self) -> Option<Element<'_, Parent>> {
+        let state = &self.system.disk_unlock;
+        let current = state.status.as_ref().and_then(Mode::from_status)?;
+        let chosen = state.chosen?;
+        let (title, detail, confirm) = match chosen {
+            Mode::Passphrase => (
+                "shell-disk-unlock-off-title",
+                "shell-disk-unlock-off-detail",
+                "shell-disk-unlock-turn-off",
+            ),
+            Mode::Pin => (
+                "shell-disk-unlock-pin-title",
+                "shell-disk-unlock-confirm-detail",
+                "shell-disk-unlock-set-pin",
+            ),
+            Mode::Tpm if current == Mode::Pin => (
+                "shell-disk-unlock-pin-off-title",
+                "shell-disk-unlock-pin-off-detail",
+                "shell-disk-unlock-turn-off",
+            ),
+            Mode::Tpm if current == Mode::Tpm => (
+                "shell-disk-unlock-again-title",
+                "shell-disk-unlock-confirm-detail",
+                "shell-disk-unlock-set-up-again",
+            ),
+            Mode::Tpm => (
+                "shell-disk-unlock-on-title",
+                "shell-disk-unlock-confirm-detail",
+                "shell-disk-unlock-turn-on",
+            ),
+        };
+        let mut password = enz_secure_field(
+            state
                 .password
                 .as_ref()
-                .map_or("", SecretText::expose_secret);
-            body = body.push(
+                .map_or("", SecretText::expose_secret),
+            |text| send(Message::Password(SecretText::new(text))),
+            state.reveal,
+            send(Message::Reveal),
+        )
+        .label(tr("shell-disk-unlock-current-passphrase"))
+        .id(PASSPHRASE.into())
+        .enabled(!state.busy)
+        .on_submit(send(Message::Apply));
+        if let Some(error) = &state.error {
+            password = password.error(error.as_str());
+        }
+        let mut fields = column![password.into_element()].spacing(12);
+        if chosen == Mode::Pin {
+            fields = fields.push(
                 enz_secure_field(
-                    password,
-                    |text| send(Message::Password(SecretText::new(text))),
+                    state.pin.as_ref().map_or("", SecretText::expose_secret),
+                    |text| send(Message::Pin(SecretText::new(text))),
                     state.reveal,
                     send(Message::Reveal),
                 )
-                .label(tr("shell-disk-unlock-passphrase"))
+                .label(tr("shell-disk-unlock-new-pin"))
+                .id("disk-unlock-new-pin".into())
+                .enabled(!state.busy)
+                .on_submit(send(Message::Apply))
                 .into_element(),
             );
-            let mut valid =
-                (1..=1000).contains(&password.len()) && !password.chars().any(char::is_control);
-            if choice == Mode::Pin {
-                let pin = state.pin.as_ref().map_or("", SecretText::expose_secret);
-                valid &=
-                    (4..=16).contains(&pin.len()) && pin.bytes().all(|byte| byte.is_ascii_digit());
-                body = body.push(
-                    enz_secure_field(
-                        pin,
-                        |text| send(Message::Pin(SecretText::new(text))),
-                        state.reveal,
-                        send(Message::Reveal),
-                    )
-                    .label(tr("shell-disk-unlock-new-pin"))
-                    .into_element(),
-                );
-            }
-            let mut actions = row![
-                enz_button(tr("shell-cancel"), send(Message::Cancel))
-                    .kind(ButtonKind::Secondary)
-                    .into_element()
-            ]
-            .spacing(8);
-            if valid {
-                actions = actions.push(
-                    enz_button(tr("shell-disk-unlock-authorize"), send(Message::Apply))
-                        .kind(ButtonKind::Accent)
-                        .into_element(),
-                );
-            }
-            body = body.push(actions);
         }
-        body.into()
+        if state.busy {
+            fields = fields.push(
+                enz_text(tr("shell-disk-unlock-applying"))
+                    .size(TextSize::Footnote)
+                    .tone(TextTone::Muted),
+            );
+        }
+        Some(
+            enz_task_dialog(tr(title))
+                .subtitle(tr(detail))
+                .content(fields)
+                .action(
+                    dialog_action(tr("shell-cancel"), send(Message::Cancel)).enabled(!state.busy),
+                )
+                .action(
+                    dialog_action(tr(confirm), send(Message::Apply))
+                        .kind(ButtonKind::Accent)
+                        .enabled(state.ready()),
+                )
+                .into_surface(),
+        )
     }
 }

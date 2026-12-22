@@ -319,6 +319,10 @@ pub(super) fn backup_share_host(event: enzui_widgets::modal_host::ModalHostEvent
     backups::share_host(event)
 }
 
+pub(super) fn disk_unlock_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
+    disk_unlock::host(event)
+}
+
 pub(super) fn panel(category: Category) -> Option<Panel> {
     Some(match category {
         Category::Display => Panel::Display,

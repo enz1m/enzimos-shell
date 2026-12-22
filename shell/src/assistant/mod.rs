@@ -345,6 +345,8 @@ pub(crate) struct State {
     shortcut_editor: shortcuts::State,
     steering: bool,
     pub export_failed: bool,
+    /// A saved chat was opened and its text has not arrived.
+    pub fetching: bool,
     interrupted: bool,
     pub running: Option<Running>,
     turn_serial: u64,
@@ -360,6 +362,12 @@ pub(crate) struct State {
 }
 
 impl State {
+    fn fetch(&mut self, id: String) -> Task<ShellMessage> {
+        self.approval_busy = true;
+        self.fetching = true;
+        export(id)
+    }
+
     /// Reads the open chat's next picture, one at a time and those on screen first.
     fn read_picture(&mut self) -> Task<ShellMessage> {
         if self.panel.is_none() {
@@ -1575,11 +1583,10 @@ impl Shell {
                 {
                     self.assistant.loaded = true;
                     if let Some(latest) = self.assistant.sessions.first() {
-                        self.assistant.approval_busy = true;
                         let (id, title) = (latest.id.clone(), latest.title.clone());
                         self.assistant.switch_draft(Some(id.clone()));
                         self.assistant.title = title;
-                        return Task::batch([export(id.clone()), warmup(Some(id))]);
+                        return Task::batch([self.assistant.fetch(id.clone()), warmup(Some(id))]);
                     }
                     return Task::batch([self.assistant_new_approval(), warmup(None)]);
                 }
@@ -1602,6 +1609,7 @@ impl Shell {
                     return Task::none();
                 }
                 self.assistant.approval_busy = false;
+                self.assistant.fetching = false;
                 self.assistant.export_failed = result.is_err();
                 match result {
                     Ok((value, sizes)) => {
@@ -1989,14 +1997,12 @@ impl Shell {
                 }
                 if self.assistant.session.as_deref() == Some(&id) {
                     if self.assistant.export_failed {
-                        self.assistant.approval_busy = true;
-                        return export(id);
+                        return self.assistant.fetch(id);
                     }
                     return iced::widget::operation::focus(COMPOSER);
                 }
                 let revoke = revoke_desktop_control(self.assistant.session.clone());
                 self.assistant.switch_draft(Some(id.clone()));
-                self.assistant.approval_busy = true;
                 self.assistant.approval_mode = ApprovalMode::Ask;
                 self.assistant.screenshots = Screenshots::Off;
                 self.assistant.close_permissions();
@@ -2010,7 +2016,7 @@ impl Shell {
                 self.assistant.transcript.clear();
                 Task::batch([
                     revoke,
-                    export(id),
+                    self.assistant.fetch(id),
                     iced::widget::operation::focus(COMPOSER),
                 ])
             }

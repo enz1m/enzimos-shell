@@ -1426,7 +1426,7 @@ impl Shell {
             Message::FocusComposer => {
                 self.assistant.model_picker.open = false;
                 self.assistant.choosing_approval = false;
-                return iced::widget::operation::focus(COMPOSER);
+                iced::widget::operation::focus(COMPOSER)
             }
             Message::Stop => {
                 if let Some(stop) = self

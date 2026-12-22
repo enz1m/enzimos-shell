@@ -1072,7 +1072,6 @@ fn historical_body_truncated(
 #[cfg(test)]
 mod historical_truncation_tests {
     use super::historical_body_truncated;
-    use enzimos_shell::notifications::preferences::Style;
 
     #[test]
     fn one_line_history_notification_is_not_truncated() {

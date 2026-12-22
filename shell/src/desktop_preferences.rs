@@ -1472,7 +1472,8 @@ impl crate::compositor::Compositor {
             .map(|devices| keyboard_groups(&devices))
             .unwrap_or_default();
         let command = format!(
-            "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            "{}\n{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            include_str!("../../config/motion.lua"),
             include_str!("../../config/desktop-preferences.lua"),
             p.gaps_inner,
             p.gaps_outer,
@@ -1838,14 +1839,19 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
     let Some(leaves) = value.get(0).and_then(serde_json::Value::as_array) else {
         return false;
     };
-    ["global", "workspaces"].into_iter().all(|name| {
+    [
+        ("global", 240.0, "desktop-ease"),
+        ("workspaces", 300.0, "spring:desktop-move"),
+    ]
+    .into_iter()
+    .all(|(name, ms, curve)| {
         let matches: Vec<_> = leaves.iter().filter(|leaf| leaf["name"] == name).collect();
         matches.len() == 1
             && matches[0]["speed"]
                 .as_f64()
-                .is_some_and(|speed| (speed - 300.0 / f64::from(rate)).abs() <= 0.011)
+                .is_some_and(|speed| (speed - ms / f64::from(rate)).abs() <= 0.011)
             && matches[0]["enabled"] == true
-            && matches[0]["bezier"] == "desktop-ease"
+            && matches[0]["bezier"] == curve
             && (name != "workspaces" || matches[0]["style"] == "slide")
     })
 }

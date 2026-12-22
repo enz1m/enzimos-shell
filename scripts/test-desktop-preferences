@@ -1,5 +1,5 @@
 #!/usr/bin/env lua
-local values, calls, fault, leaves = {}, 0, nil, {}
+local values, calls, fault, leaves, springs = {}, 0, nil, {}, {}
 local device={border_color=0,border_custom=0x0a84ff,border_active=80,border_inactive=20,scroll=100,repeat_delay=600,repeat_rate=25,zoom=100,cursor=24,accel=true,left_handed=false,tap=true,dwt=true,gestures=false,kb_options="caps:ctrl_modifier,grp:alt_shift_toggle",kb_variant="",kb_layout="",x11_sharp=false,terminal="/usr/bin/enzim-terminal"}
 local environment,gestures={},{}
 local dispatched,fullscreen={},false
@@ -21,6 +21,7 @@ hl = {
     dsp = {event = function(value) return value end},
     dispatch = function(value) dispatched[#dispatched+1]=value end,
     animation = function(value) leaves[value.leaf]=value end,
+    curve = function(name,value) springs[name]=value.stiffness end,
     get_config = function(key)
         if key==fault then return -999 end
         if key=="input.enzui_sticky_keys" then return values.input and values.input.enzui_sticky_keys or false end
@@ -34,6 +35,7 @@ hl = {
         return value
     end,
 }
+dofile(arg[0]:match("^(.*)/").."/../config/motion.lua")
 dofile(arg[0]:match("^(.*)/").."/../config/desktop-preferences.lua")
 assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
 assert(values.decoration.screen_corners==0)
@@ -45,7 +47,8 @@ assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
 assert(values.decoration.screen_corners==3)
 device.external_screen_corners=false
 device.rounded_screen_corners=false
-assert(leaves.global.speed==3 and leaves.workspaces.speed==3 and leaves.workspaces.style=="slide")
+local base=springs["desktop-move"]
+assert(leaves.global.speed==2.4 and leaves.workspaces.spring=="desktop-move" and leaves.workspaces.style=="slide")
 assert(values.general.col.active_border=="rgba(92969dcc)" and values.general.col.inactive_border=="rgba(55585d33)","Default borders")
 enzui_drag_maximize_accent="3b82f6";device.border_color=1;device.border_active=50;device.border_inactive=0
 assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
@@ -59,7 +62,7 @@ device.border_color=5;assert(not pcall(enzui_apply_desktop_preferences,6,12,2,12
 device.border_color=0;device.border_active=80;device.border_inactive=20
 assert(values.input.follow_mouse==2 and values.input.float_switch_override_focus==0 and values.input.sensitivity==0)
 assert(enzui_apply_desktop_preferences(48,96,6,32,false,true,true,-100,200,device))
-assert(not values.animations.enabled and leaves.global.speed==1.5 and leaves.workspaces.speed==1.5)
+assert(not values.animations.enabled and leaves.global.speed==1.2 and springs["desktop-move"]==4*base)
 assert(values.input.follow_mouse==1 and values.input.float_switch_override_focus==0 and values.input.sensitivity==-1 and values.input.touchpad.natural_scroll)
 assert(values.input.kb_options=="lv3:lwin_switch,caps:ctrl_modifier,grp:alt_shift_toggle")
 local defaults=device.kb_options

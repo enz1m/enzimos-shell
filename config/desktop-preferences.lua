@@ -152,9 +152,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
         hl.gesture({fingers=3,direction="down",action="unset"})
         enzui_trackpad_gestures=false
     end
-    local duration=300/animation_rate
-    hl.animation({leaf="global",enabled=true,speed=duration,bezier="desktop-ease"})
-    hl.animation({leaf="workspaces",enabled=true,speed=duration,bezier="desktop-ease",style="slide"})
+    enzui_apply_motion(animation_rate)
     local function gap(key,value)
         local actual=hl.get_config(key)
         assert(type(actual)=="table" and actual.top==value and actual.right==value and actual.bottom==value and actual.left==value,"Gap setting was not applied")

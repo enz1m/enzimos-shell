@@ -971,6 +971,7 @@ function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,p
             assert(api.motion(owner,motion.rate,motion.windows),"Native sidebar motion rejected")
             local applied=api.motion_state(owner)
             assert(type(applied)=="table" and applied.rate==motion.rate and applied.windows==motion.windows,"Native sidebar motion was not applied")
+            if enzui_rest_motion then enzui_rest_motion() end
         end
         s.native=true;s.native_version=api.version()
     elseif s.native then

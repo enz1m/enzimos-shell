@@ -17,6 +17,7 @@
 #include "src/desktop/view/window/Window.hpp"
 #include "src/desktop/view/window/WindowPresentation.hpp"
 #include "src/desktop/view/window/WindowEffectsController.hpp"
+#include "src/animation/AnimationManager.hpp"
 #include "src/layout/LayoutManager.hpp"
 #include "src/layout/space/Space.hpp"
 #include "src/layout/algorithm/Algorithm.hpp"

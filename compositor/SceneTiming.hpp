@@ -9,6 +9,8 @@ inline double panelDimProgress(double from, double goal, double seconds) {
     const auto remaining = 1 - t;
     return from + (goal - from) * (1 - remaining * remaining * remaining);
 }
+// A spring this close to its goal is less than a pixel away.
+inline constexpr double springRest = 0.001, springRestVelocity = 0.05;
 inline double railOffset(double width, double frame, double progress) {
     return width - frame - std::round((width - frame) * std::clamp(progress, 0.0, 1.0));
 }

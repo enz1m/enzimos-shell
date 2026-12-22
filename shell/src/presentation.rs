@@ -228,6 +228,9 @@ impl<Message> Slide<'_, Message> {
     }
     fn frame(&self, state: &SlideState, size: Size) -> Option<crate::reveal::Frame> {
         self.reveal.map(|reveal| {
+            if reveal.column.is_some_and(|column| column.sideways) {
+                return reveal.side_frame(size, state.motion.sampled_progress());
+            }
             let extent = Size::new(size.width, state.extent.height.min(size.height));
             let anchor = if matches!(
                 reveal.shape,
@@ -478,7 +481,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
                     *rect += origin;
                 }
             }
-            if island || self.fit.is_some() || self.reveal.is_some_and(|reveal| reveal.shape_input)
+            let open = self.interactive && self.reveal.is_some_and(|reveal| reveal.open_input);
+            if !open
+                && (island
+                    || self.fit.is_some()
+                    || self.reveal.is_some_and(|reveal| reveal.shape_input))
             {
                 match &frame {
                     Some(frame) if self.interactive && frame.extended => {
@@ -557,7 +564,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
                 .map(|style| enzui_widgets::theme_lookup::on_material(theme, style));
             let theme = on_glass.as_ref().unwrap_or(theme);
             let opacity = self.opacity(state);
-            let frame = composite.as_ref().map(|(rest, _)| rest.clone()).or(current);
+            let mut frame = composite.as_ref().map(|(rest, _)| rest.clone()).or(current);
+            if let (Some(reveal), Some(frame)) = (self.reveal, &mut frame) {
+                reveal.meet_far_edge(frame, bounds.y);
+            }
             let transform =
                 composite
                     .as_ref()

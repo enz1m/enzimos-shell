@@ -91,7 +91,7 @@ impl Shell {
         let bg = if open || mode != ApprovalMode::Ask {
             mix(p.field, ink, 0.12)
         } else {
-            p.surface_alt
+            iced::Color::TRANSPARENT
         };
         let line = row![
             icon(
@@ -151,10 +151,9 @@ impl Shell {
             } else {
                 self.permission_menu(p)
             };
-            let height = s
-                .panel
-                .as_ref()
-                .map_or(440., |pane| (pane.geometry.height - 150.).clamp(170., 480.));
+            let height = s.panel.as_ref().map_or(440., |pane| {
+                (pane.layout.body.height - 150.).clamp(170., 480.)
+            });
             enzui_widgets::max_height::MaxHeight::new(
                 enzui_widgets::scrollable(content).height(Length::Shrink),
                 height,

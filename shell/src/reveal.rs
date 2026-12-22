@@ -254,6 +254,19 @@ pub struct Reveal {
     pub color: Color,
     /// Limit input to the panel shape when its window contains unused space.
     pub shape_input: bool,
+    /// Take input across the whole window, whatever its shape, while a menu
+    /// that can reach past the panel is open.
+    pub open_input: bool,
+    /// The height of a window that reaches the frame's opposite edge, for a
+    /// panel that can grow until it joins that edge as well.
+    pub column: Option<Column>,
+}
+/// See [`Reveal::column`].
+#[derive(Clone, Copy, Debug)]
+pub struct Column {
+    pub room: f32,
+    /// Slide in from the frame's side instead of its top or bottom edge.
+    pub sideways: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -383,6 +396,15 @@ fn draw_corner(
     viewport: Rectangle,
 ) {
     if bounds.width > 0.0 && bounds.height > 0.0 {
+        // Its two straight sides run on into the same colour. At a fractional scale the
+        // shapes round to different pixels, so an opaque corner reaches under them.
+        let lap = if color.a >= 1.0 { 0.6 } else { 0.0 };
+        let bounds = rect(
+            if right { bounds.x } else { bounds.x - lap },
+            if bottom { bounds.y } else { bounds.y - lap },
+            bounds.width + lap,
+            bounds.height + lap,
+        );
         renderer.draw_svg(
             svg::Svg::new(corner(right, bottom)).color(color),
             bounds,
@@ -469,7 +491,116 @@ impl Reveal {
             radius,
             color,
             shape_input: false,
+            open_input: false,
+            column: None,
         }
+    }
+    /// The shapes for a full-height column that slides out of the frame's side.
+    pub fn side_frame(self, size: Size, progress: f32) -> Frame {
+        let mut frame = self.frame(size, 1.0);
+        let body = frame.clip;
+        let hidden = (body.width * (1.0 - progress.clamp(0.0, 1.0))).round();
+        let right = matches!(
+            self.shape,
+            Shape::Controls {
+                attachment: Attachment::RightFrame,
+                ..
+            }
+        );
+        let shift = if right { hidden } else { -hidden };
+        frame.translation += Vector::new(shift, 0.0);
+        let shown = rect(
+            if right { body.x + hidden } else { body.x },
+            body.y,
+            body.width - hidden,
+            body.height,
+        );
+        frame.clip = shown;
+        frame.extended = shown.width > 0.0;
+        for (fill, _) in &mut frame.fills {
+            *fill = shown;
+        }
+        for (corner, _, _) in &mut frame.corners {
+            // The corner on the frame's own side stays with the frame.
+            if (corner.x < body.x) == right {
+                corner.x += shift;
+            }
+        }
+        frame
+    }
+    /// Turns the far corners from convex to concave as a column drawn at
+    /// `origin` in its window closes on the frame's opposite edge.
+    pub fn meet_far_edge(self, frame: &mut Frame, origin: f32) {
+        let (
+            Some(column),
+            Shape::Controls {
+                bottom, attachment, ..
+            },
+        ) = (self.column, self.shape)
+        else {
+            return;
+        };
+        let Some((body, radii)) = frame.fills.first_mut().filter(|_| frame.extended) else {
+            return;
+        };
+        let body = *body;
+        let r = self.radius;
+        let gap = if bottom {
+            origin + body.y
+        } else {
+            column.room - origin - body.y - body.height
+        }
+        .max(0.0);
+        if gap >= r {
+            return;
+        }
+        for radius in [
+            &mut radii.top_left,
+            &mut radii.top_right,
+            &mut radii.bottom_left,
+            &mut radii.bottom_right,
+        ] {
+            *radius = radius.min(gap);
+        }
+        for (corner, right, _) in &mut frame.corners {
+            let beyond = if bottom {
+                corner.y + corner.height <= body.y + 0.5
+            } else {
+                corner.y >= body.y + body.height - 0.5
+            };
+            if beyond {
+                *corner = rect(
+                    if *right {
+                        corner.x + corner.width - gap
+                    } else {
+                        corner.x
+                    },
+                    if bottom { body.y - gap } else { corner.y },
+                    gap,
+                    gap,
+                );
+            }
+        }
+        let s = r - gap;
+        let right = matches!(attachment, Attachment::RightFrame);
+        frame.corners.push((
+            rect(
+                if right {
+                    body.x - s
+                } else {
+                    body.x + body.width
+                },
+                if bottom {
+                    -origin
+                } else {
+                    column.room - origin - s
+                },
+                s,
+                s,
+            ),
+            right,
+            !bottom,
+        ));
     }
     /// The panel's shadow as (blur, downward offset, opacity), for a body the
     /// compositor paints in glass and shadows itself.

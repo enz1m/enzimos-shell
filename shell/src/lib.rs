@@ -101,6 +101,7 @@ pub mod default_avatar;
 pub mod lock_fonts;
 pub mod maximize_preview;
 pub mod media;
+pub mod morph;
 pub mod motion;
 pub mod natural_height;
 pub mod native_helper;

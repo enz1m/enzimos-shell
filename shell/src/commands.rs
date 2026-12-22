@@ -161,6 +161,10 @@ pub enum EdgeContact {
     Enter,
     Leave,
     Tap,
+    /// A window now lies over the Assistant's resting button.
+    Covered,
+    /// The desktop around the Assistant's button is free again.
+    Clear,
 }
 
 /// Input from the compositor's event socket.
@@ -190,6 +194,8 @@ impl Event {
                 "enter" => EdgeContact::Enter,
                 "leave" => EdgeContact::Leave,
                 "tap" => EdgeContact::Tap,
+                "covered" => EdgeContact::Covered,
+                "clear" => EdgeContact::Clear,
                 _ => return None,
             };
             return match edge {

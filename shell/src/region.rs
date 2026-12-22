@@ -109,18 +109,26 @@ pub(crate) fn popup_fitted<'a>(
     popup: Popup,
     fit: Option<FitHeight>,
 ) -> Element<'a, Message> {
-    popup_with_input_shape(content, popup, fit, false)
+    popup_with_input(content, popup, fit, (false, false), None)
 }
 
-pub(crate) fn popup_in_slot(content: Element<'_, Message>, popup: Popup) -> Element<'_, Message> {
-    popup_with_input_shape(content, popup, None, true)
+/// A popup in a window with room to spare; `column` lets it join the frame's
+/// far edge. Without `shape_input` the whole window takes the pointer.
+pub(crate) fn popup_in_slot(
+    content: Element<'_, Message>,
+    popup: Popup,
+    column: Option<enzimos_shell::reveal::Column>,
+    shape_input: bool,
+) -> Element<'_, Message> {
+    popup_with_input(content, popup, None, (shape_input, !shape_input), column)
 }
 
-fn popup_with_input_shape<'a>(
+fn popup_with_input<'a>(
     content: Element<'a, Message>,
     popup: Popup,
     fit: Option<FitHeight>,
-    shape_input: bool,
+    (shape_input, open_input): (bool, bool),
+    column: Option<enzimos_shell::reveal::Column>,
 ) -> Element<'a, Message> {
     let mut reveal = enzimos_shell::reveal::Reveal::popup(
         popup.bottom,
@@ -130,6 +138,8 @@ fn popup_with_input_shape<'a>(
         popup.shadow,
     );
     reveal.shape_input = shape_input;
+    reveal.open_input = open_input;
+    reveal.column = column;
     view_fitted(
         content,
         popup.visible,

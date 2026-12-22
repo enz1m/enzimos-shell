@@ -54,7 +54,7 @@ pub(super) struct State {
     pub selected: Option<Choice>,
     blocked: Option<String>,
     pub open: bool,
-    effort_open: bool,
+    pub effort_open: bool,
     provider: Option<String>,
     query: String,
     catalogue: Catalogue,
@@ -501,7 +501,11 @@ impl Shell {
         ]
         .align_y(Alignment::Center)
         .spacing(6);
-        let bg = if s.open { p.accent_soft } else { p.surface_alt };
+        let bg = if s.open {
+            p.accent_soft
+        } else {
+            iced::Color::TRANSPARENT
+        };
 
         let main = enz_pressable(
             container(line)

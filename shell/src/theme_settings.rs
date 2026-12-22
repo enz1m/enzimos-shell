@@ -516,6 +516,15 @@ impl SettingsApp {
 
     /// Shown only when the theme file has something to say: it could not be read,
     /// or it holds values this page does not edit.
+    /// Whether the theme file has something to say.
+    pub(super) fn theme_file_shown(&self) -> bool {
+        match self.theme.load() {
+            Load::Unusable(_) => true,
+            Load::Loaded { .. } => self.theme.studio_tokens() > 0,
+            Load::Absent => false,
+        }
+    }
+
     fn theme_file_setting(&self) -> Element<'_, Message> {
         let studio = self.theme.studio_tokens();
         let status = match self.theme.load() {

@@ -838,6 +838,7 @@ impl SettingsApp {
                 && entry.is_none_or(|entry| {
                     (self.layout_preview || !matches!(entry.page(), "plugins" | "bar-layout"))
                         && (entry.page() != "wallpaper" || self.wallpaper.supported)
+                        && (entry.route != "appearance/theme_file" || self.theme_file_shown())
                         && entry
                             .route
                             .strip_prefix("dock/")

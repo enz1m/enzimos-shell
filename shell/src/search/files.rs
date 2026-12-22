@@ -1,9 +1,11 @@
-use super::{
-    Category, Item, Target,
-    catalogue::{FileIdentity, display_text},
-};
+//! File names in the folders Search looks through, read into memory once per
+//! request. Nothing watches the folders.
+
+use super::{Category, Item, Target, catalogue::display_text};
 use enzimos_shell::i18n::tr;
-use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat, openat2};
+use enzui_core::palette;
+use enzui_widgets::file_icon::FileIconQuery;
+use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
 use sha2::{Digest, Sha256};
 use std::{
     collections::VecDeque,
@@ -12,74 +14,88 @@ use std::{
         fd::AsRawFd,
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
-pub const MAX_FILES: usize = 20_000;
+pub const MAX_FILES: usize = 50_000;
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
+const MAX_DEPTH: u8 = 8;
+const MAX_FOLDERS: usize = 8192;
+// Folders tools fill with thousands of files nobody looks for by name.
+const SKIPPED: [&str; 2] = ["node_modules", "__pycache__"];
+
+#[derive(Clone, Debug)]
+struct Entry {
+    name: Box<str>,
+    /// The name as it is compared, when that differs.
+    folded: Option<Box<str>>,
+    folder: u32,
+    directory: bool,
+}
+impl Entry {
+    fn folded(&self) -> &str {
+        self.folded.as_deref().unwrap_or(&self.name)
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub struct Index {
-    pub items: Arc<Vec<Item>>,
+    folders: Vec<PathBuf>,
+    /// How deep each folder is below the one that was searched.
+    depths: Vec<u8>,
+    entries: Vec<Entry>,
     pub scanned: usize,
     pub truncated: bool,
     pub errors: usize,
 }
+
+fn open_folder(path: &Path) -> rustix::io::Result<fs::File> {
+    openat2(
+        CWD,
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
+    )
+    .map(fs::File::from)
+}
+
 pub fn build(roots: &[String], exclusions: &[String], cancel: &AtomicBool) -> Index {
     let mut result = Index::default();
-    let mut items = Vec::new();
-    let mut pending = VecDeque::new();
     let exclusions: Vec<PathBuf> = exclusions.iter().take(8).map(PathBuf::from).collect();
-    for root in roots.iter().take(8) {
-        let path = PathBuf::from(root);
-        if !path.is_absolute()
-            || path == std::path::Path::new("/")
-            || exclusions.iter().any(|excluded| path.starts_with(excluded))
-        {
-            continue;
-        }
-        let opened = openat2(
-            CWD,
-            &path,
-            OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
-            Mode::empty(),
-            ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
-        )
-        .map(fs::File::from);
-        match opened.and_then(|file| {
-            file.metadata()
-                .map(|metadata| (file, metadata))
-                .map_err(|_| rustix::io::Errno::IO)
-        }) {
-            Ok((file, metadata)) if metadata.is_dir() => {
-                pending.push_back((path, file, 0_u8, metadata.dev()));
-            }
-            _ => result.errors += 1,
-        }
-    }
+    let excluded = |path: &Path| exclusions.iter().any(|folder| path.starts_with(folder));
+    let mut pending: VecDeque<(PathBuf, u8, Option<u64>)> = roots
+        .iter()
+        .take(8)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path != Path::new("/") && !excluded(path))
+        .map(|path| (path, 0, None))
+        .collect();
     let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = std::collections::HashSet::new();
     let mut bytes = 0;
-    while let Some((directory, parent, depth, device)) = pending.pop_front() {
+    while let Some((directory, depth, device)) = pending.pop_front() {
         if cancel.load(Ordering::Acquire) {
-            break;
+            return Index::default();
         }
-        if Instant::now() >= deadline || result.scanned >= MAX_FILES || bytes >= MAX_BYTES {
-            result.truncated = true;
-            break;
+        let opened = open_folder(&directory).ok().and_then(|file| {
+            let metadata = file.metadata().ok()?;
+            Some((file, metadata.dev(), metadata.ino()))
+        });
+        let Some((parent, on, inode)) = opened else {
+            result.errors += 1;
+            continue;
+        };
+        if device.is_some_and(|device| device != on) || !seen.insert((on, inode)) {
+            continue;
         }
         let Ok(entries) = fs::read_dir(format!("/proc/self/fd/{}", parent.as_raw_fd())) else {
             result.errors += 1;
             continue;
         };
-        let location = display_text(&directory.to_string_lossy(), 512);
+        let folder = u32::try_from(result.folders.len()).unwrap_or(u32::MAX);
         for entry in entries {
-            if cancel.load(Ordering::Acquire) {
-                break;
-            }
             if Instant::now() >= deadline || result.scanned >= MAX_FILES || bytes >= MAX_BYTES {
                 result.truncated = true;
                 break;
@@ -90,91 +106,152 @@ pub fn build(roots: &[String], exclusions: &[String], cancel: &AtomicBool) -> In
                 continue;
             };
             let name = entry.file_name();
-            let path = directory.join(&name);
-            let Some(name) = name.to_str() else {
+            let (Some(name), Ok(kind)) = (name.to_str(), entry.file_type()) else {
                 continue;
             };
-            if name.starts_with('.')
-                || exclusions.iter().any(|excluded| path.starts_with(excluded))
-                || path.as_os_str().len() > 2048
-            {
+            if name.starts_with('.') || !(kind.is_file() || kind.is_dir()) {
                 continue;
             }
-            let opened = match openat(
-                &parent,
-                name,
-                OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            ) {
-                Ok(fd) => fs::File::from(fd),
-                Err(_) => {
-                    result.errors += 1;
+            let path = directory.join(name);
+            if excluded(&path) || path.as_os_str().len() > 2048 {
+                continue;
+            }
+            if kind.is_dir() {
+                if SKIPPED.contains(&name) {
                     continue;
                 }
-            };
-            let Ok(metadata) = opened.metadata() else {
-                result.errors += 1;
-                continue;
-            };
-            if metadata.file_type().is_symlink()
-                || metadata.dev() != device
-                || (!metadata.is_file() && !metadata.is_dir())
-            {
-                continue;
-            }
-            if metadata.is_dir() {
-                if depth < 8 && pending.len() < 128 {
-                    pending.push_back((path.clone(), opened, depth + 1, device));
+                if depth < MAX_DEPTH && pending.len() + result.folders.len() < MAX_FOLDERS {
+                    pending.push_back((path, depth + 1, Some(on)));
                 } else {
                     result.truncated = true;
                 }
-            }
-            if metadata.is_file()
-                && (metadata.mode() & 0o111 != 0
-                    || path.extension().is_some_and(|ext| ext == "desktop"))
-            {
+            } else if name.ends_with(".desktop") {
                 continue;
             }
-            let identity = FileIdentity {
-                device: metadata.dev(),
-                inode: metadata.ino(),
-                size: metadata.size(),
-                modified: (metadata.mtime(), metadata.mtime_nsec()),
-            };
-            let id = format!("file:{:x}", Sha256::digest(path.as_os_str().as_bytes()));
-            let title = display_text(name, 256);
-            let cost = path.as_os_str().len() * 2 + (title.len() + location.len()) * 4 + 512;
-            if cost > MAX_BYTES.saturating_sub(bytes) {
-                result.truncated = true;
-                break;
-            }
-            bytes += cost;
-            items.push(Item::new(
-                id,
-                Category::Files,
-                title,
-                location.clone(),
-                tr("shell-open"),
-                if metadata.is_dir() { "folder" } else { "file" },
-                Some(Target::File {
-                    path,
-                    identity,
-                    directory: metadata.is_dir(),
-                }),
-            ));
+            let folded = palette::normalize(name);
+            bytes += name.len() * 2 + size_of::<Entry>();
+            result.entries.push(Entry {
+                folded: (folded != name).then(|| folded.into()),
+                name: name.into(),
+                folder,
+                directory: kind.is_dir(),
+            });
+        }
+        bytes += directory.as_os_str().len();
+        result.folders.push(directory);
+        result.depths.push(depth);
+        if result.truncated && result.scanned >= MAX_FILES {
+            break;
         }
     }
-    items.sort_by(|a, b| a.id.cmp(&b.id));
-    items.dedup_by(|a, b| a.id == b.id);
-    result.items = Arc::new(items);
+    result.entries.shrink_to_fit();
     result
+}
+
+/// The folder as people read it: "Documents, Money".
+fn within(folder: &Path, home: &Path) -> String {
+    let shown = folder
+        .strip_prefix(home)
+        .ok()
+        .filter(|rest| !rest.as_os_str().is_empty())
+        .unwrap_or(folder);
+    let parts: Vec<_> = shown
+        .components()
+        .filter(|part| matches!(part, std::path::Component::Normal(_)))
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    display_text(&parts.join(", "), 512)
+}
+
+impl Index {
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    /// The files and folders whose names answer `query`, best first, each with
+    /// its score on the scale of [`super::rank`].
+    pub fn find(&self, query: &str, limit: usize) -> Vec<(u8, Item)> {
+        let query = palette::normalize(query.trim());
+        let words = palette::tokens(&query);
+        if query.chars().count() < 2 {
+            return Vec::new();
+        }
+        let short = words.iter().all(|word| word.chars().count() < 3);
+        let mut found: Vec<_> = self
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let name = entry.folded();
+                if !palette::matches_tokens(name, &words) {
+                    return None;
+                }
+                let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+                let score = if name == query || stem == query {
+                    1
+                } else if name.starts_with(&query) {
+                    2
+                } else if words.iter().all(|word| super::starts_word(name, word)) {
+                    3
+                } else if short {
+                    return None;
+                } else {
+                    4
+                };
+                let depth = self.depths[entry.folder as usize];
+                Some((score, depth, name.len(), name, entry))
+            })
+            .collect();
+        let order = |a: &(u8, u8, usize, &str, &Entry), b: &(u8, u8, usize, &str, &Entry)| {
+            (a.0, a.1, a.2, a.3, a.4.folder).cmp(&(b.0, b.1, b.2, b.3, b.4.folder))
+        };
+        if found.len() > limit {
+            found.select_nth_unstable_by(limit, order);
+            found.truncate(limit);
+        }
+        found.sort_unstable_by(order);
+        let home = crate::chooser_places::home();
+        found
+            .into_iter()
+            .map(|(score, _, _, _, entry)| (score, self.item(entry, &home)))
+            .collect()
+    }
+    fn item(&self, entry: &Entry, home: &Path) -> Item {
+        let folder = &self.folders[entry.folder as usize];
+        let path = folder.join(&*entry.name);
+        let (icon, image) = if entry.directory {
+            ("folder", crate::icon_theme::lookup("folder", 48))
+        } else {
+            let query = FileIconQuery::file_name(entry.name.to_string());
+            let image = query
+                .theme_names()
+                .iter()
+                .find_map(|name| crate::icon_theme::lookup(name, 48));
+            (query.glyph(), image)
+        };
+        Item::new(
+            format!("file:{:x}", Sha256::digest(path.as_os_str().as_bytes())),
+            Category::Files,
+            display_text(&entry.name, 256),
+            within(folder, home),
+            tr("shell-open"),
+            icon,
+            Some(Target::File {
+                path,
+                identity: None,
+                directory: entry.directory,
+            }),
+        )
+        .with_image(image)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn indexing_is_opt_in_bounded_and_does_not_follow_hidden_symlink_or_excluded_paths() {
+    fn indexing_is_bounded_and_does_not_follow_hidden_symlink_or_excluded_paths() {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("visible.txt"), "disposable").unwrap();
         fs::write(root.path().join(".secret"), "not indexed").unwrap();
@@ -182,19 +259,16 @@ mod tests {
         fs::write(root.path().join("excluded/private.txt"), "not indexed").unwrap();
         std::os::unix::fs::symlink("/", root.path().join("link")).unwrap();
         let cancel = AtomicBool::new(false);
-        assert!(build(&[], &[], &cancel).items.is_empty());
+        assert!(build(&[], &[], &cancel).is_empty());
+        let roots = [root.path().to_string_lossy().into()];
         let indexed = build(
-            &[root.path().to_string_lossy().into()],
+            &roots,
             &[root.path().join("excluded").to_string_lossy().into()],
             &cancel,
         );
-        assert_eq!(indexed.items.len(), 1);
-        assert_eq!(indexed.items[0].title, "visible.txt");
+        assert_eq!(indexed.len(), 1);
+        assert_eq!(indexed.find("visi", 5)[0].1.title, "visible.txt");
         cancel.store(true, Ordering::Release);
-        assert!(
-            build(&[root.path().to_string_lossy().into()], &[], &cancel)
-                .items
-                .is_empty()
-        );
+        assert!(build(&roots, &[], &cancel).is_empty());
     }
 }

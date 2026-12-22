@@ -74,6 +74,8 @@ pub(crate) enum Message {
     ShowCornerDue(u64),
     HideDue(u64),
     Toggle,
+    /// Asks in a new chat, or adds to the draft when a chat is busy.
+    Ask(String),
     PanelPrepared(u64, Result<ControlGeometry, String>),
     Hidden(window::Id),
     BlurTarget(u64, Option<String>),
@@ -1036,6 +1038,45 @@ impl Shell {
                 } else {
                     self.open_assistant()
                 }
+            }
+            Message::Ask(question) => {
+                if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
+                    return Task::none();
+                }
+                let visible = self
+                    .assistant
+                    .panel
+                    .as_ref()
+                    .is_some_and(|pane| pane.visible);
+                let open = if visible {
+                    Task::none()
+                } else {
+                    self.open_assistant()
+                };
+                let state = &self.assistant;
+                let busy = state.running.is_some() || state.approval_busy || state.steering;
+                let fresh = if busy {
+                    Task::none()
+                } else {
+                    self.assistant_message(Message::NewChat)
+                };
+                let draft = !self.assistant.composer.text().trim().is_empty();
+                if draft || busy || self.assistant.composer_waiting() {
+                    self.assistant
+                        .composer
+                        .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                    let text = if draft {
+                        format!("\n{question}")
+                    } else {
+                        question
+                    };
+                    self.assistant.composer.perform(text_editor::Action::Edit(
+                        text_editor::Edit::Paste(std::sync::Arc::new(text)),
+                    ));
+                    return Task::batch([open, fresh]);
+                }
+                let send = self.assistant_send(question);
+                Task::batch([open, fresh, send])
             }
             Message::PanelPrepared(serial, result) => {
                 if serial != self.assistant.panel_serial || !self.assistant.panel_opening {

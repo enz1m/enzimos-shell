@@ -661,7 +661,14 @@ fn has_menu(item: &enzimos_shell::search::Item) -> bool {
     matches!(
         item.target,
         Some(Target::App(_) | Target::Folder(_) | Target::File { .. })
-    )
+    ) || takes_quick_key(item)
+}
+/// Whether a quick key can open this.
+fn takes_quick_key(item: &enzimos_shell::search::Item) -> bool {
+    item.target.is_some()
+        && ["app:", "setting:", "action:"]
+            .iter()
+            .any(|kind| item.id.starts_with(kind))
 }
 
 impl Shell {
@@ -2011,7 +2018,7 @@ impl Shell {
         )
     }
     /// Runs an app's desktop-entry action; from the dock only while its plugin holds authority.
-    fn dock_launch_action(
+    pub(crate) fn dock_launch_action(
         &mut self,
         action: enzimos_shell::search::EntryAction,
         from_dock: bool,
@@ -3139,7 +3146,7 @@ impl Shell {
                 } else {
                     MenuEntryModel::command("add-place", tr("shell-pin-to-places")).icon("pin")
                 });
-            } else {
+            } else if matches!(item.target, Some(Target::File { .. })) {
                 rows.push(
                     MenuEntryModel::command("show-in-files", tr("shell-show-in-files"))
                         .icon("folder"),
@@ -3150,6 +3157,12 @@ impl Shell {
                             .icon("trash-2"),
                     );
                 }
+            }
+            if takes_quick_key(&item) {
+                rows.push(
+                    MenuEntryModel::command("quick-key", tr("shell-assign-quick-key"))
+                        .icon("keyboard"),
+                );
             }
             if dock {
                 rows.push(
@@ -3220,6 +3233,10 @@ impl Shell {
                         crate::quick_search::LauncherEvent::Place(path, action == "add-place"),
                     ))
                 }),
+            Some("quick-key") => {
+                let ticket = self.search.model.ticket(&item);
+                self.search_message(crate::quick_search::Message::Alias(ticket))
+            }
             Some("show-in-files") => {
                 self.search_message(crate::quick_search::Message::ShowInFiles(item.id))
             }

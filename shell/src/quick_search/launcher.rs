@@ -16,8 +16,8 @@ pub(super) const GAP: f32 = 2.0;
 pub(super) const ICON: f32 = 44.0;
 pub(super) const SPACING: f32 = 6.0;
 /// Two lines of a message and the space above them.
-const NOTICE: f32 = 44.0;
-/// Between the field and the apps.
+pub(super) const NOTICE: f32 = 44.0;
+/// Between the field and what is below it.
 pub(super) const TOP: f32 = 12.0;
 const TILE_WIDTH: f32 = 92.0;
 const PLACE_ICON: f32 = 26.0;
@@ -293,7 +293,7 @@ impl State {
 
 impl Shell {
     /// The width between the panel's own margins.
-    fn launcher_width(&self) -> f32 {
+    pub(super) fn launcher_width(&self) -> f32 {
         let joined = self.search.island.map_or(0.0, |island| {
             let (left, right) = island.attachment.insets(f32::from(self.metrics.radius));
             left + right

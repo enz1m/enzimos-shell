@@ -212,7 +212,7 @@ fn desktop_entry(
     )
     .with_image(image);
     if !search_terms.trim().is_empty() {
-        item = item.with_app_search_terms(&search_terms);
+        item = item.search_terms(&search_terms);
     }
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
     item.actions = actions;

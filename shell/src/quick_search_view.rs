@@ -2,7 +2,6 @@ use super::support::{CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE};
 use super::{Message, message, source_chord};
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::i18n::tr;
-use enzimos_shell::search::Ticket;
 use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
@@ -10,12 +9,14 @@ use enzui_widgets::{
     search_field::enz_search_field,
     text::{TextSize, enz_text},
     text_field::enz_text_field,
-    toolbar_icon::enz_toolbar_icon,
 };
 use iced::{
     Element, Length,
     widget::{column, container, row},
 };
+
+/// The search icon's size at the default text size, as the field draws it.
+const FIELD_ICON: f32 = 18.0;
 
 impl Shell {
     pub(crate) fn quick_search_view(&self) -> Element<'_, ShellMessage> {
@@ -29,31 +30,11 @@ impl Shell {
         input_palette.field_border = iced::Color::TRANSPARENT;
         input_palette.field_border_strong = iced::Color::TRANSPARENT;
         input_palette.field = over(palette.surface, palette.overlay_hover());
-        let theme = self.tokens();
-        let button_radius = theme.radius.step(theme.shape.button);
         let input_radius = (f32::from(self.metrics.radius) - 6.0).max(8.0);
-        if composing && state.alias.is_none() {
-            // SearchField shares a role between its preedit-unaware placeholder and icon;
-            // restore only the decorative icon without replacing or renaming the input.
-            input_palette.text_muted.a = 0.0;
-        }
         let size = state
             .surface_size
             .unwrap_or_else(|| self.search_window_extent());
         let paint_height = self.search_paint_height();
-        let maximum = state.geometry.as_ref().map_or(size, |g| g.0);
-        let compact = state.preferences.compact;
-        let capacity = if state.alias.is_some() {
-            usize::from(maximum.height >= 320.0)
-        } else {
-            self.search_capacity()
-        };
-        let visible = enzui_core::palette::window_from(
-            state.model.results.len(),
-            capacity.max(1),
-            state.model.selected_index(),
-            state.model.window_start,
-        );
         let launcher = state.launcher_shown();
         let active = if launcher {
             state.launcher.at.and_then(|spot| {
@@ -63,55 +44,20 @@ impl Shell {
         } else {
             state
                 .model
-                .selected_index()
-                .filter(|index| !composing && visible.contains(*index))
-                .and_then(|index| state.model.results.get(index))
-                .map(|item| enzui_core::identity::derive_id("quick-search-result", &item.id))
+                .selected_item()
+                .filter(|_| !composing && state.alias.is_none())
+                .map(super::results::result_id)
         };
-        let input = enz_search_field(&state.model.query, |query| message(Message::Query(query)))
-            .placeholder(tr("shell-search-apps-files-and-settings"))
-            .palette(input_palette)
-            .id("quick-search-input")
-            .radius(input_radius)
-            .size(FIELD_SIZE)
-            .active_descendant(active)
-            .width(Length::Fill)
-            .enabled(state.alias.is_none() && !state.action_busy)
-            .into_element();
-        let input_size = FIELD_SIZE.tokens();
-        let composing_icon = container(
-            enz_icon("action.search")
-                .size(18.0)
-                .tint(palette.text_muted)
-                .opacity(if composing && state.alias.is_none() {
-                    1.0
-                } else {
-                    0.0
-                })
-                .into_element(),
-        )
-        .padding(iced::Padding::default().left(input_size.padding_x))
-        .align_y(iced::Alignment::Center)
-        .height(input_size.height)
-        .width(Length::Fill);
-        let heading = iced::widget::stack![input, composing_icon].width(Length::Fill);
+        let heading = self.search_field_view(input_palette, input_radius, active);
         let failure = self.search_failure();
         let feedback = failure.or(state.feedback.as_deref());
         let presentation_key = if launcher {
             // One tree while it shows, so it keeps its scroll position.
             format!("launcher:{}", state.launcher.opening)
         } else {
-            format!(
-                "{}:{}:{}:{}:{}:{:?}:{feedback:?}",
-                state.model.generation,
-                visible.start,
-                visible.len,
-                size.width.to_bits(),
-                size.height.to_bits(),
-                state.alias.as_ref().map(|a| &a.0)
-            )
+            format!("results:{}", state.epoch)
         };
-        let feedback_view = feedback.map(|text| {
+        let mut feedback_view = feedback.map(|text| {
             enz_text(text)
                 .size(TextSize::Caption)
                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
@@ -150,27 +96,24 @@ impl Shell {
                     .center_y(self.launcher_layout().notice),
                 );
             }
-        } else if capacity > 0 {
-            let list = self.search_results(visible.start, visible.len, compact);
-            body = body.push(iced::widget::mouse_area(list).on_scroll(|delta| {
-                let amount = match delta {
-                    iced::mouse::ScrollDelta::Lines { y, .. } => y,
-                    iced::mouse::ScrollDelta::Pixels { y, .. } => y / 32.0,
-                };
-                message(Message::Navigate(if amount > 0.0 {
-                    -3
-                } else if amount < 0.0 {
-                    3
-                } else {
-                    0
-                }))
-            }));
+        } else if state.alias.is_none() {
+            body = column![self.search_results(self.results_room())].width(Length::Fill);
+            if let Some(feedback) = feedback_view.take() {
+                body = body.push(
+                    container(feedback)
+                        .padding([0, 10])
+                        .center_y(super::launcher::NOTICE),
+                );
+            }
+            if let Some(elsewhere) = self.search_elsewhere() {
+                body = body.push(elsewhere);
+            }
         }
         let mut alias_footer: Option<Element<'_, ShellMessage>> = None;
         if let Some((id, title)) = &state.alias {
             let identity = format!("{}:{id}", state.epoch);
             let mut footer = Vec::new();
-            if let Some(feedback) = feedback_view.filter(|_| !launcher) {
+            if let Some(feedback) = feedback_view.take() {
                 footer.push((format!("{identity}:feedback"), feedback));
             }
             footer.push((
@@ -228,126 +171,6 @@ impl Shell {
                     .width(Length::Fill)
                     .into(),
             );
-        } else {
-            if let Some(feedback) = feedback_view.filter(|_| !launcher) {
-                body = body.push(feedback);
-            }
-            let selected = state.model.selected_item();
-            let ticket = selected.map_or_else(
-                || Ticket {
-                    generation: state.model.generation,
-                    id: String::new(),
-                },
-                |item| state.model.ticket(item),
-            );
-            let persistent = selected.is_some_and(|item| {
-                item.target.is_some()
-                    && ["app:", "setting:", "action:"]
-                        .iter()
-                        .any(|prefix| item.id.starts_with(prefix))
-            });
-            let favorite =
-                selected.is_some_and(|item| state.preferences.favorites.contains(&item.id));
-            // Keep the active filter visible even when disabled; offer other categories only if
-            // they can return results.
-            let offered = state.preferences.offered_categories(state.model.category);
-            let options = std::iter::once(tr("shell-all").to_owned())
-                .chain(offered.iter().map(|category| {
-                    if state.preferences.shows(*category) {
-                        category.label().to_owned()
-                    } else {
-                        tr!("shell-off-2", "arg0" => category.label().to_owned())
-                    }
-                }))
-                .collect();
-            let selected_source = Some(
-                state
-                    .model
-                    .category
-                    .and_then(|category| {
-                        offered
-                            .iter()
-                            .position(|value| *value == category)
-                            .map(|index| index + 1)
-                    })
-                    .unwrap_or(0),
-            );
-            let routes = offered;
-            let source = enzui_widgets::combo_box::enz_combo_box("", options, None, |_| {
-                message(Message::Tick)
-            })
-            .variant(enzui_widgets::tokens::FieldVariant::Inline)
-            .size(enzui_widgets::text_field::TextFieldSize::Sm)
-            .radius(button_radius)
-            .palette(theme.palette)
-            .selected_index(selected_source)
-            .aria_label(enzimos_shell::i18n::tr("shell-search-in"))
-            .on_select_index(move |index| {
-                message(Message::Category(
-                    index
-                        .checked_sub(1)
-                        .and_then(|index| routes.get(index))
-                        .copied(),
-                ))
-            })
-            .id("quick-search-source".into())
-            .enabled(!state.action_busy && !composing)
-            .into_element();
-            let source = enzui_widgets::keyed_column::keyed_column(vec![(
-                format!(
-                    "{}:{}:{:?}",
-                    state.epoch, state.source_revision, state.model.category
-                ),
-                source,
-            )]);
-            if !launcher {
-                body = body.push(
-                    row![
-                        container(source).width(Length::Fixed(if size.width < 400.0 {
-                            100.0
-                        } else {
-                            130.0
-                        })),
-                        iced::widget::space().width(Length::Fill),
-                        enz_toolbar_icon(
-                            if favorite { "star-off" } else { "star" },
-                            message(Message::Favorite(ticket.clone()))
-                        )
-                        .aria_label(if favorite {
-                            tr("shell-remove-favorite")
-                        } else {
-                            tr("shell-add-favorite")
-                        })
-                        .tooltip(if favorite {
-                            tr("shell-remove-favorite")
-                        } else {
-                            tr("shell-add-favorite")
-                        })
-                        .enabled(persistent && !state.action_busy)
-                        .id("quick-search-favorite".into())
-                        .into_element(),
-                        enz_toolbar_icon("keyboard", message(Message::Alias(ticket)))
-                            .aria_label(tr("shell-assign-quick-key"))
-                            .tooltip(tr("shell-assign-quick-key"))
-                            .enabled(persistent && !state.action_busy)
-                            .id("quick-search-quick-key".into())
-                            .into_element(),
-                        enz_toolbar_icon("refresh-cw", message(Message::Refresh))
-                            .aria_label(tr("shell-refresh-search-sources"))
-                            .tooltip(tr("shell-refresh-search-sources"))
-                            .id("quick-search-refresh".into())
-                            .into_element(),
-                        enz_toolbar_icon("settings", message(Message::Settings))
-                            .aria_label(tr("shell-quick-search-settings"))
-                            .tooltip(tr("shell-quick-search-settings"))
-                            .enabled(!composing)
-                            .id("quick-search-settings".into())
-                            .into_element(),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center),
-                );
-            }
         }
         if composing && state.alias.is_none() && !launcher {
             body = column![
@@ -371,10 +194,8 @@ impl Shell {
                 } else {
                     Length::Fixed(0.0)
                 });
-        let mut content = column![heading, results].spacing(if launcher {
+        let mut content = column![heading, results].spacing(if show_results {
             super::launcher::TOP
-        } else if show_results {
-            6.0
         } else {
             0.0
         });
@@ -509,9 +330,84 @@ impl Shell {
         };
         enzui_widgets::keyboard_capture::keyboard_precapture(content, |key, modifiers| {
             source_chord(key, modifiers).is_some()
+                || self.search.can_step_back()
+                    && *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Backspace)
                 || self.launcher_takes_tab(key, modifiers)
                 || self.activities_window_key(key, modifiers).is_some()
         })
+    }
+
+    /// The field, with what the search is limited to in front of the words.
+    fn search_field_view(
+        &self,
+        mut palette: enzui_theme::Palette,
+        radius: f32,
+        active: Option<iced::advanced::widget::Id>,
+    ) -> Element<'_, ShellMessage> {
+        let state = &self.search;
+        let size = FIELD_SIZE.tokens();
+        let icon_size = enzui_theme::text_scale::ui_px(FIELD_ICON);
+        let mut ink = palette.text_muted;
+        let (fill, lit) = (palette.field, palette.overlay_hover());
+        // The container around it is the field's body and holds the icon.
+        palette.field = iced::Color::TRANSPARENT;
+        let token = state.model.category.filter(|_| state.alias.is_none());
+        if token.is_some() || state.preedit.is_some() && state.alias.is_none() {
+            // The field has one colour for its icon and its placeholder, and
+            // does not hide the placeholder while words are being composed.
+            palette.text_muted.a = 0.0;
+        } else {
+            ink.a = 0.0;
+        }
+        let input = enz_search_field(&state.model.query, |query| message(Message::Query(query)))
+            .placeholder(match token {
+                Some(category) => category.label(),
+                None => tr("shell-search-apps-files-and-settings"),
+            })
+            .palette(palette)
+            .id("quick-search-input")
+            .radius(radius)
+            .size(FIELD_SIZE)
+            .active_descendant(active)
+            .width(Length::Fill)
+            .enabled(state.alias.is_none() && !state.action_busy)
+            .into_element();
+        let icon = container(
+            enz_icon("action.search")
+                .size(icon_size)
+                .tint(ink)
+                .into_element(),
+        )
+        .padding(iced::Padding::ZERO.left(size.padding_x))
+        .center_y(size.height);
+        let mut lead = row![icon].spacing(8).align_y(iced::Alignment::Center);
+        if let Some(category) = token {
+            lead = lead.push(
+                container(
+                    enz_text(category.label())
+                        .size(TextSize::Footnote)
+                        .weight_rung(enzui_theme::WeightRung::Medium)
+                        .no_wrap()
+                        .into_element(),
+                )
+                .padding([4, 10])
+                .style(move |_| container::Style {
+                    background: Some(lit.into()),
+                    border: iced::border::rounded(9.0),
+                    ..Default::default()
+                }),
+            );
+        }
+        // The field leaves room for its own icon, where `lead` starts.
+        let own = size.padding_x + icon_size;
+        container(row![lead, input].spacing(-own))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(fill.into()),
+                border: iced::border::rounded(radius),
+                ..Default::default()
+            })
+            .into()
     }
 }
 

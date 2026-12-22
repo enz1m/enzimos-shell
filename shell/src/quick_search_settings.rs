@@ -173,7 +173,11 @@ impl SettingsApp {
                     return Task::none();
                 }
                 let p = &self.settings.quick_search;
-                let listed = if excluded { &p.exclusions } else { &p.roots };
+                let listed = if excluded {
+                    p.exclusions.clone()
+                } else {
+                    p.search_folders()
+                };
                 if listed.contains(&path) {
                     return Task::none();
                 }
@@ -386,13 +390,13 @@ impl SettingsApp {
             (
                 false,
                 tr("shell-search-these-folders"),
-                &p.roots,
+                p.search_folders(),
                 "quick-search/roots",
             ),
             (
                 true,
                 tr("shell-leave-these-folders-out"),
-                &p.exclusions,
+                p.exclusions.clone(),
                 "quick-search/exclusions",
             ),
         ] {
@@ -413,7 +417,7 @@ impl SettingsApp {
                 })
                 .into(),
             )];
-            for path in roots {
+            for path in &roots {
                 let removal = if excluded {
                     Change::ExcludedRoot(path.clone(), false)
                 } else {

@@ -18,6 +18,9 @@ use std::{path::PathBuf, sync::Arc};
 pub const MAX_QUERY_CHARS: usize = 256;
 pub const MAX_RESULTS: usize = 40;
 const PARTITION_THRESHOLD: usize = 4096;
+pub const WEB_SEARCH: &str = "web-search";
+/// Scores from here on are loose matches, which come after everything else.
+pub const LOOSE: u8 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppTarget {
@@ -53,12 +56,15 @@ pub enum Target {
     Copy(String),
     File {
         path: PathBuf,
-        identity: catalogue::FileIdentity,
+        /// The file as it was when it was offered, if that was read.
+        identity: Option<catalogue::FileIdentity>,
         directory: bool,
     },
     /// A folder opened in Files.
     Folder(PathBuf),
     Web(String),
+    /// A question for the Assistant.
+    Ask(String),
     Clipboard(u64),
     /// One of an app's own results, opened by that app.
     Provider {
@@ -102,7 +108,6 @@ pub struct Item {
     pub actions: Vec<EntryAction>,
     normalized: Arc<String>,
     normalized_title: Arc<String>,
-    fuzzy_terms: Option<Arc<str>>,
     settings_rank: Option<SearchRank>,
 }
 impl Item {
@@ -123,7 +128,6 @@ impl Item {
             normalized: Arc::new(palette::normalize(&format!("{title} {subtitle}"))),
             normalized_title: Arc::new(palette::normalize(&title)),
             settings_rank: None,
-            fuzzy_terms: None,
             title,
             subtitle,
             verb,
@@ -144,6 +148,10 @@ impl Item {
             .unwrap_or(&self.id)
     }
 
+    /// Whether this takes the query elsewhere instead of answering it.
+    pub fn is_elsewhere(&self) -> bool {
+        matches!(self.target, Some(Target::Ask(_))) || self.id == WEB_SEARCH
+    }
     /// Whether this result can launch an installed application.
     pub fn is_installed_app(&self) -> bool {
         matches!(self.target, Some(Target::App(_)))
@@ -180,11 +188,6 @@ impl Item {
         )));
         self
     }
-    fn with_app_search_terms(mut self, terms: &str) -> Self {
-        self.fuzzy_terms = Some(Arc::from(palette::normalize(terms)));
-        self.search_terms(terms)
-    }
-
     #[must_use]
     pub fn with_settings_rank(mut self, rank: SearchRank) -> Self {
         self.settings_rank = Some(rank);
@@ -211,7 +214,6 @@ pub struct Model {
     pub selected: Option<String>,
     pub explicit_selection: bool,
     pub generation: u64,
-    pub window_start: usize,
     pub error: Option<String>,
 }
 impl Model {
@@ -230,7 +232,6 @@ impl Model {
         self.error = None;
         self.explicit_selection = false;
         self.selected = None;
-        self.window_start = 0;
         self.invalidate();
         true
     }
@@ -238,7 +239,6 @@ impl Model {
         self.category = category;
         self.explicit_selection = false;
         self.selected = None;
-        self.window_start = 0;
         self.invalidate();
     }
     pub fn invalidate(&mut self) {
@@ -250,21 +250,22 @@ impl Model {
             self.error = Some(tr("shell-search-session-identities-exhausted").into());
         }
     }
+    /// Shows `results`. What is selected stays selected while the query is the
+    /// same, so an answer that comes late never changes what Enter opens.
     pub fn replace(&mut self, results: Vec<Item>) {
-        if self.results == results {
-            if !self.explicit_selection && self.selected.is_none() {
-                self.selected = self.results.first().map(|item| item.id.clone());
-            }
-            return;
+        let kept = self
+            .selected
+            .take()
+            .filter(|id| results.iter().any(|item| &item.id == id));
+        self.selected = kept.or_else(|| {
+            (!self.explicit_selection)
+                .then(|| results.first().map(|item| item.id.clone()))
+                .flatten()
+        });
+        if self.results != results {
+            self.results = results;
+            self.invalidate();
         }
-        let previous = self.selected.clone();
-        self.results = results;
-        self.selected = if self.explicit_selection {
-            previous.filter(|id| self.results.iter().any(|item| &item.id == id))
-        } else {
-            self.results.first().map(|item| item.id.clone())
-        };
-        self.invalidate();
     }
     pub fn selected_index(&self) -> Option<usize> {
         self.results
@@ -315,46 +316,39 @@ impl Model {
         self.invalidate();
         result
     }
-    pub fn visible(&mut self, rows: usize) -> std::ops::Range<usize> {
-        let window = palette::window_from(
-            self.results.len(),
-            rows,
-            self.selected_index(),
-            self.window_start,
-        );
-        self.window_start = window.start;
-        window.start..window.end()
-    }
-    /// Returns a category heading at the visible start and each group boundary; single-category
-    /// lists omit headings.
-    pub fn group_heading(&self, index: usize, window: &std::ops::Range<usize>) -> Option<Category> {
-        let item = self.results.get(index)?;
-        let group = |other: &Item| (other.category, other.source.clone());
-        if !self.results.iter().any(|other| group(other) != group(item)) {
-            return None;
-        }
-        let opens = index == window.start
-            || self
+    /// Whether the first result is shown as a card with its actions.
+    pub fn has_card(&self) -> bool {
+        !self.query.trim().is_empty()
+            && self
                 .results
-                .get(index.checked_sub(1)?)
-                .is_none_or(|previous| group(previous) != group(item));
-        opens.then_some(item.category)
+                .first()
+                .is_some_and(|item| !item.is_elsewhere())
     }
-    /// The words a group heading shows: the app's name for results from
-    /// inside an app, the category otherwise.
-    pub fn heading_text(&self, index: usize) -> String {
-        self.results.get(index).map_or_else(String::new, |item| {
+    /// The heading above a result: the app's name for results from inside an
+    /// app, the category otherwise.
+    pub fn heading(&self, index: usize) -> Option<&str> {
+        let item = self.results.get(index)?;
+        let group = |other: &Item| {
+            (
+                other.category,
+                other.settings_rank.is_some(),
+                other.source.clone(),
+            )
+        };
+        let card = self.has_card();
+        let opens = match index.checked_sub(1) {
+            None => !card && self.results.iter().any(|other| group(other) != group(item)),
+            Some(0) if card => true,
+            Some(before) => group(&self.results[before]) != group(item),
+        };
+        opens.then(|| {
             item.source
                 .as_deref()
-                .map_or_else(|| item.category.label().to_owned(), str::to_owned)
+                .unwrap_or_else(|| match item.settings_rank {
+                    Some(_) => tr("shell-settings"),
+                    None => item.category.label(),
+                })
         })
-    }
-    /// How many headings [`Self::group_heading`] draws across `window`.
-    pub fn heading_count(&self, window: &std::ops::Range<usize>) -> usize {
-        window
-            .clone()
-            .filter(|index| self.group_heading(*index, window).is_some())
-            .count()
     }
 }
 /// [`subsequence_chars`] over ASCII text and token bytes.
@@ -522,22 +516,122 @@ pub fn browse_installed_apps<'a>(
         preferences,
         limit,
     )
+    .into_iter()
+    .map(|(_, item)| item)
+    .collect()
 }
+/// The items that answer `query`, best first, with their scores.
 pub fn rank<'a>(
     items: impl IntoIterator<Item = &'a Item>,
     query: &str,
     category: Option<Category>,
     preferences: &Preferences,
-) -> Vec<Item> {
+) -> Vec<(u8, Item)> {
     rank_bounded(items, query, category, preferences, MAX_RESULTS)
 }
+fn starts_word(text: &str, token: &str) -> bool {
+    !token.is_empty()
+        && text.match_indices(token).any(|(at, _)| {
+            text.split_at(at)
+                .0
+                .chars()
+                .next_back()
+                .is_none_or(|before| !before.is_alphanumeric())
+        })
+}
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+/// Whether `query` is the first letters of the name's words, counting capitals
+/// inside a word: "vsc" for Visual Studio Code, "low" for LibreOffice Writer.
+fn is_initials(title: &str, query: &str) -> bool {
+    if query.chars().count() < 2 || !query.chars().all(char::is_alphanumeric) {
+        return false;
+    }
+    let normalized = palette::normalize(title);
+    let mut of_words = words(&normalized).filter_map(|word| word.chars().next());
+    if query.chars().all(|wanted| of_words.next() == Some(wanted)) {
+        return true;
+    }
+    let mut humps = String::new();
+    let mut before = ' ';
+    for c in title.chars() {
+        if c.is_alphanumeric()
+            && (!before.is_alphanumeric() || c.is_uppercase() && !before.is_uppercase())
+        {
+            humps.push(c);
+        }
+        before = c;
+    }
+    palette::normalize(&humps).starts_with(query)
+}
+
+/// Whether `token` is a word of the name, or its beginning, but for one slip.
+fn nearly_starts_word(title: &str, token: &str) -> bool {
+    let length = token.chars().count();
+    length >= 4
+        && words(title).any(|word| {
+            word.chars().next() == token.chars().next()
+                && [length - 1, length, length + 1].into_iter().any(|end| {
+                    let start = word
+                        .char_indices()
+                        .nth(end)
+                        .map_or(word, |(at, _)| word.split_at(at).0);
+                    one_edit_apart(token, start)
+                })
+        })
+}
+
+/// How well an app answers the query, best first.
+fn app_score(
+    item: &Item,
+    query: &str,
+    tokens: &[PreparedToken<'_>],
+    picked: u32,
+    text: &mut Vec<char>,
+) -> Option<u8> {
+    let title = item.normalized_title.as_str();
+    let all = |matches: &dyn Fn(&str) -> bool| tokens.iter().all(|token| matches(token.raw));
+    let score = if title == query {
+        1
+    } else if title.starts_with(query) {
+        2
+    } else if all(&|token| starts_word(title, token)) {
+        3
+    } else if is_initials(&item.title, query) {
+        4
+    } else if all(&|token| title.contains(token)) {
+        5
+    } else if all(&|token| starts_word(title, token) || nearly_starts_word(title, token)) {
+        6
+    } else if all(&|token| starts_word(&item.normalized, token)) {
+        7
+    } else if tokens.iter().all(|token| token.chars.len() >= 2)
+        && tokens.iter().all(|token| token.matches(title, text))
+    {
+        LOOSE
+    } else if all(&|token| item.normalized.contains(token)) {
+        LOOSE + 1
+    } else {
+        return None;
+    };
+    Some(if picked > 1 { 0 } else { score })
+}
+
+/// Whether every typed word starts a word of `text`.
+fn starts_words(text: &str, words: &[String]) -> bool {
+    words.iter().all(|typed| starts_word(text, typed))
+}
+
 fn rank_bounded<'a>(
     items: impl IntoIterator<Item = &'a Item>,
     query: &str,
     category: Option<Category>,
     preferences: &Preferences,
     limit: usize,
-) -> Vec<Item> {
+) -> Vec<(u8, Item)> {
     let query = palette::normalize(query.trim());
     let words = palette::tokens(&query);
     let prepared_tokens: Vec<PreparedToken<'_>> = words
@@ -546,11 +640,12 @@ fn rank_bounded<'a>(
         .collect();
     let can_subsequence =
         !prepared_tokens.is_empty() && prepared_tokens.iter().all(|token| token.chars.len() >= 2);
-    let query_first = query.chars().next();
-    let can_typo_match =
-        !prepared_tokens.is_empty() && prepared_tokens.iter().any(|token| token.chars.len() >= 5);
     let mut text_chars = Vec::new();
     let alias = preferences.aliases.get(&query);
+    let pick = preferences
+        .picks
+        .get(&query)
+        .filter(|_| preferences.recent && !query.is_empty());
     let mut scored = Vec::new();
     for (ordinal, item) in items.into_iter().enumerate() {
         if !preferences.shows(item.category)
@@ -558,17 +653,32 @@ fn rank_bounded<'a>(
         {
             continue;
         }
-        let shortcut = alias == Some(&item.id);
-        let score = if shortcut {
+        let picked = pick
+            .filter(|pick| pick.id == item.id)
+            .map_or(0, |pick| pick.times);
+        let score = if alias == Some(&item.id) {
             0
+        } else if item.is_installed_app() && !query.is_empty() {
+            match app_score(item, &query, &prepared_tokens, picked, &mut text_chars) {
+                Some(score) => score,
+                None => continue,
+            }
         } else if let Some(rank) = item.settings_rank {
             match rank {
+                _ if picked > 1 => 0,
+                SearchRank::SectionName | SearchRank::ControlLabel | SearchRank::Context
+                    if !starts_words(&item.normalized, &words) =>
+                {
+                    LOOSE
+                }
                 SearchRank::ExactPage => 1,
                 SearchRank::PagePrefix => 2,
                 SearchRank::SectionName => 3,
                 SearchRank::ControlLabel => 4,
                 SearchRank::Context => 5,
             }
+        } else if picked > 1 {
+            0
         } else if item.normalized_title.as_str() == query {
             1
         } else if palette::matches_tokens(&item.normalized, &words) {
@@ -577,30 +687,12 @@ fn rank_bounded<'a>(
                 Some(MatchQuality::Word) => 3,
                 _ => 4,
             }
-        } else if item.is_installed_app()
-            && can_typo_match
-            && prepared_tokens.iter().all(|token| {
-                item.normalized_title
-                    .split(|c: char| !c.is_alphanumeric())
-                    .chain(
-                        item.fuzzy_terms
-                            .as_deref()
-                            .unwrap_or_default()
-                            .split(|c: char| !c.is_alphanumeric()),
-                    )
-                    .any(|word| {
-                        word == token.raw
-                            || (token.chars.len() >= 5 && one_edit_apart(token.raw, word))
-                    })
-            })
-        {
-            6
         } else if can_subsequence
             && prepared_tokens
                 .iter()
                 .all(|token| token.matches(&item.normalized_title, &mut text_chars))
         {
-            7 + usize::from(item.normalized_title.chars().next() != query_first)
+            LOOSE
         } else {
             continue;
         };
@@ -617,9 +709,10 @@ fn rank_bounded<'a>(
         };
         scored.push((
             (
-                score >= 6,
+                score >= LOOSE,
                 !query.is_empty() && !item.is_installed_app(),
                 score,
+                picked == 0,
                 item.target.is_none(),
                 !favorite,
                 std::cmp::Reverse(usage),
@@ -635,14 +728,16 @@ fn rank_bounded<'a>(
                     .as_deref()
                     .and_then(|icon| EVERYDAY_APPS.iter().position(|app| *app == icon))
                     .unwrap_or(EVERYDAY_APPS.len()),
-                if item.category == Category::Clipboard || item.settings_rank.is_some() {
-                    ordinal
-                } else {
-                    0
-                },
-                item.normalized_title.as_str(),
-                item.id.as_str(),
-                ordinal,
+                (
+                    if item.category == Category::Clipboard || item.settings_rank.is_some() {
+                        ordinal
+                    } else {
+                        0
+                    },
+                    item.normalized_title.as_str(),
+                    item.id.as_str(),
+                    ordinal,
+                ),
             ),
             item,
         ));
@@ -655,26 +750,82 @@ fn rank_bounded<'a>(
     scored
         .into_iter()
         .take(limit)
-        .map(|(_, item)| item.clone())
+        .map(|(key, item)| (key.2, item.clone()))
         .collect()
 }
 
-/// Groups categories by their best result, preserving rank within each category.
-pub fn group_by_category(results: Vec<Item>) -> Vec<Item> {
-    let mut order: Vec<Category> = Vec::new();
-    for item in &results {
-        if !order.contains(&item.category) {
-            order.push(item.category);
+/// Rows shown for a kind of result while everything is searched.
+fn room(category: Category) -> usize {
+    match category {
+        Category::Apps => 6,
+        Category::Files => 5,
+        _ => 3,
+    }
+}
+
+/// Puts scored results in the order they are shown: apps, then the other kinds
+/// by their best match, and at the end what only matches loosely.
+pub fn arrange(ranked: Vec<(u8, Item)>, limited: bool) -> Vec<Item> {
+    struct Group {
+        loose: bool,
+        best: u8,
+        category: Category,
+        settings: bool,
+        items: Vec<Item>,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for (score, item) in ranked {
+        let loose = score >= LOOSE;
+        let best = match score {
+            0 => 0,
+            _ if item.category == Category::Apps && !loose => 1,
+            score => score + 1,
+        };
+        let settings = item.settings_rank.is_some();
+        let known = groups.iter_mut().find(|group| {
+            group.loose == loose && group.category == item.category && group.settings == settings
+        });
+        if let Some(group) = known {
+            group.best = group.best.min(best);
+            group.items.push(item);
+        } else {
+            groups.push(Group {
+                loose,
+                best,
+                category: item.category,
+                settings,
+                items: vec![item],
+            });
         }
     }
-    if order.len() < 2 {
-        return results;
-    }
-    let mut grouped = Vec::with_capacity(results.len());
-    for category in order {
-        grouped.extend(results.iter().filter(|i| i.category == category).cloned());
-    }
-    grouped
+    // Loose matches only help when there is nothing else.
+    let strong: usize = groups
+        .iter()
+        .filter(|group| !group.loose)
+        .map(|group| group.items.len())
+        .sum();
+    groups.retain(|group| !limited || !group.loose || strong == 0);
+    groups.sort_by_key(|group| {
+        (
+            group.loose,
+            group.best,
+            Category::ALL
+                .iter()
+                .position(|known| *known == group.category),
+        )
+    });
+    groups
+        .into_iter()
+        .flat_map(|group| {
+            let most = if limited {
+                room(group.category)
+            } else {
+                MAX_RESULTS
+            };
+            group.items.into_iter().take(most)
+        })
+        .take(MAX_RESULTS)
+        .collect()
 }
 
 pub fn alias_target<'a>(
@@ -728,8 +879,7 @@ pub fn utility_results(
             ),
         });
     }
-    if results.is_empty()
-        && preferences.shows(Category::Web)
+    if preferences.shows(Category::Web)
         && category.is_none_or(|value| value == Category::Web)
         && !query.is_empty()
     {
@@ -745,8 +895,9 @@ pub fn utility_results(
             ));
             return results;
         }
-        let (title, subtitle, url) = if let Some(url) = web_url(query) {
+        let (id, title, subtitle, url) = if let Some(url) = web_url(query) {
             (
+                "web-address",
                 query.to_owned(),
                 tr("shell-open-this-http-s-address-in-the-default-browser").to_owned(),
                 url,
@@ -764,13 +915,14 @@ pub fn utility_results(
                 })
                 .collect();
             (
-                tr!("shell-search-3", "arg0" => preferences.web_provider.label().to_owned()),
-                tr!("shell-sent-only-when-opened", "arg0" => search.to_owned()),
+                WEB_SEARCH,
+                tr!("shell-search-with-for", "arg0" => preferences.web_provider.label().to_owned(), "arg1" => search.to_owned()),
+                String::new(),
                 format!("{}{escaped}", preferences.web_provider.prefix()),
             )
         };
         results.push(Item::new(
-            "web-search",
+            id,
             Category::Web,
             title,
             subtitle,
@@ -860,5 +1012,77 @@ mod tests {
                 "{text:?} {token:?}"
             );
         }
+    }
+
+    #[test]
+    fn apps_come_first_and_by_how_their_name_matches() {
+        let app = |name: &str, terms: &str| {
+            Item::new(
+                format!("app:{name}"),
+                Category::Apps,
+                name,
+                "",
+                "Open",
+                "",
+                Some(Target::App(AppTarget::Prepared(name.into()))),
+            )
+            .search_terms(terms)
+        };
+        let items = [
+            app("LibreOffice Writer", "document"),
+            app("Total Finder", ""),
+            app("Files", "folder manager"),
+            app("Firefox", "browser internet"),
+            app("Visual Studio Code", "editor"),
+            Item::new(
+                "window:1",
+                Category::Windows,
+                "Firefox",
+                "",
+                "",
+                "",
+                Some(Target::Window(WindowTarget {
+                    address: String::new(),
+                    stable_id: String::new(),
+                    pid: 1,
+                    start: 1,
+                    sidebar: None,
+                })),
+            ),
+        ];
+        let mut preferences = Preferences::default();
+        let found = |query: &str, preferences: &Preferences| -> Vec<String> {
+            arrange(rank(&items, query, None, preferences), true)
+                .into_iter()
+                .map(|item| item.id)
+                .collect()
+        };
+        let first = |query: &str, preferences: &Preferences| found(query, preferences).remove(0);
+        assert_eq!(
+            found("fi", &preferences)[..4],
+            [
+                "app:Files",
+                "app:Firefox",
+                "app:Total Finder",
+                "app:LibreOffice Writer"
+            ]
+        );
+        for (query, name) in [
+            ("firefox", "app:Firefox"),
+            ("vsc", "app:Visual Studio Code"),
+            ("low", "app:LibreOffice Writer"),
+            ("wri", "app:LibreOffice Writer"),
+            ("fierf", "app:Firefox"),
+            ("internet", "app:Firefox"),
+        ] {
+            assert_eq!(first(query, &preferences), name, "{query}");
+        }
+        preferences.usage.insert("app:Firefox".into(), 3);
+        assert_eq!(first("fi", &preferences), "app:Firefox");
+        for _ in 0..2 {
+            let pick = preferences::Change::RecordPick("fi".into(), "app:Total Finder".into());
+            preferences.preview(&pick).unwrap();
+        }
+        assert_eq!(first("fi", &preferences), "app:Total Finder");
     }
 }

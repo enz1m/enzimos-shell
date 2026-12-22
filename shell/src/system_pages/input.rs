@@ -351,8 +351,11 @@ impl SettingsApp {
         if on && let Some(engine) = self.input_engine_row() {
             layouts = layouts.push(engine);
         }
-        let body = body
-            .push(
+        let body = body.push(self.tab_bar(enzimos_shell::settings_catalog::Category::Keyboard));
+        let body = if self.shortcuts_tab() {
+            body.push(self.shortcuts_view())
+        } else {
+            body.push(
                 self.section_card_for("keyboard/layouts", layouts)
                     .title(tr("shell-layouts"))
                     .description(tr("shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the-n"))
@@ -364,7 +367,7 @@ impl SettingsApp {
                     .description(tr("shell-keys-repeat-when-held-and-what-caps-lock-does"))
                     .into_element(),
             )
-            .push(self.shortcuts_view());
+        };
         match self.desktop_status_note() {
             Some(note) => body.push(note),
             None => body,

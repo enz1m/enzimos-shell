@@ -57,26 +57,48 @@ const BACKUPS: &[Tab] = &[
     },
 ];
 
+const KEYBOARD: &[Tab] = &[
+    Tab {
+        label: "shell-typing",
+        route: "keyboard/layouts",
+    },
+    Tab {
+        label: "shell-shortcuts",
+        route: "keyboard/shortcuts",
+    },
+];
+
 pub(super) fn tabs(page: Category) -> &'static [Tab] {
     match page {
         Category::Appearance => APPEARANCE,
         Category::Backups => BACKUPS,
+        Category::Keyboard => KEYBOARD,
         _ => &[],
     }
 }
 
 /// The tab of `page` that holds `route`, by its first section.
 fn tab_of(page: Category, route: &str) -> Option<&'static str> {
-    let top = match route.split_once('/')? {
-        ("wallpaper", _) | ("appearance", "theme" | "style" | "accent") => "appearance/theme",
-        ("sizing" | "fonts", _) | ("appearance", "icon_theme") => "sizing/text_size",
-        ("datetime", _) => "datetime/lock_time",
-        ("appearance", setting) if setting.starts_with("app_style") => "appearance/app_style",
-        ("appearance", _) => "appearance/corners",
-        ("backups", "overview" | "now" | "points") => "backups/points",
-        ("backups", "history" | "snapshots") => "backups/history",
-        ("backups", "space") => "backups/space",
-        ("backups", _) => "backups/schedule",
+    let (group, setting) = route.split_once('/')?;
+    let top = match (page, group, setting) {
+        (Category::Appearance, "wallpaper", _)
+        | (Category::Appearance, "appearance", "theme" | "style" | "accent") => "appearance/theme",
+        (Category::Appearance, "sizing" | "fonts", _)
+        | (Category::Appearance, "appearance", "icon_theme") => "sizing/text_size",
+        (Category::Appearance, "datetime", _) => "datetime/lock_time",
+        (Category::Appearance, _, setting) if setting.starts_with("app_style") => {
+            "appearance/app_style"
+        }
+        (Category::Appearance, "appearance", _) => "appearance/corners",
+        (Category::Backups, _, "overview" | "now" | "points") => "backups/points",
+        (Category::Backups, _, "history" | "snapshots") => "backups/history",
+        (Category::Backups, _, "space") => "backups/space",
+        (Category::Backups, "backups", _) => "backups/schedule",
+        (Category::Keyboard, "windows", "super_key") => "keyboard/shortcuts",
+        (Category::Keyboard, "keyboard", setting) if setting.starts_with("shortcut") => {
+            "keyboard/shortcuts"
+        }
+        (Category::Keyboard, "windows" | "keyboard", _) => "keyboard/layouts",
         _ => return None,
     };
     tabs(page)

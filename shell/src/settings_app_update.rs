@@ -6,6 +6,7 @@ impl SettingsApp {
     /// for the current choice, such as the wallpaper kind.
     fn show_route_section(&mut self, route: &str) {
         use enzimos_shell::desktop_preferences::WallpaperKind;
+        self.show_shortcut(route);
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }
@@ -72,7 +73,7 @@ impl SettingsApp {
                 ]);
             }
         }
-        let capture = if self.page != super::Page::Keyboard || self.closing {
+        let capture = if !self.shortcuts_tab() || self.closing {
             self.cancel_shortcut_capture()
         } else {
             Task::none()

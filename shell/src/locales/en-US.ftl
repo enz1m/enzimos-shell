@@ -5794,6 +5794,7 @@ shell-share-picker-after-restart-detail = Also after a restart, until you revoke
 shell-share-picker-after-restart-windows = A window is asked for again after a restart.
 shell-share-picker-share = Share
 
+shell-shortcuts-changed = Changed by you
 shell-shortcuts-custom = Custom shortcuts
 shell-shortcuts-conflict = { $shortcut } is already assigned to “{ $action }”.
 shell-shortcuts-custom-invalid = Enter a name and a valid command or choose a desktop action.

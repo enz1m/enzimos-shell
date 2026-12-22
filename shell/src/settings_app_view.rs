@@ -497,6 +497,8 @@ impl SettingsApp {
                                 .filter(|page| self.category_available(*page))
                             {
                                 let sections = self.sections(page);
+                                let listed =
+                                    sections.len() > 1 && super::tabs::tabs(page).is_empty();
                                 pages = pages.push(intent(
                                     enz_sidebar_row(page.title(), Message::Page(page))
                                         .tokens(row_tokens)
@@ -506,14 +508,13 @@ impl SettingsApp {
                                         .selected(
                                             self.page == page
                                                 && self.filter.trim().is_empty()
-                                                && (self.navigation.selected.is_none()
-                                                    || sections.len() <= 1),
+                                                && (self.navigation.selected.is_none() || !listed),
                                         )
                                         .enabled(!self.closing)
                                         .into_element(),
                                     Message::Prewarm(page),
                                 ));
-                                if self.page == page && sections.len() > 1 {
+                                if self.page == page && listed {
                                     pages = pages.push(self.sidebar_sections(
                                         sections,
                                         30.0,

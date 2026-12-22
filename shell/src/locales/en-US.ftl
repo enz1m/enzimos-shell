@@ -747,6 +747,35 @@ shell-unavailable = Unavailable
 shell-hidden-controls = Hidden controls
 shell-not-available-on-this-computer = Not available on this computer
 shell-columns-in-control-center = Columns in Control Center
+# Short forms for small Control Center tiles. Leave one out where the language has no clear short word.
+shell-bluetooth-short = BT
+shell-dark-mode-short = Dark
+shell-brightness-short = Bright
+shell-do-not-disturb-short = DND
+shell-screenshot-short = Capture
+shell-power-menu-short = Power
+shell-night-light-short = Night
+shell-power-mode-short = Power
+shell-keyboard-short = Keys
+shell-game-mode-short = Game
+shell-dictation-short = Voice
+shell-phone-link-short = Phone
+shell-stay-awake-short = Awake
+shell-offline-short = Offline
+shell-stopped-short = Stopped
+shell-none-short = None
+shell-connecting-short = Joining…
+shell-power-saver-short = Saver
+shell-performance-short = Fast
+shell-ready-short = Ready
+shell-options-short = Options
+shell-default-short = Default
+shell-until-time = Until { $arg0 }
+shell-at-time = At { $arg0 }
+amount-phones = { $count ->
+    [one] 1 phone
+   *[other] { $count } phones
+    }
 shell-taller-tiles = Taller tiles
 shell-taller-tiles-detail = Shows the icon above the text, with room for longer names.
 shell-drag-to-arrange-pull-the-round-edge-handle-to-resize-preview-controls-do-not = Drag to arrange. Pull the round edge handle to resize. Preview controls do not change hardware settings.

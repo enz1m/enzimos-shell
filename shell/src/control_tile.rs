@@ -4,7 +4,7 @@ use crate::{
     system_controls::SystemSnapshot,
 };
 use enzui_core::semantics::{Role, Semantics, Toggle};
-use enzimos_shell::i18n::tr;
+use enzimos_shell::i18n::{has_own, tr, tr_own};
 use enzimos_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
@@ -33,6 +33,10 @@ pub struct Info {
     pub medium: String,
     /// Detail for the full-width size; empty uses `medium`.
     pub extra: String,
+    /// `detail` is a name someone chose, which may lose its last words.
+    pub named: bool,
+    /// Shorter wordings of `detail` for a tile too small for it, longest first.
+    pub brief: Vec<String>,
     /// What the tooltip says; empty uses the longest detail.
     pub tip: String,
     /// Optional accessible label overriding `title` on the live tile.
@@ -439,11 +443,39 @@ impl Info {
             },
             _ => String::new(),
         };
+        let named = match action {
+            Network => [&system.network.hotspot, &system.network.wifi_name]
+                .into_iter()
+                .any(|name| name.as_ref() == Some(&detail)),
+            Bluetooth => system.bluetooth == Some(true) && system.bluetooth_devices.len() == 1,
+            Phone => system
+                .phone
+                .as_ref()
+                .is_some_and(|phone| phone.name.is_some()),
+            Drives => system
+                .drives
+                .as_ref()
+                .is_some_and(|drives| drives.len() == 1),
+            _ => false,
+        };
+        let brief = match action {
+            NightLight => night_light_brief(settings.night_light),
+            Phone if !named => system
+                .phone
+                .as_ref()
+                .filter(|phone| phone.connected > 0 && has_own("amount-phones"))
+                .map(|phone| enzimos_shell::i18n::count("amount-phones", phone.connected))
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        };
         Self {
             action,
             icon,
             title: action.label(),
             detail,
+            named,
+            brief,
             active: toggle == Some(true)
                 || (action == Network && !system.network.wifi_present && system.network.ethernet)
                 || (action == Phone
@@ -488,10 +520,112 @@ impl Info {
             .into_iter()
             .find(|text| !text.is_empty());
         match detail {
+            // The description of a power mode leaves out its name.
+            Some(detail) if self.action == QuickAction::PowerMode && *detail != self.detail => {
+                format!("{} · {} · {detail}", self.title, self.detail)
+            }
             Some(detail) => format!("{} · {detail}", self.title),
             None => self.title.to_owned(),
         }
     }
+
+    /// The title for a space: the full one, or the short one where only that `fits`.
+    fn title_within(&self, fits: impl Fn(&str) -> bool) -> &'static str {
+        if fits(self.title) {
+            return self.title;
+        }
+        self.action
+            .short_label()
+            .filter(|short| fits(short))
+            .unwrap_or(self.title)
+    }
+
+    /// The state for a space: the longest wording that `fits`. A name keeps
+    /// whole words; a state keeps its meaning. Without either, the full detail.
+    fn detail_within(&self, shape: Shape, fits: impl Fn(&str) -> bool) -> String {
+        let full = self.detail_for(shape);
+        if fits(full) {
+            return full.to_owned();
+        }
+        if fits(&self.detail) {
+            return self.detail.clone();
+        }
+        if self.named {
+            return whole_words(&self.detail, fits).unwrap_or_else(|| self.detail.clone());
+        }
+        self.brief
+            .iter()
+            .map(String::as_str)
+            .chain(short_state(&self.detail))
+            .find(|text| fits(text))
+            .unwrap_or(&self.detail)
+            .to_owned()
+    }
+}
+
+/// As many whole words of `name` as `fits`, without a loose sign, an open
+/// bracket or a possessive ending; `None` when not even the first word fits.
+fn whole_words(name: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    (1..=words.len()).rev().find_map(|count| {
+        let mut text = words[..count].join(" ");
+        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
+            if let Some((before, after)) = text.rsplit_once(open)
+                && !after.contains(close)
+            {
+                text.truncate(before.len());
+            }
+        }
+        if count < words.len() {
+            let end = text.trim_end_matches(|c: char| {
+                !c.is_alphanumeric() && !matches!(c, ')' | ']' | '}' | '!' | '?' | '.' | '+')
+            });
+            let end = end
+                .strip_suffix("'s")
+                .or_else(|| end.strip_suffix("’s"))
+                .unwrap_or(end);
+            text.truncate(end.len());
+        }
+        (!text.is_empty() && fits(&text)).then_some(text)
+    })
+}
+
+/// A shorter wording of a state that means the same, where the language has one.
+fn short_state(state: &str) -> Option<&'static str> {
+    [
+        ("shell-not-connected", "shell-offline-short"),
+        ("shell-no-network", "shell-offline-short"),
+        ("shell-not-running", "shell-stopped-short"),
+        ("shell-no-adapter", "shell-none-short"),
+        ("shell-no-drives", "shell-none-short"),
+        ("shell-connecting", "shell-connecting-short"),
+        ("shell-power-saver", "shell-power-saver-short"),
+        ("shell-performance", "shell-performance-short"),
+        ("shell-game-mode-manual-choice-is-off", "shell-on"),
+        ("shell-dictation-ready", "shell-ready-short"),
+        ("shell-speak-to-type", "shell-ready-short"),
+        ("shell-this-desktop", "shell-ready-short"),
+        ("shell-lock-desktop", "shell-ready-short"),
+        ("shell-power-options", "shell-options-short"),
+        ("shell-default-layout", "shell-default-short"),
+    ]
+    .into_iter()
+    .find(|(full, _)| tr(full) == state)
+    .and_then(|(_, short)| tr_own(short))
+}
+
+fn night_light_brief(night: crate::night_light::Preferences) -> Vec<String> {
+    if !night.enabled || !night.scheduled {
+        return Vec::new();
+    }
+    let time = if night.active_at(crate::night_light::local_minutes()) {
+        has_own("shell-until-time").then(|| tr!("shell-until-time", "arg0" => clock(night.to)))
+    } else {
+        has_own("shell-at-time").then(|| tr!("shell-at-time", "arg0" => clock(night.from)))
+    };
+    time.into_iter()
+        .chain([tr("shell-on").to_owned()])
+        .collect()
 }
 
 fn phone_with_battery(system: &SystemSnapshot) -> String {
@@ -890,55 +1024,68 @@ pub fn view<'a, Message: Clone + 'a>(
     let content: Element<'a, Message> = if compact {
         icon
     } else {
-        let name = enz_text(info.title)
-            .size_px(font - 0.5)
-            .weight_rung(enzui_theme::WeightRung::Semibold)
-            .color(ink);
-        // A narrow tile has three lines for both: a short state leaves the name
-        // two. Single words are cut off, since they have nowhere to wrap.
-        let detail = info.detail_for(shape).to_owned();
-        let wraps = |text: &str| face == Face::Narrow && text.contains(' ');
-        let short = detail.chars().count() <= 10;
-        let name = if short && wraps(info.title) {
-            name.lines(2)
-        } else {
-            name.single_line_elided()
-        };
-        let state_lines = if !short && wraps(&detail) { 2 } else { 1 };
         let available = width
             - padding.left
             - padding.right
             - disclosure.as_ref().map_or(0.0, |_| DISCLOSURE)
             - f32::from(face == Face::Beside) * (ICON + gap);
-        let fits = |text: &str, size: f32, weight, lines: f32| {
-            enzui_widgets::text_measure::enz_text_measure_width(
-                text,
-                enzui_widgets::text_measure::MeasureTypography::default()
-                    .pin_size_px(size)
-                    .weight(weight),
-            ) <= available * lines
+        // Drawn text can round up to a pixel wider than its measure.
+        let fits = |text: &str, size: f32, weight, lines| {
+            wraps_within(text, lines, available - 1.0, |text| {
+                enzui_widgets::text_measure::enz_text_measure_width(
+                    text,
+                    enzui_widgets::text_measure::MeasureTypography::default()
+                        .pin_size_px(size)
+                        .weight(weight),
+                )
+            })
         };
-        cut_off = !fits(
-            info.title,
-            font - 0.5,
-            iced::font::Weight::Semibold,
-            if short && wraps(info.title) { 1.6 } else { 1.0 },
-        ) || !fits(
-            &detail,
-            font - 1.5,
-            iced::font::Weight::Normal,
-            if state_lines == 2 { 1.6 } else { 1.0 },
-        );
-        let state = enz_text(detail).size_px(font - 1.5).color(if info.active {
-            ink
+        // A narrow tile has three lines for both: a state on one line leaves
+        // the name two. Single words have nowhere to wrap.
+        let wraps = |text: &str| face == Face::Narrow && text.contains(' ');
+        let full = info.detail_for(shape);
+        let state_lines = if full.chars().count() > 10 && wraps(full) {
+            2
         } else {
-            p.text_muted_on(bg)
+            1
+        };
+        let detail = info.detail_within(shape, |text| {
+            fits(text, font - 1.5, iced::font::Weight::Normal, state_lines)
         });
-        let state = if state_lines == 2 {
-            state.lines(2)
+        let title_lines = if state_lines == 1 && wraps(info.title) {
+            2
         } else {
-            state.single_line_elided()
+            1
         };
+        let title_fits =
+            |text: &str| fits(text, font - 0.5, iced::font::Weight::Semibold, title_lines);
+        let title = info.title_within(title_fits);
+        cut_off = title != info.title
+            || !title_fits(title)
+            || detail != full
+            || !fits(&detail, font - 1.5, iced::font::Weight::Normal, state_lines);
+        let lines = |text: enzui_widgets::text::EnzText, lines| {
+            if lines == 2 {
+                text.lines(2)
+            } else {
+                text.single_line_elided()
+            }
+        };
+        let name = lines(
+            enz_text(title)
+                .size_px(font - 0.5)
+                .weight_rung(enzui_theme::WeightRung::Semibold)
+                .color(ink),
+            title_lines,
+        );
+        let state = lines(
+            enz_text(detail).size_px(font - 1.5).color(if info.active {
+                ink
+            } else {
+                p.text_muted_on(bg)
+            }),
+            state_lines,
+        );
         let text = column![name.into_element(), state.into_element()].width(Length::Fill);
         if face == Face::Beside {
             row![icon, text]
@@ -1002,6 +1149,31 @@ pub fn view<'a, Message: Clone + 'a>(
     } else {
         main
     }
+}
+
+/// Whether `text` wraps between words into `lines` lines of `width`.
+fn wraps_within(text: &str, lines: usize, width: f32, measure: impl Fn(&str) -> f32) -> bool {
+    if lines == 1 {
+        return measure(text) <= width;
+    }
+    let mut used = 1;
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let longer = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if measure(&longer) <= width {
+            line = longer;
+        } else if line.is_empty() || measure(word) > width {
+            return false;
+        } else {
+            used += 1;
+            word.clone_into(&mut line);
+        }
+    }
+    used <= lines
 }
 
 /// `tile` with a tooltip that stays inside the window's `margins`.
@@ -1223,5 +1395,27 @@ fn tile_background(theme: &EnzTheme, active: bool) -> Color {
         Color { a: 0.07, ..p.text }
     } else {
         p.surface_alt
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole_words;
+
+    #[test]
+    fn a_name_keeps_the_whole_words_that_fit() {
+        let within = |name, limit| whole_words(name, |text: &str| text.chars().count() <= limit);
+        for (name, limit, shown) in [
+            ("Home Main Wifi", 14, Some("Home Main Wifi")),
+            ("Home Main Wifi", 10, Some("Home Main")),
+            ("Home Main Wifi", 6, Some("Home")),
+            ("Tom & Jerry", 6, Some("Tom")),
+            ("Studio - Upstairs", 9, Some("Studio")),
+            ("Studio (Upper floor)", 14, Some("Studio")),
+            ("Marlene's Pixel 9", 8, Some("Marlene")),
+            ("Superlongnetworkname", 6, None),
+        ] {
+            assert_eq!(within(name, limit).as_deref(), shown, "{name} in {limit}");
+        }
     }
 }

@@ -342,6 +342,29 @@ pub fn tr(key: &'static str) -> &'static str {
     tr_at(current_label_index(), key)
 }
 
+/// The current language's own text for `key`: `None` where a translation would
+/// show the English one.
+pub fn tr_own(key: &'static str) -> Option<&'static str> {
+    has_own(key).then(|| tr(key))
+}
+
+/// Whether the current language has its own text for `key`.
+pub fn has_own(key: &str) -> bool {
+    static KEYS: [OnceLock<std::collections::BTreeSet<&'static str>>; TRANSLATIONS.len()] =
+        [const { OnceLock::new() }; TRANSLATIONS.len()];
+    let index = current_label_index();
+    LABEL_LOCALES[index].starts_with("en")
+        || KEYS[index - 1]
+            .get_or_init(|| {
+                TRANSLATIONS[index - 1]
+                    .1
+                    .lines()
+                    .filter_map(|line| Some(line.split_once(" =")?.0))
+                    .collect()
+            })
+            .contains(key)
+}
+
 pub(crate) fn tr_at(index: usize, key: &'static str) -> &'static str {
     texts(index).get(key).map_or(key, String::as_str)
 }

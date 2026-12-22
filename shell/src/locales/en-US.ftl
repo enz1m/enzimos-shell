@@ -5512,6 +5512,7 @@ shell-vpn-group-invalid = Enter the group name your administrator gave you
 shell-vpn-secret-invalid = Enter the shared key or group password, without commas or quotes
 shell-this-pcf-profile-has-no-server = This Cisco profile names no server (Host)
 shell-the-vpn-sign-in-program-is-not-installed = This VPN's sign-in program is not installed
+shell-the-vpn-sign-in-program-could-not-be-started = This VPN's sign-in program couldn't be started. Try again.
 shell-the-vpn-sign-in-did-not-finish = The VPN sign-in did not finish
 shell-fingerprint = Fingerprint
 shell-fingerprint-description = Add a fingerprint and choose where to use it.

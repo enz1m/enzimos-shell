@@ -399,7 +399,14 @@ async fn vpn_request(
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| {
-            AgentError::NoSecrets(tr("shell-the-vpn-sign-in-program-is-not-installed").into())
+            AgentError::NoSecrets(
+                tr(if dialog.exists() {
+                    "shell-the-vpn-sign-in-program-could-not-be-started"
+                } else {
+                    "shell-the-vpn-sign-in-program-is-not-installed"
+                })
+                .into(),
+            )
         })?;
     let failure = tokio::select! {
         biased;
@@ -778,6 +785,26 @@ mod tests {
             assert_eq!(cancel, tokio::time::Instant::now() < deadline);
             let pid = std::fs::read_to_string(pid).unwrap();
             assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_missing_vpn_helper_is_called_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        for (helper, key) in [
+            (
+                dir.path().join("missing"),
+                "shell-the-vpn-sign-in-program-is-not-installed",
+            ),
+            (
+                dir.path().to_path_buf(),
+                "shell-the-vpn-sign-in-program-could-not-be-started",
+            ),
+        ] {
+            let (_tx, mut rx) = mpsc::unbounded_channel();
+            let deadline = tokio::time::Instant::now() + DEADLINE;
+            let answer = vpn_request(&helper, &Settings::new(), false, &mut rx, deadline).await;
+            assert!(matches!(answer, Err(AgentError::NoSecrets(text)) if text == tr(key)));
         }
     }
 

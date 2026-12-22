@@ -1065,6 +1065,8 @@ pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
 pub struct ChatModel {
     pub id: String,
     pub name: Option<String>,
+    /// What the provider says the model is for.
+    pub description: Option<String>,
     pub default: bool,
     pub levels: Vec<String>,
     pub default_level: Option<String>,
@@ -1097,13 +1099,16 @@ impl ChatModel {
             .as_str()
             .filter(|v| levels.iter().any(|l| l == v))
             .map(str::to_owned);
+        let text = |value: &Value| {
+            value
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+                .map(str::to_owned)
+        };
         Some(Self {
             id: id.to_owned(),
-            name: model["display_name"]
-                .as_str()
-                .or_else(|| model["name"].as_str())
-                .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
-                .map(str::to_owned),
+            name: text(&model["display_name"]).or_else(|| text(&model["name"])),
+            description: text(&model["description"]),
             default: model["default"] == true,
             levels,
             default_level,

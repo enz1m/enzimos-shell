@@ -201,6 +201,7 @@ mod tests {
                 models: vec![ChatModel {
                     id: "org/name".into(),
                     name: Some("Test model".into()),
+                    description: Some("For tests".into()),
                     default: true,
                     levels: vec!["low".into()],
                     default_level: Some("low".into()),

@@ -42,6 +42,8 @@ const ITEM: f32 = 13.0;
 const SMALL: f32 = 12.0;
 const TINY: f32 = 11.0;
 const PANEL_INSET: f32 = 12.0;
+/// The shortest model name before the permission button gets its own row.
+const SHORT_NAME: f32 = 56.0;
 const HEADER: f32 = 36.0;
 /// The box of the icon buttons in the header and the composer.
 const ICON: f32 = 28.0;
@@ -859,6 +861,31 @@ impl Shell {
         if self.assistant_in_bar() {
             return false;
         }
+        let (label, room) = self.assistant_toolbar_room(stop_shown);
+        let picker = self
+            .assistant_split_picker()
+            .map_or(170.0, |rest| rest + SHORT_NAME);
+        label > room - picker
+    }
+
+    /// How wide the model's name may be beside a thinking level, which stays whole.
+    pub(super) fn assistant_model_name_width(&self, rest: f32) -> f32 {
+        if self.assistant_in_bar() {
+            return 84.0;
+        }
+        let state = &self.assistant;
+        let stop_shown = state.running.is_some() && !state.composer.text().trim().is_empty();
+        let (label, room) = self.assistant_toolbar_room(stop_shown);
+        let beside = if self.assistant_approval_needs_row(stop_shown) {
+            0.0
+        } else {
+            label
+        };
+        (room - beside - rest).clamp(36.0, 84.0)
+    }
+
+    /// The width of the permission button, and what it and the model picker share.
+    fn assistant_toolbar_room(&self, stop_shown: bool) -> (f32, f32) {
         let state = &self.assistant;
         let size = enzui_theme::text_scale::effective().apply_px(12.0);
         let label = permissions::short_label(state.approval_mode)
@@ -879,12 +906,12 @@ impl Shell {
         } else {
             19.0
         };
-        // Attach, stop, model picker, voice and send, with the spacing between them.
+        // Attach, stop, voice and send, with the spacing between them.
         let icon = ui_px(ICON) + 3.0;
         let stop = if stop_shown { icon } else { 0.0 };
         let mic = if self.system.dictation { icon } else { 0.0 };
-        let fixed = icon + 170.0 + ui_px(32.0) + 3.0 + camera + stop + mic;
-        label > toolbar - fixed
+        let fixed = icon + ui_px(32.0) + 3.0 + camera + stop + mic;
+        (label, toolbar - fixed)
     }
 
     fn assistant_can_send(&self) -> bool {

@@ -1921,6 +1921,7 @@ impl Shell {
                 self.assistant.model_picker.close();
                 self.assistant.preview = None;
                 if open {
+                    self.assistant.error = None;
                     self.assistant.history_search.clear();
                     Task::batch([
                         self.cancel_assistant_shortcut(),
@@ -1961,7 +1962,11 @@ impl Shell {
                     .map(|row| row.title.clone())
                     .unwrap_or_default();
                 self.assistant.transcript.clear();
-                Task::batch([revoke, export(id)])
+                Task::batch([
+                    revoke,
+                    export(id),
+                    iced::widget::operation::focus(COMPOSER),
+                ])
             }
             Message::Toggled(key) => {
                 self.assistant.transcript.toggle(&key);

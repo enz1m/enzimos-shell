@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Where a program named without a path is looked for.
+const PROGRAMS: [&str; 3] = ["/usr/local/bin", "/usr/bin", "/bin"];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileIdentity {
     pub device: u64,
@@ -149,7 +152,7 @@ fn desktop_entry(
         let available = if Path::new(value).is_absolute() {
             Path::new(value).is_file()
         } else {
-            ["/usr/local/bin", "/usr/bin", "/bin"]
+            PROGRAMS
                 .iter()
                 .any(|directory| Path::new(directory).join(value).is_file())
         };
@@ -449,7 +452,7 @@ fn exec_words(exec: &str) -> Option<Vec<String>> {
 }
 
 pub fn scan(root: &Path, directories: &[PathBuf]) -> Vec<Item> {
-    scan_catalogue(
+    scan_if_changed(
         root,
         directories,
         &std::sync::atomic::AtomicBool::new(false),
@@ -461,7 +464,106 @@ pub fn scan_cancellable(
     directories: &[PathBuf],
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Vec<Item> {
-    scan_catalogue(root, directories, cancel, true)
+    scan_if_changed(root, directories, cancel, true)
+}
+
+/// Everything a scan reads, cheap enough to compare before each one.
+#[derive(PartialEq)]
+struct Sources {
+    root: PathBuf,
+    language: String,
+    filter: Option<crate::parental::AppFilter>,
+    theme: String,
+    icons: u64,
+    files: Vec<(PathBuf, Option<FileIdentity>)>,
+}
+
+impl Sources {
+    fn read(root: &Path, directories: &[PathBuf]) -> Self {
+        let mut paths: Vec<PathBuf> = crate::catalog::APPS
+            .iter()
+            .map(|app| crate::catalog::executable(root, app.id))
+            .collect();
+        for directory in directories.iter().take(8) {
+            paths.push(directory.clone());
+            let mut entries: Vec<_> = fs::read_dir(directory)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .take(4096)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "desktop"))
+                .collect();
+            entries.sort();
+            paths.append(&mut entries);
+        }
+        paths.extend(PROGRAMS.map(PathBuf::from));
+        let theme = crate::icon_theme::current();
+        paths.extend(crate::icon_theme::watched(&theme));
+        Self {
+            root: root.to_owned(),
+            language: enzimos_shell::i18n::current().locale().to_string(),
+            filter: crate::parental::current(),
+            theme,
+            icons: crate::icon_theme::generation(),
+            files: paths
+                .into_iter()
+                .map(|path| {
+                    let identity = fs::metadata(&path)
+                        .ok()
+                        .map(|metadata| FileIdentity::from_metadata(&metadata));
+                    (path, identity)
+                })
+                .collect(),
+        }
+    }
+}
+
+fn scan_if_changed(
+    root: &Path,
+    directories: &[PathBuf],
+    cancel: &std::sync::atomic::AtomicBool,
+    search: bool,
+) -> Vec<Item> {
+    use std::sync::{Mutex, PoisonError};
+    struct Last {
+        sources: Sources,
+        revision: u64,
+        items: [Option<Vec<Item>>; 2],
+    }
+    static LAST: Mutex<Option<Last>> = Mutex::new(None);
+    let lock = || LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut sources = Sources::read(root, directories);
+    let revision = {
+        let mut last = lock();
+        match last.as_ref() {
+            Some(last) if last.sources == sources => {
+                if let Some(items) = &last.items[usize::from(search)] {
+                    return items.clone();
+                }
+                last.revision
+            }
+            _ => {
+                crate::icon_theme::refresh();
+                sources.icons = crate::icon_theme::generation();
+                let revision = last.as_ref().map_or(0, |last| last.revision + 1);
+                *last = Some(Last {
+                    sources,
+                    revision,
+                    items: [None, None],
+                });
+                revision
+            }
+        }
+    };
+    let items = scan_catalogue(root, directories, cancel, search);
+    if !cancel.load(std::sync::atomic::Ordering::Acquire)
+        && let Some(last) = lock().as_mut()
+        && last.revision == revision
+    {
+        last.items[usize::from(search)] = Some(items.clone());
+    }
+    items
 }
 
 fn scan_catalogue(
@@ -470,7 +572,6 @@ fn scan_catalogue(
     cancel: &std::sync::atomic::AtomicBool,
     search: bool,
 ) -> Vec<Item> {
-    crate::icon_theme::refresh();
     let mut result = Vec::new();
     let mut native = Vec::new();
     let mut twins = BTreeSet::new();
@@ -640,7 +741,7 @@ fn find_app_for_executable(
         if path.is_absolute() {
             return Some(path.to_owned());
         }
-        ["/usr/local/bin", "/usr/bin", "/bin"]
+        PROGRAMS
             .iter()
             .map(|dir| Path::new(dir).join(program))
             .find(|p| p.is_file())

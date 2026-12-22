@@ -434,6 +434,30 @@ pub fn select(theme: Option<&str>) -> bool {
     true
 }
 
+/// The theme in use: the chosen one, else the desktop's.
+pub(crate) fn current() -> String {
+    let theme = selected()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    theme.unwrap_or_else(default_theme)
+}
+
+/// The folders and caches of `theme` that package managers update along with icons.
+pub(crate) fn watched(theme: &str) -> Vec<PathBuf> {
+    base_directories()
+        .into_iter()
+        .flat_map(|base| {
+            let mut paths = vec![base.clone()];
+            for id in [theme, "hicolor"] {
+                paths.push(base.join(id));
+                paths.push(base.join(id).join("icon-theme.cache"));
+            }
+            paths
+        })
+        .collect()
+}
+
 /// Refresh directory metadata and misses after applications are installed or removed.
 pub fn refresh() {
     *resolver()

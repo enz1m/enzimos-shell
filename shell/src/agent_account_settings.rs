@@ -370,6 +370,12 @@ fn usage(window: &Window) -> String {
         168 => tr("shell-agent-account-week").into(),
         hours => tr!("shell-agent-account-days", "count" => (hours / 24) as i64),
     };
+    let period = match &window.models {
+        Some(models) => {
+            tr!("shell-agent-account-period-of", "models" => models.clone(), "period" => period)
+        }
+        None => period,
+    };
     let used = format!("{:.0}", window.used);
     match window.resets.and_then(agent_accounts::reset_time) {
         Some(time) => {

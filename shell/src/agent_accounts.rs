@@ -9,9 +9,10 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 pub const KIND: &str = "agent";
 
 /// Provider name, program name and the company it belongs to.
-const AGENTS: [(&str, &str, &str); 2] = [
+const AGENTS: [(&str, &str, &str); 3] = [
     ("agent-codex", "Codex", "OpenAI"),
     ("agent-claude", "Claude Code", "Anthropic"),
+    ("agent-antigravity", "Antigravity", "Google"),
 ];
 
 pub fn ids() -> impl Iterator<Item = &'static str> {
@@ -40,6 +41,8 @@ pub struct Window {
     pub minutes: u64,
     pub used: f64,
     pub resets: Option<i64>,
+    /// The models this limit covers, when the plan has others apart.
+    pub models: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -75,12 +78,18 @@ impl Account {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .take(4)
+                .take(6)
                 .filter_map(|window| {
                     Some(Window {
                         minutes: window["minutes"].as_u64()?,
                         used: window["used"].as_f64()?,
                         resets: window["resets"].as_i64(),
+                        models: window["models"]
+                            .as_str()
+                            .filter(|name| {
+                                name.len() <= 60 && !name.chars().any(char::is_control)
+                            })
+                            .map(str::to_owned),
                     })
                 })
                 .collect(),
@@ -147,6 +156,23 @@ pub fn needs_account(text: &str) -> bool {
     })
 }
 
+/// Antigravity signs in on a page it serves itself on this computer. The harness
+/// accepts the same pages and passes them on in this form.
+fn own_page(url: &str) -> bool {
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|host| {
+        url.strip_prefix("http://")
+            .and_then(|rest| rest.strip_prefix(host))
+            .and_then(|rest| rest.split_once("/onboarding"))
+            .is_some_and(|(port, rest)| {
+                (port.is_empty()
+                    || port
+                        .strip_prefix(':')
+                        .is_some_and(|port| port.parse::<u16>().is_ok()))
+                    && (rest.is_empty() || rest.starts_with(['?', '#']))
+            })
+    })
+}
+
 /// Runs one `agents.*` operation. Dropping the future cancels it. `page`
 /// receives the company's sign-in page.
 pub async fn request(
@@ -178,7 +204,7 @@ pub async fn request(
         let mut reply: Value = serde_json::from_slice(&line).map_err(|_| unknown())?;
         if reply["event"]["type"] == "sign_in.page" {
             let url = reply["event"]["url"].as_str().unwrap_or_default();
-            if url.starts_with("https://") {
+            if url.starts_with("https://") || own_page(url) {
                 page(url.to_owned());
             }
             continue;
@@ -261,5 +287,25 @@ mod tests {
         ));
         assert_eq!(error("local-model-busy"), None);
         assert_eq!(error("agent-stopped:other"), None);
+    }
+
+    #[test]
+    fn a_sign_in_page_of_the_program_is_on_this_computer() {
+        for page in [
+            "http://127.0.0.1:4000/onboarding?state=x",
+            "http://localhost:4000/onboarding",
+            "http://[::1]:4000/onboarding?state=x",
+            "http://localhost/onboarding",
+        ] {
+            assert!(own_page(page), "{page}");
+        }
+        for page in [
+            "http://localhost.example.com/onboarding",
+            "http://localhost:4000@example.com/onboarding",
+            "http://localhost:4000/other/onboarding",
+            "http://localhost:4000/onboarding-other",
+        ] {
+            assert!(!own_page(page), "{page}");
+        }
     }
 }

@@ -302,7 +302,9 @@ impl Shell {
                             true,
                         ),
                         self.row_words(&words, &palette),
-                        container(end).width(END).align_x(Alignment::End),
+                        container(end)
+                            .width(enzui_theme::text_scale::ui_px(END))
+                            .align_x(Alignment::End),
                     ]
                     .spacing(GAP)
                     .align_y(Alignment::Center),

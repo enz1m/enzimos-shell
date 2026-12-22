@@ -1226,7 +1226,10 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
             })
             .into()
     }
-    let header_button = |button| round(button, header_fill, header_control);
+    let header_button = |button| {
+        let size = enzui_theme::text_scale::ui_px(header_control);
+        round(button, header_fill, size)
+    };
     let leading = if shell.accessibility_menu {
         row![
             enz_text(enzimos_shell::i18n::tr("shell-accessibility"))

@@ -356,7 +356,7 @@ impl Shell {
             )
             .style(move |_| container::Style {
                 background: Some(p.surface_alt.into()),
-                border: iced::border::rounded(side / 2.0),
+                border: iced::border::rounded(enzui_theme::text_scale::ui_px(side) / 2.0),
                 ..Default::default()
             })
         ]

@@ -2022,7 +2022,7 @@ pub static ENTRIES: &[Entry] = &[
         Backups,
         "backups/overview",
         "shell-backup-status",
-        "shell-overview",
+        "shell-backup-status",
         "shell-protected-last-backup-status-space-free"
     ),
     entry!(
@@ -2057,14 +2057,14 @@ pub static ENTRIES: &[Entry] = &[
         Backups,
         "backups/now",
         "shell-back-up-now",
-        "shell-encrypted-backups",
+        "shell-backup-status",
         "shell-backup-now-manual-copy"
     ),
     entry!(
         Backups,
         "backups/points",
         "shell-backups-to-restore-from",
-        "shell-restore-from-a-backup",
+        "shell-files-and-folders",
         "shell-restore-recover-deleted-file-folder-undo-recovery-point-backup-copy-network"
     ),
     entry!(

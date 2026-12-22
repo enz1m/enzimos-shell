@@ -392,6 +392,26 @@ impl SettingsApp {
                 );
             }
         }
+        let used = safety.repository_bytes.or(safety.repository_measured);
+        let limited = safety.backup_retention.and_then(|p| p.budget).is_some();
+        if let Some(free) = safety.destination_free
+            && (!safety.local_configured || used.is_none() || limited)
+        {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-free-on-the-backup-drive"))
+                    .subtitle(size(free))
+                    .icon("hard-drive")
+                    .into_element(),
+            );
+        }
+        if let Some(used) = used.filter(|_| !safety.local_configured) {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-encrypted-backups"))
+                    .subtitle(tr!("shell-backup-space-used", "arg0" => size(used)))
+                    .icon("archive")
+                    .into_element(),
+            );
+        }
         let usage = match &state.usage {
             Some(Ok(usage)) => Some(usage),
             Some(Err(error)) => {

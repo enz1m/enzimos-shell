@@ -24,7 +24,7 @@ pub(super) fn text_inset() -> f32 {
     20.0 + enzui_theme::text_scale::ui_px(24.0)
 }
 
-/// A form that is open on the current page.
+/// A form that is open on the current page or tab.
 pub(super) struct OpenForm {
     /// Tells this form from the others on the page.
     pub name: String,
@@ -182,8 +182,12 @@ impl SettingsApp {
 
     /// Keeps one form open after a message, shows a new one, and gives the
     /// focus back when the last one closed.
-    pub(super) fn settle_forms(&mut self, page: Category, before: &[OpenForm]) -> Task<Message> {
-        if self.page != page {
+    pub(super) fn settle_forms(
+        &mut self,
+        shown: (Category, Option<&str>),
+        before: &[OpenForm],
+    ) -> Task<Message> {
+        if (self.page, self.tab(self.page)) != shown {
             return Task::none();
         }
         let now = self.open_forms();

@@ -38,9 +38,29 @@ const APPEARANCE: &[Tab] = &[
     },
 ];
 
+const BACKUPS: &[Tab] = &[
+    Tab {
+        label: "shell-tab-get-back",
+        route: "backups/points",
+    },
+    Tab {
+        label: "shell-tab-backups",
+        route: "backups/schedule",
+    },
+    Tab {
+        label: "shell-snapshots",
+        route: "backups/history",
+    },
+    Tab {
+        label: "shell-backup-space",
+        route: "backups/space",
+    },
+];
+
 pub(super) fn tabs(page: Category) -> &'static [Tab] {
     match page {
         Category::Appearance => APPEARANCE,
+        Category::Backups => BACKUPS,
         _ => &[],
     }
 }
@@ -53,6 +73,10 @@ fn tab_of(page: Category, route: &str) -> Option<&'static str> {
         ("datetime", _) => "datetime/lock_time",
         ("appearance", setting) if setting.starts_with("app_style") => "appearance/app_style",
         ("appearance", _) => "appearance/corners",
+        ("backups", "overview" | "now" | "points") => "backups/points",
+        ("backups", "history" | "snapshots") => "backups/history",
+        ("backups", "space") => "backups/space",
+        ("backups", _) => "backups/schedule",
         _ => return None,
     };
     tabs(page)

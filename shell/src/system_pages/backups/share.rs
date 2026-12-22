@@ -389,6 +389,7 @@ impl SettingsApp {
             }
             ShareMessage::OpenFor(id) => {
                 share.pending_pick = Some(id);
+                self.select_tab("backups/destination");
                 return self.backup_share_resume();
             }
             ShareMessage::Pick(id) => {

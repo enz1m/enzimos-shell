@@ -54,9 +54,9 @@ impl SettingsApp {
             _ => None,
         };
         let previous = self.highlighted;
-        let (page, forms) = (self.page, self.open_forms());
+        let (shown, forms) = ((self.page, self.tab(self.page)), self.open_forms());
         let task = self.update_message(message);
-        let mut task = Task::batch([task, self.settle_forms(page, &forms)]);
+        let mut task = Task::batch([task, self.settle_forms(shown, &forms)]);
         if self.highlighted != previous {
             self.highlight = navigation::Highlight::Pending;
         }

@@ -419,7 +419,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Backups,
-        label: "shell-overview",
+        label: "shell-backup-status",
         route: "backups/overview",
     },
     Section {
@@ -444,7 +444,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Backups,
-        label: "shell-restore-from-a-backup",
+        label: "shell-files-and-folders",
         route: "backups/points",
     },
     Section {

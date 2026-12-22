@@ -16,7 +16,9 @@ mod view;
 
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::ai_readiness::Readiness;
-use enzimos_shell::compositor::{Dock, PanelLayout, Spot, Surroundings, TriggerLayout};
+use enzimos_shell::compositor::{
+    Dock, PanelLayout, Spot, Surroundings, TriggerLayout, trigger_layout,
+};
 use enzimos_shell::settings::{AssistantCorner, AssistantPlace, BarEdge, Change, Metrics};
 use enzui_core::{
     context_menu::InvocationKind,
@@ -26,7 +28,7 @@ use enzui_widgets::{
     context_menu_host::{ContextMenuEvent, ContextMenuState, apply_event},
     menu_button::MenuButtonEvent,
 };
-use iced::{Task, widget::text_editor, window};
+use iced::{Rectangle, Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -107,6 +109,7 @@ pub(crate) enum Message {
     Stop,
     NewChat,
     History(bool),
+    ShowRequest,
     Open(String),
     Toggled(String),
     ToggledCall(String, usize),
@@ -151,6 +154,8 @@ struct Placement {
     metrics: Metrics,
     bar: BarEdge,
     sides: (u32, u32),
+    /// The resting button, when a dock moves it out of its corner.
+    beside_dock: Option<Rectangle>,
 }
 
 /// The room the windows leave for the full-height panel.
@@ -409,6 +414,10 @@ impl State {
             || self.more.state.is_open()
             || self.model_picker.open
             || self.model_picker.effort_open
+            || self
+                .selection_menu
+                .as_ref()
+                .is_some_and(|menu| menu.state.is_open())
     }
 
     fn close_permissions(&mut self) {
@@ -942,6 +951,16 @@ impl Shell {
         ])
     }
 
+    fn assistant_beside_dock(&self) -> Option<Rectangle> {
+        let screen = self.dock.geometry.as_ref()?.screen;
+        let around = self.assistant_surroundings();
+        around.dock?;
+        let corner = self.desired_settings.assistant_corner;
+        let rest = |around| trigger_layout(screen, &around, corner).rest;
+        let moved = rest(around);
+        (moved != rest(Surroundings { dock: None, ..around })).then_some(moved)
+    }
+
     fn assistant_place(&mut self) -> Task<ShellMessage> {
         let placement = Placement {
             enabled: self.desired_settings.assistant_enabled,
@@ -950,6 +969,7 @@ impl Shell {
             metrics: self.metrics,
             bar: self.bar,
             sides: self.desktop_edges(),
+            beside_dock: self.assistant_beside_dock(),
         };
         if self.assistant.placement == Some(placement)
             || self.assistant.retry.is_some_and(|due| Instant::now() < due)
@@ -957,6 +977,18 @@ impl Shell {
             return Task::none();
         }
         self.assistant.retry = None;
+        // Only the button follows the dock; an open panel stays.
+        let beside_dock = placement.beside_dock;
+        let dock_only = self
+            .assistant
+            .placement
+            .is_some_and(|before| {
+                placement
+                    == Placement {
+                        beside_dock,
+                        ..before
+                    }
+            });
         self.assistant.placement = Some(placement);
         self.assistant.placement_serial += 1;
         self.assistant.shown = false;
@@ -978,7 +1010,7 @@ impl Shell {
         let serial = self.assistant.placement_serial;
         let compositor = self.compositor.clone();
         let around = self.assistant_surroundings();
-        let close = if self.assistant.panel.is_some() {
+        let close = if self.assistant.panel.is_some() && !dock_only {
             self.force_close_assistant()
         } else {
             Task::none()
@@ -1872,6 +1904,11 @@ impl Shell {
                     iced::widget::operation::focus(COMPOSER),
                 ])
             }
+            Message::ShowRequest => Task::batch([
+                self.cancel_assistant_shortcut(),
+                self.assistant_message(Message::History(false)),
+                self.assistant_message(Message::Latest),
+            ]),
             Message::History(open) => {
                 self.assistant.close_permissions();
                 self.assistant.history_action = None;
@@ -2505,8 +2542,7 @@ impl Shell {
                         .check(check(settings.assistant_place == place)),
                 );
             }
-            if self.metrics.islands.is_none() && settings.assistant_place == AssistantPlace::Corner
-            {
+            if self.assistant_can_fill() {
                 entries.push(
                     MenuEntryModel::command("full", tr("shell-assistant-full-height"))
                         .check(check(settings.assistant_full_height)),

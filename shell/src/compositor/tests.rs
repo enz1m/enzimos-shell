@@ -185,3 +185,28 @@ async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
     assert!(evals[0].contains("if false and not sized then error('not mapped') end"));
     assert!(evals[1].contains("if true and not sized then error('not mapped') end"));
 }
+
+#[test]
+fn the_corner_button_stays_clear_of_the_dock() {
+    use crate::settings::{AssistantCorner, BarEdge, Metrics};
+    use iced::{Point, Rectangle, Size};
+
+    let screen = Size::new(1646.0, 1029.0);
+    let mut around = Surroundings {
+        metrics: Metrics::default(),
+        bar: BarEdge::Top,
+        sides: (8.0, 8.0),
+        dock: None,
+    };
+    let corner = AssistantCorner::BottomRight;
+    assert!(trigger_layout(screen, &around, corner).joined);
+    for (body, vertical) in [
+        (Rectangle::new(Point::new(1566.0, 60.0), Size::new(72.0, 940.0)), true),
+        (Rectangle::new(Point::new(40.0, 949.0), Size::new(1566.0, 72.0)), false),
+    ] {
+        around.dock = Some(Dock { body, vertical });
+        let layout = trigger_layout(screen, &around, corner);
+        assert!(!layout.joined);
+        assert!(!layout.rest.intersects(&body));
+    }
+}

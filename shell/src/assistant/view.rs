@@ -47,6 +47,7 @@ const HEADER: f32 = 36.0;
 const HEADING: usize = 140;
 const SHEET_GAP: f32 = 6.0;
 const HANDLE: f32 = 18.0;
+const REQUEST_ROW: f32 = 48.0;
 /// The part of the panel whose height follows its text: the composer, or the
 /// whole quick question.
 const FOOT: &str = "assistant-foot";
@@ -166,6 +167,10 @@ impl Shell {
                     }
             } else {
                 HEADER + state.transcript.geometry().total_height() + 6.0
+            } + if self.assistant_covered_request().is_some() {
+                REQUEST_ROW + SHEET_GAP
+            } else {
+                0.0
             };
             (
                 shadows.height + inner.top + inner.bottom + sheet + SHEET_GAP * 2.0,
@@ -224,7 +229,7 @@ impl Shell {
             PANEL_INSET
         };
         // The handle that changes the height sits on the far edge.
-        let handle = if self.assistant_has_handle() {
+        let handle = if self.assistant_can_fill() {
             4.0
         } else {
             0.0
@@ -238,9 +243,69 @@ impl Shell {
         }
     }
 
-    /// Only a frame has an opposite edge the panel can grow to.
-    fn assistant_has_handle(&self) -> bool {
-        self.metrics.islands.is_none() && !self.assistant.quick && !self.assistant_in_bar()
+    /// Only a frame has an opposite edge the panel can grow to, and a dock can
+    /// stand in the way.
+    pub(super) fn assistant_can_fill(&self) -> bool {
+        self.metrics.islands.is_none()
+            && !self.assistant.quick
+            && !self.assistant_in_bar()
+            && self
+                .assistant
+                .panel
+                .as_ref()
+                .is_some_and(|pane| pane.layout.can_fill)
+    }
+
+    /// The request that waits for an answer, while another page covers it.
+    fn assistant_covered_request(&self) -> Option<String> {
+        let state = &self.assistant;
+        (state.history || state.shortcuts)
+            .then(|| state.transcript.waiting())
+            .flatten()
+    }
+
+    fn assistant_request_row(
+        &self,
+        request: String,
+        palette: &Palette,
+    ) -> Element<'_, ShellMessage> {
+        let line = row![
+            enz_icon("shield-alert")
+                .size(18.0)
+                .tint(palette.tone_warning_fg)
+                .into_element(),
+            column![
+                enz_text(request)
+                    .size_px(ITEM)
+                    .weight(Weight::Semibold)
+                    .color(palette.text)
+                    .single_line_elided()
+                    .into_element(),
+                enz_text(tr("shell-assistant-waiting-for-you"))
+                    .size_px(SMALL)
+                    .color(palette.text_muted)
+                    .single_line_elided()
+                    .into_element(),
+            ]
+            .width(Length::Fill)
+            .spacing(1),
+            enz_button(tr("shell-assistant-back"), message(Message::ShowRequest))
+                .size(ButtonSize::Sm)
+                .into_element(),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let back = mix(palette.surface, palette.text, 0.06);
+        container(line)
+            .padding([0, 10])
+            .center_y(REQUEST_ROW)
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(back.into()),
+                border: iced::Border::default().rounded(12.0),
+                ..Default::default()
+            })
+            .into()
     }
 
     fn assistant_panel(&self) -> Element<'_, ShellMessage> {
@@ -270,7 +335,13 @@ impl Shell {
             self.assistant_transcript(&palette)
         };
         let body = motion(body, true, MotionEffect::Fade);
-        content = content.push(container(body).height(Length::Fill));
+        let request = self.assistant_covered_request();
+        let gap = if request.is_some() { SHEET_GAP } else { 0.0 };
+        // Always in place, so a request that arrives does not take the page's
+        // focus away.
+        let request = request.map(|request| self.assistant_request_row(request, &palette));
+        let request = container(request).padding(Padding::ZERO.bottom(gap));
+        content = content.push(column![request, container(body).height(Length::Fill)]);
         let foot = if state.history && in_bar {
             Some(self.assistant_finder(&palette))
         } else if state.history || state.shortcuts {
@@ -321,7 +392,7 @@ impl Shell {
             grip.align_right(Length::Fill)
         };
         let mut layers = stack![content, grip];
-        if self.assistant_has_handle() {
+        if self.assistant_can_fill() {
             layers = layers.push(self.assistant_handle(attachment.join(radius)));
         }
         layers.into()

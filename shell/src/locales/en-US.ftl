@@ -6514,6 +6514,7 @@ shell-live-hook-changed-title = A setup step failed
 shell-live-hook-changed-detail = A setup step failed and changed system files; your previous version is kept. Repair or start the previous version.
 shell-live-failed-restart-first = Restart to finish the previous update before installing more.
 shell-live-repair = Repair
+shell-updates-need-attention = needs attention
 shell-live-restart-title = Restart to finish
 shell-live-restart-detail = The updates are installed and take effect after a restart.
 shell-live-reason-kernel = The Linux kernel was updated.

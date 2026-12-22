@@ -661,7 +661,7 @@ impl SettingsApp {
         } else {
             palette.text_muted
         };
-        enzui_widgets::expander::enz_expander(
+        let expander = enzui_widgets::expander::enz_expander(
             title,
             expanded && self.filter.trim().is_empty(),
             move |expanded| {
@@ -675,8 +675,23 @@ impl SettingsApp {
         .icon(icon)
         .id(format!("settings-category-{id}"))
         .tokens(tokens)
-        .content(content.into())
-        .into_element()
+        .content(content.into());
+        match self
+            .updates_attention()
+            .filter(|_| id == enzimos_shell::settings_catalog::Category::Updates.page())
+        {
+            Some(state) => expander
+                .aria_label(format!("{title}, {state}"))
+                .header_action(
+                    enzui_widgets::status_dot::enz_status_dot(
+                        enzui_widgets::status_dot::StatusKind::Info,
+                    )
+                    .decorative()
+                    .into_element(),
+                )
+                .into_element(),
+            None => expander.into_element(),
+        }
     }
     pub(super) fn window_title(&self) -> String {
         tr!("shell-settings-4", "arg0" => (if self.filter.trim().is_empty() {

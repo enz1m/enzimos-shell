@@ -450,6 +450,7 @@ impl SettingsApp {
             self.read_desktop_status(),
             self.read_controls(),
             self.read_wallpaper_gallery(),
+            self.live_read(false),
             self.read_system(true),
             self.read_users(),
             self.detect_platform(),

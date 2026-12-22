@@ -131,7 +131,22 @@ impl SettingsApp {
         self.system.live.overview.is_some()
     }
 
-    pub(super) fn live_read(&mut self, force: bool) -> Task<Parent> {
+    /// What the Updates page has waiting, when the Shell also posts a notice for it.
+    pub(in crate::settings_app) fn updates_attention(&self) -> Option<String> {
+        use enzimos_shell::notifications::maintenance::{Update, update};
+        let Some(Ok(Some(view))) = &self.system.live.overview else {
+            return None;
+        };
+        Some(match update(view)? {
+            Update::Available { count, .. } if count > 0 => {
+                tr!("shell-live-available-title", "count" => count)
+            }
+            Update::Restart | Update::RepairRestart => tr("shell-live-restart-title").to_owned(),
+            _ => tr("shell-updates-need-attention").to_owned(),
+        })
+    }
+
+    pub(in crate::settings_app) fn live_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.live;
         if state.loading || !(force || state.overview.is_none()) {
             return Task::none();

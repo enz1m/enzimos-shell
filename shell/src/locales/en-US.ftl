@@ -4713,6 +4713,7 @@ shell-and-more = , and { $arg0 } more
 shell-open-notification-center = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; open notification center
 shell-click-another-window-or-use-the-arrow-keys = { $arg0 } — click another window, or use the arrow keys
 shell-enter-captures-esc-closes = { $arg0 }{ $arg1 } · Enter captures · Esc closes
+shell-enter-records-esc-closes = { $arg0 }{ $arg1 } · Enter starts recording · Esc closes
 shell-could-not-be-typed-here = { $arg0 } could not be typed here
 shell-of-3 = { $arg0 }, { $arg1 } of { $arg2 }
 shell-is-kept-by-the-desktop = { $arg0 } is kept by the desktop

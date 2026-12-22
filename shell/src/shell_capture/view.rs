@@ -252,7 +252,12 @@ impl Shell {
         let hint: Element<'_, Message> = if screen.kind == Kind::Text {
             self.text_hint(screen, &action, palette.clone())
         } else {
-            pill(enz_text(tr!("shell-enter-captures-esc-closes", "arg0" => hint, "arg1" => recorded.to_owned())).size(TextSize::Footnote).into_element()).into()
+            let keys = if screen.record {
+                tr!("shell-enter-records-esc-closes", "arg0" => hint, "arg1" => recorded.to_owned())
+            } else {
+                tr!("shell-enter-captures-esc-closes", "arg0" => hint, "arg1" => recorded.to_owned())
+            };
+            pill(enz_text(keys).size(TextSize::Footnote).into_element()).into()
         };
         let modes = enz_view_switcher(
             vec![

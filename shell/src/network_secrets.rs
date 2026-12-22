@@ -741,40 +741,39 @@ mod tests {
 
     #[tokio::test]
     async fn vpn_withdrawal_and_deadline_reap_the_helper() {
-        use std::os::unix::fs::PermissionsExt;
         for cancel in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let script = dir.path().join("prompt");
             let pid = dir.path().join("pid");
-            std::fs::write(
+            crate::test_files::write_executable(
                 &script,
                 format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", pid.display()),
-            )
-            .unwrap();
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+                0o700,
+            );
             let (tx, mut rx) = mpsc::unbounded_channel();
             let limit = Duration::from_secs(30);
             let deadline = tokio::time::Instant::now() + limit;
             let connection = Settings::new();
             let request = vpn_request(&script, &connection, false, &mut rx, deadline);
-            let stop = async {
+            tokio::pin!(request);
+            let started = async {
                 while !std::fs::read_to_string(&pid).is_ok_and(|pid| pid.ends_with('\n')) {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
-                if cancel {
-                    tx.send(Command::Cancel { id: 1 }).unwrap();
-                } else {
-                    // Only the clock moves; ending the helper takes real time.
-                    tokio::time::pause();
-                    tokio::time::advance(limit).await;
-                    tokio::time::resume();
-                }
             };
-            let (answer, ()) = tokio::time::timeout(limit * 2, async {
-                tokio::join!(request, stop)
-            })
-            .await
-            .unwrap();
+            tokio::select! {
+                answer = &mut request => panic!("ended before the helper started: {answer:?}"),
+                () = started => {}
+            }
+            if cancel {
+                tx.send(Command::Cancel { id: 1 }).unwrap();
+            } else {
+                // Only the clock moves; ending the helper takes real time.
+                tokio::time::pause();
+                tokio::time::advance(limit).await;
+                tokio::time::resume();
+            }
+            let answer = tokio::time::timeout(limit, request).await.unwrap();
             assert!(matches!(answer, Err(AgentError::AgentCanceled(_))));
             assert_eq!(cancel, tokio::time::Instant::now() < deadline);
             let pid = std::fs::read_to_string(pid).unwrap();

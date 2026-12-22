@@ -73,9 +73,9 @@ async fn compositor_async_behaviour() {
             "-i nested-test eval return hl.dispatch(hl.dsp.focus({workspace=3}))\n-i nested-test -j activeworkspace\n-i nested-test --batch repl return tostring(enzui_desktop_tiling_at and enzui_desktop_tiling_at(3) or (enzui_desktop_tiling_at == nil and enzui_desktop.tiling == true))\n-i nested-test -j devices\n-i nested-test eval return hl.dispatch(hl.dsp.exec_cmd('exec \"${ENZUI_TERMINAL:-foot}\"'))\n"
         );
         let active = directory.path().join("active-window");
-        std::fs::write(&executable, format!(
+        crate::test_files::write_executable(&executable, format!(
             "#!/bin/sh\ncase \"$4\" in activewindow) cat '{}';; clients) printf '[{{\"pid\":42,\"mapped\":true,\"xdgTag\":\"origin\"}}]';; esac\n", active.display()
-        )).unwrap();
+        ), 0o700);
         std::fs::write(&active, "invalid window response").unwrap();
         assert!(
             compositor.activity_windows().await.is_err(),
@@ -92,7 +92,7 @@ async fn compositor_async_behaviour() {
         assert_eq!(windows.tagged, vec![(42, "origin".into())]);
         assert!(compositor.switch_workspace(0).await.is_err());
         // A close completion must not steal focus from a popup opened meanwhile.
-        std::fs::write(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzim.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n").unwrap();
+        crate::test_files::write_executable(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzim.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n", 0o700);
         compositor.return_focus_to_app().await.unwrap();
         assert!(Compositor::new(executable, "".into()).is_err());
     }

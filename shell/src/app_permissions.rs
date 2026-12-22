@@ -579,12 +579,7 @@ mod tests {
         let missing = read_now(&root.path().join("flatpak")).await;
         assert_eq!((missing.apps, missing.error), (None, None));
         let broken = root.path().join("broken");
-        std::fs::write(&broken, "#!/bin/sh\nexit 1\n").unwrap();
-        std::fs::set_permissions(
-            &broken,
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-        )
-        .unwrap();
+        crate::test_files::write_executable(&broken, "#!/bin/sh\nexit 1\n", 0o700);
         let failed = read_now(&broken).await;
         assert_eq!(failed.apps, Some(Vec::new()));
         assert!(failed.error.is_some());

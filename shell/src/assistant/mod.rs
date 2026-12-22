@@ -1,6 +1,7 @@
 //! Assistant corner button and chat panel backed by the harness client.
 
 use enzimos_shell::{
+    agent_accounts,
     agent_harness::{self, ApprovalMode, Screenshots, terminal},
     i18n::tr,
 };
@@ -480,7 +481,14 @@ impl State {
     }
 
     fn confirming(&self) -> bool {
-        self.pending_mode.is_some() || self.terminal.confirming()
+        self.pending_mode.is_some() || (self.terminal.confirming() && self.agent().is_none())
+    }
+
+    /// The agent program that answers this chat. It has its own command line,
+    /// so the terminal switch is not for it.
+    fn agent(&self) -> Option<String> {
+        Some(self.current_choice().provider)
+            .filter(|provider| agent_accounts::name(provider).is_some())
     }
 
     fn terminal_blocked(&self) -> Option<&str> {
@@ -2409,6 +2417,7 @@ impl Shell {
         }
         if !state.choosing_approval
             || state.pending_mode.is_some()
+            || state.agent().is_some()
             || state.terminal_busy
             || state.approval_busy
             || (!matches!(action, terminal::Action::Cancel) && state.terminal_blocked().is_some())
@@ -2967,6 +2976,19 @@ mod approval_tests {
         assert!(state.terminal_unavailable().is_none());
         state.service = Some(Err("offline".into()));
         assert_eq!(state.terminal_unavailable(), Some("offline"));
+    }
+
+    #[test]
+    fn an_agent_program_has_no_terminal_switch() {
+        let mut state = State {
+            session: Some("chat".into()),
+            session_provider: Some("ollama".into()),
+            service: Some(Ok(())),
+            ..State::default()
+        };
+        assert!(state.agent().is_none());
+        state.session_provider = Some("agent-codex".into());
+        assert_eq!(state.agent().as_deref(), Some("agent-codex"));
     }
 
     #[test]

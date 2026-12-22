@@ -3,7 +3,7 @@ use super::{
     PressableStyle, Screenshots, Shell, ShellMessage, Weight, enz_button, enz_icon, enz_pressable,
     enz_text, message, mix, tr,
 };
-use enzimos_shell::agent_harness::terminal::Action;
+use enzimos_shell::{agent_accounts, agent_harness::terminal::Action};
 use enzui_widgets::{
     popover::enz_popover,
     toggle::{ToggleSize, enz_toggle},
@@ -36,11 +36,17 @@ fn symbol(mode: ApprovalMode) -> &'static str {
     }
 }
 
-fn detail(mode: ApprovalMode) -> &'static str {
-    match mode {
-        ApprovalMode::Ask => tr("shell-agent-ask-detail"),
-        ApprovalMode::WorkspaceEdits => tr("shell-agent-edits-detail"),
-        ApprovalMode::AllowAll => tr("shell-agent-all-detail"),
+/// An agent program runs commands and edits files itself, so a level covers more for it.
+fn detail(mode: ApprovalMode, agent: Option<&str>) -> &'static str {
+    match (mode, agent) {
+        (ApprovalMode::Ask, None) => tr("shell-agent-ask-detail"),
+        (ApprovalMode::WorkspaceEdits, None) => tr("shell-agent-edits-detail"),
+        (ApprovalMode::AllowAll, None) => tr("shell-agent-all-detail"),
+        (ApprovalMode::Ask, Some("agent-codex")) => tr("shell-agent-ask-detail-codex"),
+        (ApprovalMode::Ask, Some(_)) => tr("shell-agent-ask-detail-program"),
+        (ApprovalMode::WorkspaceEdits, Some("agent-codex")) => tr("shell-agent-edits-detail-codex"),
+        (ApprovalMode::WorkspaceEdits, Some(_)) => tr("shell-agent-edits-detail-program"),
+        (ApprovalMode::AllowAll, Some(_)) => tr("shell-agent-all-detail-program"),
     }
 }
 
@@ -173,20 +179,33 @@ impl Shell {
     }
 
     fn permission_confirmation(&self, p: &Palette) -> Item {
+        let agent = self.assistant.agent();
+        let name = agent.as_deref().and_then(agent_accounts::name);
         let (title, warning, confirm, action, id) = match self.assistant.pending_mode {
             Some(ApprovalMode::WorkspaceEdits) => (
                 tr("shell-agent-edits-title"),
-                tr("shell-agent-edits-warning").to_owned(),
+                match name {
+                    Some(name) if agent.as_deref() == Some("agent-codex") => {
+                        tr!("shell-agent-edits-warning-codex", "agent" => name)
+                    }
+                    Some(name) => tr!("shell-agent-edits-warning-program", "agent" => name),
+                    None => tr("shell-agent-edits-warning").to_owned(),
+                },
                 tr("shell-agent-confirm-edits"),
                 Message::ConfirmApproval(ApprovalMode::WorkspaceEdits),
                 "assistant-confirm-edits",
             ),
             Some(ApprovalMode::AllowAll) => (
                 tr("shell-agent-all-title"),
-                format!(
-                    "{} {}",
-                    tr("shell-agent-allow-all-warning"),
-                    tr("shell-agent-all-terminal")
+                name.map_or_else(
+                    || {
+                        format!(
+                            "{} {}",
+                            tr("shell-agent-allow-all-warning"),
+                            tr("shell-agent-all-terminal")
+                        )
+                    },
+                    |name| tr!("shell-agent-all-warning-program", "agent" => name),
                 ),
                 tr("shell-agent-confirm-allow-all"),
                 Message::ConfirmApproval(ApprovalMode::AllowAll),
@@ -273,15 +292,18 @@ impl Shell {
                 .into_element(),
             );
         }
-        body = body.push(rule(p)).push(self.terminal_row(p));
-        if let Some(error) = &s.terminal_error {
-            body = body.push(text(error, 12., p.danger, false));
+        if s.agent().is_none() {
+            body = body.push(rule(p)).push(self.terminal_row(p));
+            if let Some(error) = &s.terminal_error {
+                body = body.push(text(error, 12., p.danger, false));
+            }
         }
         body.into()
     }
 
     fn permission_option(&self, mode: ApprovalMode, p: &Palette) -> Item {
         let picked = mode == self.assistant.approval_mode;
+        let detail = detail(mode, self.assistant.agent().as_deref());
         let ink = if mode == ApprovalMode::AllowAll {
             p.danger
         } else {
@@ -307,7 +329,7 @@ impl Shell {
         }
         let line = row![
             icon(symbol(mode), 17., ink),
-            column![label.wrap(), text(detail(mode), 12., p.text_muted, false)]
+            column![label.wrap(), text(detail, 12., p.text_muted, false)]
                 .spacing(2)
                 .width(Length::Fill),
             if picked {
@@ -329,7 +351,7 @@ impl Shell {
             .style(move |_| fill(bg, 9.));
         enz_pressable(cell.into(), message(Message::ChooseApproval(mode)))
             .id(format!("assistant-approval-{}", mode.wire()).into())
-            .aria_label(format!("{aria}. {}", detail(mode)))
+            .aria_label(format!("{aria}. {detail}"))
             .enabled(!self.assistant.approval_busy)
             .width(Length::Fill)
             .style(PressableStyle::Plain)

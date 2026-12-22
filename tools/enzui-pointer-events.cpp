@@ -6,6 +6,7 @@
 #include "src/layout/LayoutManager.hpp"
 #include "src/layout/supplementary/DragController.hpp"
 #include "src/devices/ITouch.hpp"
+#include "src/devices/Tablet.hpp"
 #include "src/output/Monitor.hpp"
 #include "src/state/MonitorState.hpp"
 #include <dlfcn.h>
@@ -19,6 +20,8 @@ static SP<Event::CEventBus::CCustomEvent> workspacePositionEvent;
 static SP<Event::CEventBus::CCustomEvent> windowTouchEvent;
 static CHyprSignalListener pointerListener;
 static CHyprSignalListener motionListener;
+static CHyprSignalListener penTipListener;
+static CHyprSignalListener penProximityListener;
 static CHyprSignalListener touchListener;
 static CHyprSignalListener touchDragListener;
 static CHyprSignalListener touchUpListener;
@@ -27,11 +30,20 @@ static CHyprSignalListener workspaceListener;
 static CHyprSignalListener reloadListener;
 static PHLMONITORREF windowTouchMonitor;
 static std::optional<int32_t> windowTouch;
+static bool penDown = false;
 static bool ready = false;
 static unsigned long seen = 0;
 static unsigned long failed = 0;
 
 static int counters(lua_State* state) { lua_pushinteger(state, seen); lua_pushinteger(state, failed); return 2; }
+
+// A pen moves the cursor, so its tip counts as the left button.
+static void setPenDown(bool down) {
+    if (penDown == down)
+        return;
+    penDown = down;
+    (void)pointerEvent->emit({272, down ? 1 : 0});
+}
 
 static void endWindowTouch(const char* phase) {
     windowTouch.reset();
@@ -78,6 +90,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             auto result = pointerEvent->emit({static_cast<int>(event.button), static_cast<int>(event.state)});
             if (!result) ++failed;
         }
+    });
+    penTipListener = Event::bus()->m_events.input.tablet.tip.listen([](const CTablet::STipEvent& event, const Event::SCallbackInfo&) { setPenDown(event.in); });
+    penProximityListener = Event::bus()->m_events.input.tablet.proximity.listen([](const CTablet::SProximityEvent& event, const Event::SCallbackInfo&) {
+        if (!event.in)
+            setPenDown(false);
     });
     const auto input = static_cast<decltype(g_pInputManager)*>(dlsym(RTLD_DEFAULT, "g_pInputManager"));
     const auto layout = static_cast<decltype(g_layoutManager)*>(dlsym(RTLD_DEFAULT, "g_layoutManager"));
@@ -135,6 +152,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     pointerListener.reset();
     motionListener.reset();
+    penTipListener.reset();
+    penProximityListener.reset();
     touchListener.reset();
     touchDragListener.reset();
     touchUpListener.reset();
@@ -155,5 +174,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     windowTouchEvent.reset();
     windowTouchMonitor.reset();
     windowTouch.reset();
+    penDown = false;
     owner = nullptr;
 }

@@ -22,6 +22,8 @@ use std::{
 
 const PASSPHRASE: &str = "pinentry-passphrase";
 const REPEAT: &str = "pinentry-repeat";
+const OK: &str = "pinentry-ok";
+const CANCEL: &str = "pinentry-cancel";
 const MAX_SECRET: usize = 4096;
 
 static ANSWERS: OnceLock<Mutex<std::sync::mpsc::Sender<Answer>>> = OnceLock::new();
@@ -60,6 +62,15 @@ struct Dialog {
 }
 
 impl Dialog {
+    /// A question may be about deleting a key, which the protocol doesn't say,
+    /// so Enter answers it with Cancel.
+    fn first_focus(&self) -> &'static str {
+        match self.request.kind {
+            Kind::Passphrase => PASSPHRASE,
+            Kind::Confirm { one_button: false } => CANCEL,
+            Kind::Confirm { one_button: true } | Kind::Message => OK,
+        }
+    }
     fn mismatch(&self) -> bool {
         self.request.texts.repeat.is_some()
             && !self.repeat.is_empty()
@@ -130,10 +141,7 @@ impl App {
         let (window, open) =
             window::open(system_dialog::window_settings("dev.enzim.Pinentry", height));
         dialog.window = window;
-        let focus = match dialog.request.kind {
-            Kind::Passphrase => iced::widget::operation::focus(PASSPHRASE),
-            Kind::Confirm { .. } | Kind::Message => iced::widget::operation::focus("pinentry-ok"),
-        };
+        let focus = iced::widget::operation::focus(dialog.first_focus());
         self.current = Some(dialog);
         open.map(Message::Shown).chain(focus)
     }
@@ -228,7 +236,7 @@ impl App {
             Message::Armed => {}
             Message::Focused(window) => {
                 if let Some(d) = self.current.as_mut().filter(|d| d.window == window) {
-                    let focus = iced::widget::operation::focus(PASSPHRASE);
+                    let focus = iced::widget::operation::focus(d.first_focus());
                     if d.gate.focused(std::time::Instant::now()) {
                         return Task::batch([focus, ArmGate::wake(Message::Armed)]);
                     }
@@ -250,10 +258,14 @@ impl App {
     fn body<'a>(&'a self, d: &'a Dialog) -> Element<'a, Message> {
         let texts = &d.request.texts;
         let palette = &self.tokens().palette;
-        let title = texts
-            .title
-            .clone()
-            .unwrap_or_else(|| tr("shell-pinentry-title").to_owned());
+        let title = texts.title.clone().unwrap_or_else(|| {
+            match d.request.kind {
+                Kind::Passphrase => tr("shell-pinentry-title"),
+                Kind::Confirm { .. } => tr("shell-pinentry-confirm-title"),
+                Kind::Message => tr("shell-pinentry-message-title"),
+            }
+            .to_owned()
+        });
         let mut sections = vec![system_dialog::header("key-round", title)];
         if let Some(description) = &texts.description {
             sections.push(system_dialog::message(description.clone(), palette));
@@ -323,7 +335,7 @@ impl App {
                     Message::Cancel,
                 )
                 .kind(ButtonKind::Secondary)
-                .id("pinentry-cancel".into())
+                .id(CANCEL.into())
                 .into_element(),
             );
         }
@@ -343,7 +355,7 @@ impl App {
             )
             .kind(ButtonKind::Accent)
             .enabled(d.ready())
-            .id("pinentry-ok".into())
+            .id(OK.into())
             .into_element(),
         );
         system_dialog::body(sections, system_dialog::actions(reveal, buttons))

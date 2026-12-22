@@ -3,6 +3,7 @@
 use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use zbus::zvariant::OwnedValue;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -18,6 +19,20 @@ pub enum Status {
     Stopped,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    Track,
+    All,
+}
+
+/// How far the track was when the player was read, in microseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position {
+    pub at: i64,
+    pub read: Instant,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Player {
     /// The player's bus name.
@@ -26,18 +41,62 @@ pub struct Player {
     pub status: Status,
     pub title: String,
     pub artist: String,
+    pub album: String,
     pub art: Option<PathBuf>,
+    /// The track's identifier, without which a player seeks only by an offset.
+    pub track: Option<String>,
+    /// The track's length in microseconds.
+    pub length: Option<i64>,
+    pub position: Option<Position>,
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+    pub can_seek: bool,
+    pub can_raise: bool,
     pub can_play_pause: bool,
     pub can_next: bool,
     pub can_previous: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+impl Player {
+    /// How far the track is now.
+    #[must_use]
+    pub fn progress(&self) -> Option<Duration> {
+        let position = self.position?;
+        let since = if self.status == Status::Playing {
+            position.read.elapsed()
+        } else {
+            Duration::ZERO
+        };
+        let at = Duration::from_micros(u64::try_from(position.at).unwrap_or_default()) + since;
+        Some(self.duration().map_or(at, |length| at.min(length)))
+    }
+
+    #[must_use]
+    pub fn duration(&self) -> Option<Duration> {
+        self.length
+            .and_then(|length| u64::try_from(length).ok())
+            .filter(|length| *length > 0)
+            .map(Duration::from_micros)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Control {
     PlayPause,
     Next,
     Previous,
     Stop,
+    /// Moves to this many microseconds in the track that has this identifier,
+    /// or by the offset for a player that names no track.
+    Seek {
+        to: i64,
+        offset: i64,
+        track: Option<String>,
+    },
+    Shuffle(bool),
+    Repeat(Repeat),
+    /// Shows the player's window.
+    Raise,
 }
 
 fn bounded(text: &str) -> String {
@@ -72,6 +131,28 @@ pub fn local_art(url: &str) -> Option<PathBuf> {
     .then_some(path)
 }
 
+/// Album art cut to a square and made small enough to keep in memory.
+#[must_use]
+pub fn cover(path: &std::path::Path) -> Option<raster::RgbaImage> {
+    const SIDE: u32 = 256;
+    let mut reader = raster::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = raster::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(80 << 20);
+    reader.limits(limits);
+    Some(
+        reader
+            .decode()
+            .ok()?
+            .resize_to_fill(SIDE, SIDE, raster::imageops::FilterType::Triangle)
+            .to_rgba8(),
+    )
+}
+
 fn text(metadata: &HashMap<String, OwnedValue>, key: &str) -> String {
     metadata
         .get(key)
@@ -86,6 +167,23 @@ fn artists(metadata: &HashMap<String, OwnedValue>) -> String {
         .and_then(|value| Vec::<String>::try_from(value.clone()).ok())
         .map(|list| bounded(&list.join(", ")))
         .unwrap_or_default()
+}
+
+/// The number under `key`; players send it as any integer type.
+fn number(metadata: &HashMap<String, OwnedValue>, key: &str) -> Option<i64> {
+    let value = metadata.get(key)?;
+    i64::try_from(value)
+        .ok()
+        .or_else(|| u64::try_from(value).ok()?.try_into().ok())
+        .or_else(|| f64::try_from(value).ok().map(|number| number as i64))
+}
+
+fn track(metadata: &HashMap<String, OwnedValue>) -> Option<String> {
+    let value = metadata.get("mpris:trackid")?;
+    zbus::zvariant::ObjectPath::try_from(value.clone())
+        .ok()
+        .map(|path| path.to_string())
+        .filter(|path| path != "/org/mpris/MediaPlayer2/TrackList/NoTrack")
 }
 
 async fn read(connection: &zbus::Connection, bus: &str) -> Option<Player> {
@@ -123,6 +221,29 @@ async fn read(connection: &zbus::Connection, bus: &str) -> Option<Player> {
         },
         title: text(&metadata, "xesam:title"),
         artist: artists(&metadata),
+        album: text(&metadata, "xesam:album"),
+        track: track(&metadata),
+        length: number(&metadata, "mpris:length"),
+        position: player
+            .get_property("Position")
+            .await
+            .ok()
+            .map(|at| Position {
+                at,
+                read: Instant::now(),
+            }),
+        shuffle: player.get_property("Shuffle").await.ok(),
+        repeat: player
+            .get_property::<String>("LoopStatus")
+            .await
+            .ok()
+            .map(|status| match status.as_str() {
+                "Track" => Repeat::Track,
+                "Playlist" => Repeat::All,
+                _ => Repeat::Off,
+            }),
+        can_seek: flag(player.get_property("CanSeek").await),
+        can_raise: flag(root.get_property("CanRaise").await),
         art: metadata
             .get("mpris:artUrl")
             .and_then(|value| String::try_from(value.clone()).ok())
@@ -176,20 +297,45 @@ pub async fn control(bus: String, control: Control) -> Result<(), String> {
     let connection = zbus::Connection::session()
         .await
         .map_err(|_| tr("shell-no-session-bus"))?;
-    let player = zbus::Proxy::new(&connection, bus, PATH, "org.mpris.MediaPlayer2.Player")
+    let interface = if control == Control::Raise {
+        "org.mpris.MediaPlayer2"
+    } else {
+        "org.mpris.MediaPlayer2.Player"
+    };
+    let player = zbus::Proxy::new(&connection, bus, PATH, interface)
         .await
         .map_err(|_| tr("shell-the-player-left"))?;
-    let method = match control {
-        Control::PlayPause => "PlayPause",
-        Control::Next => "Next",
-        Control::Previous => "Previous",
-        Control::Stop => "Stop",
+    let call = async |method: &str| player.call_method(method, &()).await.map(drop);
+    let set = async |name: &str, value: zbus::zvariant::Value<'_>| {
+        player
+            .set_property(name, value)
+            .await
+            .map_err(zbus::Error::from)
     };
-    player
-        .call_method(method, &())
-        .await
-        .map(drop)
-        .map_err(|_| tr("shell-the-player-did-not-respond").into())
+    match control {
+        Control::PlayPause => call("PlayPause").await,
+        Control::Next => call("Next").await,
+        Control::Previous => call("Previous").await,
+        Control::Stop => call("Stop").await,
+        Control::Raise => call("Raise").await,
+        Control::Seek { to, offset, track } => {
+            match track.and_then(|track| zbus::zvariant::OwnedObjectPath::try_from(track).ok()) {
+                Some(track) => player.call_method("SetPosition", &(track, to)).await,
+                None => player.call_method("Seek", &(offset,)).await,
+            }
+            .map(drop)
+        }
+        Control::Shuffle(on) => set("Shuffle", on.into()).await,
+        Control::Repeat(repeat) => {
+            let status = match repeat {
+                Repeat::Off => "None",
+                Repeat::Track => "Track",
+                Repeat::All => "Playlist",
+            };
+            set("LoopStatus", status.into()).await
+        }
+    }
+    .map_err(|_| tr("shell-the-player-did-not-respond").into())
 }
 
 /// The player list, re-read whenever a player appears, leaves or changes.
@@ -209,18 +355,26 @@ pub fn changes() -> impl iced::futures::Stream<Item = Vec<Player>> {
                     .and_then(|rule| rule.member("PropertiesChanged"))
                     .and_then(|rule| rule.path(PATH))
                     .map(zbus::match_rule::Builder::build);
+                let seeks = zbus::MatchRule::builder()
+                    .msg_type(zbus::message::Type::Signal)
+                    .interface("org.mpris.MediaPlayer2.Player")
+                    .and_then(|rule| rule.member("Seeked"))
+                    .and_then(|rule| rule.path(PATH))
+                    .map(zbus::match_rule::Builder::build);
                 let owners = zbus::MatchRule::builder()
                     .msg_type(zbus::message::Type::Signal)
                     .sender("org.freedesktop.DBus")
                     .and_then(|rule| rule.member("NameOwnerChanged"))
                     .and_then(|rule| rule.arg0ns("org.mpris.MediaPlayer2"))
                     .map(zbus::match_rule::Builder::build);
-                if let (Ok(changes), Ok(owners)) = (changes, owners)
-                    && let (Ok(changes), Ok(owners)) = (
+                if let (Ok(changes), Ok(seeks), Ok(owners)) = (changes, seeks, owners)
+                    && let (Ok(changes), Ok(seeks), Ok(owners)) = (
                         zbus::MessageStream::for_match_rule(changes, &connection, Some(32)).await,
+                        zbus::MessageStream::for_match_rule(seeks, &connection, Some(32)).await,
                         zbus::MessageStream::for_match_rule(owners, &connection, Some(32)).await,
                     )
                 {
+                    let changes = iced::futures::stream::select(changes, seeks);
                     let mut events = iced::futures::stream::select(changes, owners);
                     loop {
                         if output.send(players(&connection).await).await.is_err() {

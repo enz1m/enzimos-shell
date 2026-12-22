@@ -1820,7 +1820,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 return true;
             };
             if let Some(now) = ui.media.as_ref() {
-                let (bus, control) = (now.player.bus.clone(), *control);
+                let (bus, control) = (now.player.bus.clone(), control.clone());
                 std::thread::spawn(move || {
                     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
                         .enable_all()

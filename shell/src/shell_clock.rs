@@ -267,7 +267,8 @@ impl Shell {
         };
         // Scale the controls beneath the fixed month grid so the fallback note still fits.
         let scale = (f32::from(self.metrics.text) / 13.0).max(1.0);
-        (328.0 + 96.0 * (scale - 1.0) + (events + clocks) * scale).min(640.0)
+        (328.0 + 96.0 * (scale - 1.0) + (events + clocks) * scale + self.waiting_player_height())
+            .min(640.0)
     }
 
     pub(crate) fn clock_view(&self) -> Element<'_, Message> {
@@ -401,6 +402,9 @@ impl Shell {
                 );
             }
             content = content.push(clocks);
+        }
+        if let Some(player) = self.waiting_player_view() {
+            content = content.push(player);
         }
         content.into()
     }

@@ -1505,9 +1505,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         body = body.push(page);
     } else {
         body = body.push(controls(shell));
-        if let Some(card) = shell.media_card() {
-            body = body.push(card);
-        }
         if let Some(list) = privacy_list(shell) {
             body = body.push(list);
         }

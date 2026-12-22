@@ -10,6 +10,7 @@ use enzimos_shell::activity_panel::{self, Action, Figure, Phase, Row};
 use enzimos_shell::alarms::{self, Answer, Countdown, Notice, Source};
 use enzimos_shell::bar_layout::Section;
 use enzimos_shell::i18n::tr;
+use enzimos_shell::media::{Player, Status};
 use enzimos_shell::recording::elapsed_text;
 use enzimos_shell::tr;
 use enzui_core::semantics::{Role, Semantics};
@@ -39,6 +40,8 @@ const SPEAKS: Duration = Duration::from_secs(10);
 const RING_STEPS: u32 = 48;
 const SECOND: Duration = Duration::from_secs(1);
 const PANEL_RING: f32 = 32.0;
+/// Between the player and the rows under it.
+const PLAYER_GAP: f32 = 18.0;
 
 /// The timer that the alarm service runs, also while Clock is closed.
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,6 +62,7 @@ enum What<'a> {
     TimeUp,
     Timer(Countdown),
     Job(Box<Row<'a>>),
+    Music(&'a Player),
 }
 
 struct Item<'a> {
@@ -68,9 +72,19 @@ struct Item<'a> {
     ends_in: Option<Duration>,
 }
 
-/// News of an end first, then whatever ends soonest.
-fn order(speaks: bool, ends_in: Option<Duration>) -> (bool, Duration) {
-    (!speaks, ends_in.unwrap_or(Duration::MAX))
+impl Item<'_> {
+    /// News of an end first, then whatever ends soonest, and music last.
+    fn order(&self) -> (u8, Duration) {
+        (
+            match self.what {
+                What::TimeUp => 0,
+                _ if self.speaks => 1,
+                What::Music(_) => 3,
+                _ => 2,
+            },
+            self.ends_in.unwrap_or(Duration::MAX),
+        )
+    }
 }
 
 /// Clock tells of its timer as background work too. The alarm service knows it
@@ -89,6 +103,11 @@ fn countdown_text(left: Duration) -> String {
 fn timer_share(timer: Countdown) -> f32 {
     let total = timer.total.max(1) as f32;
     (timer.left().as_millis() as f32 / total).clamp(0.0, 1.0)
+}
+
+fn track_share(player: &Player) -> Option<f32> {
+    let length = player.duration()?.as_secs_f32();
+    Some((player.progress()?.as_secs_f32() / length).clamp(0.0, 1.0))
 }
 
 fn job_share(row: &Row<'_>) -> Option<f32> {
@@ -114,6 +133,7 @@ impl Item<'_> {
             What::TimeUp => None,
             What::Timer(timer) => Some(timer_share(*timer)),
             What::Job(row) => job_share(row),
+            What::Music(player) => track_share(player),
         }
     }
 
@@ -121,6 +141,7 @@ impl Item<'_> {
     fn name(&self) -> String {
         match &self.what {
             What::TimeUp => tr("shell-alarm-timer").into(),
+            What::Music(player) => Shell::media_name(player),
             What::Timer(timer) => format!(
                 "{}, {}",
                 tr("shell-live-timer"),
@@ -178,7 +199,12 @@ impl Shell {
             speaks: true,
             ends_in: None,
         }));
-        items.sort_by_key(|item| order(item.speaks, item.ends_in));
+        items.extend(self.live_player().map(|player| Item {
+            what: What::Music(player),
+            speaks: false,
+            ends_in: None,
+        }));
+        items.sort_by_key(Item::order);
         items
     }
 
@@ -244,7 +270,10 @@ impl Shell {
         if self.activity_panel_window().is_some() {
             return items
                 .iter()
-                .any(|item| item.ends_in.is_some())
+                .any(|item| {
+                    item.ends_in.is_some()
+                        || matches!(item.what, What::Music(player) if player.status == Status::Playing)
+                })
                 .then_some(SECOND);
         }
         if items.iter().any(|item| {
@@ -252,16 +281,24 @@ impl Shell {
         }) {
             return Some(SECOND);
         }
-        let timer = self.live.timer?;
-        let in_words = self.recording.is_none()
-            && items
-                .first()
-                .is_some_and(|item| matches!(item.what, What::Timer(_)));
-        Some(if in_words {
-            SECOND
-        } else {
-            (Duration::from_millis(timer.total.unsigned_abs()) / RING_STEPS).max(SECOND)
-        })
+        let words = usize::from(self.recording.is_none());
+        items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                let ring = |length: Duration| (length / RING_STEPS).max(SECOND);
+                match &item.what {
+                    What::Timer(_) if index < words => Some(SECOND),
+                    What::Timer(timer) => {
+                        Some(ring(Duration::from_millis(timer.total.unsigned_abs())))
+                    }
+                    What::Music(player) if index >= words && player.status == Status::Playing => {
+                        player.duration().map(ring)
+                    }
+                    _ => None,
+                }
+            })
+            .min()
     }
 
     pub(super) fn live_ticked(&mut self) {
@@ -277,6 +314,7 @@ impl Shell {
     fn live_symbol<'a>(&self, item: &Item<'_>, size: f32, look: &Look) -> Element<'a, Message> {
         let (name, tint) = match &item.what {
             What::TimeUp => ("circle-check", look.ok),
+            What::Music(player) => return self.cover(player, size, size / 4.0),
             What::Timer(_) => ("timer", look.fg),
             What::Job(row) => match row.phase {
                 Phase::Running => return symbol(row.job, size, look.fg),
@@ -288,7 +326,15 @@ impl Shell {
     }
 
     fn live_ring<'a>(&self, item: &Item<'_>, size: f32, look: &Look) -> Element<'a, Message> {
-        let glyph = container(self.live_symbol(item, (size * 0.52).round(), look)).center(size);
+        let glyph = match &item.what {
+            // The cover fills the ring, a little apart from it.
+            What::Music(player) => {
+                let inner = size - 8.0;
+                self.cover(player, inner, inner / 2.0)
+            }
+            _ => self.live_symbol(item, (size * 0.52).round(), look),
+        };
+        let glyph = container(glyph).center(size);
         let failed = matches!(&item.what, What::Job(row) if row.phase == Phase::Failed);
         let steps = RING_STEPS as f32;
         let tokens = GaugeTokens {
@@ -326,12 +372,28 @@ impl Shell {
             )
             .width(Length::Shrink.max(room))
         };
-        let mut words = row![self.live_symbol(item, look.icon, look)]
+        let symbol = if matches!(item.what, What::Music(_)) {
+            look.icon + 4.0
+        } else {
+            look.icon
+        };
+        let mut words = row![self.live_symbol(item, symbol, look)]
             .spacing(7)
             .align_y(Alignment::Center);
         match &item.what {
             What::TimeUp => {
                 words = words.push(label(tr("shell-alarm-timer"), WeightRung::Semibold));
+            }
+            What::Music(player) => {
+                words = words.push(label(&Self::media_title(player), WeightRung::Medium));
+                if player.status != Status::Playing {
+                    words = words.push(
+                        enz_icon("pause")
+                            .size(look.icon - 3.0)
+                            .tint(look.muted)
+                            .into_element(),
+                    );
+                }
             }
             What::Timer(timer) => {
                 words = words.push(figure_text(countdown_text(timer.left()), text, look.fg));
@@ -396,7 +458,7 @@ impl Shell {
         use crate::notification_panel::Message as Panel;
         let items = self.live_items();
         let look = self.activity_look();
-        let mut part = row![].spacing(4).align_y(Alignment::Center);
+        let mut part = row![].align_y(Alignment::Center);
         if let Some(recording) = self.recording_indicator() {
             part = part.push(recording);
         }
@@ -416,7 +478,12 @@ impl Shell {
             if in_words > 0 {
                 shown = shown.push(self.live_words(first, &look));
             }
-            let others = &items[in_words..];
+            // The rest steps aside while something says that it has ended.
+            let others = if first.speaks {
+                &[]
+            } else {
+                &items[in_words..]
+            };
             // One more fits in place of its count.
             let rings = if others.len() == room + 1 {
                 room + 1
@@ -443,13 +510,12 @@ impl Shell {
                 .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
                 .on_exit(Message::Notification(Panel::ActivityTriggerHover(false))),
             );
-            if in_words > 0 {
-                let mut answers = self.live_answers(first).into_iter().peekable();
-                let any = answers.peek().is_some();
-                part = answers.fold(part, iced::widget::Row::push);
-                if any {
-                    part = part.push(space().width(f32::from(self.metrics.bar_padding(4))));
-                }
+            let answers = self.live_answers(first);
+            if first.speaks && !answers.is_empty() {
+                let end = f32::from(self.metrics.bar_padding(4));
+                part = part.push(
+                    container(row(answers).spacing(6)).padding(iced::Padding::default().right(end)),
+                );
             }
         }
         part.into()
@@ -537,7 +603,13 @@ impl Shell {
     pub(crate) fn activity_panel_size(&self) -> iced::Size {
         let items = self.live_items();
         let m = self.panel_metrics();
-        let rows = items.len() + usize::from(self.recording.is_some());
+        let music = items.iter().any(|item| matches!(item.what, What::Music(_)));
+        let rows = items.len() + usize::from(self.recording.is_some()) - usize::from(music);
+        let player = match (music, rows > 0) {
+            (true, true) => self.player_height() + PLAYER_GAP,
+            (true, false) => self.player_height(),
+            _ => 0.0,
+        };
         let recording = if self.recording.is_some() {
             self.live_row_height()
         } else {
@@ -547,6 +619,7 @@ impl Shell {
             .iter()
             .map(|item| match &item.what {
                 What::Job(row) => activity_panel::row_height(row, m),
+                What::Music(_) => 0.0,
                 _ => self.live_row_height(),
             })
             .sum();
@@ -555,8 +628,12 @@ impl Shell {
         } else {
             0.0
         };
-        let height =
-            2.0 * m.inset + header + recording + items_height + rows.saturating_sub(1) as f32;
+        let height = 2.0 * m.inset
+            + player
+            + header
+            + recording
+            + items_height
+            + rows.saturating_sub(1) as f32;
         iced::Size::new(
             PANEL_WIDTH,
             height.min(activity_panel::MAX_PANEL_HEIGHT).ceil(),
@@ -585,15 +662,19 @@ impl Shell {
                 .width(Length::Fill)
                 .into_element(),
         ]
-        .spacing(10)
+        .spacing(6)
         .align_y(Alignment::Center);
         if let Some(value) = value {
-            content = content.push(figure_text(value, look.text, look.muted));
+            content = content.push(
+                container(figure_text(value, look.text, look.muted))
+                    .padding(iced::Padding::default().right(6.0)),
+            );
         }
         let content = buttons.into_iter().fold(content, iced::widget::Row::push);
         SemanticsContainer::new(
             container(content)
-                .padding([0.0, 12.0])
+                // The label lines up with those of the background work.
+                .padding(iced::Padding::default().left(6.0).right(12.0))
                 .center_y(self.live_row_height()),
             Semantics::new(Role::Group).label(summary),
         )
@@ -628,6 +709,7 @@ impl Shell {
         let received = self.activity.snapshot.as_ref().map(|s| s.received);
         for item in &items {
             rows.push(match &item.what {
+                What::Music(_) => continue,
                 What::Job(row) => self.activity_row(row, &look, received),
                 What::TimeUp => self.live_row(
                     self.live_symbol(item, 20.0, &look),
@@ -656,6 +738,16 @@ impl Shell {
                 ),
             });
         }
+        let mut content = column![].spacing(m.gap);
+        let alone = rows.is_empty();
+        if let Some(player) = self.player_view() {
+            content = content.push(container(player).padding(
+                iced::Padding::default().bottom(if alone { 0.0 } else { PLAYER_GAP - m.gap }),
+            ));
+        }
+        if alone {
+            return content.into();
+        }
         let mut group = column![].width(Length::Fill);
         for (index, row) in rows.into_iter().enumerate() {
             if index > 0 {
@@ -677,7 +769,6 @@ impl Shell {
                 }),
             Semantics::new(Role::Group).label(tr("shell-live-title")),
         );
-        let mut content = column![].spacing(m.gap);
         if Self::live_clearable(&items) {
             content = content.push(
                 container(

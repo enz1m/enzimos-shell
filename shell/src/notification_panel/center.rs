@@ -357,6 +357,7 @@ impl Shell {
             Task::none()
         };
         self.notification.content = content;
+        self.media.unpin();
         if self.notification.ready() {
             self.notification.error = None;
         }

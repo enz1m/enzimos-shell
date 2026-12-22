@@ -2356,6 +2356,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "ai/agents",
+        "shell-agent-accounts-title",
+        "shell-agent-accounts-title",
+        "shell-agent-accounts-keywords"
+    ),
+    entry!(
+        Ai,
         "ai/add-provider",
         "ai-add-api-key",
         "ai-cloud-title",

@@ -1,0 +1,262 @@
+//! The agent programs people use in the Assistant with their own account.
+//! The harness runs them; this asks it about their state.
+
+use crate::{agent_harness, i18n::tr, tr};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+
+/// The provider kind the model picker gives an agent program.
+pub const KIND: &str = "agent";
+
+/// Provider name, program name and the company it belongs to.
+const AGENTS: [(&str, &str, &str); 1] = [("agent-codex", "Codex", "OpenAI")];
+
+pub fn ids() -> impl Iterator<Item = &'static str> {
+    AGENTS.iter().map(|(id, _, _)| *id)
+}
+
+#[must_use]
+pub fn name(id: &str) -> Option<&'static str> {
+    AGENTS
+        .iter()
+        .find(|agent| agent.0 == id)
+        .map(|agent| agent.1)
+}
+
+#[must_use]
+pub fn vendor(id: &str) -> &'static str {
+    AGENTS
+        .iter()
+        .find(|agent| agent.0 == id)
+        .map_or("", |agent| agent.2)
+}
+
+/// One of the plan's usage windows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Window {
+    pub minutes: u64,
+    pub used: f64,
+    pub resets: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Account {
+    pub id: String,
+    pub installed: bool,
+    pub outdated: bool,
+    pub signed_in: bool,
+    pub email: Option<String>,
+    pub plan: Option<String>,
+    pub windows: Vec<Window>,
+    pub error: Option<String>,
+}
+
+impl Account {
+    fn parse(row: &Value) -> Option<Self> {
+        let text = |key: &str| {
+            row[key]
+                .as_str()
+                .filter(|text| {
+                    (1..=254).contains(&text.len()) && !text.chars().any(char::is_control)
+                })
+                .map(str::to_owned)
+        };
+        Some(Self {
+            id: name(row["agent"].as_str()?).and_then(|_| text("agent"))?,
+            installed: row["installed"] == true,
+            outdated: row["outdated"] == true,
+            signed_in: row["signed_in"] == true,
+            email: text("email"),
+            plan: text("plan"),
+            windows: row["limits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(4)
+                .filter_map(|window| {
+                    Some(Window {
+                        minutes: window["minutes"].as_u64()?,
+                        used: window["used"].as_f64()?,
+                        resets: window["resets"].as_i64(),
+                    })
+                })
+                .collect(),
+            error: row["error"]
+                .as_str()
+                .map(|code| error(code).unwrap_or_else(|| code.to_owned())),
+        })
+    }
+}
+
+/// When a limit resets, in the user's time.
+#[must_use]
+pub fn reset_time(seconds: i64) -> Option<String> {
+    let at = chrono::DateTime::from_timestamp(seconds, 0)?.with_timezone(&chrono::Local);
+    let clock_24h = crate::settings::Store::from_environment()
+        .and_then(|store| store.load().ok())
+        .is_none_or(|settings| settings.session.clock_24h);
+    Some(if at.date_naive() == chrono::Local::now().date_naive() {
+        crate::i18n::time(&at, clock_24h)
+    } else {
+        crate::i18n::local_timestamp(at, clock_24h)
+    })
+}
+
+/// The harness's `agent-<kind>:<provider>[:<detail>]` failures in the user's language.
+#[must_use]
+pub fn error(code: &str) -> Option<String> {
+    let mut parts = code.strip_prefix("agent-")?.splitn(3, ':');
+    let (kind, id) = (parts.next()?, parts.next()?);
+    let detail = parts.next().unwrap_or_default();
+    let name = name(id)?;
+    Some(match kind {
+        // Many of these messages begin with the program's name already.
+        "error" if detail.starts_with(name) => detail.to_owned(),
+        "error" if !detail.is_empty() => {
+            tr!("shell-agent-account-error", "agent" => name, "message" => detail)
+        }
+        "limit" => match detail.parse().ok().and_then(reset_time) {
+            Some(time) => tr!("shell-agent-account-limit-until", "agent" => name, "time" => time),
+            None => tr!("shell-agent-account-limit", "agent" => name),
+        },
+        "not-installed" => tr!("shell-agent-account-not-installed", "agent" => name),
+        "outdated" => tr!("shell-agent-account-outdated", "agent" => name),
+        "stopped" if !detail.is_empty() => {
+            tr!("shell-agent-account-stopped-with", "agent" => name, "message" => detail)
+        }
+        "signed-out" => tr!("shell-agent-account-signed-out", "agent" => name),
+        "busy" => tr!("shell-agent-account-busy", "agent" => name),
+        "no-answer" => tr!("shell-agent-account-no-answer", "agent" => name),
+        "does-not-start" => tr!("shell-agent-account-does-not-start", "agent" => name),
+        "install-failed" => tr!("shell-agent-account-install-failed", "agent" => name),
+        "sign-in-timeout" => tr!("shell-agent-account-sign-in-timeout", "agent" => name),
+        _ => tr!("shell-agent-account-stopped", "agent" => name),
+    })
+}
+
+/// Whether `text` is a failure that adding, updating or signing in to an account resolves.
+#[must_use]
+pub fn needs_account(text: &str) -> bool {
+    ids().any(|id| {
+        ["not-installed", "outdated", "signed-out"]
+            .iter()
+            .any(|kind| error(&format!("agent-{kind}:{id}")).as_deref() == Some(text))
+    })
+}
+
+/// Runs one `agents.*` operation. Dropping the future cancels it. `page`
+/// receives the company's sign-in page.
+pub async fn request(
+    method: &str,
+    agent: Option<&str>,
+    mut page: impl FnMut(String),
+) -> Result<Value, String> {
+    let unknown = || tr("shell-the-service-answered-in-an-unknown-form").to_owned();
+    let silent = || tr("shell-the-service-did-not-answer").to_owned();
+    let stream = agent_harness::connect()?;
+    stream.set_nonblocking(true).map_err(|_| silent())?;
+    let mut stream = tokio::net::UnixStream::from_std(stream).map_err(|_| silent())?;
+    let mut line = json!({"schema_version": 1, "method": method, "agent": agent}).to_string();
+    line.push('\n');
+    stream
+        .write_all(line.as_bytes())
+        .await
+        .map_err(|_| silent())?;
+    let mut reader = tokio::io::BufReader::new(stream.take(1 << 20));
+    loop {
+        let mut line = Vec::new();
+        reader
+            .read_until(b'\n', &mut line)
+            .await
+            .map_err(|_| silent())?;
+        if line.is_empty() {
+            return Err(silent());
+        }
+        let mut reply: Value = serde_json::from_slice(&line).map_err(|_| unknown())?;
+        if reply["event"]["type"] == "sign_in.page" {
+            let url = reply["event"]["url"].as_str().unwrap_or_default();
+            if url.starts_with("https://") {
+                page(url.to_owned());
+            }
+            continue;
+        }
+        return match reply["ok"].as_bool() {
+            Some(true) => Ok(reply["result"].take()),
+            _ => Err(reply["error"].as_str().map_or_else(
+                || tr("shell-the-service-refused-the-request").to_owned(),
+                |code| {
+                    error(code).unwrap_or_else(|| {
+                        tr!("shell-the-service-refused", "arg0" => code.chars().take(160).collect::<String>())
+                    })
+                },
+            )),
+        };
+    }
+}
+
+/// The accounts the user added, starting the harness if it is needed.
+pub async fn read() -> Result<Vec<Account>, String> {
+    let added = tokio::task::spawn_blocking(added).await.unwrap_or_default();
+    let mut accounts = Vec::new();
+    if added.is_empty() {
+        return Ok(accounts);
+    }
+    agent_harness::ready().await?;
+    for id in added {
+        accounts.push(status(id).await?);
+    }
+    Ok(accounts)
+}
+
+pub async fn status(id: &str) -> Result<Account, String> {
+    let rows = request("agents.status", Some(id), |_| ()).await?;
+    Account::parse(&rows[0])
+        .ok_or_else(|| tr("shell-the-service-answered-in-an-unknown-form").to_owned())
+}
+
+/// The agent providers in the Assistant's configuration.
+#[must_use]
+pub fn added() -> Vec<&'static str> {
+    let config = agent_harness::load().ok().flatten().unwrap_or_default();
+    let providers = agent_harness::summary(&config).providers;
+    ids()
+        .filter(|id| providers.iter().any(|provider| provider == id))
+        .collect()
+}
+
+/// Adds or removes an agent provider without changing the default one,
+/// unless it was the default.
+pub fn set_added(id: &str, on: bool) -> Result<(), String> {
+    agent_harness::ensure_starter_config()?;
+    let before = agent_harness::load()?;
+    let mut config = before.clone().unwrap_or_else(agent_harness::starter);
+    let edit = if on {
+        agent_harness::Edit::AddAgent(id.to_owned())
+    } else {
+        agent_harness::Edit::RemoveAgent(id.to_owned())
+    };
+    agent_harness::apply(&mut config, &edit)?;
+    agent_harness::save(&config, before.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn harness_failures_name_the_program_and_keep_its_words() {
+        let shown = error("agent-error:agent-codex:Model x: not on this plan").unwrap();
+        assert!(shown.contains("Codex") && shown.contains("Model x: not on this plan"));
+        let named = "Codex could not finish sign-in.";
+        assert_eq!(
+            error(&format!("agent-error:agent-codex:{named}")).as_deref(),
+            Some(named)
+        );
+        assert!(error("agent-limit:agent-codex:").unwrap().contains("Codex"));
+        assert!(needs_account(
+            &error("agent-signed-out:agent-codex").unwrap()
+        ));
+        assert_eq!(error("local-model-busy"), None);
+        assert_eq!(error("agent-stopped:other"), None);
+    }
+}

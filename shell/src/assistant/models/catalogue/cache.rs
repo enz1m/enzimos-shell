@@ -109,6 +109,7 @@ pub(super) fn load() -> Option<(Snapshot, super::Index)> {
             .iter()
             .map(|v| (v.id.clone(), v.kind.clone()))
             .collect(),
+        offline: None,
     };
     Some((saved, index))
 }
@@ -236,6 +237,7 @@ mod tests {
                     model: String::new(),
                 },
                 providers: vec![("local".into(), "local".into())],
+                offline: None,
             },
         );
         assert_eq!(restored.default_choice().model, "org/name");

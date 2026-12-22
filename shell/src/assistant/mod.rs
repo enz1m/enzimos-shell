@@ -2584,8 +2584,9 @@ impl Shell {
             }
             TurnRequest::RetryInterrupted => "turn.retry",
         };
+        let limit = client::turn_limit(self.assistant.session_provider.as_deref());
         Task::batch([
-            Task::run(client::turn(method, payload, cancelled), move |event| {
+            Task::run(client::turn(method, payload, limit, cancelled), move |event| {
                 message(Message::Turn(serial, event))
             }),
             self.assistant

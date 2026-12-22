@@ -334,6 +334,9 @@ pub enum Edit {
     /// Add an explicitly selected provider from the gateway to the allowlist.
     ApproveProvider(String),
     Provider(String),
+    /// Offer an agent account beside the default provider.
+    AddAgent(String),
+    RemoveAgent(String),
     Model(String),
     AddRoot(String),
     RemoveRoot(String),
@@ -490,6 +493,18 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
                 providers.push(json!(name));
             }
             return apply(config, &Edit::Provider(name.clone()));
+        }
+        Edit::AddAgent(name) | Edit::RemoveAgent(name) => {
+            if crate::agent_accounts::name(name).is_none() {
+                return Err(tr("shell-that-provider-is-not-approved-in-this-configuration").into());
+            }
+            let providers = strings(config, "providers")?;
+            providers.retain(|provider| provider.as_str() != Some(name));
+            if matches!(edit, Edit::AddAgent(_)) {
+                providers.push(json!(name));
+            } else if config["default_provider"].as_str() == Some(name) {
+                return apply(config, &Edit::ApproveProvider("local".into()));
+            }
         }
         Edit::Provider(name) => {
             if !config["providers"]
@@ -722,6 +737,20 @@ pub async fn start_on_demand() -> Result<(), String> {
     change_running(true).await
 }
 
+/// Starts the service if it is not running and waits until it answers.
+pub async fn ready() -> Result<(), String> {
+    if !running().await {
+        start_on_demand().await?;
+    }
+    for _ in 0..100 {
+        if connect().is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(tr("shell-the-assistant-service-is-not-running").into())
+}
+
 async fn change_running(on: bool) -> Result<(), String> {
     let output = tokio::time::timeout(
         Duration::from_secs(15),
@@ -783,7 +812,10 @@ pub fn connect() -> Result<UnixStream, String> {
 }
 
 /// Localized recovery guidance for actionable turn failures.
-pub fn turn_error(code: &str) -> Option<&'static str> {
+pub fn turn_error(code: &str) -> Option<String> {
+    if let Some(text) = crate::agent_accounts::error(code) {
+        return Some(text);
+    }
     let key = match code {
         "gateway-unavailable" => "shell-assistant-gateway-unavailable",
         "local-models-unavailable" => "shell-assistant-local-models-unavailable",
@@ -802,7 +834,7 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
         "stale-turn-revision" => "shell-assistant-stale-revision",
         _ => return None,
     };
-    Some(tr(key))
+    Some(tr(key).to_owned())
 }
 
 /// The Settings page that resolves a turn failure shown as `text`: the
@@ -810,6 +842,9 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
 /// own, so Try again stays its only action.
 #[must_use]
 pub fn turn_error_settings(text: &str) -> Option<&'static str> {
+    if crate::agent_accounts::needs_account(text) {
+        return Some("ai/agents");
+    }
     [
         "shell-assistant-local-models-unavailable",
         "shell-assistant-local-model-missing",
@@ -938,7 +973,7 @@ pub fn request(method: &str, fields: Value) -> Result<Value, String> {
         .map_err(|_| tr("shell-the-service-answered-in-an-unknown-form"))?;
     match reply["ok"].as_bool() {
         Some(true) => Ok(reply["result"].clone()),
-        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-service-refused-the-request").to_owned(), |error| tr!("shell-the-service-refused", "arg0" => error.chars().take(160).collect::<String>()))),
+        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-service-refused-the-request").to_owned(), |error| crate::agent_accounts::error(error).unwrap_or_else(|| tr!("shell-the-service-refused", "arg0" => error.chars().take(160).collect::<String>())))),
     }
 }
 
@@ -1078,6 +1113,17 @@ impl ChatModel {
 
 pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, String> {
     use std::fmt::Write as _;
+    if crate::agent_accounts::name(provider).is_some() {
+        let listed = request("agents.models", json!({"agent": provider}))?;
+        let mut models: Vec<_> = listed["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(ChatModel::parse)
+            .collect();
+        models.sort_by_key(|model| !model.default);
+        return Ok(models);
+    }
     let mut query = String::new();
     for byte in provider.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {

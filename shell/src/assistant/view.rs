@@ -1842,6 +1842,7 @@ fn assistant_row<'a>(
             changes,
             decision,
             once_only,
+            this_request,
             reason,
             target,
             shown,
@@ -1949,7 +1950,11 @@ fn assistant_row<'a>(
                     let armed = idle && shown.elapsed() >= enzimos_shell::arm_delay::ARM_DELAY;
                     let session = (!*once_only && tool != "screenshot").then(|| {
                         enz_button(
-                            tr("shell-agent-allow-for-session"),
+                            tr(if *this_request {
+                                "shell-agent-allow-this-for-session"
+                            } else {
+                                "shell-agent-allow-for-session"
+                            }),
                             message(Message::Decide(key.clone(), true, true)),
                         )
                         .id(format!("assistant-allow-session-{key}").into())

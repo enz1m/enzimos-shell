@@ -2,6 +2,7 @@ pub(super) mod cache;
 use super::{Choice, Message, event};
 use crate::Message as ShellMessage;
 use enzimos_shell::{
+    agent_accounts,
     agent_harness::{self, ChatModel},
     i18n::tr,
     local_ai,
@@ -13,6 +14,8 @@ pub(crate) struct Index {
     gateway: String,
     pub(super) default: Choice,
     providers: Vec<(String, String)>,
+    /// Why the gateway's own providers are missing from `providers`.
+    offline: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -38,6 +41,7 @@ impl Provider {
         match self.kind.as_str() {
             "local" => tr("shell-on-device-ai"),
             "chatgpt-login" => "ChatGPT",
+            agent_accounts::KIND => agent_accounts::name(&self.id).unwrap_or(&self.id),
             _ if self.id == "openai" => "OpenAI API",
             _ => &self.id,
         }
@@ -64,7 +68,17 @@ pub(super) struct Catalogue {
 fn discover() -> Result<Index, String> {
     let setup =
         agent_harness::summary(&agent_harness::load()?.unwrap_or_else(agent_harness::starter));
-    let providers = agent_harness::chat_providers(&setup)?;
+    let accounts: Vec<_> = agent_accounts::ids()
+        .filter(|id| setup.providers.iter().any(|allowed| allowed == id))
+        .map(|id| (id.to_owned(), agent_accounts::KIND.to_owned()))
+        .collect();
+    // Agent accounts answer without the gateway.
+    let (mut providers, offline) = match agent_harness::chat_providers(&setup) {
+        Ok(providers) => (providers, None),
+        Err(error) if !accounts.is_empty() => (Vec::new(), Some(error)),
+        Err(error) => return Err(error),
+    };
+    providers.extend(accounts);
     Ok(Index {
         gateway: setup.gateway,
         default: Choice {
@@ -72,6 +86,7 @@ fn discover() -> Result<Index, String> {
             model: setup.model,
         },
         providers,
+        offline,
     })
 }
 
@@ -108,7 +123,9 @@ fn fetch(gateway: &str, id: &str, local: bool) -> Result<Contents, String> {
         models.first()
     }
     .map(|m| m.id.clone());
-    models.sort_by_cached_key(|m| (m.id.to_lowercase(), m.id.clone()));
+    if agent_accounts::name(id).is_none() {
+        models.sort_by_cached_key(|m| (m.id.to_lowercase(), m.id.clone()));
+    }
     models.dedup_by(|a, b| a.id == b.id);
     Ok(Contents {
         models,
@@ -218,22 +235,32 @@ impl Catalogue {
 
     // Keep successful rows and outstanding work for unchanged providers. Each
     // request has its own token so removing and re-adding an ID cannot revive it.
-    fn reconcile(&mut self, index: Index) {
+    fn reconcile(&mut self, mut index: Index) {
         if self.gateway != index.gateway {
             self.providers.clear();
             self.plan = None;
             self.signed_out = false;
         }
-        self.indexed = true;
-        self.plan_ids = index
-            .providers
-            .iter()
-            .filter(|(_, kind)| kind == "chatgpt-login")
-            .map(|(id, _)| id.clone())
-            .collect();
-        if self.plan_ids.is_empty() {
-            self.plan = None;
-            self.signed_out = false;
+        if index.offline.is_some() {
+            // The gateway's providers stay as they were last seen.
+            index.providers.extend(
+                self.providers
+                    .iter()
+                    .filter(|v| v.kind != agent_accounts::KIND)
+                    .map(|v| (v.id.clone(), v.kind.clone())),
+            );
+        } else {
+            self.indexed = true;
+            self.plan_ids = index
+                .providers
+                .iter()
+                .filter(|(_, kind)| kind == "chatgpt-login")
+                .map(|(id, _)| id.clone())
+                .collect();
+            if self.plan_ids.is_empty() {
+                self.plan = None;
+                self.signed_out = false;
+            }
         }
         self.gateway = index.gateway;
         self.configured = Some(index.default);
@@ -266,7 +293,7 @@ impl Catalogue {
                 return Task::none();
             }
         };
-        self.error = None;
+        self.error.clone_from(&index.offline);
         self.reconcile(index);
         self.account_serial = self.account_serial.wrapping_add(1);
         Task::batch([
@@ -417,6 +444,7 @@ mod tests {
                 ("api".into(), "api".into()),
                 ("plan".into(), "chatgpt-login".into()),
             ],
+            offline: None,
         }
     }
     fn list(id: &str) -> Contents {
@@ -555,6 +583,7 @@ mod tests {
                 ("cloud".into(), "api".into()),
                 ("local".into(), "local".into()),
             ],
+            offline: None,
         };
         let _ = cache.update(Ok(index.clone()));
         let slow = cache.provider("cloud").unwrap().loading.unwrap();
@@ -576,5 +605,16 @@ mod tests {
         let _ = cache.update(Ok(index));
         cache.merge(slow, Ok(Contents::default()));
         assert!(cache.provider("cloud").is_none());
+
+        // Accounts answer without the gateway, whose providers stay listed.
+        let account = agent_accounts::ids().next().unwrap();
+        let _ = cache.update(Ok(Index {
+            gateway: "a".into(),
+            default: choice("local", ""),
+            providers: vec![(account.into(), agent_accounts::KIND.into())],
+            offline: Some("offline".into()),
+        }));
+        assert!(cache.provider(account).unwrap().loading.is_some());
+        assert_eq!(cache.default_choice().model, "installed");
     }
 }

@@ -67,6 +67,8 @@ pub(crate) enum Body {
         changes: Vec<Change>,
         decision: Decision,
         once_only: bool,
+        /// Leave for the session covers this request, not the whole tool.
+        this_request: bool,
         reason: String,
         target: String,
         shown: Instant,
@@ -1183,6 +1185,7 @@ impl Transcript {
                         },
                         decision: Decision::Pending,
                         once_only: event["once_only"] == true,
+                        this_request: event["this_request"] == true,
                         reason: text("reason"),
                         target: event["target"].as_str().map_or_else(String::new, |target| {
                             visible(target).replace('\n', "\\u{a}")

@@ -177,6 +177,12 @@ impl State {
             .iter()
             .find(|m| m.id == c.model)
     }
+    /// Agent programs name their models for people; the other providers' IDs are the names.
+    fn shown<'a>(&'a self, c: &'a Choice) -> &'a str {
+        enzimos_shell::agent_accounts::name(&c.provider)
+            .and_then(|_| self.model(c)?.name.as_deref())
+            .unwrap_or_else(|| short_name(&c.model))
+    }
     fn effort<'a>(&'a self, c: &Choice, active: bool) -> Option<(&'a [String], Option<&'a str>)> {
         let m = self.model(c)?;
         if m.levels.is_empty() {
@@ -354,9 +360,7 @@ impl Shell {
                         .is_some_and(|m| m.levels.contains(&level)) =>
             {
                 state.close();
-                state
-                    .draft_levels
-                    .insert(current.clone(), level.clone());
+                state.draft_levels.insert(current.clone(), level.clone());
                 state
                     .catalogue
                     .effort_by_model
@@ -473,7 +477,7 @@ impl Shell {
         } else if c.model.is_empty() {
             tr("shell-default")
         } else {
-            short_name(&c.model)
+            s.shown(&c)
         };
         let effort = s.effort(&c, self.assistant.session.is_some());
         let has = effort.is_some();
@@ -693,7 +697,11 @@ impl Shell {
         let model_row = |c: Choice, detail: Option<String>| {
             let chosen = c == current;
             let primary = c == default;
-            let name = c.model.clone();
+            let name = if enzimos_shell::agent_accounts::name(&c.provider).is_some() {
+                s.shown(&c).to_owned()
+            } else {
+                c.model.clone()
+            };
             let mut line = row![s.mark(&c.provider, 16., p.text)]
                 .align_y(Alignment::Center)
                 .spacing(8);
@@ -969,6 +977,7 @@ impl State {
         };
         let glyph = match brand {
             "local" => enz_icon("cpu"),
+            _ if enzimos_shell::agent_accounts::name(brand).is_some() => enz_icon("bot"),
             "openai" | "chatgpt" => {
                 static LOGO: std::sync::LazyLock<iced::widget::svg::Handle> =
                     std::sync::LazyLock::new(|| {

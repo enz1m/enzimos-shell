@@ -514,6 +514,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
+        label: "shell-agent-accounts-title",
+        route: "ai/agents",
+    },
+    Section {
+        category: Category::Ai,
         label: "writing-tools",
         route: "ai/writing-tools",
     },

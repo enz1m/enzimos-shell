@@ -1770,6 +1770,9 @@ impl SettingsApp {
                 ServiceId::Transcription => self.voice_section(service),
                 _ => self.other_service_section(service),
             });
+            if service.id == ServiceId::Chat {
+                body = body.push(self.agent_accounts_card());
+            }
         }
         body.push(self.apps_card()).push(self.cloud_card())
     }

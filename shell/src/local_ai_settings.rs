@@ -44,6 +44,7 @@ pub(super) struct State {
     recommended: enzimos_shell::ai_recommended::Plan,
     hardware: enzimos_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
+    agents: super::agent_account_settings::State,
     translate: super::local_ai_translate::State,
     /// The model and runtime being measured.
     benchmark: Option<(String, String, Arc<Notify>, iced::task::Handle)>,
@@ -140,6 +141,7 @@ pub(super) enum Message {
     BenchmarkFinished(u64, String, String, Result<local_ai::Benchmark, String>),
     CancelBenchmark,
     Extensions(super::local_ai_extensions::Message),
+    Agents(super::agent_account_settings::Message),
     Translate(super::local_ai_translate::Message),
     SetEnabled(bool),
     WritingEnabled(bool),
@@ -318,8 +320,12 @@ fn sign_in(add: bool) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let url = url.map_err(failed)?;
+    open_page(&url)
+}
+
+pub(super) fn open_page(url: &str) -> Result<(), String> {
     std::process::Command::new("/usr/bin/xdg-open")
-        .arg(&url)
+        .arg(url)
         .current_dir("/")
         .stdin(std::process::Stdio::null())
         .spawn()
@@ -400,6 +406,7 @@ impl State {
 
     pub(super) fn provider_selectable(&self, id: &str) -> bool {
         id == "local"
+            || self.agents.added().any(|added| added == id)
             || self
                 .gateway
                 .as_ref()
@@ -437,14 +444,19 @@ impl SettingsApp {
                     .map(|provider| provider.id.clone()),
             );
         }
+        ids.extend(self.local_ai.agents.added().map(str::to_owned));
         ids
+    }
+
+    pub(super) fn agent_accounts(&self) -> &super::agent_account_settings::State {
+        &self.local_ai.agents
     }
 
     pub(super) fn provider_title<'a>(&self, id: &'a str) -> &'a str {
         match id {
             "local" => tr("shell-on-this-computer"),
             "chatgpt" | "chatgpt-login" => tr("shell-chatgpt"),
-            _ => id,
+            _ => enzimos_shell::agent_accounts::name(id).unwrap_or(id),
         }
     }
 
@@ -551,6 +563,7 @@ impl SettingsApp {
         let state = &mut self.local_ai;
         match message {
             Message::Extensions(message) => return state.extensions.update(message, live),
+            Message::Agents(message) => return state.agents.update(message, live),
             Message::Translate(message) => return state.translate.update(message),
             Message::Read(serial, readings) => {
                 if serial != state.read_serial {
@@ -674,6 +687,9 @@ impl SettingsApp {
                 };
                 return Task::batch([
                     task,
+                    state
+                        .agents
+                        .update(super::agent_account_settings::Message::Refresh, live),
                     iced::window::invalidate(iced::window::Invalidation::none()),
                 ]);
             }

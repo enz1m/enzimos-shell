@@ -242,9 +242,9 @@ pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value
         Some(true) => Ok(reply["result"].clone()),
         _ => Err(match reply["error"].as_str() {
             Some("prompt-too-long") => TurnError::PromptTooLong.text(),
-            Some(error) => {
-                tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>())
-            }
+            Some(error) => enzimos_shell::agent_accounts::error(error).unwrap_or_else(
+                || tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()),
+            ),
             None => tr("shell-the-assistant-refused-the-request").to_owned(),
         }),
     }
@@ -275,9 +275,17 @@ pub(crate) enum TurnEvent {
     Finished(Result<String, TurnError>),
 }
 
+/// How long a turn may take. An agent program can work for hours, and waits
+/// for the user's answers as long as they need.
+pub(super) fn turn_limit(provider: Option<&str>) -> Duration {
+    let agent = provider.is_some_and(|id| enzimos_shell::agent_accounts::name(id).is_some());
+    Duration::from_secs(if agent { 7 * 24 * 60 * 60 } else { 610 })
+}
+
 pub(super) fn turn(
     method: &'static str,
     mut payload: Value,
+    limit: Duration,
     cancelled: tokio::sync::oneshot::Receiver<()>,
 ) -> impl iced::futures::Stream<Item = TurnEvent> {
     iced::stream::channel(
@@ -347,8 +355,7 @@ pub(super) fn turn(
                         return Err(match code {
                             Some("prompt-too-long") => TurnError::PromptTooLong,
                             Some(code) => agent_harness::turn_error(code)
-                                .unwrap_or(code)
-                                .to_owned()
+                                .unwrap_or_else(|| code.to_owned())
                                 .into(),
                             None => tr("shell-the-turn-failed").into(),
                         });
@@ -380,7 +387,7 @@ pub(super) fn turn(
             let result = tokio::select! {
                 biased;
                 _ = cancelled => Ok("cancelled".to_owned()),
-                result = tokio::time::timeout(Duration::from_secs(610), exchange) => {
+                result = tokio::time::timeout(limit, exchange) => {
                     result.unwrap_or_else(|_| Err(tr("shell-assistant-provider-timeout").into()))
                 },
             };

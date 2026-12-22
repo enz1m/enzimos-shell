@@ -21,6 +21,8 @@ mod dev_tools;
 mod fonts;
 #[path = "settings_googlebook.rs"]
 mod googlebook;
+#[path = "agent_account_settings.rs"]
+mod agent_account_settings;
 #[path = "local_ai_extensions.rs"]
 mod local_ai_extensions;
 #[path = "local_ai_settings.rs"]

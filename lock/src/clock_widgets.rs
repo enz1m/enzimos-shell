@@ -4,7 +4,7 @@ use enzui_core::semantics::{Role, Semantics};
 use enzimos_shell::i18n;
 use enzimos_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
 use enzui_widgets::{
-    adaptive_glass::{AdaptiveGlass, GlassRelief, GlassSilhouette, enz_adaptive_glass},
+    adaptive_glass::{AdaptiveGlass, GlassSilhouette, enz_adaptive_glass},
     semantics_container::SemanticsContainer,
 };
 use iced::{
@@ -75,17 +75,15 @@ pub(crate) fn view(
             } else {
                 Color::from_rgb8(246, 244, 250)
             };
-            let relief = if light && !etch.outline {
-                GlassRelief::Liquid
-            } else {
-                GlassRelief::Flat
-            };
-            enz_adaptive_glass(Arc::clone(&graphic.silhouette), preset)
+            let glass = enz_adaptive_glass(Arc::clone(&graphic.silhouette), preset)
                 .width(width)
                 .alpha(alpha)
-                .fallback_color(fill)
-                .relief(relief)
-                .into()
+                .fallback_color(fill);
+            if light && !etch.outline {
+                glass.ink(fill).into()
+            } else {
+                glass.into()
+            }
         } else {
             image(graphic.simple_image(light))
                 .width(width)

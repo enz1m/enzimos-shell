@@ -27,10 +27,10 @@ path = "src/bin/enzimos-greeter.rs"
 test = false
 
 [dependencies]
-enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "fbfedea4e32b34464d7e7bbe3b0cf06c6a304c5c" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "fbfedea4e32b34464d7e7bbe3b0cf06c6a304c5c" }
+enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "fbc41f9fca7b053dcf129d046b0226b26026e304" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "fbc41f9fca7b053dcf129d046b0226b26026e304" }
 enzimos-shell = { path = "../shell" }
-enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "fbfedea4e32b34464d7e7bbe3b0cf06c6a304c5c" }
+enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "fbc41f9fca7b053dcf129d046b0226b26026e304" }
 iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2857313c6471d819067157bf516a7635365e187e", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
 iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2857313c6471d819067157bf516a7635365e187e" }
 iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2857313c6471d819067157bf516a7635365e187e" }

@@ -457,7 +457,11 @@ mod tests {
         assert!(p.needs_choice());
         assert_eq!(p.draft(), choice("local", ""));
         assert_eq!(p.send_choice(), None);
-        p.blocked = None;
+        let _ = p.catalogue.update(Ok(index()));
+        let local = p.catalogue.provider("local").unwrap().loading.unwrap();
+        p.catalogue.merge(local, Ok(list("downloaded")));
+        p.reconcile();
+        assert_eq!(p.send_choice(), Some(choice("local", "downloaded")));
         p.selected = Some(choice("api", "online"));
         let mut reduced = index();
         reduced.providers.remove(1);

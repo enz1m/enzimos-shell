@@ -1795,6 +1795,7 @@ impl Shell {
                         }
                         picker.download = None;
                         picker.progress = None;
+                        return picker.refresh();
                     }
                 }
                 Task::none()

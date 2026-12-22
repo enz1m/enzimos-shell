@@ -239,7 +239,9 @@ impl Welcome {
             container(probe).width(Length::Fill.max(enzui_theme::text_scale::ui_px(640.0))),
         )
         .center_x(Length::Fill);
-        let fits = self.content_height <= self.viewport + 0.5 || self.viewport <= 0.0;
+        // Content squeezed to the window measures exactly as tall as it, so an
+        // equal height counts as too tall.
+        let fits = self.content_height + 0.5 < self.viewport || self.viewport <= 0.0;
         let body: Element<'a, Message> = if fits {
             sized.height(Length::Fill).align_y(Alignment::Center).into()
         } else {

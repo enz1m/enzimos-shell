@@ -9,6 +9,7 @@ use enzui_core::context_menu::{InvocationKind, Point as MenuPoint};
 use enzui_core::file_browser::{FileBrowserModel, FileEntry, SortKey};
 use enzui_core::menu_model::{MenuEntryModel, MenuModel};
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
+use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
 use enzui_icons::file_type::FileTypeTable;
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::chooser_places::{self as places, Place};
@@ -19,7 +20,9 @@ use enzimos_shell::desktop_portal::{
 use enzimos_shell::drives;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::tr;
+use enzui_theme::font_source::{DesktopFontBackend, FontPreferenceEvent, SettingsFileFontBackend};
 use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_widgets::app_chooser::AppChooserEvent;
 use enzui_widgets::context_menu_host::{
     ContextMenuEvent, ContextMenuState, apply_event, enz_optional_point_context_menu_host,
 };
@@ -983,6 +986,14 @@ impl App {
                 .shared_theme_only()
                 .follow_system_theme(false),
         );
+        // A prompt is measured before it opens. The first one can't wait for
+        // the feeds to deliver the text size.
+        let theme = ThemeLoadOp::new(&ThemePaths::from_env().without_app(), 0).execute();
+        let fonts = SettingsFileFontBackend::from_env().read();
+        let text = Task::batch([
+            themes.update(ThemeEvent::Loaded(theme)),
+            themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
+        ]);
         let light = enzimos_shell::settings::Store::from_environment()
             .and_then(|s| s.load().ok())
             .is_some_and(|s| s.light);
@@ -1026,7 +1037,7 @@ impl App {
                 drives: None,
                 drives_loading: false,
             },
-            boot.map(|event| Message::Theme(Box::new(event))),
+            Task::batch([boot, text]).map(|event| Message::Theme(Box::new(event))),
         )
     }
     fn tokens(&self) -> &EnzTheme {
@@ -1138,7 +1149,7 @@ impl App {
             return dialog.title().to_owned();
         }
         if let Some(prompt) = self.prompts.get(&window) {
-            return prompt.title().to_owned();
+            return prompt.title();
         }
         match (self.dialogs.get(&window), self.consents.get(&window)) {
             (Some(dialog), _) => dialog.title(),
@@ -1500,7 +1511,6 @@ impl App {
                         }
                         let prompt = prompt::Prompt::new(request, reply);
                         let height = match &prompt.request.kind {
-                            PortalDialogKind::OpenWith { .. } => 420.0,
                             PortalDialogKind::SetWallpaper { .. } => 460.0,
                             _ => self.measurer().map_or(340.0, |measurer| {
                                 let (content, footer) = prompt.parts(window::Id::unique(), self.tokens().clone());
@@ -1650,7 +1660,11 @@ impl App {
                 if let Some(prompt) = self.prompts.get_mut(&window)
                     && !prompt.awaiting_token
                 {
-                    prompt.edit(action);
+                    let (accept, task) = prompt.edit(action);
+                    if accept {
+                        return self.update(Message::Prompt(window, prompt::Action::Accept));
+                    }
+                    return task;
                 }
             }
             Message::Grant(window, grant) => {
@@ -2469,7 +2483,7 @@ impl App {
         }
         if let Some(prompt) = self.prompts.get(&window) {
             let tokens = self.tokens();
-            return dialog_chrome(window, prompt.title().to_owned(), None, move || prompt.view(window, tokens.clone()));
+            return dialog_chrome(window, prompt.title(), None, move || prompt.view(window, tokens.clone()));
         }
         let Some(dialog) = self.dialogs.get(&window) else { return Space::new().into() };
         let title = dialog.title();
@@ -2795,6 +2809,8 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::Scan(_, scan::Action::Ready(_) | scan::Action::Found(_) | scan::Action::Acquired(..) | scan::Action::Saved(_) | scan::Action::Opened(_))
         | Message::PrintSurface(..)
         | Message::Grant(_, false)
+        // Typing and moving through the apps answers nothing yet.
+        | Message::Prompt(_, prompt::Action::Apps(AppChooserEvent::Search(_) | AppChooserEvent::Move(_)))
         | Message::Key(_, Key::Named(Named::Escape), _) => None,
         Message::Prompt(window, _)
         | Message::Go(window, _)

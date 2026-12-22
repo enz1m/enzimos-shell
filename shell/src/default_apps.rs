@@ -274,13 +274,13 @@ fn entries() -> Vec<Entry> {
     found
 }
 
+/// Every installed app by its ID without `.desktop`: its name, its icon and
+/// whether it lists `mime`.
 pub(crate) fn portal_app_index(
     mime: &str,
-    choices: &std::collections::HashSet<&str>,
 ) -> std::collections::HashMap<String, (String, Option<PathBuf>, bool)> {
     entries()
         .into_iter()
-        .filter(|entry| choices.contains(entry.app.id.trim_end_matches(".desktop")))
         .map(|entry| {
             let id = entry.app.id.trim_end_matches(".desktop").to_owned();
             let icon = entry

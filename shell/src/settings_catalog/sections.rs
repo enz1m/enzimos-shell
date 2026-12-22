@@ -334,6 +334,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Accessibility,
+        label: "shell-access-typing",
+        route: "accessibility/sticky_keys",
+    },
+    Section {
+        category: Category::Accessibility,
         label: "shell-bar-buttons",
         route: "accessibility/keyboard",
     },
@@ -346,6 +351,11 @@ pub const SECTIONS: &[Section] = &[
         category: Category::Printers,
         label: "shell-your-printers",
         route: "printers/list",
+    },
+    Section {
+        category: Category::Printers,
+        label: "shell-scanners",
+        route: "printers/scanners",
     },
     Section {
         category: Category::Printers,

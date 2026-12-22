@@ -1761,6 +1761,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Printers,
+        "printers/scanners",
+        "shell-scan-a-document",
+        "shell-scanners",
+        "shell-scanner-search-keywords"
+    ),
+    entry!(
+        Printers,
         "printers/jobs",
         "shell-print-jobs",
         "shell-print-jobs",

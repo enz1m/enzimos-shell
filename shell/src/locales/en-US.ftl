@@ -2194,6 +2194,7 @@ shell-accessibility = Accessibility
 shell-printers = Printers & Scanners
 shell-your-printers = Your printers
 shell-scanners = Scanners
+shell-scanner-search-keywords = scan scanner document flatbed airscan escl wsd
 shell-scan-title = Scan
 shell-scan-unknown-app = an app
 shell-scan-looking = Looking for scanners…

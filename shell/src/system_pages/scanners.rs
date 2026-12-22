@@ -200,7 +200,7 @@ impl SettingsApp {
         if !s.status.is_empty() {
             rows = rows.push(self.caption(s.status.clone()));
         }
-        self.section_card(rows)
+        self.section_card_for("printers/scanners", rows)
             .title(tr("shell-scanners"))
             .into_element()
     }

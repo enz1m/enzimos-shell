@@ -703,6 +703,7 @@ impl SettingsApp {
                 if overview.capabilities.desktop_sharing {
                     sharing_rows = sharing_rows.push(
                         crate::settings_app::settings_row(tr("shell-show-sharing-in-the-bar"))
+                            .icon("panel-top")
                             .subtitle(tr("shell-show-sharing-in-the-bar-detail"))
                             .subtitle_wrap(true)
                             .id_prefix("control-remote-sharing-indicator")

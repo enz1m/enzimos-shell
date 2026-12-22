@@ -232,6 +232,29 @@ impl SettingsApp {
         }
         self.mark_setting(key, self.numeric_view(spec, entry.title()))
     }
+    /// A slider beside its value, and a button when the row has one, in the same
+    /// columns on every row of a page.
+    pub(super) fn slider_control<'a>(
+        &self,
+        slider: impl Into<Element<'a, Message>>,
+        value: impl Into<String>,
+        button: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let value = enzui_widgets::enz_text(value)
+            .size_px(self.text_px(12.0))
+            .muted_on(self.tokens().palette.surface)
+            .into_element();
+        iced::widget::row![
+            container(slider).width(240.0),
+            container(value)
+                .width(44.0)
+                .align_x(iced::alignment::Horizontal::Right),
+        ]
+        .push(button)
+        .spacing(10)
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
     pub(super) fn action_setting<'a>(
         &self,
         key: &'static str,

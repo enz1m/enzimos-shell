@@ -496,6 +496,7 @@ impl SettingsApp {
         .spacing(20);
         let mut custom = column![
             settings_row(tr("shell-shortcuts-custom"))
+                .icon("command")
                 .control(button(
                     "shell-shortcuts-add",
                     "shortcut-custom-add",
@@ -536,6 +537,7 @@ impl SettingsApp {
             };
             custom = custom.push(
                 settings_row(shortcut.name.as_str())
+                    .icon("keyboard")
                     .subtitle(target)
                     .control(controls)
                     .into_element(),
@@ -545,6 +547,7 @@ impl SettingsApp {
         if !preferences.shortcuts.is_empty() || !preferences.custom_shortcuts.is_empty() {
             let mut reset = column![
                 settings_row(tr("shell-restore-every-default-shortcut"))
+                    .icon("rotate-ccw")
                     .control(button(
                         "shell-reset-all",
                         "shortcut-reset-all",

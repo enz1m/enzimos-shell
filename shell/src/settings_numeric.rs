@@ -501,6 +501,7 @@ impl SettingsApp {
             .label_min_width(self.text_px(140.0))
             .icon(enzimos_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
             .control(trailing)
+            .enabled(self.controls_live())
             .into_element();
         let mut extra = column![].spacing(6);
         let mut detailed = false;

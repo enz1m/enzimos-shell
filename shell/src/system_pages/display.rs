@@ -334,21 +334,9 @@ impl SettingsApp {
                 .id("control-display/brightness".into())
                 .enabled(self.controls_live())
                 .into_element();
-                let readout = container(
-                    enz_text(format!("{percent}%"))
-                        .size_px(self.text_px(12.0))
-                        .muted_on(self.tokens().palette.surface)
-                        .into_element(),
-                )
-                .width(44.0)
-                .align_x(iced::alignment::Horizontal::Right);
                 crate::settings_app::settings_row(tr("shell-brightness"))
                     .icon("sun")
-                    .control(
-                        iced::widget::row![container(slider).width(240.0), readout]
-                            .spacing(10)
-                            .align_y(Alignment::Center),
-                    )
+                    .control(self.slider_control(slider, format!("{percent}%"), None))
                     .into_element()
             }
             BrightnessRow::Unavailable => crate::settings_app::settings_row(tr("shell-brightness"))

@@ -1004,6 +1004,7 @@ impl SettingsApp {
         .padding([12, 12]);
         let rename: Element<'a, Parent> = match &self.system.forms.hostname {
             None => crate::settings_app::settings_row(tr("shell-device-name"))
+                .icon("laptop")
                 .subtitle(tr(
                     "shell-how-this-computer-appears-to-other-devices-on-the-network",
                 ))

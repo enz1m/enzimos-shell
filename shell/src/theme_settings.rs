@@ -15,7 +15,7 @@ use enzui_widgets::{
 };
 use iced::{
     Alignment, Element, Length,
-    widget::{column, container, row, svg},
+    widget::{column, container, responsive, row, svg},
 };
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -129,28 +129,26 @@ impl SettingsApp {
         let handle = cached_preview(&CARDS, 8, (choices, mode, other), || {
             super::theme_preview::card(choices, mode, other)
         });
-        container(svg(handle).width(Length::Fill).height(260.0))
-            .width(Length::Fill)
-            .into()
+        super::previews::fitted_picture(handle, 260.0)
     }
 
     fn style_setting(&self, choices: Choices) -> Element<'_, Message> {
-        use super::theme_preview::{TILE_HEIGHT, tile};
+        use super::theme_preview::{TILE_HEIGHT, tile as picture};
         static TILES: PreviewCache<(Scheme, EnzThemeMode, u32)> = Mutex::new(VecDeque::new());
         let mode = self.theme_mode();
-        let tiles = Style::ALL.into_iter().map(|style| {
+        let tile = move |style: Style| -> Element<'_, Message> {
             let scheme = Scheme {
                 style,
                 ..choices.scheme
             };
             let radius = choices.corners.rungs()[3];
             let handle = cached_preview(&TILES, 24, (scheme, mode, radius.to_bits()), || {
-                tile(scheme, mode, radius)
+                picture(scheme, mode, radius)
             });
             let selected = choices.scheme.style == style;
             enz_pressable(
                 column![
-                    svg(handle).width(Length::Fill).height(TILE_HEIGHT * 0.9),
+                    super::previews::fitted_picture(handle, TILE_HEIGHT * 0.9),
                     enz_text(style.label())
                         .weight_rung(enzui_theme::WeightRung::Semibold)
                         .into_element(),
@@ -174,9 +172,21 @@ impl SettingsApp {
             .width(Length::Fill)
             .enabled(self.controls_live())
             .into_element()
-        });
+        };
+        // Two by two where four across would break the names over two lines.
+        let tiles = responsive(move |size| -> Element<'_, Message> {
+            let across = if size.width >= 440.0 { 4 } else { 2 };
+            column(
+                Style::ALL
+                    .chunks(across)
+                    .map(|styles| row(styles.iter().copied().map(&tile)).spacing(8).into()),
+            )
+            .spacing(8)
+            .into()
+        })
+        .height(Length::Shrink);
         let body = column![
-            row(tiles).spacing(8),
+            tiles,
             enz_text(match choices.scheme.style {
                 Style::Neutral =>
                     tr("shell-quiet-grey-surfaces-the-colour-marks-buttons-selection-and-focus"),

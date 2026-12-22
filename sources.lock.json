@@ -23,7 +23,7 @@
   },
   "framework": {
     "url": "https://github.com/enz1m/enzui.git",
-    "revision": "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9"
+    "revision": "dd3d5885ebc62ce24bbfaf1953f323c756a013ed"
   },
   "iced": {
     "url": "https://github.com/enz1m/enzim-iced.git",

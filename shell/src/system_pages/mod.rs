@@ -524,6 +524,11 @@ impl SettingsApp {
         self.system.forms.portal_dismissed = false;
         self.read_system(true)
     }
+    /// Reads the levels again, also when a read that may predate the change is still running.
+    pub(super) fn audio_changed(&mut self) -> Task<Parent> {
+        self.system.reread |= self.system.in_flight.is_some();
+        self.read_system(true)
+    }
     // A read of another page held the reader while this one waited; it
     // starts now instead of at the next tick.
     fn read_page_left_waiting(&mut self, finished: Panel) -> Task<Parent> {

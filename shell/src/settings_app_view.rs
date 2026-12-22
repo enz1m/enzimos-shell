@@ -178,6 +178,11 @@ impl SettingsApp {
             } else {
                 Subscription::none()
             },
+            if self.page == Page::Sound {
+                enzimos_shell::privacy::subscription().map(|_| Message::AudioChanged)
+            } else {
+                Subscription::none()
+            },
             if self.page == Page::Updates && !self.closing {
                 Subscription::batch([
                     enzimos_shell::session_activity::subscription().map(|activity| {

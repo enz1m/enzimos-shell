@@ -864,6 +864,7 @@ impl SettingsApp {
                 self.tick()
             }
             Message::Connectivity => self.network_changed(),
+            Message::AudioChanged => self.audio_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
                 if let Some(size) = self
                     .window_size

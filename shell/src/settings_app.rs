@@ -165,6 +165,8 @@ enum Message {
     /// A file in the settings folder changed.
     FilesChanged,
     Connectivity,
+    /// A level, device or audio stream changed outside Settings.
+    AudioChanged,
     Close,
     OpenDevTools,
     DevToolsToken(u64, window::Id, Option<String>),

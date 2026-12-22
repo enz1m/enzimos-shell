@@ -30,10 +30,13 @@ use enzui_widgets::nav_split::NavSplitState;
 use enzui_widgets::title_bar::enz_title_bar;
 use enzui_widgets::title_bar_gesture::WindowCommand;
 use enzui_widgets::{
-    breadcrumb::{BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation, enz_breadcrumb},
+    breadcrumb::{
+        BreadcrumbEditEvent, BreadcrumbTokens, EDIT_FIELD_SIZE, edit_focus_operation,
+        enz_breadcrumb,
+    },
     button::{ButtonKind, enz_button},
     file_browser::{
-        DEFAULT_COLUMNS, DEFAULT_ROW_HEIGHT, FileBrowserView, FileColumn, enz_file_browser,
+        DEFAULT_COLUMNS, FileBrowserView, FileColumn, enz_file_browser, list_row_height,
     },
     scroll_view::ScrollTranslation,
     search_field::enz_search_field,
@@ -271,6 +274,10 @@ fn focus_name(window: window::Id, name: &str) -> Task<Message> {
             },
         ),
     ))
+}
+
+fn tile_size() -> f32 {
+    enzui_theme::text_scale::effective().apply_px(TILE_SIZE)
 }
 
 fn scroll_to(window: window::Id, y: f32) -> Task<Message> {
@@ -617,9 +624,9 @@ impl Dialog {
             self.select(path, false);
         }
         let row_height = if self.grid {
-            TILE_SIZE + 8.0
+            tile_size() + 8.0
         } else {
-            DEFAULT_ROW_HEIGHT
+            list_row_height()
         };
         let y = (index / columns) as f32 * row_height;
         let view = self.viewport_height.get();
@@ -2449,6 +2456,7 @@ impl App {
         let title = dialog.title();
         let base = enz_app_shell_sized(move |width| self.chooser_content(window, dialog, width < 560.0))
             .layout(ShellLayout::TitlebarSidebarContent)
+            .tokens(ShellTokens::default().titlebar_height(chooser_titlebar_height()))
             .breakpoints(self.tokens().breakpoints)
             .state(dialog.nav)
             .on_sidebar_state(move |state| Message::Sidebar(window, state))
@@ -2514,14 +2522,16 @@ impl App {
 
         // Preserve name width by dropping metadata and then the preview as space narrows.
         let files = iced::widget::responsive(move |size| -> Element<'_, Message> {
-            let preview = (!dialog.grid && size.width >= 720.0)
+            // Larger text needs a wider list for the same columns.
+            let scaled = |px: f32| enzui_theme::text_scale::effective().apply_px(px);
+            let preview = (!dialog.grid && size.width >= scaled(720.0))
                 .then(|| self.preview(dialog))
                 .flatten();
             let room = size.width - if preview.is_some() { 176.0 } else { 0.0 };
             // The metadata columns take 340 px; keep at least 180 px for names.
-            let columns = if room >= 520.0 {
+            let columns = if room >= scaled(520.0) {
                 DEFAULT_COLUMNS
-            } else if room >= 360.0 {
+            } else if room >= scaled(360.0) {
                 &[FileColumn::Modified][..]
             } else {
                 &[]
@@ -2541,16 +2551,16 @@ impl App {
             } else {
                 tr("shell-no-matching-files-here")
             };
-            let columns_in_grid = enzui_widgets::file_browser::grid_columns_for_width(room, TILE_SIZE);
+            let columns_in_grid = enzui_widgets::file_browser::grid_columns_for_width(room, tile_size());
             dialog.grid_columns.set(columns_in_grid);
-            dialog.viewport_height.set((size.height - if dialog.grid { 0.0 } else { DEFAULT_ROW_HEIGHT }).max(0.0));
+            dialog.viewport_height.set((size.height - if dialog.grid { 0.0 } else { list_row_height() }).max(0.0));
             let browser = enz_file_browser(&dialog.model)
                 .view_mode(if dialog.grid { FileBrowserView::Grid } else { FileBrowserView::List })
                 .columns(columns.to_vec())
                 .selected(dialog.selected.clone())
                 .cursor(dialog.cursor.clone())
                 .accent_selection(true)
-                .tile_size(TILE_SIZE)
+                .tile_size(tile_size())
                 .grid_columns(columns_in_grid)
                 .tile_image(|entry| image_for(entry, 44.0))
                 .scroll(dialog.scroll.clone())
@@ -2889,6 +2899,11 @@ impl Measurer {
 
 fn titlebar_height() -> f32 {
     ShellTokens::default().titlebar_height
+}
+
+/// The chooser's title row holds the address field, which grows with the text size.
+fn chooser_titlebar_height() -> f32 {
+    titlebar_height().max(EDIT_FIELD_SIZE.tokens().height + 8.0)
 }
 
 fn dialog_chrome<'a>(

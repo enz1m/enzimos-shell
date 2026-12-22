@@ -36,7 +36,7 @@ use iced::{
     widget::{column, container, mouse_area, row, space, stack, text_editor},
 };
 
-const BODY: f32 = 14.0;
+const BODY: f32 = 13.0;
 /// The rows of a card inside an answer.
 const ITEM: f32 = 13.0;
 const SMALL: f32 = 12.0;
@@ -1672,7 +1672,7 @@ fn assistant_row<'a>(
                 let long = text.chars().count() > HEADING;
                 let heading = column![
                     enz_text(text.clone())
-                        .size_px(if long { BODY } else { 16.0 })
+                        .size_px(BODY)
                         .weight(if long {
                             Weight::Medium
                         } else {

@@ -564,15 +564,15 @@ fn wrapped_lines(text: &str, per_line: usize) -> usize {
 
 fn estimate(row: &Row) -> f32 {
     match &row.body {
-        Body::User { text, .. } => 40.0 + 23.0 * wrapped_lines(text, 40) as f32,
+        Body::User { text, .. } => 40.0 + 18.0 * wrapped_lines(text, 50) as f32,
         Body::Markdown { text, .. } => {
             let (mut lines, mut code, mut table) = (0, 0, 0);
             for line in text.lines() {
-                lines += line.chars().count().div_ceil(54).max(1);
+                lines += line.chars().count().div_ceil(58).max(1);
                 code += usize::from(line.starts_with("    ") || line.starts_with("```"));
                 table += usize::from(line.trim_start().starts_with('|'));
             }
-            12.0 + 21.0 * lines.max(1) as f32
+            12.0 + 19.5 * lines.max(1) as f32
                 + 4.0 * text.matches("\n\n").count() as f32
                 + 6.0 * code as f32
                 + 10.0 * table as f32

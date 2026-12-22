@@ -2353,7 +2353,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Rozmiar ramki
 shell-islands-size = Rozmiar wysp
 shell-placement = Położenie
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Której krawędzi ekranu używają pasek i pasek boczny miniaplikacji.
 shell-ai-assistant = Asystent AI
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Otwiera asystenta AI przyciskiem na pasku lub z rogu ekranu.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Przeciągnij elementy, aby uporządkować pasek, lub do zasobnika poniżej, aby je ukryć.

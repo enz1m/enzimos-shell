@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Размер кадра
 shell-islands-size = Размер острова
 shell-placement = Размещение
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Какой край экрана используют панель и боковая панель мини-приложения.
 shell-ai-assistant = AI помощник
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Открывает помощник AI с помощью кнопки на панели или в углу экрана.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Перетащите элементы, чтобы расположить панель, или на панели под ней, чтобы скрыть их.

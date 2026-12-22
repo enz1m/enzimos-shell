@@ -148,6 +148,7 @@ enum Message {
     Prewarm(Page),
     Category(enzimos_shell::settings_catalog::Category, bool),
     Collapse,
+    ShellSizes(bool),
     Section(&'static str),
     SectionLocated(u64, Option<navigation::Position>),
     PageScrolled,
@@ -280,6 +281,7 @@ struct SettingsApp {
     highlighted: Option<&'static str>,
     highlight: navigation::Highlight,
     reveal_pending: bool,
+    shell_sizes_open: bool,
     // The page offset to restore once the reopened page has its content.
     restore_view: Option<(Option<&'static str>, f32)>,
     window: Option<window::Id>,
@@ -390,6 +392,7 @@ impl SettingsApp {
             highlight: navigation::Highlight::Pending,
             highlighted: target.map(|entry| entry.route),
             reveal_pending: target.is_some() || restored.is_some(),
+            shell_sizes_open: false,
             restore_view: restored.map(|(route, offset)| (Some(route), offset)),
             window: None,
             window_size: None,

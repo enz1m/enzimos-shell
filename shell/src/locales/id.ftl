@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Ukuran bingkai
 shell-islands-size = Ukuran pulau
 shell-placement = Penempatan
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Layar mana yang menggunakan bilah tepi dan bilah sisi aplikasi mini.
 shell-ai-assistant = AI asisten
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Membuka asisten AI dari tombol di bar atau sudut layar.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Seret item untuk menyusun bilah, atau ke dalam baki di bawahnya untuk menyembunyikannya.

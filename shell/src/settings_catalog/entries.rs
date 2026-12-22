@@ -405,70 +405,70 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "shell/bar_shadow",
         "shell-bar-shadow",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-shadow-elevation-depth-bar-islands-frame"
     ),
     entry!(
         Shell,
         "shell/panel_shadow",
         "shell-panel-shadow",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-shadow-elevation-depth-panels-popovers-control-center"
     ),
     entry!(
         Shell,
         "shell/material",
         "shell-chrome-material",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-material-keywords"
     ),
     entry!(
         Shell,
         "shell/chrome_color",
         "shell-chrome-color",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-chrome-color-keywords"
     ),
     entry!(
         Shell,
         "shell/chrome_custom",
         "shell-chrome-custom",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-chrome-custom-keywords"
     ),
     entry!(
         Shell,
         "shell/chrome_opacity",
         "shell-chrome-opacity",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-chrome-opacity-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_tint",
         "shell-glass-tint",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-tint-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_blur",
         "shell-glass-blur",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-blur-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_bending",
         "shell-glass-bending",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-bending-keywords"
     ),
     entry!(
         Shell,
         "shell/glass_highlight",
         "shell-glass-highlight",
-        "shell-placement",
+        "shell-color-shadows",
         "shell-glass-highlight-keywords"
     ),
     entry!(
@@ -482,28 +482,28 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "shell/sidebar_enabled",
         "shell-show-miniapp-sidebar",
-        "shell-placement",
+        "shell-sidebar",
         "shell-turn-off-hide-disable-rail-pinned-apps"
     ),
     entry!(
         Shell,
         "shell/sidebar",
         "shell-miniapp-sidebar-position",
-        "shell-placement",
+        "shell-sidebar",
         "shell-left-right-pinned-apps-rail"
     ),
     entry!(
         Shell,
         "shell/sidebar_pin_scope",
         "shell-pinned-apps-on-desktops",
-        "shell-placement",
+        "shell-sidebar",
         "shell-per-desktop-shared-all-desktops-miniapps-pin-scope"
     ),
     entry!(
         Shell,
         "appearance/islands_sidebar_behavior",
         "shell-sidebar-visibility",
-        "shell-placement",
+        "shell-sidebar",
         "shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show"
     ),
     entry!(

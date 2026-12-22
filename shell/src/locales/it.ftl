@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Dimensione della cornice
 shell-islands-size = Dimensione delle isole
 shell-placement = Posizione
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Quale bordo dello schermo usano la barra e la barra laterale delle miniapp.
 shell-ai-assistant = Assistente IA
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Apre l’assistente IA da un pulsante nella barra o da un angolo dello schermo.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Trascina gli elementi per disporre la barra, o nel vassoio sottostante per nasconderli.

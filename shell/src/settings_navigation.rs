@@ -188,6 +188,7 @@ impl SettingsApp {
         self.leave_page_error(section.category);
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
+        self.show_route_section(route);
         let shown = self.go_to_section(route, false);
         let ai = if section.category == Category::Ai {
             self.local_ai_read()

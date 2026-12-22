@@ -57,6 +57,29 @@ const BACKUPS: &[Tab] = &[
     },
 ];
 
+const SHELL: &[Tab] = &[
+    Tab {
+        label: "shell-style",
+        route: "appearance/shell_style",
+    },
+    Tab {
+        label: "shell-tab-bar",
+        route: "shell/bar",
+    },
+    Tab {
+        label: "shell-dock",
+        route: "dock/enabled",
+    },
+    Tab {
+        label: "shell-tab-controls",
+        route: "controls/network",
+    },
+    Tab {
+        label: "shell-plugins",
+        route: "plugins/installed",
+    },
+];
+
 const KEYBOARD: &[Tab] = &[
     Tab {
         label: "shell-typing",
@@ -73,6 +96,7 @@ pub(super) fn tabs(page: Category) -> &'static [Tab] {
         Category::Appearance => APPEARANCE,
         Category::Backups => BACKUPS,
         Category::Keyboard => KEYBOARD,
+        Category::Shell => SHELL,
         _ => &[],
     }
 }
@@ -99,6 +123,20 @@ fn tab_of(page: Category, route: &str) -> Option<&'static str> {
             "keyboard/shortcuts"
         }
         (Category::Keyboard, "windows" | "keyboard", _) => "keyboard/layouts",
+        (Category::Shell, "appearance", "islands_sidebar_behavior") => "shell/bar",
+        (Category::Shell, "appearance" | "sizing", _) => "appearance/shell_style",
+        (Category::Shell, "shell", "bar_shadow" | "panel_shadow" | "material") => {
+            "appearance/shell_style"
+        }
+        (Category::Shell, "shell", setting)
+            if setting.starts_with("chrome_") || setting.starts_with("glass_") =>
+        {
+            "appearance/shell_style"
+        }
+        (Category::Shell, "shell" | "bar-layout", _) => "shell/bar",
+        (Category::Shell, "dock", _) => "dock/enabled",
+        (Category::Shell, "controls", _) => "controls/network",
+        (Category::Shell, "plugins", _) => "plugins/installed",
         _ => return None,
     };
     tabs(page)
@@ -108,18 +146,34 @@ fn tab_of(page: Category, route: &str) -> Option<&'static str> {
 }
 
 impl SettingsApp {
+    /// The tabs of `page` that this session can show.
+    fn shown_tabs(&self, page: Category) -> Vec<&'static Tab> {
+        tabs(page)
+            .iter()
+            .filter(|tab| match tab.route {
+                // Its place is held while the plugins are read.
+                "dock/enabled" => !self.dock_settings_ready() || self.dock_route_shown("enabled"),
+                "plugins/installed" => self.layout_preview,
+                _ => true,
+            })
+            .collect()
+    }
+
     /// The tab `page` shows, by its first section.
     pub(super) fn tab(&self, page: Category) -> Option<&'static str> {
+        let tabs = self.shown_tabs(page);
         self.navigation
             .selected
             .filter(|_| page == self.page)
             .and_then(|route| tab_of(page, route))
-            .or_else(|| tabs(page).first().map(|tab| tab.route))
+            .filter(|route| tabs.iter().any(|tab| tab.route == *route))
+            .or_else(|| tabs.first().map(|tab| tab.route))
     }
 
     pub(super) fn tab_bar(&self, page: Category) -> Element<'_, Message> {
-        let tabs = tabs(page);
+        let tabs = self.shown_tabs(page);
         let shown = self.tab(page);
+        let routes: Vec<_> = tabs.iter().map(|tab| tab.route).collect();
         enz_view_switcher(
             tabs.iter()
                 .map(|tab| SwitcherPage::new(tab.route, tr(tab.label)))
@@ -127,7 +181,7 @@ impl SettingsApp {
             tabs.iter()
                 .position(|tab| Some(tab.route) == shown)
                 .unwrap_or(0),
-            |index| Message::Section(tabs[index].route),
+            move |index| Message::Section(routes[index]),
         )
         .stretch(true)
         .enabled(!self.closing)

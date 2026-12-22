@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Ramstorlek
 shell-islands-size = Öarnas storlek
 shell-placement = Placering
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Vilken skärmkant fältet och miniappsidofältet använder.
 shell-ai-assistant = AI-assistent
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Öppnar AI-assistenten från en knapp i fältet eller ett skärmhörn.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Dra objekt för att ordna fältet, eller till facket nedanför för att dölja dem.

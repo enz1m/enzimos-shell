@@ -74,18 +74,28 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Shell,
+        label: "shell-color-shadows",
+        route: "shell/chrome_color",
+    },
+    Section {
+        category: Category::Shell,
         label: "shell-placement",
         route: "shell/bar",
     },
     Section {
         category: Category::Shell,
-        label: "shell-ai-assistant",
-        route: "shell/assistant_enabled",
+        label: "shell-bar-contents",
+        route: "bar-layout/items",
     },
     Section {
         category: Category::Shell,
-        label: "shell-bar-contents",
-        route: "bar-layout/items",
+        label: "shell-sidebar",
+        route: "shell/sidebar_enabled",
+    },
+    Section {
+        category: Category::Shell,
+        label: "shell-ai-assistant",
+        route: "shell/assistant_enabled",
     },
     Section {
         category: Category::Shell,

@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = フレームサイズ
 shell-islands-size = 島の大きさ
 shell-placement = 配置
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = バーとミニアプリのサイドバーが使用する画面の端。
 shell-ai-assistant = AI アシスタント
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = バーまたは画面隅のボタンから AI アシスタントを開きます。
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = 項目をドラッグしてバーを配置するか、項目をその下のトレイにドラッグして非表示にします。

@@ -4,9 +4,15 @@ use enzimos_shell::i18n::tr;
 impl SettingsApp {
     /// Shows the part of a page a route lives in when the page builds it only
     /// for the current choice, such as the wallpaper kind.
-    fn show_route_section(&mut self, route: &str) {
+    pub(super) fn show_route_section(&mut self, route: &str) {
         use enzimos_shell::desktop_preferences::WallpaperKind;
         self.show_shortcut(route);
+        if route.starts_with("sizing/")
+            || route.starts_with("appearance/islands_")
+                && route != "appearance/islands_sidebar_behavior"
+        {
+            self.shell_sizes_open = true;
+        }
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }
@@ -198,6 +204,10 @@ impl SettingsApp {
                 }
             }
             Message::Category(_, _) => Task::none(),
+            Message::ShellSizes(open) => {
+                self.shell_sizes_open = open;
+                Task::none()
+            }
             Message::Collapse => {
                 self.navigation.expanded = None;
                 Task::none()

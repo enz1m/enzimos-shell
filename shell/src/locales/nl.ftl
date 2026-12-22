@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Kadergrootte
 shell-islands-size = Grootte van eilanden
 shell-placement = Plaatsing
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Welke schermrand de balk en de miniapp-zijbalk gebruiken.
 shell-ai-assistant = AI-assistent
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Opent de AI-assistent via een knop in de balk of een schermhoek.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Sleep items om de balk in te delen, of naar het vak eronder om ze te verbergen.

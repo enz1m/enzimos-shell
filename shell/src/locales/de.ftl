@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Rahmengröße
 shell-islands-size = Inselgröße
 shell-placement = Platzierung
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = An welchem Bildschirmrand die Leiste und die Mini-App-Seitenleiste angezeigt werden.
 shell-ai-assistant = KI-Assistent
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Öffnet den KI-Assistenten über eine Schaltfläche in der Leiste oder eine Bildschirmecke.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Ziehen Sie Elemente, um die Leiste anzuordnen, oder in die Ablage darunter, um sie auszublenden.

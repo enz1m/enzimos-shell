@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = 框架尺寸
 shell-islands-size = 岛屿大小
 shell-placement = 放置
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = 栏和小应用程序侧栏使用哪个屏幕边缘。
 shell-ai-assistant = AI 助理
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = 通过工具栏中或屏幕一角的按钮打开 AI 助手。
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = 拖动项目以排列栏，或拖动到其下方的托盘中以隐藏它们。

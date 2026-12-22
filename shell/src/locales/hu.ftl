@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = Keret mérete
 shell-islands-size = Szigetek mérete
 shell-placement = Elhelyezés
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = Melyik képernyőszélt használja a sáv és a miniapp-oldalsáv.
 shell-ai-assistant = MI-asszisztens
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = Az MI-asszisztenst a sáv egyik gombjával vagy a képernyő egyik sarkából nyithatja meg.
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = Húzza az elemeket a sáv elrendezéséhez, vagy az alatta lévő tálcára az elrejtésükhöz.

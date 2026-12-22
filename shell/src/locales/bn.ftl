@@ -2351,7 +2351,6 @@ shell-islands-requires-a-newly-prepared-native-shell-existing-desktops-are-not-r
 shell-frame-size = ফ্রেমের আকার
 shell-islands-size = দ্বীপের আকার
 shell-placement = বসানো
-shell-which-screen-edge-the-bar-and-the-miniapp-sidebar-use = কোন স্ক্রীন এজ বার এবং miniapp সাইডবার ব্যবহার করে।
 shell-ai-assistant = AI সহকারী
 shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner = বারে বা একটি স্ক্রীন কোণায় একটি বোতাম থেকে AI সহকারী খোলে৷
 shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them = বার সাজানোর জন্য আইটেমগুলি টেনে আনুন, বা সেগুলি লুকানোর জন্য এটির নীচের ট্রেতে।

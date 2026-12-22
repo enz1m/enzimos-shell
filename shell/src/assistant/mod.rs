@@ -491,6 +491,18 @@ impl State {
             .filter(|provider| agent_accounts::name(provider).is_some())
     }
 
+    /// Each agent program gives a level its own meaning, so one granted to
+    /// another model does not carry over.
+    fn agent_changed(&mut self, before: Option<&str>) {
+        if self.session.is_none()
+            && self.approval_mode != ApprovalMode::Ask
+            && self.agent().as_deref() != before
+        {
+            self.approval_mode = ApprovalMode::Ask;
+            self.close_permissions();
+        }
+    }
+
     fn terminal_blocked(&self) -> Option<&str> {
         self.terminal
             .blocked()
@@ -1144,7 +1156,12 @@ impl Shell {
         match msg {
             Message::Attachments(event) => self.assistant_attachments(event),
             Message::Resize(event) => self.assistant_resize(event),
-            Message::Models(event) => self.assistant_models(event),
+            Message::Models(event) => {
+                let before = self.assistant.agent();
+                let task = self.assistant_models(event);
+                self.assistant.agent_changed(before.as_deref());
+                task
+            }
             Message::Shortcut(event) => self.assistant_shortcut(event),
             Message::Shortcuts(show) => {
                 self.assistant.close_permissions();
@@ -2976,6 +2993,18 @@ mod approval_tests {
         assert!(state.terminal_unavailable().is_none());
         state.service = Some(Err("offline".into()));
         assert_eq!(state.terminal_unavailable(), Some("offline"));
+    }
+
+    #[test]
+    fn a_permission_level_does_not_carry_over_to_another_agent() {
+        let mut state = State {
+            approval_mode: ApprovalMode::AllowAll,
+            ..State::default()
+        };
+        state.agent_changed(None);
+        assert_eq!(state.approval_mode, ApprovalMode::AllowAll);
+        state.agent_changed(Some("agent-codex"));
+        assert_eq!(state.approval_mode, ApprovalMode::Ask);
     }
 
     #[test]

@@ -2482,7 +2482,6 @@ shell-input-region-worker-stopped = Proces obszaru wejścia zatrzymał się
 shell-no-shell-settings-directory = Brak katalogu ustawień powłoki
 shell-frame = Ramka
 shell-islands = Wyspy
-shell-invalid-shell-style = Nieprawidłowy styl powłoki
 shell-island-height = Wysokość wyspy
 shell-space-between-islands = Odstęp między wyspami
 shell-distance-from-top-or-bottom = Odległość od góry lub dołu

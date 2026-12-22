@@ -577,7 +577,10 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         formats: value["formats"].as_str().and_then(crate::i18n::Formats::from_key)
             .unwrap_or_default(),
         dock,
-        shell_style: crate::shell_style::ShellStyle::from_json(value.get("shell_style"))?,
+        shell_style: value["shell_style"]
+            .as_str()
+            .and_then(crate::shell_style::ShellStyle::from_key)
+            .unwrap_or_default(),
         islands: crate::shell_style::Islands::from_json(value.get("islands"))?,
         sidebar_behavior: crate::sidebar_preferences::Preferences::from_json(
             value.get("sidebar_behavior"),

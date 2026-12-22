@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = ইনপুট অঞ্চলের কর
 shell-no-shell-settings-directory = কোনো শেল সেটিংস ডিরেক্টরি নেই
 shell-frame = ফ্রেম
 shell-islands = দ্বীপপুঞ্জ
-shell-invalid-shell-style = অবৈধ শেল শৈলী
 shell-island-height = দ্বীপের উচ্চতা
 shell-space-between-islands = দ্বীপগুলির মধ্যে স্থান
 shell-distance-from-top-or-bottom = উপরে বা নীচে থেকে দূরত্ব

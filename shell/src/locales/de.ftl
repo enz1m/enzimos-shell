@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = Der Worker für den Eingabebereich wurde bee
 shell-no-shell-settings-directory = Kein Ordner für Shell-Einstellungen
 shell-frame = Rahmen
 shell-islands = Inseln
-shell-invalid-shell-style = Ungültiger Shell-Stil
 shell-island-height = Inselhöhe
 shell-space-between-islands = Abstand zwischen Inseln
 shell-distance-from-top-or-bottom = Abstand von oben oder unten

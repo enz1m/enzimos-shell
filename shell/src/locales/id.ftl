@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = Pekerja wilayah masukan berhenti
 shell-no-shell-settings-directory = Tidak ada direktori pengaturan shell
 shell-frame = Bingkai
 shell-islands = Pulau
-shell-invalid-shell-style = Gaya shell tidak valid
 shell-island-height = Ketinggian pulau
 shell-space-between-islands = Ruang antar pulau
 shell-distance-from-top-or-bottom = Jarak dari atas atau bawah

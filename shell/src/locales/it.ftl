@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = Il processo della regione di input si è arr
 shell-no-shell-settings-directory = Nessuna cartella delle impostazioni della shell
 shell-frame = Cornice
 shell-islands = Isole
-shell-invalid-shell-style = Stile della shell non valido
 shell-island-height = Altezza delle isole
 shell-space-between-islands = Spazio tra le isole
 shell-distance-from-top-or-bottom = Distanza dall’alto o dal basso

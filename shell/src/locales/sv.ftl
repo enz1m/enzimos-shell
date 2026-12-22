@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = Processen för indataområdet stoppades
 shell-no-shell-settings-directory = Ingen katalog för skalinställningar
 shell-frame = Ram
 shell-islands = Öar
-shell-invalid-shell-style = Ogiltig skalstil
 shell-island-height = Öhöjd
 shell-space-between-islands = Avstånd mellan öar
 shell-distance-from-top-or-bottom = Avstånd från över- eller nederkant

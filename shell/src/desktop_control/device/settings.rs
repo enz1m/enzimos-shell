@@ -141,9 +141,7 @@ pub(super) async fn set(setting: &str, value: &str) -> Result<Value> {
             }
             _ => return Err(INVALID),
         }),
-        "shell_style" => {
-            Change::ShellStyle(ShellStyle::from_json(Some(&json!(value))).map_err(|_| INVALID)?)
-        }
+        "shell_style" => Change::ShellStyle(ShellStyle::from_key(value).ok_or(INVALID)?),
         "notification_previews" => Change::Notification(preferences::Change::Images(toggle()?)),
         "keyboard_layout" => {
             let available = crate::system_settings::keyboard_catalog();

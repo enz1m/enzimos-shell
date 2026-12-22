@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = Рабочий регион ввода ос�
 shell-no-shell-settings-directory = Нет каталога настроек оболочки
 shell-frame = Рамка
 shell-islands = Острова
-shell-invalid-shell-style = Неверный стиль оболочки
 shell-island-height = Высота острова
 shell-space-between-islands = Пространство между островами
 shell-distance-from-top-or-bottom = Расстояние от верха или низа

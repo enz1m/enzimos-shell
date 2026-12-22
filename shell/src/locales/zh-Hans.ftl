@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = 输入区域工作人员已停止
 shell-no-shell-settings-directory = 没有 shell 设置目录
 shell-frame = 框架
 shell-islands = 岛屿
-shell-invalid-shell-style = shell 样式无效
 shell-island-height = 岛高
 shell-space-between-islands = 岛屿之间的空间
 shell-distance-from-top-or-bottom = 距顶部或底部的距离

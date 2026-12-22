@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = 入力領域ワーカーが停止しまし�
 shell-no-shell-settings-directory = シェル設定ディレクトリがありません
 shell-frame = フレーム
 shell-islands = 島々
-shell-invalid-shell-style = 無効なシェル スタイルです
 shell-island-height = 島の高さ
 shell-space-between-islands = 島と島の間の空間
 shell-distance-from-top-or-bottom = 上または下からの距離

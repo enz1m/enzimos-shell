@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = El proceso de la región de entrada se detuv
 shell-no-shell-settings-directory = No hay directorio de ajustes del entorno
 shell-frame = Marco
 shell-islands = Islas
-shell-invalid-shell-style = Estilo del entorno no válido
 shell-island-height = Altura de las islas
 shell-space-between-islands = Espacio entre islas
 shell-distance-from-top-or-bottom = Distancia desde arriba o abajo

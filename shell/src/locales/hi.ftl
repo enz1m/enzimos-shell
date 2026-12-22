@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = इनपुट क्षेत्र का
 shell-no-shell-settings-directory = कोई शेल सेटिंग निर्देशिका नहीं
 shell-frame = चौखटा
 shell-islands = द्वीप समूह
-shell-invalid-shell-style = अमान्य शैल शैली
 shell-island-height = द्वीप की ऊंचाई
 shell-space-between-islands = द्वीपों के बीच का स्थान
 shell-distance-from-top-or-bottom = ऊपर या नीचे से दूरी

@@ -2494,7 +2494,6 @@ shell-input-region-worker-stopped = Input region worker stopped
 shell-no-shell-settings-directory = No shell settings directory
 shell-frame = Frame
 shell-islands = Islands
-shell-invalid-shell-style = Invalid shell style
 shell-island-height = Island height
 shell-space-between-islands = Space between islands
 shell-distance-from-top-or-bottom = Distance from top or bottom

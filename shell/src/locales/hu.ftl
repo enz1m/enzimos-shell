@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = A beviteli terület feldolgozója leállt
 shell-no-shell-settings-directory = Nincs shellbeállítás-könyvtár
 shell-frame = Keret
 shell-islands = Szigetek
-shell-invalid-shell-style = Érvénytelen shellstílus
 shell-island-height = Sziget magassága
 shell-space-between-islands = Szigetek közötti térköz
 shell-distance-from-top-or-bottom = Távolság a felső vagy alsó széltől

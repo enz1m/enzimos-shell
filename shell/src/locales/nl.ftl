@@ -2480,7 +2480,6 @@ shell-input-region-worker-stopped = Proces voor invoergebied gestopt
 shell-no-shell-settings-directory = Geen map voor shellinstellingen
 shell-frame = Kader
 shell-islands = Eilanden
-shell-invalid-shell-style = Ongeldige shellstijl
 shell-island-height = Eilandhoogte
 shell-space-between-islands = Ruimte tussen eilanden
 shell-distance-from-top-or-bottom = Afstand tot boven- of onderkant

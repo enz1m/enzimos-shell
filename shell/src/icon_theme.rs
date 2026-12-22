@@ -312,10 +312,18 @@ struct Resolver {
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
 
 struct Listing {
-    stamp: (u64, u64, i64, i64),
+    // Absent while the folder is.
+    stamp: Option<(u64, u64, i64, i64)>,
     settled: bool,
     checked: u64,
-    names: HashSet<OsString>,
+    // A searchable directory can deny listing while allowing access by name.
+    names: Option<HashSet<OsString>>,
+}
+
+impl Listing {
+    fn may_contain(&self, name: &OsStr) -> bool {
+        self.stamp.is_some() && self.names.as_ref().is_none_or(|names| names.contains(name))
+    }
 }
 
 // Recheck directory identity and mtime so new icons appear without an explicit refresh.
@@ -326,59 +334,47 @@ struct Listings {
 }
 
 impl Listings {
-    fn names(&mut self, folder: &Path) -> Option<&HashSet<OsString>> {
-        let lookup = self.lookup;
-        let key = folder.as_os_str();
-        if self
+    fn listing(&mut self, folder: &Path) -> &Listing {
+        let checked = self.lookup;
+        let listing = self
             .folders
-            .get(key)
-            .is_none_or(|listing| listing.checked != lookup)
-        {
-            let Some(metadata) = std::fs::metadata(folder)
-                .ok()
-                .filter(std::fs::Metadata::is_dir)
-            else {
-                self.folders.remove(key);
-                return None;
-            };
-            let stamp = (
-                metadata.dev(),
-                metadata.ino(),
-                metadata.mtime(),
-                metadata.mtime_nsec(),
-            );
-            match self.folders.get_mut(key) {
-                Some(listing) if listing.settled && listing.stamp == stamp => {
-                    listing.checked = lookup;
-                }
-                _ => {
-                    let read = SystemTime::now();
-                    let Ok(names) = std::fs::read_dir(folder).and_then(|entries| {
-                        entries
-                            .map(|entry| entry.map(|entry| entry.file_name()))
-                            .collect::<std::io::Result<_>>()
-                    }) else {
-                        self.folders.remove(key);
-                        return None;
-                    };
-                    let settled = metadata
-                        .modified()
-                        .ok()
-                        .and_then(|modified| read.duration_since(modified).ok())
-                        .is_some_and(|age| age > SETTLED_AFTER);
-                    self.folders.insert(
-                        key.to_owned(),
-                        Listing {
-                            stamp,
-                            settled,
-                            checked: lookup,
-                            names,
-                        },
-                    );
-                }
-            }
+            .entry(folder.as_os_str().to_owned())
+            .or_insert_with(|| Listing {
+                stamp: None,
+                settled: false,
+                checked: checked.wrapping_sub(1),
+                names: None,
+            });
+        if listing.checked == checked {
+            return listing;
         }
-        self.folders.get(key).map(|listing| &listing.names)
+        listing.checked = checked;
+        let metadata = std::fs::metadata(folder)
+            .ok()
+            .filter(std::fs::Metadata::is_dir);
+        let stamp = metadata
+            .as_ref()
+            .map(|m| (m.dev(), m.ino(), m.mtime(), m.mtime_nsec()));
+        if listing.settled && listing.stamp == stamp {
+            return listing;
+        }
+        let read = SystemTime::now();
+        listing.stamp = stamp;
+        listing.names = metadata.as_ref().and_then(|_| {
+            std::fs::read_dir(folder)
+                .and_then(|entries| {
+                    entries
+                        .map(|entry| entry.map(|entry| entry.file_name()))
+                        .collect::<std::io::Result<_>>()
+                })
+                .ok()
+        });
+        listing.settled = listing.names.is_some()
+            && metadata
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| read.duration_since(modified).ok())
+                .is_some_and(|age| age > SETTLED_AFTER);
+        listing
     }
 
     // A missing subfolder is known from its parent's listing, without a metadata read.
@@ -387,19 +383,16 @@ impl Listings {
         for part in Path::new(folder).components() {
             match part {
                 Component::CurDir => {}
-                Component::Normal(part)
-                    if self.names(&path).is_none_or(|names| names.contains(part)) =>
-                {
+                Component::Normal(part) if self.listing(&path).may_contain(part) => {
                     path.push(part);
                 }
                 _ => return None,
             }
         }
-        // A searchable directory can deny listing while allowing access by name.
-        let names = self.names(&path);
+        let listing = self.listing(&path);
         files
             .iter()
-            .filter(|file| names.is_none_or(|names| names.contains(OsStr::new(file))))
+            .filter(|file| listing.may_contain(OsStr::new(file)))
             .map(|file| path.join(file))
             .find(|file| usable(file))
     }

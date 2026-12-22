@@ -188,7 +188,7 @@ impl SettingsApp {
         self.leave_page_error(section.category);
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
-        self.navigation.request(route);
+        let shown = self.go_to_section(route, false);
         let ai = if section.category == Category::Ai {
             self.local_ai_read()
         } else {
@@ -205,6 +205,7 @@ impl SettingsApp {
             },
             self.read_users(),
             ai,
+            shown,
         ])
     }
     pub(super) fn observe_scrolled_section(&mut self) -> Task<Message> {
@@ -451,7 +452,6 @@ pub(super) struct Navigation {
     pub selected: Option<&'static str>,
     pending: Option<&'static str>,
     locating: bool,
-    reanchoring: bool,
     search_jump: bool,
     pub epoch: u64,
     pub spy_revision: u64,
@@ -489,7 +489,6 @@ impl Navigation {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending = None;
         self.locating = false;
-        self.reanchoring = false;
         self.search_jump = false;
         self.motion = None;
         self.held = None;
@@ -511,16 +510,10 @@ impl Navigation {
         self.interrupt();
         self.spy_revision = self.spy_revision.wrapping_add(1);
     }
-    fn request(&mut self, route: &'static str) {
+    pub(super) fn request(&mut self, route: &'static str) {
         self.cancel();
         self.selected = Some(route);
         self.pending = Some(route);
-    }
-    pub(super) fn reanchor_text_size(&mut self) {
-        if self.selected == Some("sizing/text_size") && !self.moving() {
-            self.request("sizing/text_size");
-            self.reanchoring = true;
-        }
     }
     pub(super) fn request_search_section(&mut self, route: &'static str) {
         self.request(route);
@@ -551,11 +544,6 @@ impl Navigation {
             return;
         }
         self.locating = false;
-        let duration = if std::mem::take(&mut self.reanchoring) {
-            Duration::ZERO
-        } else {
-            duration
-        };
         self.motion = position.map(|position| ScrollMotion {
             position,
             began: Instant::now(),
@@ -1121,35 +1109,5 @@ pub(super) fn locate_rendered(app: &SettingsApp, route: &str) -> Option<Position
     match locate.0.finish() {
         Outcome::Some(position) => position,
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod reflow_tests {
-    use super::*;
-
-    #[test]
-    fn text_reflow_relocates_only_the_active_section_and_respects_scroll_input() {
-        let mut nav = Navigation {
-            selected: Some("wallpaper/source"),
-            ..Default::default()
-        };
-        nav.reanchor_text_size();
-        assert!(!nav.moving());
-        nav.selected = Some("sizing/text_size");
-        nav.reanchor_text_size();
-        assert_eq!(nav.pending.take(), nav.selected);
-        let epoch = nav.epoch;
-        let position = Some(Position {
-            from: 50.,
-            to: 150.,
-        });
-        nav.located(epoch, position, Duration::from_secs(1));
-        assert_eq!(nav.sample(Instant::now()), Some(150.));
-        nav.reanchor_text_size();
-        let epoch = nav.epoch;
-        nav.interrupt_scroll(Interruption::User);
-        nav.located(epoch, position, Duration::ZERO);
-        assert!(!nav.moving());
     }
 }

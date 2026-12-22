@@ -38,23 +38,6 @@ impl SettingsApp {
         }
         fields.into()
     }
-    pub(super) fn appearance_mode_setting(&self) -> Element<'_, Message> {
-        let entry = settings_catalog::find("appearance/theme").expect("Registered color scheme");
-        self.mark_setting(
-            entry.route,
-            crate::settings_app::settings_row(tr("shell-dark-mode"))
-                .icon(settings_catalog::icon(entry.route).unwrap_or(""))
-                .id_prefix("control-appearance/theme")
-                // Read the mode from the same theme store as the preview, which can differ from a
-                // fresh Shell profile.
-                .switch(
-                    self.theme_mode() == enzui_theme::EnzThemeMode::Dark,
-                    |dark| Message::Change(Change::Light(!dark)),
-                )
-                .enabled(!self.closing)
-                .into_element(),
-        )
-    }
     fn text_size_setting(&self) -> Element<'_, Message> {
         use enzimos_shell::settings::TextStep;
         let selected = TextStep::nearest(self.settings.metrics.text);
@@ -84,43 +67,60 @@ impl SettingsApp {
             _ => self.settings.shell_style,
         }
     }
-    fn appearance_settings(&self) -> Element<'_, Message> {
-        let mut body = column![self.theme_settings()].spacing(32);
-        if self.wallpaper.supported {
-            body = body.push(
-                self.section_card_for("wallpaper/source", self.wallpaper_settings())
-                    .title(tr("shell-wallpaper"))
-                    .description(tr("shell-choose-the-background-for-this-desktop"))
-                    .into_element(),
-            );
+    fn appearance_page<'a>(&'a self, body: Column<'a, Message>) -> Column<'a, Message> {
+        let tab = self.tab(Category::Appearance).unwrap_or_default();
+        let mut content = column![].spacing(32);
+        match tab {
+            "appearance/theme" => {
+                content = content.push(self.theme_settings());
+                if self.wallpaper.supported {
+                    content = content.push(
+                        self.section_card_for("wallpaper/source", self.wallpaper_settings())
+                            .title(tr("shell-wallpaper"))
+                            .description(tr("shell-choose-the-background-for-this-desktop"))
+                            .into_element(),
+                    );
+                }
+            }
+            "appearance/corners" => content = content.push(self.shape_settings()),
+            "sizing/text_size" => {
+                content = content
+                    .push(
+                        self.section_card_for(
+                            "sizing/text_size",
+                            column![
+                                self.text_size_setting(),
+                                self.icon_theme_setting(),
+                                self.metric_fields(&[Metric::Icon]),
+                                self.typography_preview(),
+                            ]
+                            .spacing(2),
+                        )
+                        .title(tr("shell-text-icons"))
+                        .description(tr(
+                            "shell-scales-every-text-size-the-desktop-draws-from-captions-to-headings",
+                        ))
+                        .into_element(),
+                    )
+                    .push(
+                        self.section_card_for("fonts/ui", self.font_settings())
+                            .title(tr("shell-fonts"))
+                            .description(tr(
+                                "shell-typefaces-and-weight-shared-by-the-desktop-and-enzui-applications",
+                            ))
+                            .into_element(),
+                    );
+            }
+            "appearance/app_style" => content = content.push(self.app_style_settings()),
+            _ => content = content.push(self.lock_clock_settings()),
         }
         body.push(
-            self.section_card_for(
-                "sizing/text_size",
-                column![
-                    self.text_size_setting(),
-                    self.icon_theme_setting(),
-                    self.metric_fields(&[Metric::Icon]),
-                    self.typography_preview(),
-                ]
-                .spacing(2),
-            )
-            .title(tr("shell-text-icons"))
-            .description(tr(
-                "shell-scales-every-text-size-the-desktop-draws-from-captions-to-headings",
-            ))
-            .into_element(),
+            column![
+                self.tab_bar(Category::Appearance),
+                enzui_widgets::keyed_column::keyed_column(vec![(tab.to_owned(), content.into())]),
+            ]
+            .spacing(24),
         )
-        .push(
-            self.section_card_for("fonts/ui", self.font_settings())
-                .title(tr("shell-fonts"))
-                .description(tr(
-                    "shell-typefaces-and-weight-shared-by-the-desktop-and-enzui-applications",
-                ))
-                .into_element(),
-        )
-        .push(self.lock_clock_settings())
-        .into()
     }
     fn shell_settings(&self) -> Element<'_, Message> {
         let inspected = self.inspected_shell_style();
@@ -1104,7 +1104,7 @@ impl SettingsApp {
             );
         }
         match page {
-            Category::Appearance => body.push(self.appearance_settings()),
+            Category::Appearance => self.appearance_page(body),
             Category::Users => {
                 let mut body = body.push(self.users_page());
                 if let Some(card) = self.fingerprint_card() {

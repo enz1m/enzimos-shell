@@ -451,7 +451,7 @@ impl SettingsApp {
                     }
                     let sections = self.sections(category);
                     match category.folder() {
-                        None if sections.len() <= 1 => {
+                        None if sections.len() <= 1 || !super::tabs::tabs(category).is_empty() => {
                             categories = categories.push(intent(
                                 enz_sidebar_row(
                                     category.title(),

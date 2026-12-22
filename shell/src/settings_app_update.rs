@@ -54,13 +54,9 @@ impl SettingsApp {
             _ => None,
         };
         let previous = self.highlighted;
-        let text_scale = self.text_px(1.0);
         let (page, forms) = (self.page, self.open_forms());
         let task = self.update_message(message);
         let mut task = Task::batch([task, self.settle_forms(page, &forms)]);
-        if self.page == Page::Appearance && self.text_px(1.0) != text_scale {
-            self.navigation.reanchor_text_size();
-        }
         if self.highlighted != previous {
             self.highlight = navigation::Highlight::Pending;
         }
@@ -342,7 +338,7 @@ impl SettingsApp {
             Message::Reveal(route) | Message::RevealSection(route) => {
                 let section = matches!(message, Message::RevealSection(_));
                 self.dev_tools_launch.cancel(false);
-                if let Some(entry) = enzimos_shell::settings_catalog::find(route)
+                let shown = if let Some(entry) = enzimos_shell::settings_catalog::find(route)
                     .filter(|entry| !self.route_refused(entry.route))
                 {
                     self.record_history(entry.category(), Some(entry.route));
@@ -354,7 +350,6 @@ impl SettingsApp {
                     self.backup_setup_leave();
                     self.navigation.reset_scroll();
                     self.navigation.cancel();
-                    self.navigation.selected = None;
                     self.controls.navigation();
                     self.numeric.cancel();
                     self.nav.dismiss_overlay();
@@ -365,19 +360,26 @@ impl SettingsApp {
                         self.disk_unlock_leave();
                     }
                     self.page = entry.category();
+                    self.select_tab(entry.route);
                     self.navigation.expanded = Some(self.page);
                     self.highlight = navigation::Highlight::Pending;
                     self.highlighted = (!section).then_some(entry.route);
                     self.show_route_section(entry.route);
                     self.reveal_pending = !section;
                     self.restore_view = None;
-                    if section {
-                        self.navigation.request_search_section(entry.route);
-                    }
+                    let shown = if section {
+                        self.go_to_section(entry.route, true)
+                    } else {
+                        Task::none()
+                    };
                     self.filter.clear();
                     self.menu = None;
-                }
+                    shown
+                } else {
+                    Task::none()
+                };
                 Task::batch([
+                    shown,
                     self.read_controls(),
                     self.read_system(true),
                     self.read_users(),

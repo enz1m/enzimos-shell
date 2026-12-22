@@ -199,6 +199,7 @@ impl SettingsApp {
     }
     pub(crate) fn live_wallpaper_preview_visible(&self) -> bool {
         self.page == Page::Appearance
+            && self.tab(self.page) == Some("appearance/theme")
             && self.wallpaper.supported
             && self
                 .wallpaper

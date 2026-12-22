@@ -55,6 +55,8 @@ mod row_form;
 mod sandbox_settings;
 #[path = "settings_sections.rs"]
 mod sections;
+#[path = "settings_tabs.rs"]
+mod tabs;
 mod settings_app_center;
 #[cfg(test)]
 mod settings_app_tests;
@@ -428,7 +430,7 @@ impl SettingsApp {
                     .is_some_and(|entry| entry.category() == page)
             })
         {
-            app.navigation.request_search_section(route);
+            let _ = app.go_to_section(route, true);
         } else {
             app.navigation.selected = app.sections(page).first().map(|section| section.route);
         }

@@ -132,6 +132,42 @@ impl SettingsApp {
         super::previews::fitted_picture(handle, 260.0)
     }
 
+    fn mode_setting(&self, choices: Choices) -> Element<'_, Message> {
+        use super::theme_preview::{TILE_HEIGHT, tile as picture};
+        static TILES: PreviewCache<(Scheme, EnzThemeMode, u32)> = Mutex::new(VecDeque::new());
+        // The theme store can differ from a fresh Shell profile, and the preview follows it.
+        let current = self.theme_mode();
+        let radius = choices.corners.rungs()[3];
+        let tile = |mode: EnzThemeMode, name: &'static str| {
+            let handle = cached_preview(
+                &TILES,
+                8,
+                (choices.scheme, mode, radius.to_bits()),
+                || picture(choices.scheme, mode, radius),
+            );
+            choice_tile(
+                super::previews::fitted_picture(handle, TILE_HEIGHT),
+                tr(name),
+                current == mode,
+                Message::Change(enzimos_shell::settings::Change::Light(
+                    mode == EnzThemeMode::Light,
+                )),
+            )
+            .aria_label(tr(name))
+            .id(name.replace("shell-", "appearance-mode-").into())
+            .enabled(self.controls_live())
+            .into_element()
+        };
+        self.mark_setting(
+            "appearance/theme",
+            row![
+                tile(EnzThemeMode::Light, "shell-light"),
+                tile(EnzThemeMode::Dark, "shell-dark"),
+            ]
+            .spacing(8),
+        )
+    }
+
     fn style_setting(&self, choices: Choices) -> Element<'_, Message> {
         use super::theme_preview::{TILE_HEIGHT, tile as picture};
         static TILES: PreviewCache<(Scheme, EnzThemeMode, u32)> = Mutex::new(VecDeque::new());
@@ -146,30 +182,17 @@ impl SettingsApp {
                 picture(scheme, mode, radius)
             });
             let selected = choices.scheme.style == style;
-            enz_pressable(
-                column![
-                    super::previews::fitted_picture(handle, TILE_HEIGHT * 0.9),
-                    enz_text(style.label())
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                ]
-                .spacing(6)
-                .align_x(Alignment::Center)
-                .into(),
+            choice_tile(
+                super::previews::fitted_picture(handle, TILE_HEIGHT * 0.9),
+                style.label(),
+                selected,
                 Message::Theme(Action::Choose {
                     before: choices,
                     after: Choices { scheme, ..choices },
                 }),
             )
-            .style(PressableStyle::Card)
-            .selected(selected)
-            .selectable(true)
             .aria_label(tr!("shell-style-2", "arg0" => style.label().to_owned()))
             .id(format!("appearance-style-{}", style.id_str()).into())
-            .padding(8)
-            .radius(enzui_theme::text_defaults::shape_radius(|shape| shape.card))
-            .border_width(1.0)
-            .width(Length::Fill)
             .enabled(self.controls_live())
             .into_element()
         };
@@ -518,25 +541,24 @@ impl SettingsApp {
 
     pub(super) fn theme_settings(&self) -> Element<'_, Message> {
         let choices = self.theme_choices();
-        let mockup = self.preview_frame(self.theme_mockup(choices));
-
-        let style_card = self
-            .section_card_for(
+        self.section_card_for(
                 "appearance/theme",
                 column![
-                    mockup,
-                    self.appearance_mode_setting(),
-                    self.style_setting(choices),
+                    self.preview_frame(self.theme_mockup(choices)),
+                    self.mode_setting(choices),
                     self.color_setting(choices),
+                    self.style_setting(choices),
                 ]
                 .spacing(12),
             )
             .title(enzimos_shell::i18n::tr("shell-style-color"))
             .description(tr("shell-one-colour-makes-the-whole-palette-in-light-and-dark-for-the-shell-and-every"))
-            .into_element();
+            .into_element()
+    }
 
-        let shape_card = self
-            .section_card_for(
+    pub(super) fn shape_settings(&self) -> Element<'_, Message> {
+        let choices = self.theme_choices();
+        self.section_card_for(
                 "appearance/corners",
                 column![
                     self.shape_preview(),
@@ -583,11 +605,7 @@ impl SettingsApp {
             .description(tr(
                 "shell-these-apply-to-every-enzui-application-not-just-the-shell",
             ))
-            .into_element();
-
-        column![style_card, shape_card, self.app_style_settings()]
-            .spacing(32)
-            .into()
+            .into_element()
     }
 }
 
@@ -822,6 +840,34 @@ fn window_buttons_label(buttons: enzui_theme::WindowButtons) -> &'static str {
         WindowButtons::MaximizeClose => "shell-window-buttons-maximize-close",
         WindowButtons::All => "shell-window-buttons-all",
     })
+}
+
+/// A picture with its name under it, to choose from a row of them.
+fn choice_tile<'a>(
+    picture: Element<'a, Message>,
+    name: &'static str,
+    selected: bool,
+    choose: Message,
+) -> enzui_widgets::pressable::EnzPressable<'a, Message> {
+    enz_pressable(
+        column![
+            picture,
+            enz_text(name)
+                .weight_rung(enzui_theme::WeightRung::Semibold)
+                .into_element(),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center)
+        .into(),
+        choose,
+    )
+    .style(PressableStyle::Card)
+    .selected(selected)
+    .selectable(true)
+    .padding(8)
+    .radius(enzui_theme::text_defaults::shape_radius(|shape| shape.card))
+    .border_width(1.0)
+    .width(Length::Fill)
 }
 
 fn under_row_title() -> iced::Padding {

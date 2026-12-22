@@ -59,7 +59,7 @@ pub(super) fn selection_fill(palette: &enzui_theme::Palette) -> iced::Color {
 }
 
 /// The keys that do something, as they look on the keyboard.
-pub(super) fn key_hint<'a>(keys: &[&'static str]) -> Element<'a, ShellMessage> {
+pub(crate) fn key_hint<'a>(keys: &[&'static str]) -> Element<'a, ShellMessage> {
     row(keys.iter().map(|key| enz_key_badge(*key).into_element()))
         .spacing(4)
         .align_y(iced::Alignment::Center)

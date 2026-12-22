@@ -3,7 +3,7 @@ use super::{
     model::{Message, Pane, Reply},
     state::{bar_center_anchor, message},
 };
-use crate::{Message as ShellMessage, Shell, resize_chrome, window_settings};
+use crate::{Message as ShellMessage, Shell, window_settings};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzimos_shell::{
@@ -24,64 +24,6 @@ use std::sync::atomic::Ordering;
 const ACTIVITY_FOCUS_RETRIES: u8 = 8;
 
 impl Shell {
-    /// Computes the bounded height from fixed rows and the selected tab's cards.
-    fn notification_center_height(&self) -> f32 {
-        let notices = [
-            self.notification.error.is_some(),
-            self.notification.shortcut_error.is_some(),
-            self.notification.storage_error.is_some(),
-        ]
-        .into_iter()
-        .filter(|shown| *shown)
-        .count() as f32
-            * 30.0;
-        if self.notification.history {
-            // Size history from its unfiltered cards so typing does not move the panel.
-            let senders: std::collections::BTreeMap<(&str, &str), usize> = self
-                .notification
-                .snapshot
-                .as_ref()
-                .map(|snapshot| {
-                    let mut senders = std::collections::BTreeMap::new();
-                    for entry in &snapshot.history {
-                        *senders.entry(entry.group()).or_insert(0) += 1;
-                    }
-                    senders
-                })
-                .unwrap_or_default();
-            if senders.is_empty() {
-                return 300.0 + notices;
-            }
-            return (super::view::CENTER_CHROME
-                + 48.0
-                + senders.len() as f32 * 30.0
-                + senders.values().sum::<usize>() as f32 * 104.0
-                + notices)
-                .clamp(300.0, 720.0);
-        }
-        let entries = self.notification.current_entries();
-        if entries.is_empty() {
-            return 300.0 + notices;
-        }
-        // A card under its sender's heading leaves out its own sender line.
-        let cards: f32 = entries
-            .iter()
-            .map(|entry| {
-                let grouped = entries
-                    .iter()
-                    .filter(|other| other.origin.group() == entry.origin.group())
-                    .count()
-                    > 1;
-                self.notification_card_height(entry) + 12.0 - if grouped { 20.0 } else { 0.0 }
-            })
-            .sum();
-        (super::view::CENTER_CHROME
-            + self.notification.group_headings() as f32 * 30.0
-            + cards
-            + notices
-            - 12.0)
-            .clamp(220.0, 720.0)
-    }
     /// Repositions the open center when its preferred height changes.
     fn refit_notification_center(&mut self) -> Task<ShellMessage> {
         if self.notification.content != Content::Notifications
@@ -222,14 +164,11 @@ impl Shell {
             .as_ref()
             .is_some_and(|pane| pane.window == id)
         {
-            let keys = self
-                .notification
-                .toast_entries()
-                .into_iter()
-                .take(self.notification.toast_count)
-                .map(|entry| entry.key)
-                .collect();
+            let keys = self.notification.on_screen();
             self.notification.send(Command::Read(keys));
+            if self.notification.bell {
+                return Task::none();
+            }
             self.notification.clear_toast();
             return window::close(id);
         }
@@ -260,6 +199,17 @@ impl Shell {
             };
             Task::batch([window::gain_focus(id), refresh])
         } else {
+            if self.notification.bell
+                && let Some(pane) = self
+                    .notification
+                    .toast
+                    .as_mut()
+                    .filter(|pane| pane.window == id)
+            {
+                pane.visible = true;
+                pane.started = true;
+                return self.popup_settled(self.notification.toast_serial);
+            }
             Task::none()
         }
     }
@@ -350,6 +300,8 @@ impl Shell {
         } else {
             self.notification.history = false;
             self.notification.page = 0;
+            self.notification.expanded = None;
+            self.notification.unfolded.clear();
             self.notification_prepare_center()
         };
         Task::batch([
@@ -484,7 +436,10 @@ impl Shell {
         !self.notification.toast_leaving.is_empty()
     }
     fn notification_start_leaving(&mut self, keys: &[enzimos_shell::notifications::model::Key]) {
-        if self.notification.toast.is_none() || self.notification.blocks_toasts() {
+        if self.notification.bell
+            || self.notification.toast.is_none()
+            || self.notification.blocks_toasts()
+        {
             return;
         }
         let now = std::time::Instant::now();
@@ -643,6 +598,16 @@ impl Shell {
         }
     }
     pub(crate) fn notification_refresh_toasts(&mut self) -> Task<ShellMessage> {
+        let bell = self.pops_from_bell();
+        if bell != self.notification.bell {
+            let close = self.close_popup();
+            self.notification.bell = bell;
+            self.notification.toast_dirty = true;
+            return Task::batch([close, self.notification_refresh_toasts()]);
+        }
+        if bell {
+            return self.refresh_popup();
+        }
         if self.notification_track_leaving() {
             // Resize once they have gone; until then the window keeps room.
             self.notification.toast_dirty = true;
@@ -947,11 +912,14 @@ impl Shell {
                         .filter(|key| self.notification.action_source(*key).is_some())
                         .collect();
                     self.notification.actions.retain_keys(&actionable);
-                    let visible = self
-                        .notification
-                        .toast_entries()
-                        .first()
-                        .map(|entry| entry.key);
+                    let visible = if self.notification.bell {
+                        self.popup_entries().first().map(|entry| entry.key)
+                    } else {
+                        self.notification
+                            .toast_entries()
+                            .first()
+                            .map(|entry| entry.key)
+                    };
                     self.notification.arrivals.sync(keys, visible);
                     self.notification_read_visible();
                     self.notification_refresh_toasts()
@@ -1136,10 +1104,21 @@ impl Shell {
                     .is_some_and(|pane| pane.window == id && !pane.visible)
                 {
                     self.finish_notifications()
+                } else if self.notification.bell
+                    && self
+                        .notification
+                        .toast
+                        .as_ref()
+                        .is_some_and(|pane| pane.window == id && !pane.visible)
+                {
+                    self.close_popup()
                 } else {
                     Task::none()
                 }
             }
+            Message::PopupAnchor(serial, anchor) => self.popup_anchored(serial, anchor),
+            Message::PopupSettled(serial) => self.popup_settled(serial),
+            Message::PopupPrepared(serial, result) => self.popup_prepared(serial, result),
             Message::Anchor(serial, anchor) => {
                 if serial != self.notification.center_serial || !self.notification.center_opening {
                     return Task::none();
@@ -1170,23 +1149,17 @@ impl Shell {
                     } else {
                         self.notification.center_requested = self.notification_center_height();
                         iced::Size::new(
-                            (f32::from(self.desired_settings.notifications.width) + 64.0)
-                                .min(640.0),
+                            f32::from(self.desired_settings.notifications.width),
                             self.notification.center_requested,
                         )
                     },
                 };
                 let compositor = self.compositor.clone();
-                let open = self
-                    .notification
-                    .center
-                    .as_ref()
-                    .is_some_and(|pane| pane.visible);
                 let passive = self.notification.activity.passive;
                 Task::perform(
                     async move {
                         compositor
-                            .prepare_notification_center(placement, open, passive)
+                            .prepare_notification_center(placement, passive)
                             .await
                     },
                     move |result| message(Message::CenterPrepared(serial, result)),
@@ -1206,8 +1179,10 @@ impl Shell {
                     Ok(geometry) => {
                         let size = self.popover_window(&geometry);
                         if let Some(pane) = self.notification.center.as_mut() {
+                            // The compositor gives the open panel its new size.
                             pane.geometry = geometry;
-                            return resize_chrome(pane.window, size);
+                            return window::set_min_size(pane.window, None)
+                                .chain(window::set_max_size(pane.window, None));
                         }
                         let (id, open) = window::open(window_settings(
                             "dev.enzim.NotificationCenter",
@@ -1300,7 +1275,16 @@ impl Shell {
                     .is_some_and(|pane| pane.window == id)
                 {
                     self.notification.toast_hovered = hovered;
+                    if self.notification.bell && !hovered && self.notification.reply.is_none() {
+                        // A click left the keyboard here, which alone does not
+                        // keep the pop-ups open.
+                        self.notification.toast_focused = false;
+                        self.notification.expanded = None;
+                    }
                     self.notification.sync_hold(false);
+                    if self.notification.bell && !hovered {
+                        return self.refresh_popup();
+                    }
                 }
                 Task::none()
             }
@@ -1377,6 +1361,14 @@ impl Shell {
                 } else {
                     Some(key)
                 };
+                if self.notification.bell {
+                    self.refresh_popup()
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Unfold(group) => {
+                self.notification.unfolded.insert(group);
                 Task::none()
             }
             Message::Reply(key) => {
@@ -1436,13 +1428,7 @@ impl Shell {
                     ]);
                 }
                 self.notification.history = false;
-                self.notification.page = self
-                    .notification
-                    .current_entries()
-                    .iter()
-                    .position(|entry| entry.key == key)
-                    .unwrap_or(0)
-                    / 12;
+                self.notification.expanded = Some(key);
                 self.notification.error = None;
                 self.notification.focus_reply = true;
                 if let Some(pane) = &self.notification.center {
@@ -1540,6 +1526,7 @@ impl Shell {
                     .notification
                     .current_entries()
                     .into_iter()
+                    .filter(|entry| !entry.is_ringing())
                     .map(|entry| entry.key)
                     .filter(|key| {
                         !self.notification.action_pending(key)
@@ -1707,6 +1694,7 @@ impl Shell {
             .is_some_and(|pane| pane.window == id)
         {
             match event {
+                window::Event::Resized(size) => return self.popup_resized(size.height),
                 window::Event::Focused | window::Event::Unfocused => {
                     self.notification.toast_focused = matches!(event, window::Event::Focused);
                     self.notification.sync_hold(false);

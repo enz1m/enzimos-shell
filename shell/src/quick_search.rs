@@ -7,7 +7,7 @@ mod model;
 mod providers;
 mod query;
 #[path = "quick_search_results.rs"]
-mod results;
+pub(crate) mod results;
 mod support;
 #[path = "quick_search_tags.rs"]
 mod tags;

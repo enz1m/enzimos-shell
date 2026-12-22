@@ -25,6 +25,8 @@ pub struct Policy {
     pub dnd: bool,
     pub allow_critical: bool,
     pub hold_fullscreen: bool,
+    /// Whether pop-ups are rows of one panel, which has room for a sender's burst.
+    pub rows: bool,
     pub toast_ms: u32,
     pub rules: BTreeMap<String, Rule>,
     pub history: bool,
@@ -39,6 +41,7 @@ impl Default for Policy {
             dnd: false,
             allow_critical: false,
             hold_fullscreen: true,
+            rows: false,
             toast_ms: 5000,
             rules: BTreeMap::new(),
             history: false,
@@ -373,7 +376,7 @@ impl Model {
                     && entry.draft.urgency != Urgency::Critical
                     && entry.toast.visible(now)
             });
-        let held = (!banner || grouped) && draft.urgency != Urgency::Critical;
+        let held = (!banner || grouped && !self.policy.rows) && draft.urgency != Urgency::Critical;
         let toast = draft.ringing || !held && self.policy.toast(&origin.principal, draft.urgency);
         self.revision = revision;
         self.dirty = true;
@@ -405,7 +408,7 @@ impl Model {
         Ok(Posted {
             id,
             notification: Some(notification),
-            toast,
+            toast: toast && !grouped,
             closed,
         })
     }

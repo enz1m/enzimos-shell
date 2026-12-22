@@ -33,7 +33,11 @@ pub(super) fn clock(session: &enzimos_shell::session_preferences::SessionPrefere
 pub(super) fn window_settings(app_id: &str, width: f32, height: f32) -> window::Settings {
     window::Settings {
         size: iced::Size::new(width, height),
-        resizable: false,
+        // The compositor changes the size of these; a fixed one would lock it.
+        resizable: matches!(
+            app_id,
+            "dev.enzim.NotificationCenter" | "dev.enzim.NotificationToasts"
+        ),
         decorations: false,
         transparent: app_id.starts_with("dev.enzim.Capture-")
             || matches!(

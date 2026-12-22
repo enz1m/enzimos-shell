@@ -67,7 +67,7 @@ impl Image {
         self.preview = preview;
         self
     }
-    pub(super) fn preview(&self) -> bool {
+    pub fn preview(&self) -> bool {
         self.preview
     }
     fn from_hint(value: OwnedValue) -> Result<Self, String> {

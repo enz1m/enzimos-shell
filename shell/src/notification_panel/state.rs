@@ -96,29 +96,15 @@ impl State {
     }
     pub(super) fn action_source(&self, key: Key) -> Option<window::Id> {
         if let Some(pane) = self.center.as_ref().filter(|_| self.blocks_toasts()) {
-            let entries = self.current_entries();
-            let page = self.page.min(entries.len().saturating_sub(1) / 12);
             return (pane.visible
                 && self.content == Content::Notifications
                 && !self.history
-                && entries
-                    .iter()
-                    .skip(page * 12)
-                    .take(12)
-                    .any(|entry| entry.key == key))
+                && self.current_entries().iter().any(|entry| entry.key == key))
             .then_some(pane.window);
         }
         self.toast
             .as_ref()
-            .filter(|pane| {
-                pane.visible
-                    && !self.blocks_toasts()
-                    && self
-                        .toast_entries()
-                        .iter()
-                        .take(self.toast_count)
-                        .any(|entry| entry.key == key)
-            })
+            .filter(|pane| pane.visible && !self.blocks_toasts() && self.on_screen().contains(&key))
             .map(|pane| pane.window)
     }
     pub(super) fn current(&self, key: Key) -> Option<&Arc<Notification>> {
@@ -132,33 +118,35 @@ impl State {
             snapshot.active.iter().filter(|entry| entry.unread).count()
         })
     }
-    /// Rough height of the current list's groups and cards, for sizing the
-    /// panel to what it holds.
-    // Senders with two or more current notifications: each gets a heading.
-    pub(super) fn group_headings(&self) -> usize {
-        let entries = self.current_entries();
-        let mut groups: Vec<_> = entries.iter().map(|n| n.origin.group()).collect();
-        groups.dedup();
-        groups
-            .iter()
-            .filter(|group| {
-                entries
-                    .iter()
-                    .filter(|n| n.origin.group() == **group)
-                    .count()
-                    > 1
-            })
-            .count()
+    /// The messages the pop-ups show right now.
+    pub(super) fn on_screen(&self) -> Vec<Key> {
+        let entries = self.toast_entries();
+        if self.bell {
+            self.toast_shown
+                .iter()
+                .map(|entry| entry.key)
+                .filter(|key| entries.iter().any(|entry| entry.key == *key))
+                .collect()
+        } else {
+            entries
+                .into_iter()
+                .take(self.toast_count)
+                .map(|entry| entry.key)
+                .collect()
+        }
     }
+    /// Current messages by sender: ringing alarms, then the newest first.
     pub(super) fn current_entries(&self) -> Vec<&Arc<Notification>> {
         let Some(snapshot) = &self.snapshot else {
             return Vec::new();
         };
+        let mut entries: Vec<_> = snapshot.active.iter().collect();
+        entries.sort_by_key(|entry| (!entry.is_ringing(), std::cmp::Reverse(entry.key.revision)));
         enzimos_shell::notifications::presentation::grouped_order(
-            snapshot.active.iter().map(|entry| entry.origin.group()),
+            entries.iter().map(|entry| entry.origin.group()),
         )
         .into_iter()
-        .map(|index| &snapshot.active[index])
+        .map(|index| entries[index])
         .collect()
     }
     pub(super) fn history_entries(&self) -> Vec<&Archived> {
@@ -191,7 +179,8 @@ impl State {
             .any(|entry| self.revealed.contains_key(&(entry.key.epoch, entry.key.id)))
     }
     pub(super) fn animating(&self, now: Instant, timing: super::motion::Timing) -> bool {
-        !timing.reduced
+        !self.bell
+            && !timing.reduced
             && (self.revealed.values().any(|(at, push)| {
                 now.saturating_duration_since(*at)
                     < timing.slide
@@ -320,18 +309,11 @@ impl State {
             })
             .unwrap_or_default()
     }
-    pub(super) fn hold_projection(&self, entries: impl Iterator<Item = Key>) -> Vec<Key> {
-        if self.toast.is_some()
-            && !self.blocks_toasts()
-            && (self.toast_hovered || self.toast_focused)
-        {
-            entries.take(self.toast_count).collect()
-        } else {
-            Vec::new()
-        }
-    }
     pub(super) fn sync_hold(&mut self, renew: bool) {
-        let keys = self.hold_projection(self.toast_entries().into_iter().map(|entry| entry.key));
+        let held = self.toast.is_some()
+            && !self.blocks_toasts()
+            && (self.toast_hovered || self.toast_focused);
+        let keys = if held { self.on_screen() } else { Vec::new() };
         self.send_hold(keys, renew);
     }
     pub(super) fn send_hold(&mut self, keys: Vec<Key>, renew: bool) {
@@ -356,6 +338,7 @@ impl State {
             self.actions.cancel();
         }
         self.toast_count = 0;
+        self.popup_since = None;
         self.toast_shown.clear();
         self.toast_leaving.clear();
         self.toast_hovered = false;

@@ -123,6 +123,7 @@ impl Preferences {
     pub fn effective_policy(&self, game_mode_active: bool) -> Policy {
         let mut policy = self.policy.clone();
         policy.dnd |= self.silence_game_mode && game_mode_active;
+        policy.rows = self.position == Position::BarEnd;
         policy
     }
 }

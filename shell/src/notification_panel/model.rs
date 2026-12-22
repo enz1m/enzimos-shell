@@ -53,6 +53,15 @@ pub(crate) struct State {
     // screen (and the picture taken from it) does not carry one.
     pub(crate) toasts_paused: bool,
     pub(super) toast_dirty: bool,
+    // Whether pop-ups share one panel under the bell instead of floating as cards.
+    pub(super) bell: bool,
+    pub(super) popup_requested: f32,
+    // Something changed while the panel was being placed.
+    pub(super) popup_again: bool,
+    // The window height the panel waits for before it can be placed again.
+    pub(super) popup_settling: Option<f32>,
+    // When the first message of the pop-ups on screen arrived.
+    pub(super) popup_since: Option<std::time::Instant>,
     pub(super) toast_count: usize,
     // Retain outgoing toast rows until their slide and collapse finish before shrinking the
     // window.
@@ -81,6 +90,8 @@ pub(crate) struct State {
     pub(super) history_query: String,
     pub(super) page: usize,
     pub(super) expanded: Option<Key>,
+    // Senders whose folded messages the open list shows.
+    pub(super) unfolded: std::collections::BTreeSet<(String, String)>,
     pub(super) expanded_history: Option<u64>,
     pub(super) focus_reply: bool,
     pub(super) preferences: Option<Arc<Preferences>>,
@@ -142,6 +153,10 @@ pub(crate) enum Message {
     Anchor(u64, Option<iced::Rectangle>),
     CenterPrepared(u64, Result<ControlGeometry, String>),
     ToastPrepared(u64, usize, f32, Result<ControlGeometry, String>),
+    PopupAnchor(u64, iced::Rectangle),
+    PopupPrepared(u64, Result<ControlGeometry, String>),
+    /// The panel has its new size, or has had long enough to get it.
+    PopupSettled(u64),
     PopupHover(window::Id, bool),
     Reveal((u64, u32)),
     /// Leaving toasts have finished; the window can take its new size.
@@ -155,6 +170,7 @@ pub(crate) enum Message {
     HistoricalDetails(u64),
     Page(usize),
     Expand(Key),
+    Unfold((String, String)),
     Reply(Key),
     EditReply(Key, String),
     SendReply(Key),

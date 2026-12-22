@@ -3442,7 +3442,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Позвольте кому-либо в вашей сети видеть этот экран и управлять им, если вы разрешите. Соединение зашифровано.
 shell-no-output-devices = Нет устройств вывода
 shell-no-input-devices = Нет устройств ввода
-shell-connect-speakers-headphones-or-a-microphone = Подключите колонки, наушники или микрофон.
 shell-unmute = Включить звук
 shell-where-sound-plays-and-how-loud-it-is = Где играет звук и насколько он громкий.
 shell-the-microphone-applications-record-from = Приложения микрофона записывают с.

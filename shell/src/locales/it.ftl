@@ -3427,7 +3427,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Permetti a qualcuno sulla tua rete di vedere questo schermo, e di controllarlo se lo consenti. La connessione è cifrata.
 shell-no-output-devices = Nessun dispositivo di uscita
 shell-no-input-devices = Nessun dispositivo di ingresso
-shell-connect-speakers-headphones-or-a-microphone = Collega altoparlanti, cuffie o un microfono.
 shell-unmute = Riattiva l’audio
 shell-where-sound-plays-and-how-loud-it-is = Dove viene riprodotto l’audio e a che volume.
 shell-the-microphone-applications-record-from = Il microfono da cui registrano le applicazioni.

@@ -3442,7 +3442,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = ネットワーク上の誰かにこの画面を見てもらい、許可する場合は制御してください。接続は暗号化されています。
 shell-no-output-devices = 出力デバイスがありません
 shell-no-input-devices = 入力デバイスがありません
-shell-connect-speakers-headphones-or-a-microphone = スピーカー、ヘッドフォン、またはマイクを接続します。
 shell-unmute = ミュートを解除する
 shell-where-sound-plays-and-how-loud-it-is = 音が鳴る場所とその音量。
 shell-the-microphone-applications-record-from = マイクアプリケーションから録音します。

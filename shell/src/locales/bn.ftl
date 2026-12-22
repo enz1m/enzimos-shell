@@ -3442,7 +3442,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = আপনার নেটওয়ার্কে থাকা কাউকে এই স্ক্রীনটি দেখতে দিন এবং আপনি অনুমতি দিলে এটি নিয়ন্ত্রণ করুন৷ সংযোগ এনক্রিপ্ট করা হয়.
 shell-no-output-devices = কোনো আউটপুট ডিভাইস নেই
 shell-no-input-devices = কোনো ইনপুট ডিভাইস নেই
-shell-connect-speakers-headphones-or-a-microphone = স্পিকার, হেডফোন বা একটি মাইক্রোফোন সংযুক্ত করুন।
 shell-unmute = আনমিউট করুন
 shell-where-sound-plays-and-how-loud-it-is = কোথায় শব্দ বাজায় এবং কতটা জোরে হয়।
 shell-the-microphone-applications-record-from = থেকে মাইক্রোফোন অ্যাপ্লিকেশন রেকর্ড.

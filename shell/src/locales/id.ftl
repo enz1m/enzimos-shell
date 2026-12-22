@@ -3442,7 +3442,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Biarkan seseorang di jaringan Anda melihat layar ini, dan kendalikan jika Anda mengizinkan. Koneksi dienkripsi.
 shell-no-output-devices = Tidak ada perangkat keluaran
 shell-no-input-devices = Tidak ada perangkat masukan
-shell-connect-speakers-headphones-or-a-microphone = Hubungkan speaker, headphone, atau mikrofon.
 shell-unmute = Membunyikan
 shell-where-sound-plays-and-how-loud-it-is = Di mana suara diputar dan seberapa kerasnya.
 shell-the-microphone-applications-record-from = Aplikasi mikrofon merekam dari.

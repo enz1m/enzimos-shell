@@ -3442,7 +3442,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = अपने नेटवर्क पर किसी को यह स्क्रीन देखने दें और यदि आप अनुमति दें तो इसे नियंत्रित करें। कनेक्शन एन्क्रिप्टेड है.
 shell-no-output-devices = कोई आउटपुट डिवाइस नहीं
 shell-no-input-devices = कोई इनपुट डिवाइस नहीं
-shell-connect-speakers-headphones-or-a-microphone = स्पीकर, हेडफ़ोन या माइक्रोफ़ोन कनेक्ट करें.
 shell-unmute = अनम्यूट
 shell-where-sound-plays-and-how-loud-it-is = ध्वनि कहाँ बजती है और कितनी तेज़ है।
 shell-the-microphone-applications-record-from = माइक्रोफ़ोन अनुप्रयोग से रिकॉर्ड करते हैं.

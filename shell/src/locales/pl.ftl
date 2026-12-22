@@ -3431,7 +3431,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Pozwól komuś w twojej sieci widzieć ten ekran i sterować nim, jeśli na to zezwolisz. Połączenie jest szyfrowane.
 shell-no-output-devices = Brak urządzeń wyjściowych
 shell-no-input-devices = Brak urządzeń wejściowych
-shell-connect-speakers-headphones-or-a-microphone = Podłącz głośniki, słuchawki lub mikrofon.
 shell-unmute = Wyłącz wyciszenie
 shell-where-sound-plays-and-how-loud-it-is = Gdzie odtwarzany jest dźwięk i jak głośno.
 shell-the-microphone-applications-record-from = Mikrofon, z którego nagrywają aplikacje.

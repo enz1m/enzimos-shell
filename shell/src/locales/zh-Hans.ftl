@@ -3442,7 +3442,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = 让您网络上的某人看到此屏幕，并在您允许的情况下控制它。连接已加密。
 shell-no-output-devices = 无输出设备
 shell-no-input-devices = 没有输入设备
-shell-connect-speakers-headphones-or-a-microphone = 连接扬声器、耳机或麦克风。
 shell-unmute = 取消静音
 shell-where-sound-plays-and-how-loud-it-is = 声音在哪里播放以及声音有多大。
 shell-the-microphone-applications-record-from = 麦克风应用程序记录。

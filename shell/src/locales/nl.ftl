@@ -3427,7 +3427,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Laat iemand op uw netwerk dit scherm zien, en bedienen als u dat toestaat. De verbinding is versleuteld.
 shell-no-output-devices = Geen uitvoerapparaten
 shell-no-input-devices = Geen invoerapparaten
-shell-connect-speakers-headphones-or-a-microphone = Sluit luidsprekers, een koptelefoon of een microfoon aan.
 shell-unmute = Dempen opheffen
 shell-where-sound-plays-and-how-loud-it-is = Waar geluid wordt afgespeeld en hoe hard.
 shell-the-microphone-applications-record-from = De microfoon waarmee toepassingen opnemen.

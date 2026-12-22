@@ -3427,7 +3427,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Engedélyezze, hogy valaki a hálózatán lássa ezt a képernyőt, és ha engedi, vezérelje is. A kapcsolat titkosított.
 shell-no-output-devices = Nincsenek kimeneti eszközök
 shell-no-input-devices = Nincsenek bemeneti eszközök
-shell-connect-speakers-headphones-or-a-microphone = Csatlakoztasson hangszórót, fejhallgatót vagy mikrofont.
 shell-unmute = Némítás feloldása
 shell-where-sound-plays-and-how-loud-it-is = Hol szól a hang, és milyen hangosan.
 shell-the-microphone-applications-record-from = A mikrofon, amelyről az alkalmazások rögzítenek.

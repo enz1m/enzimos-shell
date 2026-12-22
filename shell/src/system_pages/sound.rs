@@ -72,18 +72,19 @@ impl SettingsApp {
         };
         let nodes: Vec<_> = devices.nodes.iter().filter(|d| d.kind == kind).collect();
         if nodes.is_empty() {
-            let (icon, title) = match kind {
-                Kind::Output => ("volume-x", tr("shell-no-output-devices")),
-                Kind::Input => ("mic-off", tr("shell-no-input-devices")),
-            };
-            return self.mark_setting(
-                route,
-                self.info_row(
-                    icon,
-                    title,
-                    tr("shell-connect-speakers-headphones-or-a-microphone"),
+            let (icon, title, hint) = match kind {
+                Kind::Output => (
+                    "volume-x",
+                    tr("shell-no-output-devices"),
+                    tr("shell-connect-speakers-or-headphones"),
                 ),
-            );
+                Kind::Input => (
+                    "mic-off",
+                    tr("shell-no-input-devices"),
+                    tr("shell-connect-a-microphone"),
+                ),
+            };
+            return self.mark_setting(route, self.info_row(icon, title, hint));
         }
         let current = nodes
             .iter()

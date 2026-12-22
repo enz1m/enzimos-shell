@@ -3427,7 +3427,6 @@ shell-open-a-terminal-and-copy-files-sftp-from-another-computer-on-your-network-
 shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an = Låt någon i ditt nätverk se skärmen, och styra den om du tillåter det. Anslutningen är krypterad.
 shell-no-output-devices = Inga utgångsenheter
 shell-no-input-devices = Inga ingångsenheter
-shell-connect-speakers-headphones-or-a-microphone = Anslut högtalare, hörlurar eller en mikrofon.
 shell-unmute = Slå på ljudet
 shell-where-sound-plays-and-how-loud-it-is = Var ljudet spelas och hur högt det är.
 shell-the-microphone-applications-record-from = Mikrofonen som program spelar in från.

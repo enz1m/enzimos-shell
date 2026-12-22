@@ -266,6 +266,8 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "display/night_light_times" => "clock",
         "display/rounded_corners" | "display/external_corners" => "monitor",
         "display/x11_sharp" => "focus",
+        "sound/alert_sound" => "bell",
+        "sound/alert_mute" => "volume-x",
         "sound/output" => "speaker",
         "sound/input" | "sound/microphone_test" | "sound/microphone_cleanup" => "mic",
         "accessibility/color_filter" => "palette",

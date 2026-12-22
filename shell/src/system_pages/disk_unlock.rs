@@ -9,6 +9,7 @@ use enzui_widgets::{
     secure_field::enz_secure_field,
     task_dialog::enz_task_dialog,
     text::{TextSize, TextTone, enz_text},
+    toggle::{SwitchGeometry, enz_toggle},
 };
 use iced::{Element, Task, widget::column};
 use serde_json::Value;
@@ -81,8 +82,12 @@ impl DiskUnlock {
             && (self.chosen != Some(Mode::Pin) || text(&self.pin, valid_pin))
     }
 
-    pub(super) fn available(&self) -> bool {
-        self.status.as_ref().and_then(Mode::from_status).is_some()
+    /// Whether the disk is encrypted, so there is something to show even when this start
+    /// cannot change it.
+    pub(super) fn applies(&self) -> bool {
+        self.status
+            .as_ref()
+            .is_some_and(|status| status["available"] == true || status["encrypted"] == true)
     }
 
     pub(super) fn fell_back(&self) -> bool {
@@ -104,6 +109,18 @@ pub(in crate::settings_app) enum Message {
     Host(ModalHostEvent),
     Apply,
     Applied(Result<Value, String>),
+}
+
+/// The one thing that keeps automatic unlock from being set up.
+fn unavailable_reason(status: &Value) -> &'static str {
+    tr(match status["reason"].as_str() {
+        Some("no-tpm") => "shell-disk-unlock-no-tpm",
+        Some("signing-not-set-up") => "shell-disk-unlock-no-signing",
+        Some("secure-boot-off") => "shell-disk-unlock-secure-boot-off",
+        Some("boot-entry") => "shell-disk-unlock-not-this-start",
+        Some("no-recovery-key") => "shell-disk-unlock-no-recovery-key",
+        _ => "shell-disk-unlock-unavailable",
+    })
 }
 
 pub(in crate::settings_app) fn host(event: ModalHostEvent) -> Parent {
@@ -233,37 +250,53 @@ impl SettingsApp {
 
     fn disk_unlock_rows(&self) -> Element<'_, Parent> {
         let state = &self.system.disk_unlock;
-        let Some(current) = state.status.as_ref().and_then(Mode::from_status) else {
-            return if state.busy || state.status.is_none() {
-                self.loading_row()
-            } else {
-                self.info_row(
-                    "hard-drive",
-                    tr("shell-disk-unlock-automatic"),
-                    tr("shell-disk-unlock-unavailable"),
-                )
-            };
+        let Some(status) = state.status.as_ref() else {
+            return self.loading_row();
         };
+        let offered = Mode::from_status(status);
+        let current = offered.unwrap_or(Mode::Passphrase);
         let automatic = current != Mode::Passphrase;
-        let live = self.system_writes_allowed() && !state.busy && self.controls_live();
+        let live = offered.is_some()
+            && self.system_writes_allowed()
+            && !state.busy
+            && self.controls_live();
         let mut unlock = crate::settings_app::settings_row(tr("shell-disk-unlock-automatic"))
             .icon("hard-drive")
-            .subtitle(tr(match current {
-                _ if state.fell_back() => "shell-disk-unlock-automatic-failed",
-                Mode::Tpm => "shell-disk-unlock-automatic-on",
-                Mode::Pin => "shell-disk-unlock-automatic-pin",
-                Mode::Passphrase => "shell-disk-unlock-automatic-off",
+            .subtitle(match current {
+                _ if offered.is_none() => unavailable_reason(status),
+                _ if state.fell_back() => tr("shell-disk-unlock-automatic-failed"),
+                Mode::Tpm => tr("shell-disk-unlock-automatic-on"),
+                Mode::Pin => tr("shell-disk-unlock-automatic-pin"),
+                Mode::Passphrase => tr("shell-disk-unlock-automatic-off"),
+            })
+            .subtitle_wrap(true);
+        let choose = |on| {
+            send(Message::Choose(if on {
+                Mode::Tpm
+            } else {
+                Mode::Passphrase
             }))
-            .subtitle_wrap(true)
-            .enabled(live)
-            .id(AUTOMATIC_ROW.into())
-            .switch(automatic, |on| {
-                send(Message::Choose(if on {
-                    Mode::Tpm
-                } else {
-                    Mode::Passphrase
-                }))
-            });
+        };
+        // Only the switch is dimmed when it can't be used, so the reason stays readable.
+        unlock = if offered.is_none() {
+            let size = crate::settings_app::settings_row_tokens();
+            unlock.control(
+                enz_toggle(false, "", choose)
+                    .geometry(SwitchGeometry {
+                        track_width: size.switch_width,
+                        track_height: size.switch_height,
+                        thumb: size.switch_thumb,
+                        inset: 2.0,
+                    })
+                    .aria_label(tr("shell-disk-unlock-automatic"))
+                    .enabled(false),
+            )
+        } else {
+            unlock
+                .enabled(live)
+                .id(AUTOMATIC_ROW.into())
+                .switch(automatic, choose)
+        };
         if state.fell_back() {
             unlock = unlock.suffix(
                 enz_button(
@@ -278,7 +311,7 @@ impl SettingsApp {
         }
         let pin = crate::settings_app::settings_row(tr("shell-disk-unlock-ask-pin"))
             .icon("grid-3x3")
-            .subtitle(tr(if automatic {
+            .subtitle(tr(if automatic || offered.is_none() {
                 "shell-disk-unlock-ask-pin-detail"
             } else {
                 "shell-disk-unlock-ask-pin-needs"
@@ -395,5 +428,26 @@ impl SettingsApp {
                 )
                 .into_surface(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_encrypted_disk_keeps_its_page_without_automatic_unlock() {
+        let applies = |status| {
+            DiskUnlock {
+                status: Some(status),
+                ..DiskUnlock::default()
+            }
+            .applies()
+        };
+        assert!(applies(
+            json!({"available": false, "encrypted": true, "reason": "no-tpm"})
+        ));
+        assert!(!applies(json!({"available": false, "encrypted": false})));
     }
 }

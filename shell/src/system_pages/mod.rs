@@ -436,7 +436,7 @@ impl SettingsApp {
     }
     pub(super) fn category_available(&self, category: Category) -> bool {
         if category == Category::PrivacySecurity {
-            self.system.disk_unlock.available()
+            self.system.disk_unlock.applies()
         } else {
             enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
         }

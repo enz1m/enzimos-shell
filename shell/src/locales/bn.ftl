@@ -7072,3 +7072,5 @@ shell-alarm-muted = শব্দ মিউট করা আছে
 shell-alarm-snooze = ১০ মিনিট স্নুজ
 shell-alarm-dismiss = খারিজ করুন
 shell-alarm-off = অ্যালার্ম বন্ধ করুন
+shell-app-wants-attention = আপনার মনোযোগ চায়
+shell-app-does-not-answer = এই অ্যাপটি সাড়া দিচ্ছে না।

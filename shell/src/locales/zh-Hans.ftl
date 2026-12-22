@@ -7072,3 +7072,5 @@ shell-alarm-muted = 声音已静音
 shell-alarm-snooze = 稍后提醒（10 分钟）
 shell-alarm-dismiss = 关闭
 shell-alarm-off = 停用闹钟
+shell-app-wants-attention = 需要你的注意
+shell-app-does-not-answer = 此应用没有响应。

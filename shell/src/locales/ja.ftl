@@ -7072,3 +7072,5 @@ shell-alarm-muted = 音声はミュートされています
 shell-alarm-snooze = 10分後に再通知
 shell-alarm-dismiss = 停止
 shell-alarm-off = アラームをオフ
+shell-app-wants-attention = 確認が必要です
+shell-app-does-not-answer = このアプリは応答していません。

@@ -287,6 +287,7 @@ impl Shell {
         self.control_details.is_none()
             && !self.accessibility_menu
             && !self.power_menu
+            && !self.tray.open()
             && self.confirm.is_none()
     }
 

@@ -7023,3 +7023,5 @@ shell-alarm-muted = A hang el van némítva
 shell-alarm-snooze = Szundi 10 percig
 shell-alarm-dismiss = Leállítás
 shell-alarm-off = Ébresztő kikapcsolása
+shell-app-wants-attention = A figyelmedet kéri
+shell-app-does-not-answer = Ez az alkalmazás nem válaszol.

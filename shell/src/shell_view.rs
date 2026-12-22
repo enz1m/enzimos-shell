@@ -21,6 +21,8 @@ impl Shell {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let _watch = crate::shell_watchdog::enter("subscription");
         Subscription::batch([
+            enzimos_shell::tray::subscription()
+                .map(|event| Message::Tray(crate::shell_tray::TrayMessage::Event(event))),
             self.tick_subscription(),
             crate::shell_clock::time_zone_subscription(),
             if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {

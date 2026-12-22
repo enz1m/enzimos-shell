@@ -7078,3 +7078,5 @@ shell-alarm-muted = Dźwięk jest wyciszony
 shell-alarm-snooze = Drzemka 10 min
 shell-alarm-dismiss = Zatrzymaj
 shell-alarm-off = Wyłącz alarm
+shell-app-wants-attention = Wymaga Twojej uwagi
+shell-app-does-not-answer = Ta aplikacja nie odpowiada.

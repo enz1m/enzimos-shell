@@ -334,7 +334,7 @@ fn load(path: &Path, size: u32) {
 }
 
 /// The icon at the size it is shown, no larger than `pixels` on either side.
-fn draw(path: &Path, pixels: u32) -> Option<raster::RgbaImage> {
+pub(crate) fn draw(path: &Path, pixels: u32) -> Option<raster::RgbaImage> {
     use resvg::{tiny_skia, usvg};
     if path
         .extension()

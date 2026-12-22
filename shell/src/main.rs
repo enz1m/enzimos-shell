@@ -46,6 +46,7 @@ mod shell_switcher;
 #[cfg(test)]
 mod shell_tests;
 mod shell_trace;
+mod shell_tray;
 mod shell_view;
 mod shell_watchdog;
 mod shell_window_settings;
@@ -210,6 +211,7 @@ struct Shell {
     mirror_busy: bool,
     control_details: Option<enzimos_shell::settings::QuickAction>,
     control_menu: Option<control_center::TileMenu>,
+    tray: shell_tray::Tray,
     desktop_modes_sent: Option<(bool, std::collections::BTreeMap<u32, bool>)>,
     control_details_open: bool,
     notice: Option<String>,
@@ -526,6 +528,7 @@ impl Shell {
             mirror_busy: false,
             control_details: None,
             control_menu: None,
+            tray: shell_tray::Tray::default(),
             desktop_modes_sent: None,
             control_details_open: false,
             notice: stay_awake_error,
@@ -1176,6 +1179,7 @@ impl Shell {
                 Task::none()
             }
             Message::ControlMenu(event) => self.control_menu_event(event),
+            Message::Tray(message) => self.tray_update(message),
             Message::QuickSetting(change) => self.save_setting(change),
             Message::SwitchLayout(index) => {
                 let compositor = self.compositor.clone();

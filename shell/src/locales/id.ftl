@@ -7072,3 +7072,5 @@ shell-alarm-muted = Suara dibisukan
 shell-alarm-snooze = Tunda 10 mnt
 shell-alarm-dismiss = Tutup
 shell-alarm-off = Matikan alarm
+shell-app-wants-attention = Membutuhkan perhatian Anda
+shell-app-does-not-answer = Aplikasi ini tidak merespons.

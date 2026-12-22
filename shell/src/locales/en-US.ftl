@@ -7222,3 +7222,5 @@ shell-open-in-app = Open in { $arg0 }
 shell-write-something-or-just-open-the-chat = Write something, or press Enter to just open it.
 shell-remove-tag = Remove { $arg0 }
 shell-your-text = Your text
+shell-app-wants-attention = Wants your attention
+shell-app-does-not-answer = This app is not answering.

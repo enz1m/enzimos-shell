@@ -7023,3 +7023,5 @@ shell-alarm-muted = Der Ton ist stummgeschaltet
 shell-alarm-snooze = 10 Min. schlummern
 shell-alarm-dismiss = Beenden
 shell-alarm-off = Wecker ausschalten
+shell-app-wants-attention = Braucht Ihre Aufmerksamkeit
+shell-app-does-not-answer = Diese App antwortet nicht.

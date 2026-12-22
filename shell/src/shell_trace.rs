@@ -98,6 +98,7 @@ impl Message {
             Self::TilingFollowDefault => "TilingFollowDefault",
             Self::ControlMenuOpen(..) => "ControlMenuOpen",
             Self::ControlMenu(..) => "ControlMenu",
+            Self::Tray(..) => "Tray",
             Self::QuickSetting(..) => "QuickSetting",
             Self::SwitchLayout(..) => "SwitchLayout",
             Self::LayoutSwitched(..) => "LayoutSwitched",

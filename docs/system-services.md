@@ -22,6 +22,7 @@ environment variables, settings files or public JSON status.
 | Developer setup | `dev.enzim.Developer1` | [Developer client](../shell/src/developer_tools.rs) |
 | Ports, processes and containers | `dev.enzim.DevMonitor1`, version 2 | [Dev Monitor](../shell/src/dev_monitor.rs) |
 | Background app policy | `dev.enzim.Background1` | [Background client](../shell/src/background_apps/client.rs) |
+| App icons in the Control Center | `org.kde.StatusNotifierWatcher`, owned by the Shell | [Status notifier host](../shell/src/tray.rs) |
 | Flatpak overrides | Shared permissions worker | [Sandbox policy](../shell/src/sandbox_policy.rs) |
 | Account administration | AccountsService and polkit | [Account client](../shell/src/user_accounts.rs) |
 | Controller testing | Seat-authorized kernel event nodes | [Controller reader](../shell/src/controllers.rs) |

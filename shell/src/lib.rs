@@ -170,6 +170,7 @@ pub mod thermal;
 pub mod thunderbolt;
 pub mod tile_drag;
 pub mod titlebar_theme;
+pub mod tray;
 pub mod user_accounts;
 pub mod user_switch;
 pub mod virtual_keyboard;

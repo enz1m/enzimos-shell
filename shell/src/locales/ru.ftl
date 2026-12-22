@@ -7072,3 +7072,5 @@ shell-alarm-muted = Звук отключён
 shell-alarm-snooze = Отложить на 10 мин
 shell-alarm-dismiss = Остановить
 shell-alarm-off = Выключить будильник
+shell-app-wants-attention = Требует вашего внимания
+shell-app-does-not-answer = Это приложение не отвечает.

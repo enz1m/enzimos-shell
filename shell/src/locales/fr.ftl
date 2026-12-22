@@ -7023,3 +7023,5 @@ shell-alarm-muted = Le son est coupé
 shell-alarm-snooze = Répéter dans 10 min
 shell-alarm-dismiss = Arrêter
 shell-alarm-off = Désactiver l’alarme
+shell-app-wants-attention = Demande votre attention
+shell-app-does-not-answer = Cette application ne répond pas.

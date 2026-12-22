@@ -7023,3 +7023,5 @@ shell-alarm-muted = Ljudet är avstängt
 shell-alarm-snooze = Snooza 10 min
 shell-alarm-dismiss = Stoppa
 shell-alarm-off = Stäng av alarmet
+shell-app-wants-attention = Behöver din uppmärksamhet
+shell-app-does-not-answer = Appen svarar inte.

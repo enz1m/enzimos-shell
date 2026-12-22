@@ -140,6 +140,7 @@ pub(super) enum Message {
     TilingFollowDefault,
     ControlMenuOpen(enzimos_shell::settings::QuickAction, iced::Point),
     ControlMenu(enzui_widgets::context_menu_host::ContextMenuEvent),
+    Tray(crate::shell_tray::TrayMessage),
     QuickSetting(SettingChange),
     SwitchLayout(Option<usize>),
     LayoutSwitched(Result<(), String>),

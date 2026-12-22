@@ -283,6 +283,7 @@ impl Shell {
         self.control_details = None;
         self.control_details_open = false;
         self.control_menu = None;
+        self.tray.close();
         let compositor = self.compositor.clone();
         let park = Task::perform(
             async move { compositor.park_control_center().await },
@@ -361,6 +362,7 @@ impl Shell {
         self.control_details = None;
         self.control_details_open = false;
         self.control_menu = None;
+        self.tray.close();
         self.control_reflow_pending = false;
         self.control_placing = false;
         self.control_center

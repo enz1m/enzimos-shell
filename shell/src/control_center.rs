@@ -121,10 +121,19 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
     {
         icons = icons.push(enz_icon("gamepad-2").size(size).into_element());
     }
-    icons = icons.push(enz_icon("sliders-horizontal").size(size).into_element());
+    let sliders = enz_icon("sliders-horizontal").size(size).into_element();
+    let attention = shell.tray.wants_attention();
+    icons = icons.push(if attention {
+        let palette = shell.window_tokens(shell.control_center).palette;
+        iced::widget::stack![sliders, crate::shell_tray::attention_dot(&palette, None)].into()
+    } else {
+        sliders
+    });
     enzimos_shell::bar_item::trigger(enz_clickable(icons, Message::ToggleControls), shell.metrics)
         .aria_label(tr("shell-control-center-2"))
-        .description(if shell.privacy.any() {
+        .description(if attention {
+            tr("shell-app-wants-attention").to_owned()
+        } else if shell.privacy.any() {
             shell.privacy.describe()
         } else if let Some(battery) = &s.battery {
             format!("{} · {}", network_label(shell), battery_summary(battery))
@@ -133,6 +142,27 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
         })
         .id("control-center".into())
         .into_element()
+}
+fn battery_line<'a>(
+    shell: &Shell,
+    battery: &enzimos_shell::system_controls::Battery,
+    text: String,
+) -> Element<'a, Message> {
+    let p = shell.window_tokens(shell.control_center).palette;
+    row![
+        enz_icon(battery.icon())
+            .size(f32::from(shell.metrics.icon))
+            .tint(p.text_muted)
+            .into_element(),
+        enz_text(text)
+            .size_px((f32::from(shell.metrics.text) - 1.0).max(10.0))
+            .muted_on(p.surface)
+            .wrapping(iced::widget::text::Wrapping::None)
+            .into_element(),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 /// "62% · About 3 h 20 min left", or the percentage alone.
 fn battery_summary(battery: &enzimos_shell::system_controls::Battery) -> String {
@@ -1159,6 +1189,13 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
     }
     detail_panel(shell, body, Vec::new())
 }
+/// Whether an app list or menu has taken the place of the controls.
+pub(crate) fn tray_page_shown(shell: &Shell) -> bool {
+    shell.tray.open()
+        && !shell.accessibility_menu
+        && !shell.power_menu
+        && shell.confirm.is_none()
+}
 pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let p = shell.window_tokens(shell.control_center).palette;
     let font = f32::from(shell.metrics.text);
@@ -1260,10 +1297,13 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .into_element(),
             ));
     }
+    let tray_page = tray_page_shown(shell)
+        .then(|| shell.tray_page())
+        .flatten();
     let mut body = column![].spacing(12);
     let mut actions_row = None;
     if main_view && shell.confirm.is_none() {
-        actions_row = Some(header);
+        actions_row = tray_page.is_none().then_some(header);
     } else {
         body = body.push(header);
     }
@@ -1454,6 +1494,8 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         body = body.push(entries);
     } else if shell.accessibility_menu {
         body = body.push(shell.accessibility_menu());
+    } else if let Some(page) = tray_page {
+        body = body.push(page);
     } else {
         body = body.push(controls(shell));
         if let Some(card) = shell.media_card() {
@@ -1462,29 +1504,24 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         if let Some(list) = privacy_list(shell) {
             body = body.push(list);
         }
-        let battery: Element<'_, Message> = match &shell.system.battery {
-            Some(battery) => row![
-                enz_icon(battery.icon())
-                    .size(f32::from(shell.metrics.icon))
-                    .tint(p.text_muted)
-                    .into_element(),
-                enz_text(battery_summary(battery))
-                    .size_px((font - 1.0).max(10.0))
-                    .muted_on(p.surface)
-                    .wrapping(iced::widget::text::Wrapping::None)
-                    .into_element(),
-            ]
-            .spacing(6)
-            .align_y(iced::Alignment::Center)
-            .into(),
-            None => iced::widget::space().into(),
-        };
+        let tray = shell.tray_button();
         if let Some(actions) = actions_row.take() {
-            body = body.push(
-                row![battery, actions]
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center),
-            );
+            let mut foot = row![].spacing(8).align_y(iced::Alignment::Center);
+            if let Some(battery) = &shell.system.battery {
+                foot = foot.push(if tray.is_some() {
+                    enzui_widgets::tooltip::enz_tooltip(
+                        battery_line(shell, battery, format!("{}%", battery.percent)),
+                        battery_summary(battery),
+                        iced::widget::tooltip::Position::Top,
+                    )
+                } else {
+                    battery_line(shell, battery, battery_summary(battery))
+                });
+            }
+            if let Some(tray) = tray {
+                foot = foot.push(tray);
+            }
+            body = body.push(foot.push(actions));
         }
     }
     if let Some(actions) = actions_row {
@@ -1511,14 +1548,21 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
             .into_element(),
         );
     }
+    let body = container(body.width(Length::Fill)).id("control-body-extent");
+    // An app's menu scrolls by itself, below the way back.
+    let body: Element<'_, Message> = if tray_page_shown(shell) {
+        container(body)
+            .padding(enzimos_shell::panel_style::INSET)
+            .into()
+    } else {
+        enz_scroll_view(body)
+            .inset(enzimos_shell::panel_style::INSET)
+            .scrollbar_tokens(shell.tokens().scrollbar)
+            .backdrop(p.surface)
+            .into_element()
+    };
     let content = iced::widget::mouse_area(
-        container(
-            enz_scroll_view(container(body.width(Length::Fill)).id("control-body-extent"))
-                .inset(enzimos_shell::panel_style::INSET)
-                .scrollbar_tokens(shell.tokens().scrollbar)
-                .backdrop(p.surface)
-                .into_element(),
-        )
+        container(body)
         .width(Length::Fill)
         .height(Length::Fill),
     )

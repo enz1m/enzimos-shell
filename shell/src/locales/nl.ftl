@@ -7023,3 +7023,5 @@ shell-alarm-muted = Geluid is gedempt
 shell-alarm-snooze = 10 min sluimeren
 shell-alarm-dismiss = Stoppen
 shell-alarm-off = Wekker uitzetten
+shell-app-wants-attention = Vraagt je aandacht
+shell-app-does-not-answer = Deze app reageert niet.

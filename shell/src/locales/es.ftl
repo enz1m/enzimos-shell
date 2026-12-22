@@ -7022,3 +7022,5 @@ shell-alarm-muted = El sonido está silenciado
 shell-alarm-snooze = Posponer 10 min
 shell-alarm-dismiss = Descartar
 shell-alarm-off = Desactivar alarma
+shell-app-wants-attention = Requiere tu atención
+shell-app-does-not-answer = Esta aplicación no responde.

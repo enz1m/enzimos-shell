@@ -13,7 +13,7 @@ pub const ISLAND_BUTTON: f32 = 56.0;
 pub const FRAME_BUTTON: Size = Size::new(58.0, 56.0);
 /// The widest button body, with a chat title or a running step in it.
 pub const BUTTON_WIDTH: f32 = 320.0;
-/// How far the floating button stands in from the gaps around the desktop.
+/// How far the floating button stands in from the frame.
 const BUTTON_INSET: f32 = 12.0;
 /// The space between the Assistant and a dock it has to clear.
 const DOCK_GAP: f32 = 8.0;
@@ -159,8 +159,14 @@ pub fn trigger_layout(
     };
     let side = around.side(right);
     let edge = if corner.bottom() { bottom } else { top };
+    // Among islands the button keeps the bar's side gap on both of its edges.
+    let (edge, floating) = match around.metrics.islands {
+        Some(_) if bar_on_edge(around.bar, corner) => (edge, 0.0),
+        Some(style) => (f32::from(style.side_gap), 0.0),
+        None => (edge, BUTTON_INSET),
+    };
     // The widest button decides, so its words never open over the dock.
-    let reach = Size::new(BUTTON_WIDTH + BUTTON_INSET, ISLAND_BUTTON + BUTTON_INSET);
+    let reach = Size::new(BUTTON_WIDTH + floating, ISLAND_BUTTON + floating);
     let dock = around
         .dock
         .filter(|dock| dock.body.intersects(&place(reach, side, edge)));
@@ -187,7 +193,7 @@ pub fn trigger_layout(
                 seed_width: ISLAND_BUTTON,
             },
             Size::new(ISLAND_BUTTON, ISLAND_BUTTON),
-            BUTTON_INSET,
+            floating,
             ISLAND_BUTTON / 2.0,
         )
     };

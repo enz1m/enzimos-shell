@@ -244,6 +244,13 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
         },
     }
 }
+/// The transparent room for a shadow between the panel and its window's edges.
+fn window_margins(shell: &Shell) -> iced::Padding {
+    enzimos_shell::reveal::margins(
+        shell.bar == enzimos_shell::settings::BarEdge::Bottom,
+        shell.control_attachment,
+    )
+}
 fn keyboard(shell: &Shell) -> Option<&enzimos_shell::compositor::Keyboard> {
     shell
         .snapshot
@@ -349,6 +356,7 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
     let font = f32::from(shell.metrics.text);
     let visible = |action| shell.desired_settings.shows(action) && shell.system.available(action);
     let detail = shell.control_details.filter(|&action| visible(action));
+    let margins = window_margins(shell);
     let mut items = Vec::new();
     for action in QuickAction::ALL
         .into_iter()
@@ -377,6 +385,7 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
                 size.height,
                 font,
                 shell.control_details == Some(action) && shell.control_details_open,
+                margins,
             )
         });
         let menu = TileMenu::rows(shell, action).is_some() && !disclosure_only;
@@ -502,6 +511,7 @@ fn details(shell: &Shell, action: QuickAction) -> Element<'_, Message> {
                     size.height,
                     font,
                     true,
+                    window_margins(shell),
                 )
             }))
             .height(64)

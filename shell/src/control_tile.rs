@@ -765,6 +765,7 @@ pub fn view<'a, Message: Clone + 'a>(
     height: f32,
     font: f32,
     expanded: bool,
+    window_margins: iced::Padding,
 ) -> Element<'a, Message> {
     if info.action == QuickAction::Volume {
         return volume_row(
@@ -890,7 +891,7 @@ pub fn view<'a, Message: Clone + 'a>(
         !preview && info.enabled && info.disclosure && disclosure.is_none(),
     );
     let main = if compact {
-        enzui_widgets::tooltip::enz_tooltip(
+        enzui_widgets::tooltip::FadeTooltip::new(
             main,
             format!(
                 "{} · {}",
@@ -903,6 +904,9 @@ pub fn view<'a, Message: Clone + 'a>(
             ),
             iced::widget::tooltip::Position::Bottom,
         )
+        .delay(enzui_widgets::tooltip::default_tooltip_delay())
+        .insets(window_margins)
+        .into()
     } else {
         main
     };

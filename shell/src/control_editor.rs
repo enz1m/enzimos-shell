@@ -322,6 +322,7 @@ impl SettingsApp {
                         size.height,
                         font,
                         self.controls.details == Some(action) && self.controls.details_open,
+                        iced::Padding::ZERO,
                     )
                 });
                 items.push((action, disclosure, self.mark_control_anchor(route, tile)));

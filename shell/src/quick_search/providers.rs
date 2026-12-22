@@ -1,11 +1,15 @@
 //! App-provider selection, query dispatch and result projection for Search.
 
-use super::{model::Message, support::perform};
+use super::{
+    model::{Message, State},
+    support::perform,
+    tags::Answer,
+};
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::search::{
     Category, Item, Target,
-    providers::{self, Declaration, Found},
+    providers::{self, Asking, Declaration, Found},
 };
 use enzimos_shell::tr;
 use iced::Task;
@@ -22,13 +26,14 @@ pub(crate) struct Provider {
 
 // Typing pause before providers are asked.
 const PAUSE: Duration = Duration::from_millis(120);
+const TAGGED_PAUSE: Duration = Duration::from_millis(40);
 // Failed answers in a row before a provider is left alone for the session.
 const STRIKES: u8 = 3;
 
 // Settings has a native provider ID without a catalogue desktop entry.
-const SETTINGS_PROVIDER: &str = "dev.enzim.Settings";
+pub(super) const SETTINGS_PROVIDER: &str = "dev.enzim.Settings";
 
-fn native_desktop_id(id: &str) -> Option<&'static str> {
+pub(super) fn native_desktop_id(id: &str) -> Option<&'static str> {
     if id == "enzimos-settings" {
         Some(SETTINGS_PROVIDER)
     } else {
@@ -69,6 +74,7 @@ pub(crate) fn rows(
     provider: &Provider,
     found: Vec<Found>,
     query: &str,
+    limit: usize,
     lookup: impl Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Vec<Item> {
     if found.is_empty() {
@@ -80,7 +86,7 @@ pub(crate) fn rows(
     let mut rows: Vec<Item> = found
         .into_iter()
         .filter(|_| !built_in)
-        .take(providers::SHOWN)
+        .take(limit)
         .map(|found| {
             let image = found
                 .icon
@@ -98,12 +104,16 @@ pub(crate) fn rows(
                     provider: Box::new(provider.declaration.clone()),
                     id: found.id,
                     query: query.to_owned(),
+                    text: None,
                 }),
             )
             .with_source(std::sync::Arc::clone(&provider.label))
             .with_image(image)
         })
         .collect();
+    if query.is_empty() {
+        return rows;
+    }
     rows.push(
         Item::new(
             format!("provider-search:{desktop_id}"),
@@ -122,10 +132,19 @@ pub(crate) fn rows(
     rows
 }
 
+impl State {
+    pub(super) fn provider_enabled(&self, provider: &Provider) -> bool {
+        self.preferences.provider_on(
+            &provider.declaration.desktop_id,
+            provider.declaration.protocol == providers::Protocol::Enzui,
+        )
+    }
+}
+
 impl Shell {
     pub(super) fn search_find_providers(&mut self) {
         self.search.providers = matched(
-            providers::discover(&providers::data_dirs()),
+            providers::installed(),
             &self.search.apps,
         );
     }
@@ -208,7 +227,10 @@ impl Shell {
         perform(
             async move {
                 let bus = providers::session().await?;
-                Some(providers::search(&bus, &provider.declaration, &asked).await)
+                Some(
+                    providers::search(&bus, &provider.declaration, &asked, Asking::default())
+                        .await,
+                )
             },
             move |answer| Message::Provided(generation, desktop_id.clone(), query.clone(), answer),
         )
@@ -221,9 +243,22 @@ impl Shell {
             .provider_generation
             .fetch_add(1, Ordering::AcqRel)
             + 1;
-        self.search.provider_results.clear();
         let query = self.search.model.query.trim().to_owned();
         let category = self.search.model.category;
+        let tagged = self.search.tagged_provider().map(str::to_owned);
+        if tagged.is_some() {
+            // The rows that still fit stay until the app has answered.
+            let words = enzui_core::palette::normalize(&query);
+            self.search.provider_results.retain(|item| {
+                matches!(item.target, Some(Target::Provider { .. }))
+                    && enzui_core::palette::normalize(&item.title).contains(&words)
+            });
+        } else {
+            self.search.provider_results.clear();
+        }
+        if self.search.writing() {
+            return Task::none();
+        }
         if !self.search.showing
             || !self.search.preferences.shows(Category::InApps)
             || category.is_some_and(|c| c != Category::InApps)
@@ -235,23 +270,42 @@ impl Shell {
             .search
             .providers
             .iter()
-            .filter(|p| length >= p.declaration.min_query)
             .filter(|p| {
-                self.search.preferences.provider_on(
-                    &p.declaration.desktop_id,
-                    p.declaration.protocol == providers::Protocol::Enzui,
-                )
+                length >= p.declaration.min_query || tagged.is_some() && p.declaration.takes_text
             })
-            .filter(|p| {
-                self.search
-                    .provider_strikes
-                    .get(&p.declaration.desktop_id)
-                    .copied()
-                    .unwrap_or(0)
-                    < STRIKES
+            .filter(|p| self.search.provider_enabled(p))
+            .filter(|p| match &tagged {
+                Some(only) => p.declaration.desktop_id == *only,
+                None => {
+                    self.search
+                        .provider_strikes
+                        .get(&p.declaration.desktop_id)
+                        .copied()
+                        .unwrap_or(0)
+                        < STRIKES
+                }
             })
             .cloned()
             .collect();
+        let (pause, asking) = match &mut self.search.tag {
+            Some(tag) => {
+                tag.answer = if asked.is_empty() {
+                    self.search.provider_results.clear();
+                    Answer::None
+                } else {
+                    Answer::Waiting
+                };
+                // The person chose this app, so it may start to answer.
+                (
+                    TAGGED_PAUSE,
+                    Asking {
+                        limit: providers::LIMIT,
+                        start: true,
+                    },
+                )
+            }
+            None => (PAUSE, Asking::default()),
+        };
         Task::batch(asked.into_iter().map(|provider| {
             let current = std::sync::Arc::clone(&self.search.provider_generation);
             let query = query.clone();
@@ -259,12 +313,12 @@ impl Shell {
             let asked_query = query.clone();
             perform(
                 async move {
-                    tokio::time::sleep(PAUSE).await;
+                    tokio::time::sleep(pause).await;
                     if current.load(Ordering::Acquire) != generation {
                         return None;
                     }
                     let bus = providers::session().await?;
-                    Some(providers::search(&bus, &provider.declaration, &query).await)
+                    Some(providers::search(&bus, &provider.declaration, &query, asking).await)
                 },
                 move |answer| {
                     Message::Provided(generation, desktop_id.clone(), asked_query.clone(), answer)
@@ -297,6 +351,20 @@ impl Shell {
         else {
             return Task::none();
         };
+        let mut limit = providers::SHOWN;
+        if let Some(tag) = &mut self.search.tag {
+            tag.answer = match answer {
+                Ok(_) => Answer::Came,
+                Err(providers::Silence::NotRunning) => Answer::Closed,
+                Err(providers::Silence::Failed(_)) => Answer::Failed,
+            };
+            limit = providers::LIMIT;
+            if answer.is_err() {
+                self.search.provider_results.clear();
+                self.search_recompute();
+                return Task::none();
+            }
+        }
         match answer {
             // An app that is not running is not asked, unless the OS may
             // start it for search; only failures count.
@@ -316,7 +384,7 @@ impl Shell {
                     .retain(|item| item.source.as_ref() != Some(&source));
                 self.search
                     .provider_results
-                    .extend(rows(&provider, found, &query, |name| {
+                    .extend(rows(&provider, found, &query, limit, |name| {
                         enzimos_shell::icon_theme::lookup(name, 48)
                     }));
                 // Groups keep the providers' order, whichever answered first.
@@ -374,12 +442,14 @@ impl Shell {
                         provider,
                         id,
                         query,
+                        text,
                     } => {
                         providers::activate_with_token(
                             &bus,
                             &provider,
                             &id,
                             &query,
+                            text.as_deref(),
                             token.as_deref(),
                         )
                         .await

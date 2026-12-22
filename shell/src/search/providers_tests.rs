@@ -148,7 +148,9 @@ async fn providers_async_behaviour() {
         );
         let _server = serve(&bus, &declaration, Mail(calls.clone(), Duration::ZERO)).await;
         assert!(reachable(&client, &declaration).await);
-        let found = search(&client, &declaration, "invoice").await.unwrap();
+        let found = search(&client, &declaration, "invoice", Asking::default())
+            .await
+            .unwrap();
         assert_eq!(
             found.len(),
             8,
@@ -179,7 +181,9 @@ async fn providers_async_behaviour() {
         let bus = Bus::start();
         let client = bus.client().await;
         let _server = serve(&bus, &declaration, Calendar(calls.clone())).await;
-        let found = search(&client, &declaration, "team  lunch").await.unwrap();
+        let found = search(&client, &declaration, "team  lunch", Asking::default())
+            .await
+            .unwrap();
         assert_eq!(
             found.len(),
             SHOWN,
@@ -217,9 +221,31 @@ async fn providers_async_behaviour() {
         .await;
         let started = std::time::Instant::now();
         assert!(matches!(
-            search(&client, &declaration, "slow").await,
+            search(&client, &declaration, "slow", Asking::default()).await,
             Err(Silence::Failed(_))
         ));
         assert!(started.elapsed() < DEADLINE + Duration::from_millis(500));
     }
+}
+
+#[test]
+fn an_installed_flatpak_declares_only_itself() {
+    let root = tempfile::tempdir().unwrap();
+    for app in ["dev.enzim.Mail", "org.example.Other"] {
+        let dir = root
+            .path()
+            .join("app")
+            .join(app)
+            .join("current/active/files/share/enzui/search-providers");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{app}.ini")),
+            format!("{ENZUI}TakesText=true\n"),
+        )
+        .unwrap();
+    }
+    let found = from_flatpaks(&[root.path().to_path_buf()]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].bus_name, "dev.enzim.Mail");
+    assert!(found[0].takes_text);
 }

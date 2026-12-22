@@ -29,13 +29,13 @@ const FADE: f32 = 16.0;
 // Actions of an app offered on its card; the rest are in its menu.
 const CARD_ACTIONS: usize = 2;
 
-fn scaled(px: f32) -> f32 {
+pub(super) fn scaled(px: f32) -> f32 {
     enzui_theme::text_scale::effective().apply_px(px)
 }
 fn row_height(compact: bool) -> f32 {
     ((scaled(13.0) + scaled(11.5)) * 1.4).ceil() + if compact { 4.0 } else { 12.0 }
 }
-fn footer_height() -> f32 {
+pub(super) fn footer_height() -> f32 {
     (scaled(13.0) * 1.4).ceil() + 14.0
 }
 fn rule() -> f32 {
@@ -193,6 +193,15 @@ impl Shell {
     }
 
     fn search_picture<'a>(&self, item: &Item, size: f32) -> Element<'a, ShellMessage> {
+        if let Some(tag) = &self.search.tag
+            && tag.takes_text
+            && tag.image == item.image
+            && matches!(item.target, Some(Target::Provider { .. }))
+        {
+            return enzui_widgets::avatar::enz_avatar(&item.title)
+                .avatar_size(size)
+                .into_element();
+        }
         match &item.image {
             Some(path) => enzimos_shell::app_icons::icon(path, size).into_element(size),
             None => container(
@@ -265,7 +274,23 @@ impl Shell {
                 .into_element(),
             );
         }
-        for (index, action) in item.actions.iter().take(CARD_ACTIONS).enumerate() {
+        let inside = self.search.offers_tag(item);
+        if inside {
+            actions = actions
+                .push(
+                    enz_button(
+                        tr("shell-search-inside"),
+                        message(Message::Tag(item.id.clone())),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .enabled(ready)
+                    .id("quick-search-inside".into())
+                    .into_element(),
+                )
+                .push(key_hint(&["Tab"]));
+        }
+        let shown = CARD_ACTIONS - usize::from(inside);
+        for (index, action) in item.actions.iter().take(shown).enumerate() {
             actions = actions.push(
                 enz_button(
                     action.name.clone(),
@@ -327,6 +352,15 @@ impl Shell {
             .align_y(iced::Alignment::Center);
         if selected && item.target.is_some() {
             content = content.push(key_hint(&["Enter"]));
+        } else if let Some(when) = item.changed.and_then(super::tags::changed) {
+            content = content.push(
+                enz_text(when)
+                    .size_px(scaled(11.5))
+                    .color(palette.text_muted)
+                    .no_wrap()
+                    .announce(false)
+                    .into_element(),
+            );
         }
         self.search_entry(
             index,
@@ -398,11 +432,16 @@ impl Shell {
     fn search_notice(&self) -> String {
         let state = &self.search;
         let model = &state.model;
-        if let Some(notice) = state.file_wait_notice() {
+        if let Some(notice) = self.search_tag_notice() {
+            notice
+        } else if let Some(notice) = state.file_wait_notice() {
             notice.into()
         } else if state.apps_busy && !state.apps_ready {
             tr("shell-loading-applications").into()
-        } else if model.category == Some(Category::Files) && model.query.chars().count() < 2 {
+        } else if model.category == Some(Category::Files)
+            && model.query.chars().count() < 2
+            && (state.tag.is_none() || !model.query.trim().is_empty())
+        {
             tr("shell-type-at-least-two-characters-to-search-file-names").into()
         } else if model.category == Some(Category::Clipboard) && !state.clipboard.enabled {
             tr("shell-clipboard-history-is-off-enable-it-in-settings").into()
@@ -507,7 +546,13 @@ impl Shell {
             .search_failure()
             .or(self.search.feedback.as_deref())
             .map_or(0.0, |_| launcher::NOTICE);
-        (self.search_surface_size().height - join - super::geometry::chrome() - foot - note)
+        let around = self.search_filters_height() + self.search_back_height();
+        (self.search_surface_size().height
+            - join
+            - super::geometry::chrome()
+            - around
+            - foot
+            - note)
             .max(0.0)
     }
     pub(super) fn search_reveal_selected(&mut self) -> iced::Task<ShellMessage> {

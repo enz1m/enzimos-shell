@@ -63,6 +63,9 @@ impl Shell {
             .map_or(iced::Size::new(620.0, 760.0), |g| g.0);
         let height: f32 = if !self.search_expanded() {
             self.search_resting_height()
+        } else if self.search.writing() {
+            let note = self.search.feedback.as_ref();
+            chrome() + self.search_writing_height() + note.map_or(0.0, |_| super::launcher::NOTICE)
         } else if self.search.blank_apps() {
             // One height for the launcher and every answer: typing moves nothing.
             self.launcher_height().max(LEAST_RESULTS)
@@ -73,7 +76,11 @@ impl Shell {
                 .search_failure()
                 .or(self.search.feedback.as_deref())
                 .map_or(0.0, |_| super::launcher::NOTICE);
-            (chrome() + self.results_height() + note)
+            (chrome()
+                + self.search_filters_height()
+                + self.results_height()
+                + self.search_back_height()
+                + note)
                 .ceil()
                 .min(self.search_height_limit())
         };
@@ -256,12 +263,12 @@ impl Shell {
             .with((
                 self.search.model.generation,
                 self.activities,
-                self.search.launcher_shown(),
+                self.search.launcher_shown() || self.search.can_tag(),
                 self.search.can_step_back(),
             ))
             .filter_map(
                 |(
-                    (generation, activities, launcher, back),
+                    (generation, activities, takes_tab, back),
                     (id, key, modifiers, repeat, search_key),
                 )| {
                     let tab = matches!(
@@ -270,7 +277,7 @@ impl Shell {
                     );
                     let step = back
                         && key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Backspace);
-                    (search_key || activities || launcher && tab || step)
+                    (search_key || activities || takes_tab && tab || step)
                         .then(|| message(Message::Key(id, generation, key, modifiers, repeat)))
                 },
             )

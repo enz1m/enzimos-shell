@@ -103,6 +103,10 @@ pub(crate) struct State {
     pub(super) context: Option<(bool, bool, bool)>,
     pub(super) providers: Vec<super::providers::Provider>,
     pub(super) provider_results: Vec<Item>,
+    /// The app being searched, shown in the field.
+    pub(super) tag: Option<super::tags::Tag>,
+    /// Stops the read of the files' dates.
+    pub(super) dating: Option<Arc<AtomicBool>>,
     // Raised for every query; answers carry the value they were asked with.
     pub(super) provider_generation: Arc<std::sync::atomic::AtomicU64>,
     pub(super) provider_strikes: std::collections::HashMap<String, u8>,
@@ -226,6 +230,12 @@ pub(crate) enum Message {
     /// Runs one of an app's own actions.
     Action(String, String),
     Ask,
+    /// Searches inside the app with this result id.
+    Tag(String),
+    StepBack,
+    Dated(Option<Arc<files::Dated>>),
+    ThisMonth,
+    FileKind(files::Kind),
     Alias(Ticket),
     AliasDraft(String),
     AliasSave,

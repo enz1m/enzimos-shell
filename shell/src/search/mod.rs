@@ -16,6 +16,8 @@ use preferences::Preferences;
 use std::{path::PathBuf, sync::Arc};
 
 pub const MAX_QUERY_CHARS: usize = 256;
+/// The longest text handed to an app.
+pub const MAX_TEXT_BYTES: usize = 8192;
 pub const MAX_RESULTS: usize = 40;
 const PARTITION_THRESHOLD: usize = 4096;
 pub const WEB_SEARCH: &str = "web-search";
@@ -71,6 +73,8 @@ pub enum Target {
         provider: Box<providers::Declaration>,
         id: String,
         query: String,
+        /// What was written for it, for an app that takes text.
+        text: Option<String>,
     },
     /// The app's own search for the query.
     ProviderSearch {
@@ -106,6 +110,8 @@ pub struct Item {
     pub source: Option<Arc<str>>,
     /// The desktop entry's actions, in the entry's order.
     pub actions: Vec<EntryAction>,
+    /// When a file was last changed, in seconds, if that was read.
+    pub changed: Option<i64>,
     normalized: Arc<String>,
     normalized_title: Arc<String>,
     settings_rank: Option<SearchRank>,
@@ -139,6 +145,7 @@ impl Item {
             target,
             source: None,
             actions: Vec::new(),
+            changed: None,
         }
     }
     pub fn dock_pin_id(&self, contains: impl Fn(&str) -> bool) -> &str {
@@ -206,9 +213,21 @@ pub struct Ticket {
     pub generation: u64,
     pub id: String,
 }
+/// What the typed words are for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Purpose {
+    /// Looking for anything; the best match is shown as a card.
+    #[default]
+    Find,
+    /// Looking inside one app, whose answers are all rows.
+    Within,
+    /// Text for the app, which may be longer than a search.
+    Text,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Model {
     pub query: String,
+    pub purpose: Purpose,
     pub category: Option<Category>,
     pub results: Vec<Item>,
     pub selected: Option<String>,
@@ -218,7 +237,11 @@ pub struct Model {
 }
 impl Model {
     pub fn set_query(&mut self, query: String) -> bool {
-        if query.chars().count() > MAX_QUERY_CHARS || query.len() > 1024 || query.contains('\0') {
+        let (chars, bytes) = match self.purpose {
+            Purpose::Text => (MAX_TEXT_BYTES, MAX_TEXT_BYTES),
+            _ => (MAX_QUERY_CHARS, 1024),
+        };
+        if query.chars().count() > chars || query.len() > bytes || query.contains('\0') {
             self.error = Some(tr("shell-search-is-limited-to256-characters").into());
             self.results.clear();
             self.selected = None;
@@ -318,7 +341,8 @@ impl Model {
     }
     /// Whether the first result is shown as a card with its actions.
     pub fn has_card(&self) -> bool {
-        !self.query.trim().is_empty()
+        self.purpose == Purpose::Find
+            && !self.query.trim().is_empty()
             && self
                 .results
                 .first()

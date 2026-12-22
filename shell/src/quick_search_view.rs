@@ -45,7 +45,7 @@ impl Shell {
             state
                 .model
                 .selected_item()
-                .filter(|_| !composing && state.alias.is_none())
+                .filter(|_| !composing && state.alias.is_none() && !state.writing())
                 .map(super::results::result_id)
         };
         let heading = self.search_field_view(input_palette, input_radius, active);
@@ -97,7 +97,15 @@ impl Shell {
                 );
             }
         } else if state.alias.is_none() {
-            body = column![self.search_results(self.results_room())].width(Length::Fill);
+            body = if state.writing() {
+                column![self.search_writing()].width(Length::Fill)
+            } else {
+                column![
+                    self.search_filters(),
+                    self.search_results(self.results_room())
+                ]
+                .width(Length::Fill)
+            };
             if let Some(feedback) = feedback_view.take() {
                 body = body.push(
                     container(feedback)
@@ -107,6 +115,11 @@ impl Shell {
             }
             if let Some(elsewhere) = self.search_elsewhere() {
                 body = body.push(elsewhere);
+            }
+            if !state.writing()
+                && let Some(back) = self.search_back_line()
+            {
+                body = body.push(back);
             }
         }
         let mut alias_footer: Option<Element<'_, ShellMessage>> = None;
@@ -333,6 +346,7 @@ impl Shell {
                 || self.search.can_step_back()
                     && *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Backspace)
                 || self.launcher_takes_tab(key, modifiers)
+                || super::tags::is_tab(key, modifiers) && self.search.can_tag()
                 || self.activities_window_key(key, modifiers).is_some()
         })
     }
@@ -351,8 +365,10 @@ impl Shell {
         let (fill, lit) = (palette.field, palette.overlay_hover());
         // The container around it is the field's body and holds the icon.
         palette.field = iced::Color::TRANSPARENT;
-        let token = state.model.category.filter(|_| state.alias.is_none());
-        if token.is_some() || state.preedit.is_some() && state.alias.is_none() {
+        let tokens = self.search_tokens(lit);
+        let tagged = !tokens.is_empty();
+        let hint = palette.clone();
+        if tagged || state.preedit.is_some() && state.alias.is_none() {
             // The field has one colour for its icon and its placeholder, and
             // does not hide the placeholder while words are being composed.
             palette.text_muted.a = 0.0;
@@ -360,10 +376,7 @@ impl Shell {
             ink.a = 0.0;
         }
         let input = enz_search_field(&state.model.query, |query| message(Message::Query(query)))
-            .placeholder(match token {
-                Some(category) => category.label(),
-                None => tr("shell-search-apps-files-and-settings"),
-            })
+            .placeholder(self.search_placeholder())
             .palette(palette)
             .id("quick-search-input")
             .radius(radius)
@@ -381,25 +394,29 @@ impl Shell {
         .padding(iced::Padding::ZERO.left(size.padding_x))
         .center_y(size.height);
         let mut lead = row![icon].spacing(8).align_y(iced::Alignment::Center);
-        if let Some(category) = token {
-            lead = lead.push(
-                container(
-                    enz_text(category.label())
-                        .size(TextSize::Footnote)
-                        .weight_rung(enzui_theme::WeightRung::Medium)
-                        .no_wrap()
-                        .into_element(),
-                )
-                .padding([4, 10])
-                .style(move |_| container::Style {
-                    background: Some(lit.into()),
-                    border: iced::border::rounded(9.0),
-                    ..Default::default()
-                }),
-            );
+        for token in tokens {
+            lead = lead.push(token);
         }
         // The field leaves room for its own icon, where `lead` starts.
         let own = size.padding_x + icon_size;
+        // The field's own placeholder shares the hidden icon's colour.
+        let input: Element<'_, ShellMessage> =
+            if tagged && state.model.query.is_empty() && state.preedit.is_none() {
+                iced::widget::stack![
+                    input,
+                    container(enzui_widgets::search_field::placeholder_overlay(
+                        self.search_placeholder(),
+                        size.text_size,
+                        Some(hint),
+                        true,
+                    ))
+                    .padding(iced::Padding::ZERO.left(own + 6.0))
+                    .height(size.height)
+                ]
+                .into()
+            } else {
+                input
+            };
         container(row![lead, input].spacing(-own))
             .width(Length::Fill)
             .style(move |_| container::Style {

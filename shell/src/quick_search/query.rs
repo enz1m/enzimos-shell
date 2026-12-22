@@ -78,6 +78,15 @@ impl Shell {
             .category
             .is_some_and(|category| !preferences.shows(category))
         {
+            self.search.clear_tag();
+            self.search.model.set_category(None);
+        }
+        if self
+            .search
+            .tagged_provider()
+            .is_some_and(|desktop_id| !preferences.provider_on(desktop_id, true))
+        {
+            self.search.clear_tag();
             self.search.model.set_category(None);
         }
         if !preferences.shows(Category::Apps) {
@@ -106,6 +115,7 @@ impl Shell {
                 cancel.store(true, Ordering::Release);
             }
             self.search.windows.clear();
+            self.search.clear_tag();
             self.search.model = Model::default();
             self.search.alias = None;
             self.search.preedit = None;
@@ -270,11 +280,15 @@ impl Shell {
         let platform = self.system.platform.as_ref();
         let shows = |route: &str| enzimos_shell::platform::shows(platform, route);
         let query = &self.search.model.query;
+        let limit = match self.search.tag {
+            Some(_) => search::MAX_RESULTS,
+            None => settings_catalog::DESKTOP_GROUP_LIMIT,
+        };
         for group in settings_catalog::search_groups(query, |page, entry| {
             shows(page.page()) && entry.is_none_or(|entry| shows(entry.route))
         })
         .into_iter()
-        .take(settings_catalog::DESKTOP_GROUP_LIMIT)
+        .take(limit)
         {
             let (subtitle, target) = match group.destination {
                 SearchDestination::Page(page) => {
@@ -427,6 +441,10 @@ impl Shell {
             return;
         }
         if self.search.alias.is_some() {
+            return;
+        }
+        if let Some(results) = self.search_tagged() {
+            self.search.model.replace(results);
             return;
         }
         if self.search.model.query.trim().is_empty()

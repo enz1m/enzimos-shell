@@ -7156,3 +7156,27 @@ shell-alarm-muted = Sound is muted
 shell-alarm-snooze = Snooze 10 min
 shell-alarm-dismiss = Dismiss
 shell-alarm-off = Turn off alarm
+
+shell-search-inside = Search inside
+shell-files-found = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+shell-more-files = { $count ->
+    [one] 1 more. Type more to narrow it down.
+   *[other] { $count } more. Type more to narrow it down.
+}
+shell-nothing-with-these-filters = No files with these filters. Turn one off to see more.
+shell-newest-files = Newest files
+shell-this-month = This month
+shell-pdf = PDF
+shell-goes-back-a-step = goes back a step
+shell-looking-through-your-folders = Looking through your folders…
+shell-asking-app = Asking { $arg0 }…
+shell-open-app-to-search-it = Open { $arg0 } first, then you can search in it here.
+shell-app-did-not-answer = { $arg0 } didn’t answer.
+shell-type-to-search-app = Type to search in { $arg0 }
+shell-open-in-app = Open in { $arg0 }
+shell-write-something-or-just-open-the-chat = Write something, or press Enter to just open it.
+shell-remove-tag = Remove { $arg0 }
+shell-your-text = Your text

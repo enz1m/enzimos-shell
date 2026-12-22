@@ -37,6 +37,24 @@ pub struct Declaration {
     pub object_path: String,
     pub protocol: Protocol,
     pub min_query: usize,
+    /// Whether a result can be opened with text for the app to put in it.
+    pub takes_text: bool,
+}
+
+/// How one provider is asked.
+#[derive(Clone, Copy, Debug)]
+pub struct Asking {
+    pub limit: usize,
+    /// Whether the app may be started to answer, because the person chose it.
+    pub start: bool,
+}
+impl Default for Asking {
+    fn default() -> Self {
+        Self {
+            limit: SHOWN,
+            start: false,
+        }
+    }
 }
 
 /// One result, already bounded.
@@ -125,6 +143,10 @@ pub fn parse(text: &str, protocol: Protocol) -> Option<Declaration> {
             .get("MinQueryLength")
             .and_then(|v| v.parse::<usize>().ok())
             .map_or(2, |n| n.clamp(1, 16)),
+        takes_text: protocol == Protocol::Enzui
+            && keys
+                .get("TakesText")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
     };
     (desktop_id(&declaration.desktop_id)
         && bus_name(&declaration.bus_name)
@@ -241,6 +263,69 @@ pub fn discover(data_dirs: &[PathBuf]) -> Vec<Declaration> {
                     found.push(declaration);
                 }
             }
+        }
+    }
+    found
+}
+
+/// Flatpak's installations, the person's own first.
+fn flatpak_roots() -> Vec<PathBuf> {
+    let user = std::env::var_os("FLATPAK_USER_DIR")
+        .map(PathBuf::from)
+        .or_else(|| Some(data_dirs().first()?.join("flatpak")));
+    let system = std::env::var_os("FLATPAK_SYSTEM_DIR")
+        .map_or_else(|| "/var/lib/flatpak".into(), PathBuf::from);
+    user.into_iter().chain([system]).collect()
+}
+
+/// Flatpak exports no enzUI declarations, so an app's is read where it is
+/// installed. It can only declare the app it came with.
+fn from_flatpaks(roots: &[PathBuf]) -> Vec<Declaration> {
+    let mut found: Vec<Declaration> = Vec::new();
+    for root in roots {
+        let Ok(listing) = std::fs::read_dir(root.join("app")) else {
+            continue;
+        };
+        let mut names: Vec<_> = listing
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        for app in names.into_iter().take(1024) {
+            let path = root.join("app").join(&app).join(format!(
+                "current/active/files/share/enzui/search-providers/{app}.ini"
+            ));
+            if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= FILE_MAX) {
+                continue;
+            }
+            let declared = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| parse(&text, Protocol::Enzui))
+                .filter(|declared| declared.bus_name == app);
+            if let Some(declared) = declared
+                && !found
+                    .iter()
+                    .any(|known| known.desktop_id == declared.desktop_id)
+            {
+                found.push(declared);
+            }
+        }
+    }
+    found
+}
+
+/// Every provider installed for this person; an enzUI declaration supersedes
+/// a GNOME one for the same app.
+pub fn installed() -> Vec<Declaration> {
+    let mut found = discover(&data_dirs());
+    for declared in from_flatpaks(&flatpak_roots()) {
+        match found
+            .iter_mut()
+            .find(|known| known.desktop_id == declared.desktop_id)
+        {
+            Some(known) if known.protocol == Protocol::Gnome => *known = declared,
+            Some(_) => {}
+            None => found.push(declared),
         }
     }
     found
@@ -382,17 +467,27 @@ pub async fn reachable(connection: &zbus::Connection, declaration: &Declaration)
         .is_ok_and(|names| names.iter().any(|n| n.as_str() == declaration.bus_name))
 }
 
-/// Asks one provider for results, within [`DEADLINE`], without starting it.
+/// Asks one provider for results, within [`DEADLINE`] once it runs.
 pub async fn search(
     connection: &zbus::Connection,
     declaration: &Declaration,
     query: &str,
+    asking: Asking,
 ) -> Result<Vec<Found>, Silence> {
+    if asking.start && declaration.protocol == Protocol::Enzui {
+        if !reachable(connection, declaration).await {
+            return Err(Silence::NotRunning);
+        }
+        tokio::time::timeout(OPEN_DEADLINE, ready_for_open(connection, declaration))
+            .await
+            .map_err(|_| Silence::Failed(tr("shell-did-not-answer-in-time").to_owned()))?
+            .map_err(Silence::Failed)?;
+    }
     let call = async {
         match declaration.protocol {
             Protocol::Enzui => {
                 let options: HashMap<&str, Value<'_>> =
-                    HashMap::from([("limit", Value::U32(SHOWN as u32))]);
+                    HashMap::from([("limit", Value::U32(asking.limit.min(LIMIT) as u32))]);
                 let rows: Vec<HashMap<String, OwnedValue>> = quiet(
                     connection,
                     declaration,
@@ -415,7 +510,7 @@ pub async fn search(
                 let ids: Vec<String> = ids
                     .into_iter()
                     .filter(|id| !id.is_empty() && id.len() <= ID_MAX)
-                    .take(SHOWN)
+                    .take(asking.limit)
                     .collect();
                 if ids.is_empty() {
                     return Ok(Vec::new());
@@ -444,7 +539,7 @@ pub async fn activate(
     id: &str,
     query: &str,
 ) -> Result<(), String> {
-    activate_with_token(connection, declaration, id, query, None).await
+    activate_with_token(connection, declaration, id, query, None, None).await
 }
 
 async fn ready_for_open(
@@ -490,13 +585,15 @@ async fn ready_for_open(
     }
 }
 
-/// Opens a result with a fresh user-activation token when available; GNOME's
+/// Opens a result, with `text` for an app that takes it and a fresh
+/// user-activation token when available; GNOME's
 /// legacy interface has no token field and retains its timestamp framing.
 pub async fn activate_with_token(
     connection: &zbus::Connection,
     declaration: &Declaration,
     id: &str,
     query: &str,
+    text: Option<&str>,
     token: Option<&str>,
 ) -> Result<(), String> {
     let call = async {
@@ -505,6 +602,9 @@ pub async fn activate_with_token(
                 ready_for_open(connection, declaration).await?;
                 let mut options: HashMap<&str, Value<'_>> =
                     HashMap::from([("timestamp", Value::U32(timestamp()))]);
+                if let Some(text) = text.filter(|text| declaration.takes_text && !text.is_empty()) {
+                    options.insert("text", Value::from(text));
+                }
                 if let Some(token) = token.filter(|token| !token.is_empty() && token.len() <= 4096)
                 {
                     options.insert("activation-token", Value::from(token));

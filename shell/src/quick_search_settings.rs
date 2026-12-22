@@ -40,7 +40,7 @@ const INLINE_PROVIDERS: usize = 4;
 fn provider_apps() -> Vec<(String, String, bool)> {
     use enzimos_shell::search::providers;
     let dirs = providers::data_dirs();
-    let mut apps: Vec<(String, String, bool)> = providers::discover(&dirs)
+    let mut apps: Vec<(String, String, bool)> = providers::installed()
         .into_iter()
         .filter_map(|declaration| {
             let name = providers::app_name(&declaration.desktop_id, &dirs)?;

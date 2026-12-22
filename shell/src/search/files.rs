@@ -39,6 +39,89 @@ impl Entry {
         self.folded.as_deref().unwrap_or(&self.name)
     }
 }
+/// A kind of file the list can be kept to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Pdf,
+    Pictures,
+}
+impl Kind {
+    fn holds(self, folded: &str) -> bool {
+        let extension = folded
+            .rsplit_once('.')
+            .map_or("", |(_, extension)| extension);
+        match self {
+            Self::Pdf => extension == "pdf",
+            Self::Pictures => [
+                "jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif", "svg", "tif", "tiff",
+                "bmp", "jxl",
+            ]
+            .contains(&extension),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// Only files changed at this time, in seconds, or later.
+    pub since: Option<i64>,
+    pub kind: Option<Kind>,
+}
+
+/// An index and when each of its files was last changed.
+#[derive(Clone, Debug)]
+pub struct Dated {
+    pub index: std::sync::Arc<Index>,
+    times: Vec<i64>,
+}
+impl Dated {
+    pub fn read(index: std::sync::Arc<Index>, cancel: &AtomicBool) -> Self {
+        let times = index
+            .entries
+            .iter()
+            .map(|entry| {
+                if cancel.load(Ordering::Acquire) {
+                    return i64::MIN;
+                }
+                let folder = &index.folders[entry.folder as usize];
+                fs::symlink_metadata(folder.join(&*entry.name))
+                    .map_or(i64::MIN, |metadata| metadata.mtime())
+            })
+            .collect();
+        Self { index, times }
+    }
+    /// The files `query` and `filter` leave, and how many there are. Without a
+    /// query it is the files changed last.
+    pub fn list(&self, query: &str, filter: Filter, limit: usize) -> (usize, Vec<Item>) {
+        let index = &*self.index;
+        let kept = |at: usize, entry: &Entry| {
+            filter.since.is_none_or(|since| self.times[at] >= since)
+                && filter
+                    .kind
+                    .is_none_or(|kind| !entry.directory && kind.holds(entry.folded()))
+        };
+        let home = crate::chooser_places::home();
+        let item = |at: usize| {
+            let mut item = index.item(&index.entries[at], &home);
+            item.changed = Some(self.times[at]).filter(|time| *time != i64::MIN);
+            item
+        };
+        if query.trim().is_empty() {
+            let mut found: Vec<usize> = (0..index.entries.len())
+                .filter(|at| !index.entries[*at].directory && kept(*at, &index.entries[*at]))
+                .collect();
+            let total = found.len();
+            let newest = |at: &usize| (std::cmp::Reverse(self.times[*at]), *at);
+            if total > limit {
+                found.select_nth_unstable_by_key(limit, newest);
+                found.truncate(limit);
+            }
+            found.sort_unstable_by_key(newest);
+            return (total, found.into_iter().map(item).collect());
+        }
+        let (total, found) = index.matching(query, limit, kept);
+        (total, found.into_iter().map(|(_, at)| item(at)).collect())
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub struct Index {
     folders: Vec<PathBuf>,
@@ -173,18 +256,41 @@ impl Index {
     /// The files and folders whose names answer `query`, best first, each with
     /// its score on the scale of [`super::rank`].
     pub fn find(&self, query: &str, limit: usize) -> Vec<(u8, Item)> {
+        let home = crate::chooser_places::home();
+        self.matching(query, limit, |_, _| true)
+            .1
+            .into_iter()
+            .map(|(score, at)| (score, self.item(&self.entries[at], &home)))
+            .collect()
+    }
+    /// How many entries answer `query`, and the best of them.
+    pub fn list(&self, query: &str, limit: usize) -> (usize, Vec<Item>) {
+        let home = crate::chooser_places::home();
+        let (total, found) = self.matching(query, limit, |_, _| true);
+        let item = |(_, at): (u8, usize)| self.item(&self.entries[at], &home);
+        (total, found.into_iter().map(item).collect())
+    }
+    /// How many entries that `keep` accepts answer `query`, and the best of
+    /// them with their scores.
+    fn matching(
+        &self,
+        query: &str,
+        limit: usize,
+        keep: impl Fn(usize, &Entry) -> bool,
+    ) -> (usize, Vec<(u8, usize)>) {
         let query = palette::normalize(query.trim());
         let words = palette::tokens(&query);
         if query.chars().count() < 2 {
-            return Vec::new();
+            return (0, Vec::new());
         }
         let short = words.iter().all(|word| word.chars().count() < 3);
         let mut found: Vec<_> = self
             .entries
             .iter()
-            .filter_map(|entry| {
+            .enumerate()
+            .filter_map(|(at, entry)| {
                 let name = entry.folded();
-                if !palette::matches_tokens(name, &words) {
+                if !palette::matches_tokens(name, &words) || !keep(at, entry) {
                     return None;
                 }
                 let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
@@ -200,22 +306,22 @@ impl Index {
                     4
                 };
                 let depth = self.depths[entry.folder as usize];
-                Some((score, depth, name.len(), name, entry))
+                Some((score, depth, name.len(), name, entry.folder, at))
             })
             .collect();
-        let order = |a: &(u8, u8, usize, &str, &Entry), b: &(u8, u8, usize, &str, &Entry)| {
-            (a.0, a.1, a.2, a.3, a.4.folder).cmp(&(b.0, b.1, b.2, b.3, b.4.folder))
-        };
-        if found.len() > limit {
-            found.select_nth_unstable_by(limit, order);
+        let total = found.len();
+        if total > limit {
+            found.select_nth_unstable(limit);
             found.truncate(limit);
         }
-        found.sort_unstable_by(order);
-        let home = crate::chooser_places::home();
-        found
-            .into_iter()
-            .map(|(score, _, _, _, entry)| (score, self.item(entry, &home)))
-            .collect()
+        found.sort_unstable();
+        (
+            total,
+            found
+                .into_iter()
+                .map(|(score, .., at)| (score, at))
+                .collect(),
+        )
     }
     fn item(&self, entry: &Entry, home: &Path) -> Item {
         let folder = &self.folders[entry.folder as usize];
@@ -268,6 +374,13 @@ mod tests {
         );
         assert_eq!(indexed.len(), 1);
         assert_eq!(indexed.find("visi", 5)[0].1.title, "visible.txt");
+        let dated = Dated::read(std::sync::Arc::new(indexed), &cancel);
+        let since = |since| Filter {
+            since: Some(since),
+            kind: None,
+        };
+        assert_eq!(dated.list("", since(0), 5).0, 1);
+        assert_eq!(dated.list("visi", since(i64::MAX), 5).0, 0);
         cancel.store(true, Ordering::Release);
         assert!(build(&roots, &[], &cancel).is_empty());
     }

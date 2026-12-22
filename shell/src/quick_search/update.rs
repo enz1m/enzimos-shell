@@ -100,6 +100,7 @@ impl Shell {
                 self.search.alias = None;
                 self.search.preedit = None;
                 self.search.model.error = None;
+                self.search.clear_tag();
                 self.search.model.set_query(String::new());
                 self.search.model.set_category(category);
                 self.launcher_reset();
@@ -247,6 +248,8 @@ impl Shell {
             Message::Close if self.search.preedit.is_none() => {
                 if self.search.alias.is_some() {
                     self.search_message(Message::AliasCancel)
+                } else if self.search.tag.is_some() {
+                    self.search_step_back()
                 } else {
                     self.close_search()
                 }
@@ -262,6 +265,8 @@ impl Shell {
             {
                 self.search.started = false;
                 self.search.overview = false;
+                self.search.clear_tag();
+                self.search.model.set_category(None);
                 self.search.model.set_query(String::new());
                 self.search.model.results.clear();
                 self.search.model.selected = None;
@@ -376,6 +381,7 @@ impl Shell {
                     );
                     return iced::widget::operation::focus("quick-search-input");
                 }
+                self.search.clear_tag();
                 self.search.model.set_category(category);
                 self.search.feedback = None;
                 let refresh = self.refresh_overview_search();
@@ -445,6 +451,12 @@ impl Shell {
                         self.spread_message(action)
                     };
                 }
+                if super::tags::is_tab(&key, modifiers) && self.search.can_tag() {
+                    return match self.search.model.selected.clone() {
+                        Some(id) if !repeat => self.search_add_tag(&id),
+                        _ => Task::none(),
+                    };
+                }
                 if self.search.launcher_shown() {
                     return self
                         .launcher_key(&key, modifiers, repeat)
@@ -456,7 +468,11 @@ impl Shell {
                             && self.search.model.query.is_empty()
                             && self.search.model.category.is_some() =>
                     {
-                        self.search_message(Message::Category(None))
+                        if self.search.tag.is_some() {
+                            self.search_step_back()
+                        } else {
+                            self.search_message(Message::Category(None))
+                        }
                     }
                     Key::Named(Named::ArrowDown) => self.search_message(Message::Navigate(1)),
                     Key::Named(Named::ArrowUp) => self.search_message(Message::Navigate(-1)),
@@ -500,6 +516,17 @@ impl Shell {
                 );
                 Task::batch([self.close_search(), open])
             }
+            Message::Tag(id) if self.search.showing && !self.search.action_busy => {
+                self.search_add_tag(&id)
+            }
+            Message::StepBack if self.search.showing => self.search_step_back(),
+            Message::Dated(dated) => self.search_dated(dated),
+            Message::ThisMonth if self.search.showing => {
+                self.search_filter(|month, _| *month = !*month)
+            }
+            Message::FileKind(kind) if self.search.showing => self.search_filter(|_, chosen| {
+                *chosen = Some(kind).filter(|kind| *chosen != Some(*kind));
+            }),
             Message::Ask if self.search.showing => {
                 let Some(item) = self
                     .search
@@ -542,6 +569,9 @@ impl Shell {
                         return iced::widget::operation::focus("quick-search-input");
                     }
                 };
+                if let Some(next) = self.search_write_to(&ticket.id, &target) {
+                    return next;
+                }
                 self.search_used(&ticket.id);
                 let action = match target {
                     Target::Copy(value) => {
@@ -749,7 +779,7 @@ impl Shell {
                         self.search_recompute();
                     }
                 }
-                self.search_index()
+                Task::batch([self.search_index(), self.search_read_dates()])
             }
             Message::Pressed => {
                 self.search.last_press = Some(Instant::now());
@@ -980,7 +1010,7 @@ impl Shell {
     /// Remembers what was opened. It is recorded once the card has left the
     /// screen: the new ranking reorders the apps, which the closing card must
     /// not show.
-    fn search_used(&mut self, id: &str) {
+    pub(super) fn search_used(&mut self, id: &str) {
         let uses = &mut self.search.pending_uses;
         if ["app:", "setting:", "action:"]
             .iter()

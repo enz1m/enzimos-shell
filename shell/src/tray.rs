@@ -940,14 +940,21 @@ fn decode(bytes: &[u8]) -> Option<raster::RgbaImage> {
     Some(reader.decode().ok()?.into_rgba8())
 }
 
-/// A label without its access key marks: `_File` is "File" and `a__b` is "a_b".
+/// A label without its access key mark: `_File` is "File" and `a__b` is "a_b".
+///
+/// A label has one mark at most. Qt does not double the other underscores, so when there are more
+/// and the first is inside a word, they all belong to the text.
 fn plain(label: &str) -> String {
-    clip(
-        &label
-            .replace("__", "\0")
-            .replace('_', "")
-            .replace('\0', "_"),
-    )
+    let label = label.replace("__", "\0");
+    let marked = match label.split_once('_') {
+        Some((before, after))
+            if !after.contains('_') || !before.ends_with(char::is_alphanumeric) =>
+        {
+            format!("{before}{after}")
+        }
+        _ => label,
+    };
+    clip(&marked.replace('\0', "_"))
 }
 
 #[cfg(test)]
@@ -964,6 +971,19 @@ mod tests {
 
     fn read(children: &[Value<'_>]) -> MenuModel {
         rows(children.iter(), &mut { ROWS }, DEPTH, &mut HashMap::new())
+    }
+
+    #[test]
+    fn labels_lose_only_their_access_key() {
+        for (sent, shown) in [
+            ("_File", "File"),
+            ("Sa_ve", "Save"),
+            ("a__b", "a_b"),
+            ("_Open my_file.txt", "Open my_file.txt"),
+            ("my_backup_file.txt", "my_backup_file.txt"),
+        ] {
+            assert_eq!(plain(sent), shown);
+        }
     }
 
     #[test]

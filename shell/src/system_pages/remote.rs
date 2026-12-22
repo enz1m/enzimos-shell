@@ -6,9 +6,11 @@ mod view;
 use super::*;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::remote_access::{
-    self as remote, Change, Credentials, Endpoint, Overview, Review, SharingRequest, SshRequest,
+    self as remote, Change, Credentials, Endpoint, Overview, Review, SharingPassword,
+    SharingRequest, SshRequest,
 };
 use enzimos_shell::tr;
+use enzui_core::form::SecretText;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use iced::widget::{container, row};
@@ -30,6 +32,8 @@ pub(super) struct Draft {
     autostart: bool,
     allow_password: bool,
     control: bool,
+    password: SharingPassword,
+    reveal_password: bool,
 }
 
 /// A change of unattended access the switch shows until the OS reports it.
@@ -119,6 +123,8 @@ pub(in crate::settings_app) enum RemoteMessage {
     Autostart(bool),
     PasswordAuth(bool),
     Control(bool),
+    Password(SharingPassword),
+    RevealPassword,
     CancelEdit,
     ReviewDraft,
     ReviewOff(Kind),
@@ -222,6 +228,10 @@ impl SettingsApp {
         if self.system.backend.demo {
             if state.overview.is_none() {
                 state.overview = Some(Some(demo_overview()));
+                state.credentials = Some(Credentials {
+                    password: "demo-sharing-password".into(),
+                    fingerprint: ["AB"; 32].join(":"),
+                });
             }
             return Task::none();
         }
@@ -302,6 +312,11 @@ impl SettingsApp {
                 Vec::new()
             }
         };
+        let password = if self.system.remote.credentials.is_some() {
+            SharingPassword::Keep
+        } else {
+            SharingPassword::Generate
+        };
         match current {
             Some((endpoint, keys, autostart, control)) => Draft {
                 kind,
@@ -314,6 +329,8 @@ impl SettingsApp {
                 autostart,
                 allow_password,
                 control,
+                password,
+                reveal_password: false,
             },
             None => Draft {
                 kind,
@@ -330,6 +347,8 @@ impl SettingsApp {
                 autostart: false,
                 allow_password: false,
                 control: false,
+                password,
+                reveal_password: false,
             },
         }
     }
@@ -617,6 +636,19 @@ impl SettingsApp {
                 }
                 Task::none()
             }
+            RemoteMessage::Password(password) => {
+                if let Some(draft) = state.draft.as_mut().filter(|_| state.reviewing.is_none()) {
+                    draft.password = password;
+                    state.review = None;
+                }
+                Task::none()
+            }
+            RemoteMessage::RevealPassword => {
+                if let Some(draft) = state.draft.as_mut() {
+                    draft.reveal_password = !draft.reveal_password;
+                }
+                Task::none()
+            }
             RemoteMessage::ReviewDraft => {
                 if !admitted || state.busy() {
                     return Task::none();
@@ -658,6 +690,7 @@ impl SettingsApp {
                     Kind::Sharing => Change::Share(SharingRequest {
                         endpoint,
                         view_only: !draft.control,
+                        password: draft.password.clone(),
                     }),
                 };
                 self.remote_start_review(change)

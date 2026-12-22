@@ -4,12 +4,14 @@
 use base64::Engine;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_core::form::SecretText;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const SERVICE: &str = "dev.enzim.Remote1";
 const PATH: &str = "/dev/enzim/Remote1";
+const CLIENT: &str = "/usr/lib/enzimos-remote/enzimos-remote-native";
 const APPROVAL_MS: u64 = 120_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +95,13 @@ pub struct Sharing {
     pub viewers: Option<usize>,
 }
 
+impl Sharing {
+    /// Runs or is about to.
+    pub fn active(&self) -> bool {
+        self.listening || matches!(self.state.as_str(), "active" | "activating" | "reloading")
+    }
+}
+
 /// An address this computer has now, with the network it belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
@@ -136,6 +145,22 @@ pub struct SshRequest {
 pub struct SharingRequest {
     pub endpoint: Endpoint,
     pub view_only: bool,
+    pub password: SharingPassword,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SharingPassword {
+    #[default]
+    Keep,
+    Generate,
+    Own(SecretText),
+}
+
+/// Whether the server takes a password unchanged; it never cuts one of these.
+pub fn sharing_password_allowed(password: &str) -> bool {
+    (12..=128).contains(&password.len())
+        && password.bytes().all(|c| (b' '..=b'~').contains(&c))
+        && password.trim() == password
 }
 
 /// The OS's plan for one change and what it will do, in plain words.
@@ -706,13 +731,63 @@ pub async fn review(change: Change) -> Result<Review, String> {
 /// Applies a reviewed change; the OS asks an administrator first.
 pub async fn apply(review: Review) -> Result<(), String> {
     let (_, method) = review.change.methods();
-    call(
+    // Sharing reads its password as it starts.
+    let previous = match &review.change {
+        Change::Share(request) if request.password != SharingPassword::Keep => {
+            let previous = tokio::task::spawn_blocking(credentials)
+                .await
+                .ok()
+                .flatten()
+                .map_or(SharingPassword::Generate, |credentials| {
+                    SharingPassword::Own(SecretText::new(credentials.password))
+                });
+            set_sharing_password(&request.password).await?;
+            Some(previous)
+        }
+        _ => None,
+    };
+    let applied = call(
         method,
         Some(&review.change.apply_body(&review.plan_sha256)),
         Duration::from_millis(APPROVAL_MS + 30_000),
     )
     .await
-    .map(drop)
+    .map(drop);
+    if applied.is_err()
+        && let Some(previous) = previous
+        && call("QueryDesktop", None, Duration::from_secs(20))
+            .await
+            .is_ok_and(|reply| !parse_sharing(&reply).active())
+    {
+        let _ = set_sharing_password(&previous).await;
+    }
+    applied
+}
+
+/// Stores the password through the client, which reads it from its input.
+async fn set_sharing_password(password: &SharingPassword) -> Result<(), String> {
+    let input = match password {
+        SharingPassword::Keep => return Ok(()),
+        SharingPassword::Generate => "",
+        SharingPassword::Own(password) => password.expose_secret(),
+    };
+    let saved = async {
+        use tokio::io::AsyncWriteExt;
+        let mut child = tokio::process::Command::new(CLIENT)
+            .arg("set-sharing-password")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .ok()?;
+        child.stdin.take()?.write_all(input.as_bytes()).await.ok()?;
+        child.wait().await.ok()
+    };
+    match tokio::time::timeout(Duration::from_secs(20), saved).await {
+        Ok(Some(status)) if status.success() => Ok(()),
+        _ => Err(tr("shell-sharing-password-not-saved").into()),
+    }
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -788,6 +863,15 @@ pub fn consequences(change: &Change, plan: &Value) -> Vec<String> {
                 tr("shell-ends-when-you-lock-the-screen-sign-out-or-switch-away").into(),
                 tr("shell-viewers-connected-now-are-disconnected-ssh-is-not-affected").into(),
             ];
+            match &request.password {
+                SharingPassword::Keep => {}
+                SharingPassword::Generate => {
+                    lines.push(tr("shell-sharing-password-review-generated").into());
+                }
+                SharingPassword::Own(_) => {
+                    lines.push(tr("shell-sharing-password-review-own").into());
+                }
+            }
             if plan["autostart"] == true {
                 lines.push(tr("shell-unattended-access-stays-on-with-these-settings").into());
             }
@@ -860,11 +944,7 @@ pub fn credentials() -> Option<Credentials> {
     let credential: Value = serde_json::from_slice(&read("credential.json")?).ok()?;
     let password = credential["password"]
         .as_str()
-        .filter(|p| {
-            (32..=128).contains(&p.len())
-                && p.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-        })?
+        .filter(|password| sharing_password_allowed(password))?
         .to_owned();
     Some(Credentials {
         password,

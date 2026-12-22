@@ -361,6 +361,7 @@ impl SettingsApp {
                         .enabled(editable)
                         .into_element(),
                 );
+                fields = fields.push(self.sharing_password_choice(draft, editable));
             }
         }
         if state
@@ -383,7 +384,11 @@ impl SettingsApp {
                     )
                     .id(format!("{id}-review").into())
                     .enabled(
-                        editable && self.system.backend.writes_allowed && draft.address.is_some()
+                        editable
+                            && self.system.backend.writes_allowed
+                            && draft.address.is_some()
+                            && !matches!(&draft.password, SharingPassword::Own(password)
+                                if !remote::sharing_password_allowed(password.expose_secret()))
                     )
                     .into_element(),
                 ]
@@ -391,6 +396,69 @@ impl SettingsApp {
             );
         }
         container(fields).padding([8, 12]).into()
+    }
+
+    fn sharing_password_choice<'a>(&self, draft: &'a Draft, editable: bool) -> Element<'a, Parent> {
+        let choice = |id: &'static str, label: &'static str, password: SharingPassword| {
+            let chosen =
+                std::mem::discriminant(&draft.password) == std::mem::discriminant(&password);
+            let password = if chosen {
+                draft.password.clone()
+            } else {
+                password
+            };
+            enzui_widgets::radio_button::enz_radio_button(
+                tr(label),
+                true,
+                Some(chosen),
+                move |_| message(RemoteMessage::Password(password.clone())),
+            )
+            .id(id.into())
+            .enabled(editable)
+            .into_element()
+        };
+        let mut choices = column![enz_text(tr("shell-sharing-password")).into_element()].spacing(8);
+        if self.system.remote.credentials.is_some() {
+            choices = choices.push(choice(
+                "remote-sharing-password-keep",
+                "shell-sharing-password-keep",
+                SharingPassword::Keep,
+            ));
+        }
+        choices = choices
+            .push(choice(
+                "remote-sharing-password-generate",
+                "shell-sharing-password-generate",
+                SharingPassword::Generate,
+            ))
+            .push(choice(
+                "remote-sharing-password-own",
+                "shell-sharing-password-own",
+                SharingPassword::Own(SecretText::new(String::new())),
+            ));
+        if let SharingPassword::Own(password) = &draft.password {
+            let typed = password.expose_secret();
+            let current = enzimos_shell::i18n::current();
+            let mut field = enzui_widgets::secure_field::enz_secure_field(
+                typed,
+                |text| {
+                    message(RemoteMessage::Password(SharingPassword::Own(
+                        SecretText::new(text),
+                    )))
+                },
+                draft.reveal_password,
+                message(RemoteMessage::RevealPassword),
+            )
+            .label(current.text("shell-sharing-password"))
+            .description(current.text("shell-sharing-password-rule"))
+            .id("remote-sharing-password-field".into())
+            .enabled(editable);
+            if !typed.is_empty() && !remote::sharing_password_allowed(typed) {
+                field = field.error(current.text("shell-sharing-password-invalid"));
+            }
+            choices = choices.push(field.into_element());
+        }
+        choices.into()
     }
 
     pub(in crate::settings_app) fn remote_page<'a>(
@@ -568,11 +636,7 @@ impl SettingsApp {
                 ));
             }
             Ok(sharing) => {
-                let active = sharing.listening
-                    || matches!(
-                        sharing.state.as_str(),
-                        "active" | "activating" | "reloading"
-                    );
+                let active = sharing.active();
                 let subtitle = match (&sharing.setup, sharing.listening) {
                     (Some(setup), true) => {
                         tr!("shell-sharing-port", "arg0" => setup.endpoint.address.clone(), "arg1" => format!("{:}", setup.endpoint.port), "arg2" => (if setup.view_only { tr("shell-view-only") } else { tr("shell-viewers-can-control") }).to_owned())

@@ -37,14 +37,14 @@ impl Shell {
             * 30.0;
         if self.notification.history {
             // Size history from its unfiltered cards so typing does not move the panel.
-            let senders: std::collections::BTreeMap<&str, usize> = self
+            let senders: std::collections::BTreeMap<(&str, &str), usize> = self
                 .notification
                 .snapshot
                 .as_ref()
                 .map(|snapshot| {
                     let mut senders = std::collections::BTreeMap::new();
                     for entry in &snapshot.history {
-                        *senders.entry(entry.principal.as_str()).or_insert(0) += 1;
+                        *senders.entry(entry.group()).or_insert(0) += 1;
                     }
                     senders
                 })
@@ -69,7 +69,7 @@ impl Shell {
             .map(|entry| {
                 let grouped = entries
                     .iter()
-                    .filter(|other| other.origin.principal == entry.origin.principal)
+                    .filter(|other| other.origin.group() == entry.origin.group())
                     .count()
                     > 1;
                 self.notification_card_height(entry) + 12.0 - if grouped { 20.0 } else { 0.0 }

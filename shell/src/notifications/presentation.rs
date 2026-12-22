@@ -43,11 +43,11 @@ pub fn announcement_label(source: &str, summary: &str, body: &str, expanded: boo
         .join(". ")
 }
 
-pub fn grouped_order<'a>(principals: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+pub fn grouped_order<G: Ord>(senders: impl IntoIterator<Item = G>) -> Vec<usize> {
     let mut groups = Vec::<Vec<usize>>::new();
     let mut positions = BTreeMap::new();
-    for (index, principal) in principals.into_iter().enumerate() {
-        let position = *positions.entry(principal).or_insert_with(|| {
+    for (index, sender) in senders.into_iter().enumerate() {
+        let position = *positions.entry(sender).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
         });

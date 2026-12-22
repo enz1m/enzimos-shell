@@ -269,6 +269,12 @@ impl Origin {
         .map_err(error)?
     }
 
+    /// What notifications are listed together under: the sender and the name it is shown with,
+    /// since a tool such as `notify-send` speaks for several apps.
+    pub fn group(&self) -> (&str, &str) {
+        (&self.principal, &self.label)
+    }
+
     pub fn is_internal(&self) -> bool {
         self.sender.is_empty()
     }

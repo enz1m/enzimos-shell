@@ -768,14 +768,14 @@ impl Shell {
         let mut group = None;
         if history {
             for entry in archive.iter().skip(page * 12).take(12) {
-                if group != Some(&entry.principal) {
-                    group = Some(&entry.principal);
+                if group != Some(entry.group()) {
+                    group = Some(entry.group());
                     let count = archive
                         .iter()
-                        .filter(|other| other.principal == entry.principal)
+                        .filter(|other| other.group() == entry.group())
                         .count();
                     cards.push((
-                        format!("group:{}", entry.principal),
+                        format!("group:{}:{}", entry.principal, entry.source),
                         enz_section_header(format!("{} · {count}", entry.source))
                             .heading_level(2)
                             .into_element(),
@@ -790,12 +790,12 @@ impl Shell {
             for entry in current.iter().skip(page * 12).take(12) {
                 let count = current
                     .iter()
-                    .filter(|other| other.origin.principal == entry.origin.principal)
+                    .filter(|other| other.origin.group() == entry.origin.group())
                     .count();
-                if group != Some(&entry.origin.principal) && count > 1 {
-                    group = Some(&entry.origin.principal);
+                if group != Some(entry.origin.group()) && count > 1 {
+                    group = Some(entry.origin.group());
                     cards.push((
-                        format!("group:{}", entry.origin.principal),
+                        format!("group:{}:{}", entry.origin.principal, entry.origin.label),
                         enz_section_header(format!("{} · {count}", entry.origin.label))
                             .heading_level(2)
                             .into_element(),

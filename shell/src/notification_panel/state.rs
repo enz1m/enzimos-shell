@@ -137,17 +137,14 @@ impl State {
     // Senders with two or more current notifications: each gets a heading.
     pub(super) fn group_headings(&self) -> usize {
         let entries = self.current_entries();
-        let mut groups: Vec<&str> = entries
-            .iter()
-            .map(|n| n.origin.principal.as_str())
-            .collect();
+        let mut groups: Vec<_> = entries.iter().map(|n| n.origin.group()).collect();
         groups.dedup();
         groups
             .iter()
-            .filter(|principal| {
+            .filter(|group| {
                 entries
                     .iter()
-                    .filter(|n| n.origin.principal == **principal)
+                    .filter(|n| n.origin.group() == **group)
                     .count()
                     > 1
             })
@@ -158,10 +155,7 @@ impl State {
             return Vec::new();
         };
         enzimos_shell::notifications::presentation::grouped_order(
-            snapshot
-                .active
-                .iter()
-                .map(|entry| entry.origin.principal.as_str()),
+            snapshot.active.iter().map(|entry| entry.origin.group()),
         )
         .into_iter()
         .map(|index| &snapshot.active[index])
@@ -182,7 +176,7 @@ impl State {
             })
             .collect();
         enzimos_shell::notifications::presentation::grouped_order(
-            entries.iter().map(|entry| entry.principal.as_str()),
+            entries.iter().map(|entry| entry.group()),
         )
         .into_iter()
         .map(|index| entries[index])

@@ -123,6 +123,10 @@ pub struct Archived {
     pub reason: CloseReason,
 }
 impl Archived {
+    /// The archived form of [`Origin::group`](super::origin::Origin::group).
+    pub fn group(&self) -> (&str, &str) {
+        (&self.principal, &self.source)
+    }
     pub fn bytes(&self) -> usize {
         self.principal.len()
             + self.source.len()

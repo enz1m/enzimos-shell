@@ -904,6 +904,15 @@ impl Welcome {
             .into_element()
     }
 
+    /// Side by side cards of one height, whatever their captions need.
+    fn level<'a, const N: usize>(cards: [Element<'a, Message>; N]) -> Element<'a, Message> {
+        enzui_widgets::grid::enz_grid(N, cards.into())
+            .gap(12.0)
+            .stretch_cells(true)
+            .stretch_rows(true)
+            .into_element()
+    }
+
     fn picture(svg_text: String, height: f32) -> Element<'static, Message> {
         svg(svg::Handle::from_memory(svg_text.into_bytes()))
             .width(Length::Fill)

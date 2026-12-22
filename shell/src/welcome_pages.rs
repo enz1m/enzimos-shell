@@ -502,7 +502,7 @@ impl Welcome {
                 .into_element(),
             ShellStyle::Frame => self.frame_width_row(),
         };
-        column![row(cards).spacing(12), Self::group(vec![option])]
+        column![Self::level(cards), Self::group(vec![option])]
             .spacing(16)
             .into()
     }
@@ -593,7 +593,7 @@ impl Welcome {
             )
             .id_prefix("welcome-dock")
             .into_element();
-        column![row(cards).spacing(12), Self::group(vec![dock])]
+        column![Self::level(cards), Self::group(vec![dock])]
             .spacing(16)
             .into()
     }
@@ -762,7 +762,7 @@ impl Welcome {
                 .align(TextAlign::Center)
                 .into_element(),
         };
-        column![row(cards).spacing(12), help].spacing(18).into()
+        column![Self::level(cards), help].spacing(18).into()
     }
 
     // ---------- Keyboard ----------

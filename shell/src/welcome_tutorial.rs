@@ -828,10 +828,14 @@ impl Welcome {
         .spacing(24)
         .align_x(Alignment::Center);
         let last = card + 1 == CARDS;
-        let footer = row![
+        let skip = (!last).then(|| {
             enz_button(tr("welcome-tour-skip"), Message::Tour(Tour::Close))
                 .kind(ButtonKind::Quiet)
-                .id("welcome-tour-skip".into()),
+                .id("welcome-tour-skip".into())
+                .into_element()
+        });
+        let footer = row![
+            skip,
             Space::new().width(Length::Fill),
             enz_button(
                 tr(if last {

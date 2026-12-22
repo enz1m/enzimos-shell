@@ -1,16 +1,22 @@
-use super::{
-    Compositor, ControlGeometry,
-    policy::{control_geometry, shadowed},
-};
+use super::{Compositor, policy::control_geometry};
 use crate::settings::{AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, Metrics};
 use enzimos_shell::i18n::tr;
 use iced::{Rectangle, Size};
 
-const PANEL_HEIGHT: f32 = 720.0;
-/// The islands button's diameter.
-pub const ISLAND_BUTTON: f32 = 52.0;
-/// The frame tab's body, before its join into the frame.
-pub const FRAME_TAB: Size = Size::new(56.0, 40.0);
+/// The corner panel's height, before the screen limits it.
+const PANEL_HEIGHT: f32 = 744.0;
+/// The Ask bar's body.
+const BAR: Size = Size::new(736.0, 720.0);
+/// The resting button's sides; its text widens it.
+pub const ISLAND_BUTTON: f32 = 56.0;
+/// The button that grows out of the frame's corner.
+pub const FRAME_BUTTON: Size = Size::new(58.0, 56.0);
+/// The widest button body, with a chat title or a running step in it.
+pub const BUTTON_WIDTH: f32 = 320.0;
+/// How far the floating button stands in from the gaps around the desktop.
+const BUTTON_INSET: f32 = 12.0;
+/// The space between the Assistant and a dock it has to clear.
+const DOCK_GAP: f32 = 8.0;
 /// The radius, in logical pixels, of the quarter disc around the corner where a
 /// resting pointer reveals the trigger.
 pub(super) const CORNER_REACH: f32 = 32.0;
@@ -20,205 +26,359 @@ pub(super) const CORNER_TOUCH_REACH: f32 = 12.0;
 /// the wider reach and resting on it would reveal the trigger beside it.
 pub(super) const CORNER_BAR_REACH: f32 = 12.0;
 
-/// Where the corner trigger's window sits and what it holds, in the
-/// window's own coordinates.
+/// The screen around the Assistant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surroundings {
+    pub metrics: Metrics,
+    pub bar: BarEdge,
+    /// What the desktop's left and right edges already take.
+    pub sides: (f32, f32),
+    pub dock: Option<Dock>,
+}
+
+/// A dock that stays on screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dock {
+    /// Output-local.
+    pub body: Rectangle,
+    /// It stands at the screen's left or right edge.
+    pub vertical: bool,
+}
+
+/// Which of the Assistant's surfaces a window holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    /// The panel in its corner. `full` asks for the frame's full height, which
+    /// moves to the other side when a dock is in the way.
+    Corner { corner: AssistantCorner, full: bool },
+    /// The Ask bar at the bottom centre.
+    Bar,
+}
+
+/// Where the corner button's window sits and how the button is held inside.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TriggerLayout {
     /// The window, output-local.
     pub window: Rectangle,
-    /// The button (islands) or the tab's reveal box (frame).
-    pub button: Rectangle,
+    /// The widest button, with the room its join needs.
+    pub body: Size,
+    pub attachment: crate::reveal::Attachment,
     pub corner: AssistantCorner,
-    /// The tab grows out of the frame (or the bar) instead of floating.
+    /// The button grows out of the frame's corner instead of floating.
     pub joined: bool,
+    /// The resting button, output-local.
+    pub rest: Rectangle,
+}
+
+/// Where the panel's window sits and how its body is held inside.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelLayout {
+    /// The window, output-local.
+    pub window: Rectangle,
+    /// The body at its normal size, with the room its join needs.
+    pub body: Size,
+    pub attachment: crate::reveal::Attachment,
+    pub bottom: bool,
+    /// The side the body keeps to, or the middle.
+    pub side: iced::alignment::Horizontal,
+    /// The window reaches the desktop's far edge, so the body can as well.
+    pub tall: bool,
 }
 
 fn bar_on_edge(bar: BarEdge, corner: AssistantCorner) -> bool {
     (bar == BarEdge::Bottom) == corner.bottom()
 }
 
-/// Keeps frame and tab corner radii from overlapping.
-fn frame_tab_inset(metrics: Metrics) -> f32 {
-    f32::from(metrics.frame) + f32::from(metrics.radius) + 24.0
+impl Surroundings {
+    /// What the desktop's top and bottom edges take.
+    fn bands(&self) -> (f32, f32) {
+        let (bar, free) = match self.metrics.islands {
+            None => (f32::from(self.metrics.bar), f32::from(self.metrics.frame)),
+            Some(style) => (
+                f32::from(self.metrics.bar_band()),
+                f32::from(style.edge_gap),
+            ),
+        };
+        if self.bar == BarEdge::Top {
+            (bar, free)
+        } else {
+            (free, bar)
+        }
+    }
+
+    fn side(&self, right: bool) -> f32 {
+        let side = if right { self.sides.1 } else { self.sides.0 };
+        self.metrics.islands.map_or(side, |style| {
+            // A miniapp rail floats a gap in from the edge.
+            let gap = f32::from(style.side_gap);
+            if side > gap { side + DOCK_GAP } else { gap }
+        })
+    }
+
+    /// The side the full-height column takes: the Assistant's own, unless the
+    /// dock lives there.
+    #[must_use]
+    pub fn column_right(&self, screen: Size, corner: AssistantCorner) -> bool {
+        let right = corner.right();
+        let taken = self.dock.is_some_and(|dock| {
+            dock.vertical && (dock.body.center_x() > screen.width / 2.0) == right
+        });
+        right != taken
+    }
 }
 
-/// The trigger window's layout for an output of `screen` logical pixels.
+/// The radius the frame's corner button and its joins take.
+#[must_use]
+pub fn button_radius(metrics: Metrics) -> f32 {
+    if metrics.islands.is_none() {
+        f32::from(metrics.radius).min(22.0)
+    } else {
+        ISLAND_BUTTON / 2.0
+    }
+}
+
+/// The button window's layout for an output of `screen` logical pixels.
 #[must_use]
 pub fn trigger_layout(
     screen: Size,
-    metrics: Metrics,
-    bar: BarEdge,
+    around: &Surroundings,
     corner: AssistantCorner,
 ) -> TriggerLayout {
-    let on_bar = bar_on_edge(bar, corner);
-    let (mut button, width, height, band) = match metrics.islands {
-        None => {
-            let frame = f32::from(metrics.frame);
-            let radius = f32::from(metrics.radius);
-            let edge = if on_bar {
-                f32::from(metrics.bar)
+    use crate::reveal::Attachment;
+    let (top, bottom) = around.bands();
+    let right = corner.right();
+    let joined = around.metrics.islands.is_none();
+    let (attachment, button, inset, join) = if joined {
+        (
+            if right {
+                Attachment::RightFrame
             } else {
-                frame
-            };
-            let tab = Size::new(FRAME_TAB.width + 2.0 * radius, FRAME_TAB.height + radius);
-            let inset = frame_tab_inset(metrics) - frame;
-            let width = frame + inset + tab.width + 40.0;
-            let height = edge + tab.height + 72.0;
-            let x = if corner.right() {
-                width - frame - inset - tab.width
-            } else {
-                frame + inset
-            };
-            let y = if corner.bottom() {
-                height - edge - tab.height
-            } else {
-                edge
-            };
-            (
-                Rectangle::new(iced::Point::new(x, y), tab),
-                width,
-                height,
-                if on_bar { edge } else { 0.0 },
-            )
-        }
-        Some(style) => {
-            let side = f32::from(style.side_gap);
-            let edge = if on_bar {
-                f32::from(metrics.bar_band())
-            } else {
-                f32::from(style.edge_gap)
-            };
-            let width = side + ISLAND_BUTTON + 56.0;
-            let height = edge + ISLAND_BUTTON + 72.0;
-            let x = if corner.right() {
-                width - side - ISLAND_BUTTON
-            } else {
-                side
-            };
-            let y = if corner.bottom() {
-                height - edge - ISLAND_BUTTON
-            } else {
-                edge
-            };
-            (
-                Rectangle::new(
-                    iced::Point::new(x, y),
-                    Size::new(ISLAND_BUTTON, ISLAND_BUTTON),
-                ),
-                width,
-                height,
-                if on_bar { edge } else { 0.0 },
-            )
-        }
-    };
-    let x = if corner.right() {
-        screen.width - width
+                Attachment::LeftFrame
+            },
+            FRAME_BUTTON,
+            0.0,
+            button_radius(around.metrics),
+        )
     } else {
-        0.0
+        (
+            Attachment::Island {
+                center: if right {
+                    BUTTON_WIDTH - ISLAND_BUTTON / 2.0
+                } else {
+                    ISLAND_BUTTON / 2.0
+                },
+                seed_width: ISLAND_BUTTON,
+            },
+            Size::new(ISLAND_BUTTON, ISLAND_BUTTON),
+            BUTTON_INSET,
+            0.0,
+        )
     };
-    let y = if corner.bottom() {
-        screen.height - height
-    } else {
-        0.0
+    let side = around.side(right) + inset;
+    let edge = if corner.bottom() { bottom } else { top } + inset;
+    let place = |size: Size, side: f32, edge: f32| {
+        Rectangle::new(
+            iced::Point::new(
+                if right {
+                    screen.width - side - size.width
+                } else {
+                    side
+                },
+                if corner.bottom() {
+                    screen.height - edge - size.height
+                } else {
+                    edge
+                },
+            ),
+            size,
+        )
     };
-    let offset = if corner.bottom() { 0.0 } else { band };
-    button.y -= offset;
+    let body = Size::new(BUTTON_WIDTH + join, button.height + join);
+    let m = crate::reveal::margins(corner.bottom(), attachment);
     TriggerLayout {
-        window: Rectangle::new(
-            iced::Point::new(x, y + offset),
-            Size::new(width, height - band),
+        window: place(
+            Size::new(
+                body.width + m.left + m.right,
+                body.height + m.top + m.bottom,
+            ),
+            side - if right { m.right } else { m.left },
+            edge - if corner.bottom() { m.bottom } else { m.top },
         ),
-        button,
+        body,
+        attachment,
         corner,
-        joined: metrics.islands.is_none(),
+        joined,
+        rest: place(button, side, edge),
     }
 }
 
-/// Returns output-local panel bounds and its frame or island attachment.
+/// The panel window's layout, or an error on a screen too small for it.
 pub fn panel_layout(
     screen: Size,
-    metrics: Metrics,
-    bar: BarEdge,
-    corner: AssistantCorner,
-    body: Size,
-) -> Result<(Rectangle, crate::reveal::Attachment), String> {
+    around: &Surroundings,
+    spot: Spot,
+) -> Result<PanelLayout, String> {
     use crate::reveal::Attachment;
-    let on_bar = bar_on_edge(bar, corner);
-    let radius = f32::from(metrics.radius);
-    let (rect, attachment) = match metrics.islands {
-        None => {
-            let frame = f32::from(metrics.frame);
-            let edge = if on_bar {
-                f32::from(metrics.bar)
+    use iced::alignment::Horizontal;
+    let radius = f32::from(around.metrics.radius);
+    let framed = around.metrics.islands.is_none();
+    let (top, bottom) = around.bands();
+    let layout = match spot {
+        Spot::Corner { corner, full } => {
+            let right = if full && framed {
+                around.column_right(screen, corner)
             } else {
-                frame
+                corner.right()
             };
-            let far = if on_bar {
-                frame
+            let side = around.side(right);
+            let edge = if corner.bottom() { bottom } else { top };
+            let height = PANEL_HEIGHT.min(screen.height - top - bottom - 24.0);
+            let width = f32::from(MAX_ASSISTANT_WIDTH).min(screen.width - 2.0 * side - 24.0);
+            let body = Rectangle::new(
+                iced::Point::new(
+                    if right {
+                        screen.width - side - width
+                    } else {
+                        side
+                    },
+                    if corner.bottom() {
+                        screen.height - edge - height
+                    } else {
+                        edge
+                    },
+                ),
+                Size::new(width, height),
+            );
+            // A dock beside the corner keeps its place: the panel stands next to it.
+            let dock = around.dock.filter(|dock| dock.body.intersects(&body));
+            let (aside, lifted) = match dock.map(|dock| (dock.body, dock.vertical)) {
+                Some((dock, true)) => (
+                    if right {
+                        screen.width - dock.x + DOCK_GAP - side
+                    } else {
+                        dock.x + dock.width + DOCK_GAP - side
+                    },
+                    0.0,
+                ),
+                Some((dock, _)) if corner.bottom() => (0.0, screen.height - dock.y + DOCK_GAP - edge),
+                Some((dock, _)) => (0.0, dock.y + dock.height + DOCK_GAP - edge),
+                None => (0.0, 0.0),
+            };
+            let height = height.min(screen.height - top - bottom - lifted - 24.0);
+            let (attachment, body) = if !framed || lifted > 0.0 {
+                (
+                    Attachment::Island {
+                        center: if right {
+                            width - ISLAND_BUTTON / 2.0
+                        } else {
+                            ISLAND_BUTTON / 2.0
+                        },
+                        seed_width: ISLAND_BUTTON,
+                    },
+                    Size::new(width, height),
+                )
+            } else if aside > 0.0 {
+                (
+                    Attachment::Bar,
+                    Size::new(width + 2.0 * radius, height + radius),
+                )
             } else {
-                f32::from(metrics.bar)
+                (
+                    if right {
+                        Attachment::RightFrame
+                    } else {
+                        Attachment::LeftFrame
+                    },
+                    Size::new(width + radius, height + radius),
+                )
             };
-            // Attach the panel at the same edge as its trigger.
-            let inset = frame_tab_inset(metrics);
-            let width = body.width.min(screen.width - 2.0 * inset - 2.0 * radius) + 2.0 * radius;
-            let height = body.height.min(screen.height - edge - far - 24.0) + radius;
-            let x = if corner.right() {
-                screen.width - inset - width
-            } else {
-                inset
-            };
-            let y = if corner.bottom() {
-                screen.height - edge - height
-            } else {
-                edge
-            };
-            (
-                Rectangle::new(iced::Point::new(x, y), Size::new(width, height)),
-                Attachment::Bar,
-            )
-        }
-        Some(style) => {
-            let side = f32::from(style.side_gap);
-            let edge = if on_bar {
-                f32::from(metrics.bar_band())
-            } else {
-                f32::from(style.edge_gap)
-            };
-            let far = if on_bar {
-                f32::from(style.edge_gap)
-            } else {
-                f32::from(metrics.bar_band())
-            };
-            let width = body.width.min(screen.width - 2.0 * side);
-            let height = body.height.min(screen.height - edge - far - 24.0);
-            let x = if corner.right() {
-                screen.width - side - width
-            } else {
-                side
-            };
-            let y = if corner.bottom() {
-                screen.height - edge - height
-            } else {
-                edge
-            };
-            let button = if corner.right() {
-                width - ISLAND_BUTTON / 2.0
-            } else {
-                ISLAND_BUTTON / 2.0
-            };
-            (
-                Rectangle::new(iced::Point::new(x, y), Size::new(width, height)),
-                Attachment::Island {
-                    center: button,
-                    seed_width: ISLAND_BUTTON,
+            let tall = framed && dock.is_none();
+            let m = crate::reveal::margins(corner.bottom(), attachment);
+            let size = Size::new(
+                body.width + m.left + m.right,
+                if tall {
+                    screen.height - top - bottom
+                } else {
+                    body.height + m.top + m.bottom
                 },
-            )
+            );
+            let (side, edge) = (side + aside, edge + lifted);
+            PanelLayout {
+                window: Rectangle::new(
+                    iced::Point::new(
+                        if right {
+                            screen.width - side - size.width + m.right
+                        } else {
+                            side - m.left
+                        },
+                        if corner.bottom() {
+                            screen.height - edge - size.height + m.bottom
+                        } else {
+                            edge - m.top
+                        },
+                    ),
+                    size,
+                ),
+                body,
+                attachment,
+                bottom: corner.bottom(),
+                side: if right {
+                    Horizontal::Right
+                } else {
+                    Horizontal::Left
+                },
+                tall,
+            }
+        }
+        Spot::Bar => {
+            let dock = around
+                .dock
+                .filter(|dock| !dock.vertical && dock.body.y > screen.height / 2.0)
+                .map(|dock| dock.body);
+            let edge = dock.map_or(bottom, |dock| screen.height - dock.y + DOCK_GAP);
+            let height = BAR.height.min(screen.height - top - edge - 24.0);
+            let width = BAR
+                .width
+                .min(screen.width - 2.0 * around.side(true).max(around.side(false)) - 48.0);
+            let (attachment, body) = if framed && dock.is_none() {
+                (
+                    Attachment::Bar,
+                    Size::new(width + 2.0 * radius, height + radius),
+                )
+            } else {
+                (
+                    Attachment::Island {
+                        center: width / 2.0,
+                        seed_width: 220.0,
+                    },
+                    Size::new(width, height),
+                )
+            };
+            let m = crate::reveal::margins(true, attachment);
+            let size = Size::new(
+                body.width + m.left + m.right,
+                body.height + m.top + m.bottom,
+            );
+            PanelLayout {
+                window: Rectangle::new(
+                    iced::Point::new(
+                        ((screen.width - size.width) / 2.0).round(),
+                        screen.height - edge - size.height + m.bottom,
+                    ),
+                    size,
+                ),
+                body,
+                attachment,
+                bottom: true,
+                side: Horizontal::Center,
+                tall: false,
+            }
         }
     };
-    if rect.width < 280.0 || rect.height < 240.0 {
+    if layout.body.width < 280.0 || layout.body.height < 240.0 {
         return Err(tr("shell-the-screen-is-too-small-for-the-assistant").into());
     }
-    Ok((rect, attachment))
+    Ok(layout)
 }
 
 /// The Lua call that arms the corner hover on `output`, or clears it.
@@ -264,45 +424,12 @@ impl Compositor {
         let _ = self
             .request(&[
                 "eval",
-                "if enzui_edge_assistant then enzui_edge_assistant(nil) end",
+                "if enzui_edge_assistant then enzui_edge_assistant(nil) end if enzui_assistant_rest then enzui_assistant_rest() end",
             ])
             .await;
     }
 
-    /// Places the corner trigger: pinned, never focused on opening.
-    pub async fn prepare_assistant_trigger(
-        &self,
-        metrics: Metrics,
-        bar: BarEdge,
-        corner: AssistantCorner,
-    ) -> Result<(String, TriggerLayout), String> {
-        self.place_assistant_trigger(metrics, bar, corner, false, false)
-            .await
-    }
-
-    /// Moves the mapped tab to its corner and arms the corner hover when
-    /// `hot_zone`; an error while it is not mapped yet (a placement before
-    /// mapping only sets up its rule).
-    pub async fn move_assistant_trigger(
-        &self,
-        metrics: Metrics,
-        bar: BarEdge,
-        corner: AssistantCorner,
-        hot_zone: bool,
-    ) -> Result<(), String> {
-        self.place_assistant_trigger(metrics, bar, corner, true, hot_zone)
-            .await
-            .map(drop)
-    }
-
-    async fn place_assistant_trigger(
-        &self,
-        metrics: Metrics,
-        bar: BarEdge,
-        corner: AssistantCorner,
-        mapped: bool,
-        hot_zone: bool,
-    ) -> Result<(String, TriggerLayout), String> {
+    async fn assistant_screen(&self) -> Result<(String, Size, f64, f64), String> {
         let output = self.desktop_output().await?;
         control_geometry(&output)?;
         let name = output["name"]
@@ -310,7 +437,22 @@ impl Compositor {
             .ok_or_else(|| tr("shell-missing-output"))?
             .to_owned();
         let (width, height, origin_x, origin_y) = screen(&output)?;
-        let layout = trigger_layout(Size::new(width, height), metrics, bar, corner);
+        Ok((name, Size::new(width, height), origin_x, origin_y))
+    }
+
+    /// Places the corner trigger: pinned, never focused on opening. Once it is
+    /// `mapped`, also arms the corner hover when `hot_zone` and starts
+    /// reporting windows that cover the resting button; until then, a mapped
+    /// placement is an error.
+    pub async fn place_assistant_trigger(
+        &self,
+        around: Surroundings,
+        corner: AssistantCorner,
+        mapped: bool,
+        hot_zone: bool,
+    ) -> Result<(String, TriggerLayout), String> {
+        let (name, screen, origin_x, origin_y) = self.assistant_screen().await?;
+        let layout = trigger_layout(screen, &around, corner);
         self.place(
             "dev.enzim.AssistantTrigger",
             "desktop-assistant-trigger",
@@ -323,11 +465,19 @@ impl Compositor {
         )
         .await?;
         if mapped {
+            let rest = layout.rest;
+            let quoted = serde_json::to_string(&name).expect("serializing a string cannot fail");
             let lua = format!(
-                "{}\n{}\n{} return \"ok\"",
+                "{}\n{}\n{}\n{} enzui_assistant_rest({},{quoted},{},{},{},{}) return \"ok\"",
                 include_str!("../../../config/output-size.lua"),
                 include_str!("../../../config/edge-reveal.lua"),
-                corner_zone_call(hot_zone.then_some(name.as_str()), bar, corner),
+                include_str!("../../../config/assistant-policy.lua"),
+                corner_zone_call(hot_zone.then_some(name.as_str()), around.bar, corner),
+                std::process::id(),
+                f64::from(rest.x) + origin_x,
+                f64::from(rest.y) + origin_y,
+                rest.width,
+                rest.height,
             );
             if self.request(&["eval", &lua]).await?.trim() != "ok" {
                 return Err(tr("shell-assistant-placement-was-rejected").into());
@@ -336,77 +486,51 @@ impl Compositor {
         Ok((name, layout))
     }
 
-    /// Places the assistant surface at its maximum extent so the panel can reflow within it.
-    pub async fn prepare_assistant_panel(
+    /// Places the assistant surface at its largest extent, so the panel can
+    /// change size within it. Once `mapped`, an error means the compositor has
+    /// not mapped it at the requested size yet.
+    pub async fn place_assistant_panel(
         &self,
-        metrics: Metrics,
-        bar: BarEdge,
-        corner: AssistantCorner,
-    ) -> Result<ControlGeometry, String> {
-        self.place_assistant_panel(metrics, bar, corner, false)
-            .await
-    }
-
-    /// Moves the mapped assistant panel to its docked corner; returns an error
-    /// while the compositor has not mapped it at the requested size yet.
-    pub async fn move_assistant_panel(
-        &self,
-        metrics: Metrics,
-        bar: BarEdge,
-        corner: AssistantCorner,
-    ) -> Result<(), String> {
-        self.place_assistant_panel(metrics, bar, corner, true)
-            .await
-            .map(drop)
-    }
-
-    async fn place_assistant_panel(
-        &self,
-        metrics: Metrics,
-        bar: BarEdge,
-        corner: AssistantCorner,
+        around: Surroundings,
+        spot: Spot,
         mapped: bool,
-    ) -> Result<ControlGeometry, String> {
-        let output = self.desktop_output().await?;
-        control_geometry(&output)?;
-        let name = output["name"]
-            .as_str()
-            .ok_or_else(|| tr("shell-missing-output"))?
-            .to_owned();
-        let (width, height, origin_x, origin_y) = screen(&output)?;
-        let (rect, attachment) = panel_layout(
-            Size::new(width, height),
-            metrics,
-            bar,
-            corner,
-            Size::new(MAX_ASSISTANT_WIDTH.into(), PANEL_HEIGHT),
-        )?;
-        let (x, y, w, h) = shadowed(
-            rect.x,
-            f64::from(rect.y),
-            rect.width,
-            rect.height,
-            corner.bottom(),
-            attachment,
-        );
-        let window = Rectangle::new(iced::Point::new(x, y as f32), Size::new(w, h));
+    ) -> Result<(String, PanelLayout), String> {
+        let (name, screen, origin_x, origin_y) = self.assistant_screen().await?;
+        let layout = panel_layout(screen, &around, spot)?;
         self.place(
             "dev.enzim.AssistantPanel",
             "desktop-assistant-panel",
             &name,
-            window,
+            layout.window,
             origin_x,
             origin_y,
             "",
             mapped,
         )
         .await?;
-        Ok(ControlGeometry {
-            width: rect.width,
-            height: rect.height,
-            output: name,
-            attachment,
-        })
+        Ok((name, layout))
+    }
+
+    /// Makes the windows on `output` leave `width` free for the full-height
+    /// panel; zero gives the room back.
+    pub async fn reserve_assistant(
+        &self,
+        output: &str,
+        right: bool,
+        width: f32,
+    ) -> Result<(), String> {
+        let lua = format!(
+            "{}\n{}\nreturn enzui_assistant_reserve({},{},\"{}\",{width})",
+            include_str!("../../../config/shell-reservations.lua"),
+            include_str!("../../../config/assistant-policy.lua"),
+            std::process::id(),
+            serde_json::to_string(output).expect("serializing a string cannot fail"),
+            if right { "right" } else { "left" },
+        );
+        if self.request(&["eval", &lua]).await?.trim() != "ok" {
+            return Err(tr("shell-assistant-placement-was-rejected").into());
+        }
+        Ok(())
     }
 
     #[allow(

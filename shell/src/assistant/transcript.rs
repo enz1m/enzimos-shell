@@ -62,8 +62,9 @@ pub(crate) enum Body {
         request: String,
         binding: String,
         tool: String,
+        /// The request as a question.
         title: String,
-        arguments: String,
+        changes: Vec<Change>,
         decision: Decision,
         once_only: bool,
         reason: String,
@@ -80,6 +81,96 @@ pub(crate) enum Body {
         text: String,
         reply: String,
     },
+    /// What the model offers to do next. Only a click sends one.
+    Next {
+        prompts: Vec<(String, String)>,
+    },
+}
+
+/// One line of what an approval would do, as the request states it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    Moved { from: String, to: String },
+    Field { name: String, value: String },
+}
+
+/// The names tools give to the two ends of a change.
+const ENDS: [(&str, &str); 7] = [
+    ("path", "new_name"),
+    ("from", "to"),
+    ("old", "new"),
+    ("old_name", "new_name"),
+    ("old_path", "new_path"),
+    ("old_text", "new_text"),
+    ("source", "destination"),
+];
+
+/// Every argument of a request, with nothing left out.
+fn changes(arguments: &Value) -> Vec<Change> {
+    fn text(value: &Value) -> String {
+        visible(&value.as_str().map_or_else(
+            || serde_json::to_string_pretty(value).unwrap_or_default(),
+            str::to_owned,
+        ))
+    }
+    fn walk(name: &str, value: &Value, out: &mut Vec<Change>) {
+        match value {
+            Value::Null => {}
+            Value::Object(map) => {
+                let ends = ENDS.iter().find(|(from, to)| {
+                    map.get(*from).is_some_and(Value::is_string)
+                        && map.get(*to).is_some_and(Value::is_string)
+                });
+                if let Some((from, to)) = ends {
+                    out.push(Change::Moved {
+                        from: text(&map[*from]),
+                        to: text(&map[*to]),
+                    });
+                }
+                for (key, value) in map {
+                    if ends.is_none_or(|(from, to)| key != from && key != to) {
+                        walk(key, value, out);
+                    }
+                }
+            }
+            Value::Array(items) if items.iter().any(Value::is_object) => {
+                for item in items {
+                    walk(name, item, out);
+                }
+            }
+            value => out.push(Change::Field {
+                name: visible(name),
+                value: text(value),
+            }),
+        }
+    }
+    let mut out = Vec::new();
+    match arguments {
+        // A single text, such as a command line, needs no name.
+        Value::Object(map) if map.len() == 1 && map.values().all(Value::is_string) => {
+            out.extend(map.values().map(|value| Change::Field {
+                name: String::new(),
+                value: text(value),
+            }));
+        }
+        arguments => walk("", arguments, &mut out),
+    }
+    out
+}
+
+/// Spells out characters that could hide or reorder part of a request.
+fn visible(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.chars() {
+        if (ch.is_control() && ch != '\n')
+            || matches!(ch, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            out.extend(ch.escape_unicode());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +179,8 @@ pub(crate) struct Call {
     pub tool: String,
     pub app: Option<String>,
     pub label: String,
+    /// What the call worked on and where that is, when it names a file or page.
+    pub subject: Option<(String, String)>,
     pub arguments: String,
     pub output: String,
     pub status: ToolStatus,
@@ -100,6 +193,7 @@ impl Call {
         Self {
             app: enzimos_shell::assistant_tools::app(&tool, app),
             label: enzimos_shell::assistant_tools::action(&tool, title, app, arguments),
+            subject: subject(arguments),
             call,
             tool,
             arguments: pretty(arguments),
@@ -111,12 +205,75 @@ impl Call {
     }
 }
 
+fn subject(arguments: &Value) -> Option<(String, String)> {
+    if let Some(path) = arguments["path"].as_str().map(str::trim) {
+        let path = std::path::Path::new(path);
+        let name = path.file_name()?.to_str()?;
+        let folder = path
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .and_then(|folder| folder.to_str())
+            .unwrap_or("");
+        return Some((name.to_owned(), folder.to_owned()));
+    }
+    let url = arguments["url"].as_str()?;
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (host, page) = rest.split_once('/').unwrap_or((rest, ""));
+    Some(if page.is_empty() {
+        (host.to_owned(), String::new())
+    } else {
+        (page.to_owned(), host.to_owned())
+    })
+}
+
 /// What a group says when collapsed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Summary {
     pub text: String,
+    pub icon: &'static str,
     pub status: ToolStatus,
     pub failed: usize,
+}
+
+/// What the finished calls did, in their order: "Read 2 files, used Calendar".
+fn done(calls: &[Call]) -> String {
+    let mut kinds: Vec<(&str, usize)> = Vec::new();
+    let mut apps: Vec<String> = Vec::new();
+    for call in calls {
+        let kind = match call.tool.as_str() {
+            "browser_open" | "browser_read" | "web_fetch" => "shell-assistant-did-pages",
+            _ if call.app.is_some() => {
+                let app = call.app.clone().unwrap_or_default();
+                if !apps.contains(&app) {
+                    apps.push(app);
+                }
+                "shell-assistant-did-apps"
+            }
+            "file_read" | "read_file" => "shell-assistant-did-read",
+            "files_list" | "search_files" => "shell-assistant-did-list",
+            "file_write" | "write_file" => "shell-assistant-did-write",
+            "file_rename" => "shell-assistant-did-rename",
+            "bash" | "command" | "run_command" => "shell-assistant-did-commands",
+            "web_search" => "shell-assistant-did-search",
+            "screenshot" => "shell-assistant-did-screenshots",
+            _ => "shell-assistant-did-tools",
+        };
+        match kinds.iter_mut().find(|(known, _)| *known == kind) {
+            Some((_, count)) => *count += 1,
+            None => kinds.push((kind, 1)),
+        }
+    }
+    let text = kinds
+        .into_iter()
+        .map(|(kind, count)| {
+            tr!(kind, "count" => count, "apps" => enzimos_shell::assistant_tools::join(&apps))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// The collapsed line: the running step, or the apps used and how many calls.
@@ -125,6 +282,19 @@ pub(crate) fn summarize(calls: &[Call], running: bool) -> Summary {
         .iter()
         .filter(|call| call.status == ToolStatus::Failed)
         .count();
+    let reading = calls.iter().all(|call| {
+        matches!(
+            call.tool.as_str(),
+            "file_read"
+                | "read_file"
+                | "files_list"
+                | "search_files"
+                | "web_fetch"
+                | "browser_read"
+                | "web_search"
+        )
+    });
+    let icon = if reading { "book-open" } else { "list-checks" };
     let current = calls
         .iter()
         .rev()
@@ -138,22 +308,11 @@ pub(crate) fn summarize(calls: &[Call], running: bool) -> Summary {
         };
         return Summary {
             text,
+            icon,
             status: ToolStatus::Running,
             failed,
         };
     }
-    let mut apps: Vec<String> = Vec::new();
-    for app in calls.iter().filter_map(|call| call.app.as_ref()) {
-        if !apps.contains(app) {
-            apps.push(app.clone());
-        }
-    }
-    let count = calls.len();
-    let text = if apps.is_empty() {
-        tr!("shell-assistant-tools-used", "count" => count)
-    } else {
-        tr!("shell-assistant-tools-used-apps", "apps" => enzimos_shell::assistant_tools::join(&apps), "count" => count)
-    };
     let status = if failed > 0 {
         ToolStatus::Failed
     } else if calls.iter().all(|call| call.status == ToolStatus::Done) {
@@ -162,7 +321,8 @@ pub(crate) fn summarize(calls: &[Call], running: bool) -> Summary {
         ToolStatus::Cancelled
     };
     Summary {
-        text,
+        text: done(calls),
+        icon,
         status,
         failed,
     }
@@ -187,6 +347,9 @@ fn image(line: &str) -> Option<(String, String)> {
     let path = rest.strip_suffix(')')?;
     (!path.is_empty() && !path.contains(' ')).then(|| (alt.to_owned(), path.to_owned()))
 }
+
+/// How many lines of a request an approval card shows before its "more" button.
+pub(super) const CHANGES: usize = 3;
 
 // Split at paragraph boundaries outside code fences to bound virtual-list realization.
 const PIECE: usize = 1400;
@@ -296,7 +459,7 @@ fn wrapped_lines(text: &str, per_line: usize) -> usize {
 
 fn estimate(row: &Row) -> f32 {
     match &row.body {
-        Body::User { text, .. } => 30.0 + 19.0 * wrapped_lines(text, 40) as f32,
+        Body::User { text, .. } => 40.0 + 23.0 * wrapped_lines(text, 40) as f32,
         Body::Markdown { text, .. } => {
             let (mut lines, mut code, mut table) = (0, 0, 0);
             for line in text.lines() {
@@ -304,7 +467,7 @@ fn estimate(row: &Row) -> f32 {
                 code += usize::from(line.starts_with("    ") || line.starts_with("```"));
                 table += usize::from(line.trim_start().starts_with('|'));
             }
-            12.0 + 19.0 * lines.max(1) as f32
+            12.0 + 21.0 * lines.max(1) as f32
                 + 4.0 * text.matches("\n\n").count() as f32
                 + 6.0 * code as f32
                 + 10.0 * table as f32
@@ -342,13 +505,13 @@ fn estimate(row: &Row) -> f32 {
             }
         }
         Body::Approval {
-            arguments,
+            changes,
             reason,
             target,
             ..
         } => {
-            108.0
-                + 15.0 * arguments.lines().count().min(6) as f32
+            118.0
+                + 22.0 * changes.len().min(CHANGES + 1) as f32
                 + if reason.is_empty() { 0.0 } else { 34.0 }
                 + if target.is_empty() {
                     0.0
@@ -358,6 +521,7 @@ fn estimate(row: &Row) -> f32 {
         }
         Body::Note { .. } => 40.0,
         Body::Meta { .. } => 26.0,
+        Body::Next { prompts } => 14.0 + 38.0 * prompts.len() as f32,
     }
 }
 
@@ -388,6 +552,7 @@ impl Transcript {
         format!("{kind}-{}", self.next)
     }
     fn push(&mut self, kind: &str, body: Body) {
+        self.drop_next();
         let key = self.key(kind);
         let row = Row {
             key,
@@ -397,6 +562,80 @@ impl Transcript {
         self.heights.push(estimate(&row));
         self.geometry.take();
         self.rows.push(row);
+    }
+    fn drop_next(&mut self) {
+        if matches!(
+            self.rows.last(),
+            Some(Row {
+                body: Body::Next { .. },
+                ..
+            })
+        ) {
+            self.rows.pop();
+            self.heights.pop();
+            self.geometry.take();
+        }
+    }
+    /// Offers next prompts under the last answer, or takes them away.
+    pub(crate) fn suggest(&mut self, prompts: Vec<(String, String)>) {
+        self.drop_next();
+        if !prompts.is_empty() && !self.rows.is_empty() {
+            self.push("next", Body::Next { prompts });
+        }
+    }
+    /// How many rows belong to the conversation itself.
+    pub(crate) fn said_rows(&self) -> usize {
+        self.rows.len()
+            - usize::from(matches!(
+                self.rows.last(),
+                Some(Row {
+                    body: Body::Next { .. },
+                    ..
+                })
+            ))
+    }
+    /// The last question and the start of its answer.
+    pub(crate) fn ending(&self) -> (String, String) {
+        let question = self.last_user().map_or("", |(text, _)| text).to_owned();
+        let mut answer = String::new();
+        for row in self.rows.iter().rev() {
+            match &row.body {
+                Body::Markdown { text, .. } => {
+                    answer = if answer.is_empty() {
+                        text.to_string()
+                    } else {
+                        format!("{text}\n\n{answer}")
+                    };
+                }
+                Body::User { .. } => break,
+                _ => {}
+            }
+        }
+        (question, answer)
+    }
+    /// The request that waits for an answer.
+    pub(crate) fn waiting(&self) -> Option<String> {
+        self.rows.iter().rev().find_map(|row| match &row.body {
+            Body::Approval {
+                title,
+                decision: Decision::Pending,
+                ..
+            } => Some(title.clone()),
+            _ => None,
+        })
+    }
+    /// The step under way, for the button while the panel is closed.
+    pub(crate) fn step(&self) -> String {
+        // An answered approval stands below the step it was for.
+        let mut latest = self.rows.iter().rev().map(|row| &row.body);
+        match latest.find(|body| !matches!(body, Body::Approval { .. })) {
+            Some(Body::Tools { calls })
+                if calls.iter().any(|call| call.status == ToolStatus::Running) =>
+            {
+                summarize(calls, true).text
+            }
+            _ => self.activity().to_owned(),
+        }
     }
     pub(crate) fn clear(&mut self) {
         *self = Self {
@@ -764,27 +1003,21 @@ impl Transcript {
                         request: text("request_id"),
                         binding: text("binding"),
                         tool: text("tool"),
-                        title: text("title"),
-                        arguments: if event["target"].is_string()
-                            && matches!(event["tool"].as_str(), Some("web_fetch" | "file_read" | "files_list"))
-                        {
-                            String::new()
+                        title: question(&text("tool"), &text("title"), &event["arguments"]),
+                        changes: if event["target"].is_string()
+                            && matches!(
+                                event["tool"].as_str(),
+                                Some("web_fetch" | "file_read" | "files_list")
+                            ) {
+                            Vec::new()
                         } else {
-                            pretty(&event["arguments"])
+                            changes(&event["arguments"])
                         },
                         decision: Decision::Pending,
                         once_only: event["once_only"] == true,
                         reason: text("reason"),
                         target: event["target"].as_str().map_or_else(String::new, |target| {
-                            let mut visible = String::new();
-                            for ch in target.chars() {
-                                if ch.is_control() || matches!(ch, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
-                                    visible.extend(ch.escape_unicode());
-                                } else {
-                                    visible.push(ch);
-                                }
-                            }
-                            visible
+                            visible(target).replace('\n', "\\u{a}")
                         }),
                         shown: Instant::now(),
                         deadline: event["timeout_ms"].as_u64().map(|millis| {
@@ -815,6 +1048,7 @@ impl Transcript {
                             }
                             _ => Decision::Closed,
                         };
+                        row.open = false;
                     }
                 }
             }
@@ -1069,6 +1303,32 @@ impl Transcript {
     }
 }
 
+/// The request as a question.
+fn question(tool: &str, title: &str, arguments: &Value) -> String {
+    use enzimos_shell::assistant_tools as tools;
+    let action = match (tool, tools::app(tool, "")) {
+        ("file_rename", _) => match subject(arguments) {
+            Some((name, _)) => tr!("shell-assistant-rename-named", "name" => visible(&name)),
+            None => tools::title(tool),
+        },
+        ("bash", _) => tools::summary(tool, title, &Value::Null),
+        (_, Some(app)) => tr!(
+            "shell-assistant-action-in-app",
+            "action" => tools::action(tool, title, "", arguments),
+            "app" => app
+        ),
+        _ => tools::summary(tool, title, arguments),
+    };
+    // The catalogue isolates its arguments; those marks are not the request's own.
+    let action = visible(&action.replace(['\u{2068}', '\u{2069}'], ""));
+    let action = action.trim_end_matches(['.', '…']);
+    if action.ends_with('?') {
+        action.to_owned()
+    } else {
+        tr!("shell-assistant-approval-question", "action" => action.to_owned())
+    }
+}
+
 fn compact(tokens: u64) -> String {
     if tokens >= 1000 {
         format!("{:.1}k", tokens as f32 / 1000.0)
@@ -1157,6 +1417,31 @@ mod tests {
             panic!("expected the first group")
         };
         assert_eq!(calls[1].status, ToolStatus::Done);
+    }
+
+    #[test]
+    fn an_approval_lists_every_change_it_asks_for() {
+        let rows = changes(&json!({"folder": "Pictures", "files": [
+            {"from": "a.jpg", "to": "b\u{202e}.jpg"},
+            {"from": "c.jpg", "to": "d.jpg", "overwrite": true},
+        ]}));
+        let moved = |from: &str, to: &str| Change::Moved {
+            from: from.into(),
+            to: to.into(),
+        };
+        let field = |name: &str, value: &str| Change::Field {
+            name: name.into(),
+            value: value.into(),
+        };
+        assert_eq!(rows.len(), 4);
+        for row in [
+            field("folder", "Pictures"),
+            moved("a.jpg", "b\\u{202e}.jpg"),
+            moved("c.jpg", "d.jpg"),
+            field("overwrite", "true"),
+        ] {
+            assert!(rows.contains(&row), "{row:?} is missing");
+        }
     }
 
     #[test]

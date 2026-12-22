@@ -7118,3 +7118,69 @@ shell-agent-config-changed = Assistant settings changed. Review them and try aga
 shell-consent-document = Document
 shell-consent-open-document-only = A saved choice applies only to this document while it stays open.
 shell-consent-same-target = A saved choice applies only to the target shown above.
+shell-assistant-place = Chat opens in
+shell-assistant-place-corner = A panel in the corner
+shell-assistant-place-bar = An Ask bar at the bottom
+shell-assistant-place-keywords = ai assistant chat panel ask bar corner bottom place position
+shell-assistant-full-height = Full height
+shell-assistant-full-height-keywords = ai assistant chat panel full height side column sidebar beside windows
+shell-assistant-use-full-height = Use the full height
+shell-assistant-normal-height = Back to the normal height
+shell-assistant-more = More for this chat
+shell-assistant-quick = Quick question
+shell-assistant-ask-next = Ask, or say what to do next
+shell-assistant-speak = Dictate
+shell-assistant-back = Back to chat
+shell-assistant-go-on = Go on with { $title }
+shell-assistant-waiting-for-you = Waiting for your answer
+shell-assistant-today = Today
+shell-assistant-yesterday = Yesterday
+shell-assistant-last-week = Last week
+shell-assistant-earlier = Earlier
+shell-assistant-open-chat = Open
+shell-assistant-open-this-chat = Open
+shell-assistant-keep = Keep
+shell-assistant-delete-question = Delete “{ $title }”?
+shell-assistant-delete-detail = Its draft goes too. Files it made stay.
+shell-assistant-approval-question = { $action }?
+shell-assistant-rename-named = Rename { $name }
+shell-assistant-action-in-app = { $action } in { $app }
+shell-assistant-changes-more = and { $count } more
+shell-assistant-changes-fewer = Show fewer
+shell-assistant-did-read = { $count ->
+    [one] read { $count } file
+   *[other] read { $count } files
+}
+shell-assistant-did-list = { $count ->
+    [one] looked in { $count } folder
+   *[other] looked in { $count } folders
+}
+shell-assistant-did-write = { $count ->
+    [one] wrote { $count } file
+   *[other] wrote { $count } files
+}
+shell-assistant-did-rename = { $count ->
+    [one] renamed { $count } file
+   *[other] renamed { $count } files
+}
+shell-assistant-did-pages = { $count ->
+    [one] read { $count } page
+   *[other] read { $count } pages
+}
+shell-assistant-did-search = { $count ->
+    [one] searched the web
+   *[other] searched the web { $count } times
+}
+shell-assistant-did-commands = { $count ->
+    [one] ran { $count } command
+   *[other] ran { $count } commands
+}
+shell-assistant-did-screenshots = { $count ->
+    [one] took a screenshot
+   *[other] took { $count } screenshots
+}
+shell-assistant-did-apps = used { $apps }
+shell-assistant-did-tools = { $count ->
+    [one] took { $count } step
+   *[other] took { $count } steps
+}

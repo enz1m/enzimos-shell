@@ -238,6 +238,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
     };
     let reveal = enzimos_shell::reveal::Reveal {
         shape_input: false,
+        column: None,
         shape: if shell.metrics.islands.is_some() {
             enzimos_shell::reveal::Shape::FloatingRail {
                 right: state.side == SidebarEdge::Right,

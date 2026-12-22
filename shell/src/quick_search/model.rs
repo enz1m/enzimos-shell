@@ -53,6 +53,8 @@ pub(crate) struct State {
     pub model: Model,
     pub preferences: Preferences,
     pub(super) launcher: super::launcher::Launcher,
+    /// How far the results are scrolled.
+    pub(super) results_offset: f32,
     pub(super) epoch: u64,
     pub(super) focus_revision: u64,
     pub(super) source_revision: u64,
@@ -86,15 +88,14 @@ pub(crate) struct State {
     pub(super) file_built: Option<FileKey>,
     pub(super) file_busy: bool,
     pub(super) file_cancel: Option<Arc<AtomicBool>>,
-    pub(super) file_index: Option<files::Index>,
-    pub(super) file_query_busy: bool,
-    pub(super) file_query: Option<(String, Option<Category>)>,
-    pub(super) file_results: Vec<Item>,
+    pub(super) file_index: Option<Arc<files::Index>>,
+    pub(super) file_read: Option<Instant>,
     pub(super) file_error: Option<String>,
     pub clipboard: search_clipboard::State,
     pub(super) action_busy: bool,
-    /// Results chosen while shown, recorded as used once the card is parked.
-    pub(super) pending_uses: Vec<String>,
+    /// Results chosen while shown and what was typed for them, recorded as used
+    /// once the card is parked.
+    pub(super) pending_uses: Vec<(String, String)>,
     pub(super) copy_epoch: Option<u64>,
     pub(super) alias: Option<(String, String)>,
     pub(super) alias_draft: String,
@@ -125,6 +126,14 @@ impl State {
             && self.launcher.at.is_none()
             && self.alias.is_none()
             && !self.action_busy
+    }
+
+    /// Whether Backspace in the empty field takes the category away.
+    pub(super) fn can_step_back(&self) -> bool {
+        self.model.query.is_empty()
+            && self.model.category.is_some()
+            && self.preedit.is_none()
+            && self.alias.is_none()
     }
 
     /// Whether the blank card offers apps. The overview's card keeps to the
@@ -164,6 +173,7 @@ pub(crate) enum Message {
     Category(Option<Category>),
     Launcher(super::launcher::Event),
     Navigate(isize),
+    Scrolled(f32),
     Activate(Ticket),
     /// Open the folder a file result is in.
     ShowInFiles(String),
@@ -176,8 +186,7 @@ pub(crate) enum Message {
     ),
     Apps(u64, Result<Inventory, String>),
     Windows(u64, Result<Windows, String>),
-    Indexed(FileKey, Result<files::Index, String>),
-    FileQuery(FileKey, String, Option<Category>, Result<Vec<Item>, String>),
+    Indexed(FileKey, Result<Arc<files::Index>, String>),
     Provided(
         u64,
         String,
@@ -212,8 +221,11 @@ pub(crate) enum Message {
     /// An app, window or Settings page chosen in a Search that has closed.
     Opened(Result<(), String>),
     Copied(u64, bool),
+    /// Icons or apps changed outside.
     Refresh,
-    Favorite(Ticket),
+    /// Runs one of an app's own actions.
+    Action(String, String),
+    Ask,
     Alias(Ticket),
     AliasDraft(String),
     AliasSave,

@@ -1029,14 +1029,18 @@ impl Compositor {
                     size: metadata.size(),
                     modified: (metadata.mtime(), metadata.mtime_nsec()),
                 };
-                if actual != identity
+                if identity.is_some_and(|identity| identity != actual)
                     || directory != metadata.is_dir()
-                    || (!directory && metadata.mode() & 0o111 != 0)
+                    || !(directory || metadata.is_file())
                 {
                     return Err(tr(
                         "shell-file-changed-refresh-search-sources-and-choose-it-again",
                     )
                     .into());
+                }
+                // A file that can run is only shown.
+                if !directory && metadata.mode() & 0o111 != 0 {
+                    return self.show_in_files(root, &path).await;
                 }
                 command.args(["open", "--"]).arg(&path);
                 spawn_desktop_application(command).await?;

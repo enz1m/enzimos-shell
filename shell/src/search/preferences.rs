@@ -66,10 +66,13 @@ pub struct Preferences {
     pub compact: bool,
     pub rows: u8,
     pub categories: Vec<Category>,
-    pub roots: Vec<String>,
+    /// The folders file search looks in; none chosen means the usual ones.
+    pub roots: Option<Vec<String>>,
     pub exclusions: Vec<String>,
     pub recent: bool,
     pub usage: BTreeMap<String, u32>,
+    /// What the person last chose for the words they typed.
+    pub picks: BTreeMap<String, Pick>,
     /// Apps pinned to the launcher's first rows, in order, and favorite
     /// settings and actions.
     pub favorites: Vec<String>,
@@ -87,7 +90,14 @@ pub struct Preferences {
     #[serde(default)]
     pub sources: u8,
 }
-const SOURCES: u8 = 1;
+const SOURCES: u8 = 2;
+const MAX_PICKS: usize = 128;
+const PICK_CHARS: usize = 32;
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pick {
+    pub id: String,
+    pub times: u32,
+}
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -101,13 +111,15 @@ impl Default for Preferences {
                 Category::Windows,
                 Category::Actions,
                 Category::Calculator,
+                Category::Files,
                 Category::InApps,
                 Category::Web,
             ],
-            roots: Vec::new(),
+            roots: None,
             exclusions: Vec::new(),
             recent: true,
             usage: BTreeMap::new(),
+            picks: BTreeMap::new(),
             favorites: Vec::new(),
             places: Vec::new(),
             places_hidden: Vec::new(),
@@ -160,6 +172,8 @@ pub enum Change {
     Recent(bool),
     ClearUsage,
     RecordUse(String),
+    /// What was chosen for a query.
+    RecordPick(String, String),
     Favorite(String, bool),
     /// The pinned apps in their new order.
     ArrangeApps(Vec<String>),
@@ -183,7 +197,8 @@ impl Change {
             | (Self::ExcludedRoot(a, _), Self::ExcludedRoot(b, _))
             | (Self::Place(a, _), Self::Place(b, _))
             | (Self::Provider(a, _), Self::Provider(b, _)) => a == b,
-            (Self::RecordUse(_), Self::RecordUse(_)) => false,
+            (Self::RecordUse(_), Self::RecordUse(_))
+            | (Self::RecordPick(..), Self::RecordPick(..)) => false,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
     }
@@ -231,6 +246,12 @@ impl Preferences {
             .copied()
             .unwrap_or(default)
     }
+    /// The folders file search looks in.
+    pub fn search_folders(&self) -> Vec<String> {
+        self.roots
+            .clone()
+            .unwrap_or_else(chooser_places::search_folders)
+    }
     pub fn shows(&self, category: Category) -> bool {
         self.enabled && self.categories.contains(&category)
     }
@@ -255,6 +276,13 @@ impl Preferences {
         {
             result.categories.push(Category::InApps);
         }
+        // Files were off until folders had been chosen.
+        if result.sources < 2 {
+            result.roots = result.roots.filter(|roots| !roots.is_empty());
+            if !result.categories.contains(&Category::Files) {
+                result.categories.push(Category::Files);
+            }
+        }
         result.sources = result.sources.max(SOURCES);
         result.validate()?;
         Ok(result)
@@ -270,11 +298,16 @@ impl Preferences {
                 .iter()
                 .enumerate()
                 .any(|(i, c)| self.categories[..i].contains(c))
-            || !paths(&self.roots, 8)
+            || !paths(self.roots.as_deref().unwrap_or_default(), 8)
             || !paths(&self.exclusions, 8)
             || !paths(&self.places, super::places::MAX_PLACES)
             || !paths(&self.places_hidden, super::places::MAX_PLACES)
             || self.usage.len() > 128
+            || self.picks.len() > MAX_PICKS
+            || self
+                .picks
+                .iter()
+                .any(|(query, pick)| query.chars().count() > PICK_CHARS || !stable_key(&pick.id))
             || self.favorites.len() > 32
             || self.aliases.len() > 32
             || self.usage.keys().any(|key| !stable_key(key))
@@ -307,11 +340,12 @@ impl Preferences {
                     next.categories.push(*category);
                 }
             }
-            Change::Roots(value) => next.roots.clone_from(value),
+            Change::Roots(value) => next.roots = Some(value.clone()),
             Change::Exclusions(value) => next.exclusions.clone_from(value),
             Change::Root(path, add) | Change::ExcludedRoot(path, add) => {
                 let roots = if matches!(change, Change::Root(..)) {
-                    &mut next.roots
+                    next.roots
+                        .get_or_insert_with(chooser_places::search_folders)
                 } else {
                     &mut next.exclusions
                 };
@@ -324,16 +358,46 @@ impl Preferences {
                 next.recent = *value;
                 if !value {
                     next.usage.clear();
+                    next.picks.clear();
                 }
             }
-            Change::ClearUsage => next.usage.clear(),
+            Change::ClearUsage => {
+                next.usage.clear();
+                next.picks.clear();
+            }
             Change::RecordUse(key) if next.recent && stable_key(key) => {
                 if next.usage.contains_key(key) || next.usage.len() < 128 {
                     let count = next.usage.entry(key.clone()).or_default();
                     *count = count.saturating_add(1);
                 }
             }
-            Change::RecordUse(_) => {}
+            Change::RecordPick(query, id)
+                if next.recent && stable_key(id) && query.chars().count() <= PICK_CHARS =>
+            {
+                if next.picks.len() >= MAX_PICKS && !next.picks.contains_key(query) {
+                    let rarest = next
+                        .picks
+                        .iter()
+                        .min_by_key(|(_, pick)| pick.times)
+                        .map(|(query, _)| query.clone());
+                    if let Some(rarest) = rarest {
+                        next.picks.remove(&rarest);
+                    }
+                }
+                let pick = next.picks.entry(query.clone()).or_insert_with(|| Pick {
+                    id: id.clone(),
+                    times: 0,
+                });
+                if pick.id == *id {
+                    pick.times = pick.times.saturating_add(1);
+                } else {
+                    *pick = Pick {
+                        id: id.clone(),
+                        times: 1,
+                    };
+                }
+            }
+            Change::RecordUse(_) | Change::RecordPick(..) => {}
             Change::Favorite(key, value) => {
                 next.favorites.retain(|entry| entry != key);
                 if *value {

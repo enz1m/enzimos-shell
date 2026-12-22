@@ -26,7 +26,7 @@ fn scaled(px: f32) -> f32 {
 
 fn picture(item: &Item, size: f32, muted: iced::Color) -> Element<'_, ShellMessage> {
     match &item.image {
-        Some(path) => enzimos_shell::icon_theme::source(path).into_element(size),
+        Some(path) => enzimos_shell::app_icons::icon(path, size).into_element(size),
         None => enz_icon(&item.icon)
             .size(size * 0.62)
             .tint(muted)

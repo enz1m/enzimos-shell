@@ -125,6 +125,37 @@ pub(crate) fn user_folder_icon(path: &Path) -> Option<&'static str> {
         .find_map(|(folder, icon)| (folder == path).then_some(*icon))
 }
 
+/// The person's own folders, which Search looks through unless they chose others.
+pub fn search_folders() -> Vec<String> {
+    const FIRST: [&str; 6] = [
+        "file-text",
+        "download",
+        "monitor",
+        "image",
+        "music",
+        "video",
+    ];
+    let home = home();
+    let places = user_folders();
+    let mut folders: Vec<String> = Vec::new();
+    for icon in FIRST {
+        for place in places.iter().filter(|place| place.icon == icon) {
+            let path = place
+                .path
+                .canonicalize()
+                .unwrap_or_else(|_| place.path.clone());
+            if let Some(path) = path
+                .to_str()
+                .filter(|_| path != home && path != Path::new("/"))
+                && !folders.iter().any(|known| known == path)
+            {
+                folders.push(path.to_owned());
+            }
+        }
+    }
+    folders
+}
+
 /// Home, the user's folders from `user-dirs.dirs` (standard names otherwise).
 pub fn standard(home: &Path, user_dirs: &str) -> Vec<Place> {
     let mut places = vec![Place {

@@ -2,10 +2,7 @@
 const HEIGHT_SETTLE: Duration = Duration::from_millis(60);
 use super::{
     model::Message,
-    support::{
-        clipboard_connection, focus_if_unfocused, focus_query_unless_source_focused, message,
-        perform, source_chord,
-    },
+    support::{clipboard_connection, focus_if_unfocused, message, perform, source_chord},
 };
 use crate::{Message as ShellMessage, Shell, notification_panel};
 use enzimos_shell::i18n::tr;
@@ -24,6 +21,8 @@ use std::{
 };
 
 const PENDING_USES: usize = 16;
+// Results Page Up and Page Down move by.
+const PAGE: isize = 6;
 // How far apart the compositor's report of a press and the press reaching
 // Search's window may be and still be one press.
 const OUTSIDE_WINDOW: Duration = Duration::from_millis(250);
@@ -103,8 +102,6 @@ impl Shell {
                 self.search.model.error = None;
                 self.search.model.set_query(String::new());
                 self.search.model.set_category(category);
-                self.search.file_query = None;
-                self.search.file_results.clear();
                 self.launcher_reset();
                 self.search_recompute();
                 let epoch = self.search.epoch;
@@ -150,7 +147,11 @@ impl Shell {
                 self.create_search_window(size)
             }
             Message::RefreshApps(epoch) if epoch == self.search.epoch && self.search.showing => {
-                Task::batch([self.search_scan_apps(true), self.launcher_read_places()])
+                Task::batch([
+                    self.search_scan_apps(true),
+                    self.launcher_read_places(),
+                    self.search_refresh_files(),
+                ])
             }
             Message::Prepared(epoch, result)
                 if epoch == self.search.epoch && self.search.showing =>
@@ -235,7 +236,12 @@ impl Shell {
             Message::Dismiss => self.close_search(),
             Message::FocusInput if self.search.showing && self.search.alias.is_none() => {
                 self.search.window.map_or_else(Task::none, |window| {
-                    iced_runtime::task::widget_in(window, focus_query_unless_source_focused())
+                    iced_runtime::task::widget_in(
+                        window,
+                        iced::advanced::widget::operation::focusable::focus(
+                            "quick-search-input".into(),
+                        ),
+                    )
                 })
             }
             Message::Close if self.search.preedit.is_none() => {
@@ -326,8 +332,6 @@ impl Shell {
                     self.launcher_reset();
                 }
                 self.search.model.set_query(query);
-                self.search.file_results.clear();
-                self.search.file_query = None;
                 let refresh = self.refresh_overview_search();
                 let providers = self.search_ask_providers();
                 self.search_recompute();
@@ -335,7 +339,7 @@ impl Shell {
                     self.animate_search_height(from, self.search_surface_size().height);
                 }
                 Task::batch([
-                    self.search_file_query(),
+                    self.search_results_top(),
                     providers,
                     refresh,
                     wait.map_or_else(Task::none, |height_epoch| {
@@ -374,29 +378,33 @@ impl Shell {
                 }
                 self.search.model.set_category(category);
                 self.search.feedback = None;
-                self.search.file_query = None;
-                self.search.file_results.clear();
                 let refresh = self.refresh_overview_search();
                 let providers = self.search_ask_providers();
                 self.search_recompute();
                 self.animate_search_height(from, self.search_surface_size().height);
                 Task::batch([
                     iced::widget::operation::focus("quick-search-input"),
-                    self.search_file_query(),
+                    self.search_results_top(),
                     providers,
                     refresh,
                 ])
             }
             Message::Launcher(event) => self.launcher_event(event),
+            Message::Scrolled(offset) => {
+                self.search.results_offset = offset;
+                self.redraw_only = self.search.window;
+                Task::none()
+            }
             Message::Navigate(delta)
                 if self.search.showing
                     && self.search.alias.is_none()
                     && self.search.preedit.is_none() =>
             {
                 self.search.model.move_selection(delta);
-                let capacity = self.search_capacity();
-                self.search.model.visible(capacity);
-                iced::widget::operation::focus("quick-search-input")
+                Task::batch([
+                    self.search_reveal_selected(),
+                    iced::widget::operation::focus("quick-search-input"),
+                ])
             }
             Message::Key(id, generation, key, modifiers, repeat)
                 if self.search.window == Some(id) && self.search.showing =>
@@ -410,6 +418,17 @@ impl Shell {
                         Task::none()
                     } else {
                         self.search_message(Message::Category(category))
+                    };
+                }
+                if modifiers.control()
+                    && !modifiers.alt()
+                    && !modifiers.logo()
+                    && key == Key::Named(Named::Enter)
+                {
+                    return if repeat {
+                        Task::none()
+                    } else {
+                        self.search_message(Message::Ask)
                     };
                 }
                 if modifiers.control() || modifiers.alt() || modifiers.logo() {
@@ -432,14 +451,17 @@ impl Shell {
                         .unwrap_or_else(Task::none);
                 }
                 match key {
+                    Key::Named(Named::Backspace)
+                        if !repeat
+                            && self.search.model.query.is_empty()
+                            && self.search.model.category.is_some() =>
+                    {
+                        self.search_message(Message::Category(None))
+                    }
                     Key::Named(Named::ArrowDown) => self.search_message(Message::Navigate(1)),
                     Key::Named(Named::ArrowUp) => self.search_message(Message::Navigate(-1)),
-                    Key::Named(Named::PageDown) => {
-                        self.search_message(Message::Navigate(self.search_capacity() as isize))
-                    }
-                    Key::Named(Named::PageUp) => {
-                        self.search_message(Message::Navigate(-(self.search_capacity() as isize)))
-                    }
+                    Key::Named(Named::PageDown) => self.search_message(Message::Navigate(PAGE)),
+                    Key::Named(Named::PageUp) => self.search_message(Message::Navigate(-PAGE)),
                     Key::Named(Named::Enter) if !repeat && self.search.alias.is_some() => {
                         self.search_message(Message::AliasSave)
                     }
@@ -478,6 +500,35 @@ impl Shell {
                 );
                 Task::batch([self.close_search(), open])
             }
+            Message::Ask if self.search.showing => {
+                let Some(item) = self
+                    .search
+                    .model
+                    .results
+                    .iter()
+                    .find(|item| matches!(item.target, Some(Target::Ask(_))))
+                else {
+                    return Task::none();
+                };
+                let ticket = self.search.model.ticket(item);
+                self.search_message(Message::Activate(ticket))
+            }
+            Message::Action(id, action) if self.search.showing && !self.search.action_busy => {
+                let action = self
+                    .search
+                    .model
+                    .results
+                    .iter()
+                    .find(|item| item.id == id)
+                    .and_then(|item| item.actions.iter().find(|known| known.id == action))
+                    .cloned();
+                let Some(action) = action else {
+                    return Task::none();
+                };
+                self.search_used(&id);
+                let launch = self.dock_launch_action(action, false);
+                Task::batch([launch, self.close_search()])
+            }
             Message::Activate(ticket)
                 if self.search.showing
                     && !self.search.action_busy
@@ -491,16 +542,7 @@ impl Shell {
                         return iced::widget::operation::focus("quick-search-input");
                     }
                 };
-                // Recorded once the card has left the screen: the new ranking
-                // reorders the apps, which the closing card must not show.
-                if (ticket.id.starts_with("app:")
-                    || ticket.id.starts_with("setting:")
-                    || ticket.id.starts_with("action:"))
-                    && !self.search.pending_uses.contains(&ticket.id)
-                    && self.search.pending_uses.len() < PENDING_USES
-                {
-                    self.search.pending_uses.push(ticket.id.clone());
-                }
+                self.search_used(&ticket.id);
                 let action = match target {
                     Target::Copy(value) => {
                         self.search.feedback = Some(tr("shell-copying-result").into());
@@ -559,6 +601,13 @@ impl Shell {
                             Task::batch([close, self.update(ShellMessage::ToggleControls)])
                         }
                     },
+                    Target::Ask(question) => {
+                        let close = self.close_search();
+                        Task::batch([
+                            close,
+                            self.assistant_message(crate::assistant::Message::Ask(question)),
+                        ])
+                    }
                     target @ (Target::App(_)
                     | Target::Folder(_)
                     | Target::Window(_)
@@ -649,6 +698,10 @@ impl Shell {
                         Ok(apps) => {
                             self.search.apps = apps;
                             self.search.apps_ready = true;
+                            enzimos_shell::app_icons::warm(
+                                self.search.apps.iter().filter_map(|app| app.image.as_ref()),
+                                super::launcher::ICON,
+                            );
                             self.launcher_rebuild();
                             self.search_find_providers();
                             let check = self.search_check_activation();
@@ -686,11 +739,17 @@ impl Shell {
                 if self.search.file_wanted.as_ref() == Some(&key) {
                     self.search.file_built = Some(key);
                     match result {
-                        Ok(index) => self.search.file_index = Some(index),
+                        Ok(index) => {
+                            self.search.file_index = Some(index);
+                            self.search.file_read = Some(Instant::now());
+                        }
                         Err(error) => self.search.file_error = Some(error),
                     }
+                    if !self.search.launcher_shown() {
+                        self.search_recompute();
+                    }
                 }
-                Task::batch([self.search_index(), self.search_file_query()])
+                self.search_index()
             }
             Message::Pressed => {
                 self.search.last_press = Some(Instant::now());
@@ -738,21 +797,6 @@ impl Shell {
             Message::Activated(generation, desktop_id, query, started) => {
                 self.search_activated(generation, desktop_id, query, started)
             }
-            Message::FileQuery(key, query, category, result) => {
-                self.search.file_query_busy = false;
-                if self.search.file_wanted.as_ref() == Some(&key)
-                    && self.search.model.query == query
-                    && self.search.model.category == category
-                {
-                    self.search.file_query = Some((query, category));
-                    match result {
-                        Ok(items) => self.search.file_results = items,
-                        Err(error) => self.search.file_error = Some(error),
-                    }
-                    self.search_recompute();
-                }
-                self.search_file_query()
-            }
             Message::ClipboardTarget(epoch, result)
                 if self.search.clipboard.enabled && epoch == self.search.clipboard.epoch =>
             {
@@ -799,21 +843,6 @@ impl Shell {
                     self.search_scan_apps(false),
                     self.search_index(),
                     clipboard,
-                    iced::widget::operation::focus("quick-search-input"),
-                ])
-            }
-            Message::Favorite(ticket) if self.search.showing && self.search.preedit.is_none() => {
-                if let Err(error) = self.search.model.activate(&ticket) {
-                    self.search.feedback = Some(error);
-                    return Task::none();
-                }
-                let key = ticket.id;
-                let change = Change::Favorite(
-                    key.clone(),
-                    !self.search.preferences.favorites.contains(&key),
-                );
-                Task::batch([
-                    self.search_save_preference(change),
                     iced::widget::operation::focus("quick-search-input"),
                 ])
             }
@@ -938,11 +967,30 @@ impl Shell {
     }
     fn search_record_uses(&mut self) -> Task<ShellMessage> {
         let uses = std::mem::take(&mut self.search.pending_uses);
+        let changes = uses.into_iter().flat_map(|(id, query)| {
+            let pick = (!query.is_empty()).then(|| Change::RecordPick(query, id.clone()));
+            std::iter::once(Change::RecordUse(id)).chain(pick)
+        });
         Task::batch(
-            uses.into_iter()
-                .map(|id| self.save_setting(SettingChange::Search(Change::RecordUse(id))))
+            changes
+                .map(|change| self.save_setting(SettingChange::Search(change)))
                 .collect::<Vec<_>>(),
         )
+    }
+    /// Remembers what was opened. It is recorded once the card has left the
+    /// screen: the new ranking reorders the apps, which the closing card must
+    /// not show.
+    fn search_used(&mut self, id: &str) {
+        let uses = &mut self.search.pending_uses;
+        if ["app:", "setting:", "action:"]
+            .iter()
+            .any(|kind| id.starts_with(kind))
+            && !uses.iter().any(|(known, _)| known == id)
+            && uses.len() < PENDING_USES
+        {
+            let query = enzui_core::palette::normalize(self.search.model.query.trim());
+            uses.push((id.to_owned(), query));
+        }
     }
     pub(super) fn search_save_preference(&mut self, change: Change) -> Task<ShellMessage> {
         let mut value = self.search.preferences.clone();

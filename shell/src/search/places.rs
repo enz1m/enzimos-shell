@@ -116,7 +116,7 @@ fn recent() -> Vec<Item> {
                     query.glyph(),
                     Some(Target::File {
                         path,
-                        identity,
+                        identity: Some(identity),
                         directory: false,
                     }),
                 )

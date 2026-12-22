@@ -132,6 +132,15 @@ impl State {
             && !self.action_busy
     }
 
+    /// Whether what is typed can be taken to the Assistant or the web.
+    pub(super) fn can_go_elsewhere(&self) -> bool {
+        self.showing
+            && !self.model.query.trim().is_empty()
+            && self.preedit.is_none()
+            && self.alias.is_none()
+            && !self.writing()
+    }
+
     /// Whether Backspace in the empty field takes the category away.
     pub(super) fn can_step_back(&self) -> bool {
         self.model.query.is_empty()
@@ -230,6 +239,10 @@ pub(crate) enum Message {
     /// Runs one of an app's own actions.
     Action(String, String),
     Ask,
+    /// Searches the web for what is typed.
+    Web,
+    /// Makes the next or previous action of the selected result the active one.
+    Step(isize),
     /// Searches inside the app with this result id.
     Tag(String),
     StepBack,

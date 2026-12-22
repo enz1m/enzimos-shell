@@ -2,7 +2,9 @@
 const HEIGHT_SETTLE: Duration = Duration::from_millis(60);
 use super::{
     model::Message,
-    support::{clipboard_connection, focus_if_unfocused, message, perform, source_chord},
+    support::{
+        clipboard_connection, elsewhere_chord, focus_if_unfocused, message, perform, source_chord,
+    },
 };
 use crate::{Message as ShellMessage, Shell, notification_panel};
 use enzimos_shell::i18n::tr;
@@ -250,6 +252,8 @@ impl Shell {
                     self.search_message(Message::AliasCancel)
                 } else if self.search.tag.is_some() {
                     self.search_step_back()
+                } else if self.search.launcher_shown() && self.search.launcher.everything {
+                    self.launcher_event(super::launcher::Event::Everything(false))
                 } else {
                     self.close_search()
                 }
@@ -334,7 +338,7 @@ impl Shell {
                 };
                 self.search.feedback = None;
                 if self.search.model.query.trim().is_empty() {
-                    self.launcher_reset();
+                    self.launcher_rewind();
                 }
                 self.search.model.set_query(query);
                 let refresh = self.refresh_overview_search();
@@ -383,6 +387,7 @@ impl Shell {
                 }
                 self.search.clear_tag();
                 self.search.model.set_category(category);
+                self.launcher_reset();
                 self.search.feedback = None;
                 let refresh = self.refresh_overview_search();
                 let providers = self.search_ask_providers();
@@ -426,15 +431,13 @@ impl Shell {
                         self.search_message(Message::Category(category))
                     };
                 }
-                if modifiers.control()
-                    && !modifiers.alt()
-                    && !modifiers.logo()
-                    && key == Key::Named(Named::Enter)
+                if let Some(elsewhere) =
+                    elsewhere_chord(&key, modifiers).filter(|_| self.search.can_go_elsewhere())
                 {
                     return if repeat {
                         Task::none()
                     } else {
-                        self.search_message(Message::Ask)
+                        self.search_message(elsewhere)
                     };
                 }
                 if modifiers.control() || modifiers.alt() || modifiers.logo() {
@@ -449,12 +452,6 @@ impl Shell {
                         Task::none()
                     } else {
                         self.spread_message(action)
-                    };
-                }
-                if super::tags::is_tab(&key, modifiers) && self.search.can_tag() {
-                    return match self.search.model.selected.clone() {
-                        Some(id) if !repeat => self.search_add_tag(&id),
-                        _ => Task::none(),
                     };
                 }
                 if self.search.launcher_shown() {
@@ -483,10 +480,14 @@ impl Shell {
                     }
                     Key::Named(Named::Enter) if !repeat => {
                         if let Some(item) = self.search.model.selected_item() {
-                            self.search_message(Message::Activate(Ticket {
-                                generation,
-                                id: item.id.clone(),
-                            }))
+                            let act = self.search.act(item);
+                            self.search_message(super::results::act_message(
+                                &act,
+                                Ticket {
+                                    generation,
+                                    id: item.id.clone(),
+                                },
+                            ))
                         } else {
                             self.search.feedback =
                                 Some(tr("shell-no-available-result-selected").into());
@@ -495,6 +496,10 @@ impl Shell {
                     }
                     _ => Task::none(),
                 }
+            }
+            Message::Step(delta) if self.search.showing => {
+                self.search.step(delta);
+                Task::none()
             }
             Message::ShowInFiles(id) if self.search.showing => {
                 let shown = self.search.launcher.places.recent.iter();
@@ -539,6 +544,27 @@ impl Shell {
                 };
                 let ticket = self.search.model.ticket(item);
                 self.search_message(Message::Activate(ticket))
+            }
+            Message::Web if self.search.can_go_elsewhere() => {
+                let web = |item: &&Item| matches!(item.target, Some(Target::Web(_)));
+                if let Some(item) = self.search.model.results.iter().find(web) {
+                    let ticket = self.search.model.ticket(item);
+                    return self.search_message(Message::Activate(ticket));
+                }
+                // One app or kind of result is searched, which has no such row.
+                let offered = search::utility_results(
+                    &self.search.model.query,
+                    Some(Category::Web),
+                    &self.search.preferences,
+                );
+                match offered
+                    .iter()
+                    .find(web)
+                    .and_then(|item| item.target.clone())
+                {
+                    Some(target) if !self.search.action_busy => self.search_execute(target),
+                    _ => Task::none(),
+                }
             }
             Message::Action(id, action) if self.search.showing && !self.search.action_busy => {
                 let action = self
@@ -659,17 +685,7 @@ impl Shell {
                             },
                             target,
                         ),
-                    target => {
-                        self.search.action_busy = true;
-                        self.search_note(tr("shell-opening"));
-                        let compositor = self.compositor.clone();
-                        let root = self.root.clone();
-                        let epoch = self.search.epoch;
-                        perform(
-                            async move { compositor.execute_search_target(&root, target).await },
-                            move |result| Message::Done(epoch, result),
-                        )
-                    }
+                    target => self.search_execute(target),
                 };
                 let focus = if self.search.showing && !self.search.action_busy {
                     iced::widget::operation::focus("quick-search-input")
@@ -728,10 +744,16 @@ impl Shell {
                         Ok(apps) => {
                             self.search.apps = apps;
                             self.search.apps_ready = true;
-                            enzimos_shell::app_icons::warm(
-                                self.search.apps.iter().filter_map(|app| app.image.as_ref()),
+                            for size in [
                                 super::launcher::ICON,
-                            );
+                                super::results::CARD_ICON,
+                                super::results::ROW_ICON,
+                            ] {
+                                enzimos_shell::app_icons::warm(
+                                    self.search.apps.iter().filter_map(|app| app.image.as_ref()),
+                                    size,
+                                );
+                            }
                             self.launcher_rebuild();
                             self.search_find_providers();
                             let check = self.search_check_activation();
@@ -989,6 +1011,18 @@ impl Shell {
             }
             _ => Task::none(),
         }
+    }
+    /// Opens `target`; Search closes once that worked.
+    fn search_execute(&mut self, target: Target) -> Task<ShellMessage> {
+        self.search.action_busy = true;
+        self.search_note(tr("shell-opening"));
+        let compositor = self.compositor.clone();
+        let root = self.root.clone();
+        let epoch = self.search.epoch;
+        perform(
+            async move { compositor.execute_search_target(&root, target).await },
+            move |result| Message::Done(epoch, result),
+        )
     }
     pub(super) fn search_preference_action(&mut self, change: SettingChange) -> Task<ShellMessage> {
         self.search.feedback = Some(tr("shell-applying-desktop-preference").into());

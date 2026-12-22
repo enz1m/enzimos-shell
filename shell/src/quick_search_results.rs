@@ -4,9 +4,9 @@
 use super::{Message, State, launcher, message};
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::i18n::tr;
-use enzimos_shell::search::{Category, Item, Target};
+use enzimos_shell::search::{Act, Category, Item, Target, Ticket, WEB_SEARCH};
 use enzui_widgets::{
-    button::{ButtonKind, enz_button},
+    button::{ButtonKind, ButtonSize, enz_button},
     icon::enz_icon,
     key_badge::enz_key_badge,
     listbox_shape::{listbox, listbox_notice, listbox_option},
@@ -21,13 +21,13 @@ use iced::{
 };
 
 pub(super) const SCROLL_ID: &str = "quick-search-results";
-const CARD_ICON: f32 = 40.0;
+pub(super) const CARD_ICON: f32 = 40.0;
 const CARD_PADDING: f32 = 12.0;
-const ROW_ICON: f32 = 28.0;
+pub(super) const ROW_ICON: f32 = 28.0;
 const RADIUS: f32 = 12.0;
 const FADE: f32 = 16.0;
-// Actions of an app offered on its card; the rest are in its menu.
-const CARD_ACTIONS: usize = 2;
+// Actions of an app offered beside opening it; the rest are in its menu.
+const MORE_ACTIONS: usize = 2;
 
 pub(super) fn scaled(px: f32) -> f32 {
     enzui_theme::text_scale::effective().apply_px(px)
@@ -70,7 +70,96 @@ pub(super) fn result_id(item: &Item) -> iced::advanced::widget::Id {
     enzui_core::identity::derive_id("quick-search-result", &item.id)
 }
 
+pub(super) fn act_id(item: &Item, act: &Act) -> iced::advanced::widget::Id {
+    let act = match act {
+        Act::Open => "open",
+        Act::ShowInFiles => "show-in-files",
+        Act::Inside => "inside",
+        Act::Entry(action) => action,
+    };
+    enzui_core::identity::derive_id("quick-search-act", &format!("{act}:{}", item.id))
+}
+
+pub(super) fn act_message(act: &Act, ticket: Ticket) -> Message {
+    match act {
+        Act::Open => Message::Activate(ticket),
+        Act::ShowInFiles => Message::ShowInFiles(ticket.id),
+        Act::Inside => Message::Tag(ticket.id),
+        Act::Entry(action) => Message::Action(ticket.id, action.clone()),
+    }
+}
+
+/// The actions shown in `room`, which always include the active one.
+fn fitting(widths: &[f32], active: usize, room: f32) -> std::ops::Range<usize> {
+    let mut used = 0.0;
+    let mut fits = |width: &f32| {
+        used += width;
+        used <= room
+    };
+    let mut from = active;
+    if active < widths.len() && fits(&widths[active]) {
+        while from > 0 && fits(&widths[from - 1]) {
+            from -= 1;
+        }
+    }
+    let after = if from == 0 {
+        widths[(active + 1).min(widths.len())..]
+            .iter()
+            .take_while(|width| fits(width))
+            .count()
+    } else {
+        0
+    };
+    from..(active + 1 + after).min(widths.len())
+}
+
 impl State {
+    /// What can be done with a result, and what it is called.
+    fn acts<'a>(&self, item: &'a Item) -> Vec<(Act, &'a str)> {
+        let mut acts = Vec::new();
+        if item.target.is_some() {
+            acts.push((Act::Open, item.verb));
+        }
+        if matches!(item.target, Some(Target::File { .. })) {
+            acts.push((Act::ShowInFiles, tr("shell-show-in-files")));
+        }
+        let inside = self.offers_tag(item);
+        if inside {
+            acts.push((Act::Inside, tr("shell-search-inside")));
+        }
+        let more = item.actions.iter().take(MORE_ACTIONS - usize::from(inside));
+        acts.extend(more.map(|action| (Act::Entry(action.id.clone()), action.name.as_str())));
+        acts
+    }
+    /// What Enter does with the selected result `item`.
+    pub(super) fn act(&self, item: &Item) -> Act {
+        self.model
+            .act
+            .clone()
+            .filter(|act| self.acts(item).iter().any(|(known, _)| known == act))
+            .unwrap_or(Act::Open)
+    }
+    fn stepped(&self, delta: isize) -> Option<Act> {
+        let item = self.model.selected_item()?;
+        let acts = self.acts(item);
+        let active = self.act(item);
+        let at = acts.iter().position(|(act, _)| *act == active)?;
+        let (next, _) = acts.get(at.checked_add_signed(delta)?)?;
+        Some(next.clone())
+    }
+    pub(super) fn can_step(&self, delta: isize) -> bool {
+        self.preedit.is_none()
+            && self.alias.is_none()
+            && !self.action_busy
+            && !self.launcher_shown()
+            && !self.writing()
+            && self.stepped(delta).is_some()
+    }
+    pub(super) fn step(&mut self, delta: isize) {
+        if self.can_step(delta) {
+            self.model.act = self.stepped(delta);
+        }
+    }
     fn file_wait_notice(&self) -> Option<&'static str> {
         (self.file_busy
             && self.file_index.is_none()
@@ -172,7 +261,11 @@ impl Shell {
             format!(
                 "{}, {}, {}, {}",
                 item.title,
-                item.verb,
+                self.search
+                    .acts(item)
+                    .into_iter()
+                    .find(|(act, _)| selected && *act == state.act(item))
+                    .map_or(item.verb, |(_, name)| name),
                 item.category.label(),
                 item.subtitle
             ),
@@ -215,10 +308,64 @@ impl Shell {
         }
     }
 
+    /// The room a key and the gap before it take.
+    fn enter_width(&self) -> f32 {
+        scaled(12.0) * 5.0
+    }
+
+    /// The actions of a result as buttons, the one Enter runs in the accent
+    /// colour. With `several`, a result that can only be opened has none.
+    fn search_acts<'a>(
+        &'a self,
+        item: &'a Item,
+        size: ButtonSize,
+        room: f32,
+        several: bool,
+    ) -> Option<Element<'a, ShellMessage>> {
+        let state = &self.search;
+        let acts = state.acts(item);
+        if several && acts.len() < 2 {
+            return None;
+        }
+        let selected = state.model.selected.as_ref() == Some(&item.id);
+        let ready = state.preedit.is_none() && !state.action_busy;
+        let active = state.act(item);
+        let at = acts.iter().position(|(act, _)| *act == active).unwrap_or(0);
+        let tokens = size.tokens();
+        let widths: Vec<f32> = acts
+            .iter()
+            .map(|(_, name)| {
+                name.chars().count() as f32 * tokens.text_size * 0.56 + 2.0 * tokens.padding_x + 8.0
+            })
+            .collect();
+        let shown = fitting(&widths, at, room);
+        let buttons = acts
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| shown.contains(index))
+            .map(|(index, (act, name))| {
+                enz_button(name, message(act_message(&act, state.model.ticket(item))))
+                    .kind(if selected && index == at {
+                        ButtonKind::Accent
+                    } else {
+                        ButtonKind::Secondary
+                    })
+                    .size(size)
+                    .enabled(ready)
+                    .id(act_id(item, &act))
+                    .into_element()
+            });
+        Some(
+            row(buttons)
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .into(),
+        )
+    }
+
     fn search_card<'a>(&'a self, item: &'a Item) -> Element<'a, ShellMessage> {
         let palette = self.window_tokens(self.search.window).palette;
         let selected = self.search.model.selected.as_ref() == Some(&item.id);
-        let ready = self.search.preedit.is_none() && !self.search.action_busy;
         let title = enz_text(&item.title)
             .size_px(scaled(15.0))
             .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -245,64 +392,10 @@ impl Shell {
                     .into_element(),
             );
         }
-        let mut actions = row![].spacing(8).align_y(iced::Alignment::Center);
-        if item.target.is_some() {
-            actions = actions.push(
-                enz_button(
-                    item.verb,
-                    message(Message::Activate(self.search.model.ticket(item))),
-                )
-                .kind(if selected {
-                    ButtonKind::Accent
-                } else {
-                    ButtonKind::Secondary
-                })
-                .enabled(ready)
-                .id("quick-search-open".into())
-                .into_element(),
-            );
-        }
-        if matches!(item.target, Some(Target::File { .. })) {
-            actions = actions.push(
-                enz_button(
-                    tr("shell-show-in-files"),
-                    message(Message::ShowInFiles(item.id.clone())),
-                )
-                .kind(ButtonKind::Secondary)
-                .enabled(ready)
-                .id("quick-search-show-in-files".into())
-                .into_element(),
-            );
-        }
-        let inside = self.search.offers_tag(item);
-        if inside {
-            actions = actions
-                .push(
-                    enz_button(
-                        tr("shell-search-inside"),
-                        message(Message::Tag(item.id.clone())),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .enabled(ready)
-                    .id("quick-search-inside".into())
-                    .into_element(),
-                )
-                .push(key_hint(&["Tab"]));
-        }
-        let shown = CARD_ACTIONS - usize::from(inside);
-        for (index, action) in item.actions.iter().take(shown).enumerate() {
-            actions = actions.push(
-                enz_button(
-                    action.name.clone(),
-                    message(Message::Action(item.id.clone(), action.id.clone())),
-                )
-                .kind(ButtonKind::Secondary)
-                .enabled(ready)
-                .id(format!("quick-search-action-{index}").into())
-                .into_element(),
-            );
-        }
-        let actions = container(actions).width(Length::Fill).clip(true);
+        let room = self.launcher_width() - 2.0 * CARD_PADDING - self.enter_width();
+        let actions = container(self.search_acts(item, ButtonSize::Md, room, false))
+            .width(Length::Fill)
+            .clip(true);
         let foot = if selected && item.target.is_some() {
             row![actions, key_hint(&["Enter"])]
         } else {
@@ -351,6 +444,11 @@ impl Shell {
             .spacing(12)
             .align_y(iced::Alignment::Center);
         if selected && item.target.is_some() {
+            // The name keeps at least a third of the row.
+            let room = self.launcher_width() * 0.66 - ROW_ICON - self.enter_width();
+            if let Some(actions) = self.search_acts(item, ButtonSize::Sm, room, true) {
+                content = content.push(actions);
+            }
             content = content.push(key_hint(&["Enter"]));
         } else if let Some(when) = item.changed.and_then(super::tags::changed) {
             content = content.push(
@@ -416,6 +514,8 @@ impl Shell {
                 content = content.push(key_hint(&["Enter"]));
             } else if matches!(item.target, Some(Target::Ask(_))) {
                 content = content.push(key_hint(&["Ctrl", "Enter"]));
+            } else if item.id == WEB_SEARCH {
+                content = content.push(key_hint(&["Shift", "Enter"]));
             }
             foot = foot.push(self.search_entry(
                 index,
@@ -577,5 +677,17 @@ impl Shell {
             iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
             iced::widget::operation::Animation::Instant,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_active_action_always_fits() {
+        let widths = [60.0, 100.0, 100.0];
+        assert_eq!(super::fitting(&widths, 0, 170.0), 0..2);
+        assert_eq!(super::fitting(&widths, 2, 170.0), 2..3);
+        assert_eq!(super::fitting(&widths, 1, 20.0), 1..2);
+        assert_eq!(super::fitting(&widths, 2, 300.0), 0..3);
     }
 }

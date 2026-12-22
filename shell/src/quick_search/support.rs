@@ -54,6 +54,23 @@ pub(crate) fn source_chord(
         .then(|| (digit != b'0').then(|| Category::ALL[usize::from(digit - b'1')]))
 }
 
+/// The keys that take what is typed elsewhere: to the Assistant or the web.
+pub(super) fn elsewhere_chord(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    if *key != Key::Named(Named::Enter) {
+        None
+    } else if modifiers == Modifiers::CTRL {
+        Some(Message::Ask)
+    } else if modifiers == Modifiers::SHIFT {
+        Some(Message::Web)
+    } else {
+        None
+    }
+}
+
 pub(super) fn focus_if_unfocused<T: Send + 'static>(
     target: iced::advanced::widget::Id,
 ) -> impl iced::advanced::widget::Operation<T> {

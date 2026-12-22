@@ -213,6 +213,15 @@ pub struct Ticket {
     pub generation: u64,
     pub id: String,
 }
+/// Something that can be done with a result. The first one opens it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    Open,
+    ShowInFiles,
+    Inside,
+    /// The desktop entry's action with this id.
+    Entry(String),
+}
 /// What the typed words are for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Purpose {
@@ -231,6 +240,8 @@ pub struct Model {
     pub category: Option<Category>,
     pub results: Vec<Item>,
     pub selected: Option<String>,
+    /// What Enter does with the selected result, when it does not open it.
+    pub act: Option<Act>,
     pub explicit_selection: bool,
     pub generation: u64,
     pub error: Option<String>,
@@ -245,6 +256,7 @@ impl Model {
             self.error = Some(tr("shell-search-is-limited-to256-characters").into());
             self.results.clear();
             self.selected = None;
+            self.act = None;
             self.invalidate();
             return false;
         }
@@ -255,6 +267,7 @@ impl Model {
         self.error = None;
         self.explicit_selection = false;
         self.selected = None;
+        self.act = None;
         self.invalidate();
         true
     }
@@ -262,6 +275,7 @@ impl Model {
         self.category = category;
         self.explicit_selection = false;
         self.selected = None;
+        self.act = None;
         self.invalidate();
     }
     pub fn invalidate(&mut self) {
@@ -280,6 +294,9 @@ impl Model {
             .selected
             .take()
             .filter(|id| results.iter().any(|item| &item.id == id));
+        if kept.is_none() {
+            self.act = None;
+        }
         self.selected = kept.or_else(|| {
             (!self.explicit_selection)
                 .then(|| results.first().map(|item| item.id.clone()))
@@ -308,7 +325,11 @@ impl Model {
                 .saturating_add_signed(delta)
                 .min(self.results.len() - 1)
         });
-        self.selected = Some(self.results[index].id.clone());
+        let next = Some(self.results[index].id.clone());
+        if self.selected != next {
+            self.selected = next;
+            self.act = None;
+        }
         self.explicit_selection = true;
         self.invalidate();
     }

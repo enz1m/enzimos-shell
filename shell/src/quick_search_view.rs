@@ -1,4 +1,4 @@
-use super::support::{CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE};
+use super::support::{CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE, elsewhere_chord};
 use super::{Message, message, source_chord};
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::i18n::tr;
@@ -37,16 +37,19 @@ impl Shell {
         let paint_height = self.search_paint_height();
         let launcher = state.launcher_shown();
         let active = if launcher {
-            state.launcher.at.and_then(|spot| {
-                let item = state.launcher.item(spot)?;
-                Some(super::launcher_view::spot_id(spot, item))
-            })
+            state
+                .launcher
+                .at
+                .map(|spot| super::launcher_view::spot_id(spot, state.launcher.item(spot)))
         } else {
             state
                 .model
                 .selected_item()
                 .filter(|_| !composing && state.alias.is_none() && !state.writing())
-                .map(super::results::result_id)
+                .map(|item| match state.act(item) {
+                    enzimos_shell::search::Act::Open => super::results::result_id(item),
+                    act => super::results::act_id(item, &act),
+                })
         };
         let heading = self.search_field_view(input_palette, input_radius, active);
         let failure = self.search_failure();
@@ -346,7 +349,7 @@ impl Shell {
                 || self.search.can_step_back()
                     && *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Backspace)
                 || self.launcher_takes_tab(key, modifiers)
-                || super::tags::is_tab(key, modifiers) && self.search.can_tag()
+                || self.search.can_go_elsewhere() && elsewhere_chord(key, modifiers).is_some()
                 || self.activities_window_key(key, modifiers).is_some()
         })
     }
@@ -385,6 +388,9 @@ impl Shell {
             .width(Length::Fill)
             .enabled(state.alias.is_none() && !state.action_busy)
             .into_element();
+        let input = super::arrows::arrow_guard(input, &state.model.query, |step| {
+            state.can_step(step).then(|| message(Message::Step(step)))
+        });
         let icon = container(
             enz_icon("action.search")
                 .size(icon_size)

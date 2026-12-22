@@ -143,26 +143,9 @@ impl State {
             total: 0,
         })
     }
-    /// Whether Tab puts the selected app in the field.
-    pub(super) fn can_tag(&self) -> bool {
-        self.showing
-            && !self.model.query.trim().is_empty()
-            && self.model.category.is_none()
-            && self.preedit.is_none()
-            && self.alias.is_none()
-            && !self.action_busy
-            && self
-                .model
-                .selected_item()
-                .is_some_and(|item| self.offers_tag(item))
-    }
     pub(super) fn offers_tag(&self, item: &Item) -> bool {
         self.tag.is_none() && self.tag_for(item).is_some()
     }
-}
-
-pub(super) fn is_tab(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> bool {
-    *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) && modifiers.is_empty()
 }
 
 fn month_start() -> i64 {

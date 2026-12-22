@@ -71,6 +71,8 @@ pub struct Preferences {
     pub exclusions: Vec<String>,
     pub recent: bool,
     pub usage: BTreeMap<String, u32>,
+    /// The apps opened last, the latest first.
+    pub opened: Vec<String>,
     /// What the person last chose for the words they typed.
     pub picks: BTreeMap<String, Pick>,
     /// Apps pinned to the launcher's first rows, in order, and favorite
@@ -92,6 +94,7 @@ pub struct Preferences {
 }
 const SOURCES: u8 = 2;
 const MAX_PICKS: usize = 128;
+const MAX_OPENED: usize = 8;
 const PICK_CHARS: usize = 32;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pick {
@@ -119,6 +122,7 @@ impl Default for Preferences {
             exclusions: Vec::new(),
             recent: true,
             usage: BTreeMap::new(),
+            opened: Vec::new(),
             picks: BTreeMap::new(),
             favorites: Vec::new(),
             places: Vec::new(),
@@ -303,6 +307,8 @@ impl Preferences {
             || !paths(&self.places, super::places::MAX_PLACES)
             || !paths(&self.places_hidden, super::places::MAX_PLACES)
             || self.usage.len() > 128
+            || self.opened.len() > MAX_OPENED
+            || self.opened.iter().any(|key| !stable_key(key))
             || self.picks.len() > MAX_PICKS
             || self
                 .picks
@@ -358,17 +364,24 @@ impl Preferences {
                 next.recent = *value;
                 if !value {
                     next.usage.clear();
+                    next.opened.clear();
                     next.picks.clear();
                 }
             }
             Change::ClearUsage => {
                 next.usage.clear();
+                next.opened.clear();
                 next.picks.clear();
             }
             Change::RecordUse(key) if next.recent && stable_key(key) => {
                 if next.usage.contains_key(key) || next.usage.len() < 128 {
                     let count = next.usage.entry(key.clone()).or_default();
                     *count = count.saturating_add(1);
+                }
+                if key.starts_with("app:") {
+                    next.opened.retain(|entry| entry != key);
+                    next.opened.insert(0, key.clone());
+                    next.opened.truncate(MAX_OPENED);
                 }
             }
             Change::RecordPick(query, id)

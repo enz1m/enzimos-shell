@@ -91,7 +91,7 @@ markup.
   - only while the "In apps" source is enabled in Settings › Search;
   - only for providers the person hasn't switched off;
   - not while a category filter other than "In apps" is chosen.
-- **Searching inside one app.** Tab on an app's result, or "Search inside" on its card, puts the app in the field. Only that provider is asked then, for up to 20 results, and D-Bus may start the app to answer, because the person chose it.
+- **Searching inside one app.** "Search inside", one of the actions of an app's result, puts the app in the field. Only that provider is asked then, for up to 20 results, and D-Bus may start the app to answer, because the person chose it.
 - **Concurrency:**
   - every enabled provider is asked at once, about 120 ms after typing pauses;
   - a provider's answer counts only if the query is still current;

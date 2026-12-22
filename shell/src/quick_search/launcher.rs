@@ -1,5 +1,5 @@
-//! The panel before anything is typed: the apps to open, every installed app
-//! below them in the same scrolling grid, and the folders at its foot.
+//! The panel before anything is typed: two rows of apps to open, recent files
+//! and the folders at its foot, or in their place every app from A to Z.
 
 use super::support::{CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE, message, perform};
 use super::{Message, State};
@@ -22,8 +22,12 @@ pub(super) const TOP: f32 = 12.0;
 const TILE_WIDTH: f32 = 92.0;
 const PLACE_ICON: f32 = 26.0;
 const RECENT_COLUMNS: usize = 2;
-/// Rows shown before scrolling; the half row says that there is more.
-const ROWS: f32 = 4.5;
+/// The rows of apps at the start.
+const FIRST_ROWS: usize = 2;
+/// Apps opened last that are among them, however rarely they are used.
+const LAST_OPENED: usize = 4;
+/// Rows of all apps shown at once; the half row says that there is more.
+const ROWS: f32 = 5.45;
 /// With more apps than this the letters beside the grid are worth their room.
 const LETTERS_FROM: usize = 36;
 pub(super) const LETTERS_WIDTH: f32 = 22.0;
@@ -50,6 +54,8 @@ pub(super) fn place_height() -> f32 {
 /// Something in the panel the arrow keys can reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Spot {
+    /// The button that shows all apps.
+    Everything,
     Top(usize),
     All(usize),
     Recent(usize),
@@ -67,6 +73,8 @@ pub(super) struct Drag {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Places(places::Places),
+    /// Shows all apps, or the start again.
+    Everything(bool),
     Scrolled(f32),
     Letter(char),
     Drag(TileDrag),
@@ -83,6 +91,10 @@ pub(crate) struct Launcher {
     /// Pinned apps in their order, then the rest by use.
     ranked: Vec<Item>,
     pins: usize,
+    /// The apps in the rows at the start.
+    first: Vec<Item>,
+    /// Whether all apps were asked for.
+    pub(super) everything: bool,
     /// Every app from A to Z, with the letter it is filed under.
     pub(super) apps: Vec<Item>,
     letters: Vec<(char, usize)>,
@@ -99,8 +111,12 @@ pub(crate) struct Launcher {
 pub(super) struct Layout {
     pub columns: usize,
     pub tile: f32,
-    pub top: usize,
+    /// Whether the grid has all apps rather than the first rows.
+    pub all: bool,
+    /// The apps in the grid.
     pub apps: usize,
+    /// Whether there are apps beyond those in the grid.
+    pub more: bool,
     pub viewport: f32,
     pub recent: usize,
     pub places: usize,
@@ -113,70 +129,57 @@ impl Layout {
     pub(super) fn pitch() -> f32 {
         tile_height() + GAP
     }
-    fn top_rows(&self) -> usize {
-        self.top.div_ceil(self.columns)
-    }
-    /// Where the full list starts, below its heading.
-    pub(super) fn list_start(&self) -> f32 {
-        if self.top == 0 {
-            0.0
-        } else {
-            self.top_rows() as f32 * Self::pitch() + heading_height()
-        }
-    }
     fn content(&self) -> f32 {
-        self.list_start() + self.apps.div_ceil(self.columns) as f32 * Self::pitch()
+        self.apps.div_ceil(self.columns) as f32 * Self::pitch()
     }
     pub(super) fn clipped_below(&self, offset: f32) -> bool {
         offset + self.viewport + 0.5 < self.content()
     }
     fn spot_y(&self, spot: Spot) -> Option<f32> {
         match spot {
-            Spot::Top(index) => Some((index / self.columns) as f32 * Self::pitch()),
-            Spot::All(index) => {
-                Some(self.list_start() + (index / self.columns) as f32 * Self::pitch())
+            Spot::Top(index) | Spot::All(index) => {
+                Some((index / self.columns) as f32 * Self::pitch())
             }
             _ => None,
         }
     }
-    fn index_at(&self, point: Point, start: f32, count: usize) -> Option<usize> {
+    fn spot_at(&self, point: Point) -> Option<Spot> {
         let column = (point.x / (self.tile + GAP)).floor();
-        let row = ((point.y - start) / Self::pitch()).floor();
+        let row = (point.y / Self::pitch()).floor();
         if column < 0.0 || row < 0.0 || column >= self.columns as f32 {
             return None;
         }
         let index = row as usize * self.columns + column as usize;
-        (index < count).then_some(index)
-    }
-    fn spot_at(&self, point: Point) -> Option<Spot> {
-        self.index_at(point, 0.0, self.top)
-            .map(Spot::Top)
-            .or_else(|| {
-                self.index_at(point, self.list_start(), self.apps)
-                    .map(Spot::All)
-            })
+        (index < self.apps).then_some(if self.all {
+            Spot::All(index)
+        } else {
+            Spot::Top(index)
+        })
     }
     fn slot_at(&self, point: Point) -> Option<usize> {
-        let end = self.top_rows() as f32 * Self::pitch();
-        if self.top == 0 || point.y < -Self::pitch() / 2.0 || point.y >= end {
+        if self.all || self.apps == 0 || point.y < -Self::pitch() / 2.0 || point.y >= self.content()
+        {
             return None;
         }
         let column = (point.x / (self.tile + GAP))
             .floor()
             .clamp(0.0, (self.columns - 1) as f32) as usize;
         let row = (point.y.max(0.0) / Self::pitch()).floor() as usize;
-        Some((row * self.columns + column).min(self.top - 1))
+        Some((row * self.columns + column).min(self.apps - 1))
     }
     /// The rows the arrow keys move through, top to bottom.
     fn rows(&self) -> Vec<Vec<Spot>> {
         let mut rows = Vec::new();
+        if self.more {
+            rows.push(vec![Spot::Everything]);
+        }
         let mut zone = |count: usize, columns: usize, spot: fn(usize) -> Spot| {
             for start in (0..count).step_by(columns.max(1)) {
                 rows.push((start..(start + columns).min(count)).map(spot).collect());
             }
         };
-        zone(self.top, self.columns, Spot::Top);
-        zone(self.apps, self.columns, Spot::All);
+        let app = if self.all { Spot::All } else { Spot::Top };
+        zone(self.apps, self.columns, app);
         zone(self.recent, RECENT_COLUMNS, Spot::Recent);
         zone(self.places, self.places, Spot::Place);
         rows
@@ -221,9 +224,35 @@ impl Launcher {
         ranked.sort_by_key(|item| place(item).unwrap_or(usize::MAX));
         self.ranked = ranked;
     }
+    /// Fills the first rows: the pinned apps, then those opened last and
+    /// those used most, in the order of their use.
+    fn choose(&mut self, count: usize, opened: &[String]) {
+        let pins = self.pins.min(count);
+        let free = count - pins;
+        let rest = &self.ranked[self.pins..];
+        let mut chosen: Vec<usize> = opened
+            .iter()
+            .filter_map(|id| rest.iter().position(|item| item.id == *id))
+            .take(free.min(LAST_OPENED))
+            .collect();
+        for index in 0..rest.len() {
+            if chosen.len() >= free {
+                break;
+            }
+            if !chosen.contains(&index) {
+                chosen.push(index);
+            }
+        }
+        chosen.sort_unstable();
+        self.first = self.ranked[..pins]
+            .iter()
+            .chain(chosen.into_iter().map(|index| &rest[index]))
+            .cloned()
+            .collect();
+    }
     /// The first rows as they are drawn: with a dragged app at its slot.
     pub(super) fn top(&self, count: usize) -> Vec<&Item> {
-        let mut top: Vec<&Item> = self.ranked.iter().take(count).collect();
+        let mut top: Vec<&Item> = self.first.iter().take(count).collect();
         if let Some(Drag {
             item,
             slot: Some(slot),
@@ -238,7 +267,8 @@ impl Launcher {
     }
     pub(super) fn item(&self, spot: Spot) -> Option<&Item> {
         match spot {
-            Spot::Top(index) => self.ranked.get(index),
+            Spot::Everything => None,
+            Spot::Top(index) => self.first.get(index),
             Spot::All(index) => self.apps.get(index),
             Spot::Recent(index) => self.places.recent.get(index),
             Spot::Place(index) => self.places.folders.get(index),
@@ -289,6 +319,10 @@ impl State {
             && self.blank_apps()
             && self.alias.is_none()
     }
+    /// Whether the launcher has all apps in place of the start.
+    pub(super) fn shows_everything(&self) -> bool {
+        self.launcher.everything || self.model.category == Some(Category::Apps)
+    }
 }
 
 impl Shell {
@@ -304,30 +338,27 @@ impl Shell {
             - CARD_PADDING.x()
     }
     pub(super) fn launcher_layout(&self) -> Layout {
+        self.launcher_measure(self.search.shows_everything())
+    }
+    fn launcher_measure(&self, all: bool) -> Layout {
         let launcher = &self.search.launcher;
         let total = launcher.apps.len();
-        let letters = total > LETTERS_FROM;
+        let letters = all && total > LETTERS_FROM;
         let width = self.launcher_width() - if letters { LETTERS_WIDTH } else { 0.0 };
         let columns = ((width + GAP) / (scaled(TILE_WIDTH).max(TILE_WIDTH) + GAP))
             .floor()
             .clamp(2.0, 12.0) as usize;
-        let tile = (width - GAP * (columns - 1) as f32) / columns as f32;
-        // Apps that all show at once need no first rows of their own.
-        let filled = if total <= columns * ROWS as usize {
-            0
+        let apps = if all {
+            total
         } else {
-            columns * 2
-        };
-        let top = if launcher.pins == 0 {
-            filled
-        } else {
-            launcher.pins.max(filled).min(total)
+            total.min(columns * FIRST_ROWS)
         };
         let mut layout = Layout {
             columns,
-            tile,
-            top,
-            apps: total,
+            tile: (width - GAP * (columns - 1) as f32) / columns as f32,
+            all,
+            apps,
+            more: apps < total,
             viewport: 0.0,
             recent: launcher.places.recent.len(),
             places: launcher
@@ -338,8 +369,15 @@ impl Shell {
             letters,
             notice: 0.0,
         };
+        if all {
+            layout.recent = 0;
+            layout.places = 0;
+        }
         let most = self.search.geometry.as_ref().map_or(760.0, |g| g.0.height);
-        let least = 2.4 * Layout::pitch();
+        let wanted = layout
+            .content()
+            .max(Layout::pitch())
+            .min(ROWS * Layout::pitch());
         for drop in 0..3 {
             if drop == 1 {
                 layout.recent = 0;
@@ -347,25 +385,16 @@ impl Shell {
                 layout.places = 0;
             }
             let room = most - Self::launcher_chrome(&layout);
-            layout.viewport = room
-                .min(ROWS * Layout::pitch())
-                .min(layout.content().max(Layout::pitch()))
-                .max(0.0);
-            if room >= least {
+            layout.viewport = room.min(wanted).max(0.0);
+            if room >= wanted {
                 break;
             }
         }
         if layout.clipped_below(0.0) {
             // Cut through icons, which shows that more follow, not names.
-            let above = if layout.top > 0 {
-                heading_height()
-            } else {
-                0.0
-            };
-            let rows = (layout.viewport - above) / Layout::pitch();
-            if rows > 2.0 && !(0.25..0.7).contains(&rows.fract()) {
-                let whole = (rows - 0.45).floor();
-                layout.viewport = above + (whole + 0.45) * Layout::pitch();
+            let rows = layout.viewport / Layout::pitch();
+            if rows > 1.5 && !(0.25..0.7).contains(&rows.fract()) {
+                layout.viewport = ((rows - 0.45).floor() + 0.45) * Layout::pitch();
             }
         }
         if self
@@ -391,20 +420,42 @@ impl Shell {
             + CARD_PADDING.y()
             + FIELD_SIZE.tokens().height
             + TOP
+            + heading_height()
             + zone(layout.recent.div_ceil(RECENT_COLUMNS), recent_height())
             + zone(usize::from(layout.places > 0), place_height())
     }
     pub(super) fn launcher_height(&self) -> f32 {
-        let layout = self.launcher_layout();
-        (Self::launcher_chrome(&layout) + layout.viewport + layout.notice).ceil()
+        Self::launcher_total(&self.launcher_layout())
+    }
+    fn launcher_total(layout: &Layout) -> f32 {
+        (Self::launcher_chrome(layout) + layout.viewport + layout.notice).ceil()
+    }
+    /// The height that has room for the start and for all apps.
+    pub(super) fn launcher_most(&self) -> f32 {
+        Self::launcher_total(&self.launcher_measure(false))
+            .max(Self::launcher_total(&self.launcher_measure(true)))
+    }
+    /// Fills the rows at the start, whose number of apps depends on the width.
+    pub(super) fn launcher_choose(&mut self) {
+        let count = self.launcher_measure(false).apps;
+        let state = &mut self.search;
+        let opened: &[String] = if state.preferences.recent {
+            &state.preferences.opened
+        } else {
+            &[]
+        };
+        state.launcher.choose(count, opened);
     }
 
     pub(super) fn launcher_rebuild(&mut self) {
         self.search
             .launcher
             .rebuild(&self.search.apps, &self.search.preferences);
+        self.launcher_choose();
         let shown = self.search.launcher.at;
-        if shown.is_some_and(|spot| self.search.launcher.item(spot).is_none()) {
+        if shown.is_some_and(|spot| {
+            spot != Spot::Everything && self.search.launcher.item(spot).is_none()
+        }) {
             self.search.launcher.at = None;
         }
     }
@@ -419,8 +470,13 @@ impl Shell {
             |places| Message::Launcher(Event::Places(places)),
         )
     }
-    /// Starts again at the top, with a grid that has not been scrolled.
+    /// Shows the start again.
     pub(super) fn launcher_reset(&mut self) {
+        self.search.launcher.everything = false;
+        self.launcher_rewind();
+    }
+    /// Goes to the top, with a grid that has not been scrolled.
+    pub(super) fn launcher_rewind(&mut self) {
         let launcher = &mut self.search.launcher;
         launcher.at = None;
         launcher.drag = None;
@@ -450,13 +506,8 @@ impl Shell {
         };
         let offset = self.search.launcher.offset;
         let last = (layout.content() - layout.viewport).max(0.0);
-        let above = if matches!(spot, Spot::All(index) if index < layout.columns) {
-            y - heading_height()
-        } else {
+        let to = if y < offset {
             y
-        };
-        let to = if above < offset {
-            above
         } else if y + Layout::pitch() > offset + layout.viewport {
             y + Layout::pitch() - layout.viewport
         } else {
@@ -493,14 +544,19 @@ impl Shell {
                 .copied()
         };
         let last = rows.len().checked_sub(1)?;
+        // The button for all apps is above the first row.
+        let first = usize::from(layout.more && last > 0);
         let next = match (key, at) {
             (Named::Enter, Some(_)) if !repeat => {
+                if self.search.launcher.at == Some(Spot::Everything) {
+                    return Some(self.launcher_event(Event::Everything(true)));
+                }
                 let item = self.search.launcher.item(self.search.launcher.at?)?;
                 let ticket = self.search.model.ticket(item);
                 return Some(self.search_message(Message::Activate(ticket)));
             }
             (Named::Enter, _) => return Some(Task::none()),
-            (Named::ArrowDown | Named::ArrowRight, None) => to(0, 0),
+            (Named::ArrowDown | Named::ArrowRight, None) => to(first, 0),
             (Named::ArrowUp | Named::ArrowLeft, None) => None,
             (Named::ArrowDown, Some((row, column))) => to((row + 1).min(last), column),
             (Named::PageDown, at) => {
@@ -540,8 +596,15 @@ impl Shell {
         std::iter::once(None)
             .chain(
                 [
-                    (layout.top, Spot::Top(0)),
-                    (layout.apps, Spot::All(0)),
+                    (usize::from(layout.more), Spot::Everything),
+                    (
+                        layout.apps,
+                        if layout.all {
+                            Spot::All(0)
+                        } else {
+                            Spot::Top(0)
+                        },
+                    ),
                     (layout.recent, Spot::Recent(0)),
                     (layout.places, Spot::Place(0)),
                 ]
@@ -583,7 +646,7 @@ impl Shell {
     /// Whether a press at `point` of the grid may drag the app under it.
     pub(super) fn launcher_grabs(&self, point: Point) -> bool {
         let layout = self.launcher_layout();
-        layout.top > 0 && layout.spot_at(point).is_some()
+        !layout.all && layout.spot_at(point).is_some()
     }
     fn launcher_dragged(&mut self, event: TileDrag) -> Task<ShellMessage> {
         let layout = self.launcher_layout();
@@ -616,7 +679,7 @@ impl Shell {
                     return Task::none();
                 };
                 // Apps left of the slot keep their places, so they are pinned too.
-                let top = launcher.top(layout.top);
+                let top = launcher.top(layout.apps);
                 let was = launcher.pins
                     - usize::from(
                         launcher
@@ -658,6 +721,16 @@ impl Shell {
                 }
                 Task::none()
             }
+            Event::Everything(all) => {
+                if !all && self.search.model.category.is_some() {
+                    return self.search_message(Message::Category(None));
+                }
+                let from = self.search_paint_height();
+                self.search.launcher.everything = all;
+                self.launcher_rewind();
+                self.animate_search_height(from, self.search_surface_size().height);
+                iced::widget::operation::focus("quick-search-input")
+            }
             Event::Scrolled(offset) => {
                 self.search.launcher.offset = offset;
                 self.redraw_only = self.search.window;
@@ -674,7 +747,7 @@ impl Shell {
                 else {
                     return Task::none();
                 };
-                let y = layout.list_start() + (index / layout.columns) as f32 * Layout::pitch();
+                let y = (index / layout.columns) as f32 * Layout::pitch();
                 let last = (layout.content() - layout.viewport).max(0.0);
                 Task::batch([
                     self.launcher_scroll(y.min(last), true),
@@ -717,10 +790,7 @@ impl Shell {
     /// The letter the top of the viewport is at.
     pub(super) fn launcher_letter(&self, layout: &Layout) -> Option<char> {
         let launcher = &self.search.launcher;
-        let below = launcher.offset + Layout::pitch() * 0.5 - layout.list_start();
-        if below < 0.0 {
-            return None;
-        }
+        let below = launcher.offset + Layout::pitch() * 0.5;
         let first = (below / Layout::pitch()).floor() as usize * layout.columns;
         launcher
             .letters
@@ -733,4 +803,28 @@ impl Shell {
 
 pub(super) fn event(value: Event) -> ShellMessage {
     message(Message::Launcher(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_rows_have_pins_then_the_last_opened_and_most_used() {
+        let app = |name: &str| Item::new(name, Category::Apps, name, "", "", "", None);
+        let mut launcher = Launcher {
+            ranked: ["pin", "a", "b", "c", "d", "e"].map(app).into(),
+            pins: 1,
+            ..Launcher::default()
+        };
+        let mut first = |count, opened: &[&str]| {
+            let opened: Vec<String> = opened.iter().map(|id| (*id).to_owned()).collect();
+            launcher.choose(count, &opened);
+            let ids: Vec<&str> = launcher.first.iter().map(|item| item.id.as_str()).collect();
+            ids.join(" ")
+        };
+        assert_eq!(first(4, &["e", "pin", "gone"]), "pin a b e");
+        assert_eq!(first(4, &[]), "pin a b c");
+        assert_eq!(first(1, &["e"]), "pin");
+    }
 }

@@ -1,3 +1,4 @@
+mod arrows;
 mod geometry;
 mod launcher;
 #[path = "quick_search_launcher_view.rs"]

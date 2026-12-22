@@ -34,14 +34,15 @@ fn picture(item: &Item, size: f32, muted: iced::Color) -> Element<'_, ShellMessa
     }
 }
 
-pub(super) fn spot_id(spot: Spot, item: &Item) -> iced::advanced::widget::Id {
+pub(super) fn spot_id(spot: Spot, item: Option<&Item>) -> iced::advanced::widget::Id {
     let zone = match spot {
+        Spot::Everything => "quick-search-everything",
         Spot::Top(_) => "quick-search-top",
         Spot::All(_) => "quick-search-app",
         Spot::Recent(_) => "quick-search-recent",
         Spot::Place(_) => "quick-search-place",
     };
-    enzui_core::identity::derive_id(zone, &item.id)
+    enzui_core::identity::derive_id(zone, item.map_or("", |item| &item.id))
 }
 
 impl Shell {
@@ -60,6 +61,74 @@ impl Shell {
         .into()
     }
 
+    /// What is above the apps: the way to all of them, or back.
+    fn launcher_title(&self, layout: &Layout) -> Element<'_, ShellMessage> {
+        let title = if layout.all {
+            row![
+                enz_toolbar_icon("chevron-left", event(Event::Everything(false)))
+                    .aria_label(tr("shell-back"))
+                    .tooltip(tr("shell-back"))
+                    .id("quick-search-back".into())
+                    .into_element(),
+                self.launcher_heading(tr("shell-all-apps")),
+            ]
+        } else {
+            let mut title = row![
+                self.launcher_heading(tr("shell-apps")),
+                Space::new().width(Length::Fill)
+            ];
+            if layout.more {
+                title = title.push(self.launcher_everything());
+            }
+            title
+        };
+        title
+            .height(launcher::heading_height())
+            .align_y(iced::Alignment::Center)
+            .into()
+    }
+
+    /// The button that shows all apps.
+    fn launcher_everything(&self) -> Element<'_, ShellMessage> {
+        let palette = self.window_tokens(self.search.window).palette;
+        let chosen = self.search.launcher.at == Some(Spot::Everything);
+        let fill = super::results::selection_fill(&palette);
+        let words = row![
+            enz_text(tr("shell-all-apps"))
+                .size_px(scaled(12.0))
+                .weight_rung(enzui_theme::WeightRung::Medium)
+                .no_wrap()
+                .announce(false)
+                .into_element(),
+            enz_icon("chevron-right")
+                .size(scaled(12.0))
+                .tint(palette.text_muted)
+                .into_element(),
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Center);
+        enz_pressable(
+            container(words)
+                .padding([0, 10])
+                .center_y(launcher::heading_height() - 4.0)
+                .style(move |_| container::Style {
+                    background: chosen.then_some(fill.into()),
+                    border: iced::border::rounded(8.0),
+                    ..Default::default()
+                })
+                .into(),
+            event(Event::Everything(true)),
+        )
+        .style(PressableStyle::Row)
+        .embedded(true)
+        .aria_label(tr("shell-all-apps"))
+        .id(spot_id(Spot::Everything, None))
+        .radius(8.0)
+        .padding(0)
+        .width(Length::Shrink)
+        .into_element()
+    }
+
     /// One thing to open: `content` with the shared press, selection and menu.
     fn launcher_entry<'a>(
         &'a self,
@@ -72,7 +141,7 @@ impl Shell {
         let state = &self.search;
         let chosen = state.launcher.at == Some(spot);
         let fill = super::results::selection_fill(&self.window_tokens(state.window).palette);
-        let id = spot_id(spot, item);
+        let id = spot_id(spot, Some(item));
         let body = container(content)
             .width(Length::Fill)
             .height(height)
@@ -131,17 +200,13 @@ impl Shell {
         let dragged = self.search.launcher.drag.as_ref().map(|drag| &drag.item.id);
         let count = items.len();
         // Rows far from the viewport are only as tall as their apps.
-        let start = match spot(0) {
-            Spot::All(_) => layout.list_start(),
-            _ => 0.0,
-        };
         let seen = self.search.launcher.offset - layout.viewport
             ..self.search.launcher.offset + 2.0 * layout.viewport;
         let rows = items
             .chunks(layout.columns)
             .enumerate()
             .map(|(line, apps)| {
-                let y = start + line as f32 * Layout::pitch();
+                let y = line as f32 * Layout::pitch();
                 if !seen.contains(&y) {
                     return Space::new()
                         .width(Length::Fill)
@@ -317,26 +382,22 @@ impl Shell {
             .center_y(layout.viewport)
             .into()
         } else {
-            let mut grid = column![].width(Length::Fill);
-            if layout.top > 0 {
-                grid = grid
-                    .push(self.launcher_grid(
-                        &layout,
-                        state.launcher.top(layout.top),
-                        tr("shell-pinned-and-most-used-apps"),
-                        Spot::Top,
-                    ))
-                    .push(Space::new().height(launcher::GAP))
-                    .push(self.launcher_heading(tr("shell-all-apps")));
-            }
-            grid = grid
-                .push(self.launcher_grid(
+            let grid = if layout.all {
+                self.launcher_grid(
                     &layout,
                     state.launcher.apps.iter().collect(),
                     tr("shell-all-apps"),
                     Spot::All,
-                ))
-                .push(Space::new().height(launcher::GAP));
+                )
+            } else {
+                self.launcher_grid(
+                    &layout,
+                    state.launcher.top(layout.apps),
+                    tr("shell-pinned-and-most-used-apps"),
+                    Spot::Top,
+                )
+            };
+            let grid = column![grid, Space::new().height(launcher::GAP)].width(Length::Fill);
             let mut layers = iced::widget::stack![grid];
             if let Some(drag) = &state.launcher.drag {
                 layers = layers.push(
@@ -364,27 +425,38 @@ impl Shell {
                 .keyboard_scroll(false)
                 .on_scroll(|viewport| event(Event::Scrolled(viewport.absolute_offset().y)))
                 .into_element();
+            let below = layout.clipped_below(state.launcher.offset);
+            let ground = match state.window.filter(|_| state.island.is_some()) {
+                Some(window) => self.glass_tint(window, self.tokens().palette.surface),
+                None => palette.surface_elevated,
+            };
+            // Rows that are not cut keep a fade too faint to see: the first one
+            // drawn has to be compiled, which would hold up the first letter.
+            let (fade, color) = if layout.all || below {
+                (FADE, ground)
+            } else {
+                (launcher::GAP, ground.scale_alpha(0.004))
+            };
             let scroll = enzui_widgets::scroll_fade_edge::scroll_fade_edges(
                 scroll,
                 enzui_widgets::scroll_fade_edge::ScrollFadeEdges {
                     top: state.launcher.offset > 0.5,
-                    bottom: layout.clipped_below(state.launcher.offset),
+                    bottom: below || !layout.all,
                     left: false,
                     right: false,
                 },
             )
-            .width(FADE)
-            .color(match state.window.filter(|_| state.island.is_some()) {
-                Some(window) => self.glass_tint(window, self.tokens().palette.surface),
-                None => palette.surface_elevated,
-            });
+            .width(fade)
+            .color(color);
             if layout.letters {
                 row![scroll, self.launcher_letters(&layout)].into()
             } else {
                 scroll.into()
             }
         };
-        let mut body = column![apps].spacing(launcher::SPACING).width(Length::Fill);
+        let mut body = column![column![self.launcher_title(&layout), apps]]
+            .spacing(launcher::SPACING)
+            .width(Length::Fill);
         if layout.recent > 0 {
             body = body.push(column![
                 self.launcher_heading(tr("shell-recent-files")),

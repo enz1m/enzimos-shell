@@ -1,6 +1,9 @@
 use super::{
     model::{HeightMotion, Message},
-    support::{CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE, message, perform, source_chord},
+    support::{
+        CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE, elsewhere_chord, message, perform,
+        source_chord,
+    },
 };
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::search::{
@@ -14,6 +17,7 @@ use std::{
 };
 
 const LEAST_RESULTS: f32 = 520.0;
+const ENOUGH_FOR_RESULTS: f32 = 440.0;
 /// The card's height apart from what is below the field.
 pub(super) fn chrome() -> f32 {
     2.0 * CARD_OUTER_PADDING + CARD_PADDING.y() + FIELD_SIZE.tokens().height + super::launcher::TOP
@@ -67,8 +71,13 @@ impl Shell {
             let note = self.search.feedback.as_ref();
             chrome() + self.search_writing_height() + note.map_or(0.0, |_| super::launcher::NOTICE)
         } else if self.search.blank_apps() {
-            // One height for the launcher and every answer: typing moves nothing.
-            self.launcher_height().max(LEAST_RESULTS)
+            // As tall as the launcher if that is enough: typing moves nothing.
+            let launcher = self.launcher_height();
+            if launcher < ENOUGH_FOR_RESULTS {
+                LEAST_RESULTS
+            } else {
+                launcher
+            }
         } else if self.search.alias.is_some() || self.search.preedit.is_some() {
             LEAST_RESULTS
         } else {
@@ -112,7 +121,7 @@ impl Shell {
         // the mapped window.
         let limit = if self.search.preferences.shows(Category::Apps) {
             self.search_height_limit()
-                .max(self.launcher_height())
+                .max(self.launcher_most())
                 .max(LEAST_RESULTS)
         } else {
             self.search_height_limit()
@@ -240,6 +249,7 @@ impl Shell {
                         );
                         let search_key = status == iced::event::Status::Ignored && !tab
                             || source_chord(&key, modifiers).is_some()
+                            || elsewhere_chord(&key, modifiers).is_some()
                             || matches!(
                                 key,
                                 iced::keyboard::Key::Named(
@@ -263,7 +273,7 @@ impl Shell {
             .with((
                 self.search.model.generation,
                 self.activities,
-                self.search.launcher_shown() || self.search.can_tag(),
+                self.search.launcher_shown(),
                 self.search.can_step_back(),
             ))
             .filter_map(
@@ -381,6 +391,7 @@ impl Shell {
             overview: self.search.overview,
             ..island
         });
+        self.launcher_choose();
         let size = self.search_window_extent();
         self.search.surface_size = Some(size);
         size

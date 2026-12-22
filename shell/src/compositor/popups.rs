@@ -47,7 +47,7 @@ impl Compositor {
         let monitor = serde_json::json!(name);
         let size = serde_json::json!(format!("{width} {height}"));
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-shortcuts',match={{class='^dev[.]enzim[.]Shortcuts$'}},float=true,pin=true,monitor={monitor},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true}})"
+            "hl.window_rule({{name='desktop-overlay-shortcuts',match={{class='^dev[.]enzim[.]Shortcuts$'}},float=true,pin=true,monitor={monitor},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,animation='popin 100%',no_shadow=true,no_blur=true,no_xdg_drags=true}})"
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-shortcuts-overlay-unavailable").into());

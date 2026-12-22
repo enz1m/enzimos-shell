@@ -849,6 +849,35 @@ pub struct Geometry {
     pub output: String,
     pub output_id: i64,
     pub desktop: i64,
+    /// Where each window class has its icon, for windows minimized into the dock.
+    pub icons: Vec<(String, Rectangle)>,
+}
+impl Geometry {
+    /// The slot at `offset` along the strip, kept inside the body when the strip scrolls.
+    pub fn slot(&self, offset: f32, target: f32) -> Rectangle {
+        let [across, along] = if self.vertical {
+            [self.padding[1], self.padding[0]]
+        } else {
+            self.padding
+        };
+        let length = if self.vertical {
+            self.body.height
+        } else {
+            self.body.width
+        };
+        let offset = (along + offset).min(length - along - target).max(0.0);
+        let (x, y) = if self.vertical {
+            (across, offset)
+        } else {
+            (offset, across)
+        };
+        Rectangle {
+            x: self.body.x + x,
+            y: self.body.y + y,
+            width: target,
+            height: target,
+        }
+    }
 }
 pub fn geometry(
     p: &Preferences,
@@ -1028,6 +1057,7 @@ pub fn geometry(
         output: String::new(),
         output_id: 0,
         desktop: 1,
+        icons: Vec::new(),
     }
 }
 pub fn fullscreen(geometry: &Geometry, windows: &[Window]) -> bool {
@@ -1466,8 +1496,25 @@ impl crate::compositor::Compositor {
         };
         let output =
             serde_json::to_string(&geometry.output).expect("serializing a string cannot fail");
+        let icons = geometry
+            .icons
+            .iter()
+            // JSON and Lua escape control characters differently.
+            .filter(|(class, _)| !class.contains(char::is_control))
+            .map(|(class, r)| {
+                format!(
+                    "[{}]={{{},{},{},{}}}",
+                    serde_json::to_string(class).expect("serializing a string cannot fail"),
+                    r.x,
+                    r.y,
+                    r.width,
+                    r.height
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
         let lua = format!(
-            "{}\n{}\n{}\n{}\nenzui_edge_dock({output}, {sensor})\nreturn enzui_dock_update({}, {output}, {}, {}, {}, {}, {}, {})",
+            "{}\n{}\n{}\n{}\nenzui_edge_dock({output}, {sensor})\nreturn enzui_dock_update({}, {output}, {}, {}, {}, {}, {}, {}, {{{icons}}})",
             include_str!("../../../../config/shell-reservations.lua"),
             include_str!("../../../../config/dock-policy.lua"),
             include_str!("../../../../config/output-size.lua"),

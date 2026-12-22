@@ -57,6 +57,25 @@ function enzui_dock_family(w)
     for i,o in ipairs(family) do family[i]=o.window end
     return family
 end
+-- Where a minimized window goes: its dock icon, or the nearest part of the dock.
+local function dock_icon(w)
+    local shape=enzui_dock_shape
+    local dock=shape and shape.body and enzui_dock_window(shape.owner)
+    if dock and dock.monitor==w.monitor then
+        local icon=shape.icons and shape.icons[w.class]
+        if icon then return dock.at.x+icon[1],dock.at.y+icon[2],icon[3],icon[4] end
+        local b=shape.body
+        local size=math.min(b[3],b[4])
+        return dock.at.x+b[1]+(b[3]-size)/2,dock.at.y+b[2]+(b[4]-size)/2,size,size
+    end
+    -- Without a dock the window recedes a little towards the edge the dock would take.
+    return w.at.x+w.size.x*0.1,w.at.y+w.size.y*0.2+24,w.size.x*0.8,w.size.y*0.8
+end
+local function dock_travel(w,minimize)
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+    if scene and scene.dock_travel then scene.dock_travel(w.address,minimize,dock_icon(w)) end
+end
+function enzui_dock_returned(w) dock_travel(w,false) end
 -- Brings back what was minimized together with a window, dialogs above their parents.
 function enzui_dock_restore_family(w)
     local restored=false
@@ -66,6 +85,7 @@ function enzui_dock_restore_family(w)
             enzui_dock_minimized[o.stable_id]=nil
             local moved=hl.dispatch(hl.dsp.window.move({window=o,workspace=workspace,follow=false}))
             assert(moved and moved.ok,"Window could not restore")
+            dock_travel(o,false)
             restored=true
         end
         if restored then hl.dispatch(hl.dsp.window.alter_zorder({window=o,mode="top"})) end
@@ -91,6 +111,7 @@ function enzui_dock_action(address,pid,stable,action)
                 local o=family[i]
                 if o.workspace and type(o.workspace.id)=="number" and o.workspace.id>0 then
                     enzui_dock_minimized[o.stable_id]=o.workspace.id
+                    dock_travel(o,true)
                     local moved=hl.dispatch(hl.dsp.window.move({window=o,workspace="special:enzui-dock-minimized",follow=false}))
                     assert(moved and moved.ok,"Window could not minimize")
                 end
@@ -158,7 +179,7 @@ function enzui_dock_check()
         shape.overlapped=hidden;hl.dispatch(hl.dsp.event("enzui-dock-changed"))
     end
 end
-function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap)
+function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap,icons)
     assert(type(owner)=="number" and type(menu)=="boolean" and type(amount)=="number" and amount>=0 and amount<=160,"Invalid dock policy")
     assert(side=="left" or side=="right" or side=="top" or side=="bottom","Invalid dock edge")
     assert(type(rectangles)=="table" and #rectangles<=3,"Invalid dock regions")
@@ -166,7 +187,7 @@ function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap
     local w=enzui_dock_window(owner)
     if not w and (#rectangles>0 or menu or amount>0) then return "pending" end
     local old_overlap=enzui_dock_shape and enzui_dock_shape.overlapped
-    enzui_dock_shape={owner=owner,output=output,rectangles=rectangles,menu=menu,body=body,overlapped=old_overlap}
+    enzui_dock_shape={owner=owner,output=output,rectangles=rectangles,menu=menu,body=body,icons=icons,overlapped=old_overlap}
     if overlap and not enzui_dock_watch then
         -- Geometry has no compositor event, so poll during pointer grabs and check less often for
         -- client-initiated resizes.

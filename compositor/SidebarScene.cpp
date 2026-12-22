@@ -1414,6 +1414,7 @@ static bool motionOwner(lua_State *L) {
 #include "SidebarDrag.inc"
 #include "TileDrop.inc"
 #include "IconFeedback.inc"
+#include "DockTravel.inc"
 #include "SidebarDetachTab.inc"
 #include "WorkspaceSwipe.inc"
 #include "WorkspaceTransition.inc"

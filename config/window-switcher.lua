@@ -125,6 +125,7 @@ function enzui_switcher_commit()
                 if enzui_dock_minimized then enzui_dock_minimized[entry.stable_id] = nil end
                 local moved = hl.dispatch(hl.dsp.window.move({window=entry.window, workspace=target_ws, follow=false}))
                 if not moved or moved.ok ~= true then return moved or {ok=false} end
+                if enzui_dock_returned then enzui_dock_returned(entry.window) end
             end
             local raised = hl.dispatch(hl.dsp.window.alter_zorder({window=entry.window,mode="top"}))
             if not raised or raised.ok ~= true then return raised or {ok=false} end

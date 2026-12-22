@@ -982,6 +982,22 @@ impl Shell {
         geometry.output.clone_from(&snapshot.output);
         geometry.output_id = snapshot.output_id;
         geometry.desktop = snapshot.desktop;
+        for (index, entry) in self.dock.entries.iter().enumerate() {
+            let split = f32::from(divider && index >= pinned) * slots.separator_span();
+            let slot = geometry.slot(
+                index as f32 * (slots.target + slots.spacing) + split,
+                slots.target,
+            );
+            for window in &entry.group.windows {
+                if !geometry
+                    .icons
+                    .iter()
+                    .any(|(class, _)| *class == window.class)
+                {
+                    geometry.icons.push((window.class.clone(), slot));
+                }
+            }
+        }
         self.dock.fullscreen = dock::fullscreen(&geometry, &snapshot.windows);
         let empty = self.dock.entries.is_empty();
         if self.dock.fullscreen || empty {

@@ -6545,6 +6545,7 @@ shell-live-removals = { $count ->
     [one] 1 package will be removed
    *[other] { $count } packages will be removed
     }
+shell-live-downloaded = Already downloaded
 shell-live-predict-restart = A restart will be needed afterwards
 shell-live-predict-sign-out = You'll need to sign out afterwards
 shell-live-predict-none = No restart needed

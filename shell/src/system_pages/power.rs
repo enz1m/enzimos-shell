@@ -1111,14 +1111,7 @@ impl SettingsApp {
                 }
                 system = system.push(
                     crate::settings_app::settings_row(tr("shell-technical-details"))
-                        .action(
-                            if open {
-                                tr("shell-hide")
-                            } else {
-                                tr("shell-show")
-                            },
-                            Parent::System(Message::AboutDetails(!open)),
-                        )
+                        .disclosure(open, Parent::System(Message::AboutDetails(!open)))
                         .id("about-technical-details".into())
                         .into_element(),
                 );

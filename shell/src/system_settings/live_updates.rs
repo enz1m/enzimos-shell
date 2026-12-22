@@ -35,6 +35,8 @@ pub enum Provider {
 pub struct Package {
     pub name: String,
     pub version: String,
+    /// The version installed now, when the package is installed.
+    pub installed: Option<String>,
 }
 
 /// Why the computer needs to restart or the session to sign out.
@@ -296,6 +298,7 @@ fn packages(value: &Value) -> Vec<Package> {
             Some(Package {
                 name: text(&row["name"], 160)?,
                 version: text(&row["version"], 160)?,
+                installed: None,
             })
         })
         .collect()
@@ -364,6 +367,29 @@ fn boot_id() -> Option<String> {
 }
 
 impl Overview {
+    /// Fills in the version each package to be installed replaces, from Pacman's
+    /// local database.
+    pub fn read_installed(&mut self, database: &std::path::Path) {
+        let Review::Available { packages, .. } = &mut self.review else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(database) else {
+            return;
+        };
+        let installed: std::collections::HashMap<String, String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let entry = entry.file_name().into_string().ok()?;
+                let (rest, release) = entry.rsplit_once('-')?;
+                let (name, version) = rest.rsplit_once('-')?;
+                Some((name.to_owned(), format!("{version}-{release}")))
+            })
+            .collect();
+        for package in packages {
+            package.installed = installed.get(&package.name).cloned();
+        }
+    }
+
     /// Automatic setup can finish without a user-initiated update job.
     pub fn needs_poll(&self) -> bool {
         self.running || self.switching == Some(Switching::Waiting)

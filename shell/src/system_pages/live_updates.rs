@@ -144,7 +144,15 @@ impl SettingsApp {
         let backend = self.system.backend.clone();
         Task::perform(
             async move {
-                let overview = backend.live_updates().await;
+                let overview = match backend.live_updates().await {
+                    Some(Ok(mut view)) => tokio::task::spawn_blocking(move || {
+                        view.read_installed(std::path::Path::new("/var/lib/pacman/local"));
+                        Ok(view)
+                    })
+                    .await
+                    .ok(),
+                    unread => unread,
+                };
                 let session = if overview.is_some() {
                     backend.session_started().await
                 } else {
@@ -894,8 +902,10 @@ impl SettingsApp {
                 if *removals > 0 {
                     detail.push(tr!("shell-live-removals", "count" => *removals));
                 }
-                if let Some(bytes) = download_bytes.filter(|&bytes| bytes > 0) {
-                    detail.push(enzimos_shell::disks::size_text(bytes));
+                match download_bytes {
+                    Some(0) => detail.push(tr("shell-live-downloaded").to_owned()),
+                    Some(bytes) => detail.push(enzimos_shell::disks::size_text(*bytes)),
+                    None => {}
                 }
                 detail.push(
                     match predicted {
@@ -1344,14 +1354,7 @@ impl SettingsApp {
             updates = updates.push(
                 crate::settings_app::settings_row(tr("shell-update-package-details"))
                     .icon("package")
-                    .action(
-                        tr(if open {
-                            "shell-update-hide-packages"
-                        } else {
-                            "shell-update-show-packages"
-                        }),
-                        wrap(LiveMessage::ShowPackages(!open)),
-                    )
+                    .disclosure(open, wrap(LiveMessage::ShowPackages(!open)))
                     .into_element(),
             );
             if open {
@@ -1363,11 +1366,13 @@ impl SettingsApp {
                     ));
                 }
                 for package in packages {
-                    updates = updates.push(self.info_row(
-                        "package",
-                        package.name.clone(),
-                        tr!("shell-update-package-target", "arg0" => package.version.clone()),
-                    ));
+                    let change = match &package.installed {
+                        Some(installed) if *installed != package.version => {
+                            format!("{installed} → {}", package.version)
+                        }
+                        _ => tr!("shell-update-package-target", "arg0" => package.version.clone()),
+                    };
+                    updates = updates.push(self.info_row("package", package.name.clone(), change));
                 }
                 let remaining = count
                     .saturating_sub(packages.len() as u64)

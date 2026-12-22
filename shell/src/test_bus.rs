@@ -33,7 +33,8 @@ impl Bus {
             .spawn()
             .unwrap();
         for _ in 0..200 {
-            if socket.exists() {
+            // The socket file exists a moment before the daemon listens on it.
+            if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));

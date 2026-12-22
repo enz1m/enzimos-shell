@@ -326,7 +326,12 @@ impl SettingsApp {
             }
             tasks.push(match target {
                 Target::Entry(route) => self.update(Message::Reveal(route)),
-                Target::Section(route) => self.update(Message::Section(route)),
+                Target::Section(route) => {
+                    let task = self.update(Message::Section(route));
+                    // A launch maps and resizes the window while the page still loads.
+                    self.navigation.keep_jump();
+                    task
+                }
                 Target::Page(page) => self.update(Message::Page(page)),
             });
             if let Some(id) = opened_share(uri) {

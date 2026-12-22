@@ -496,6 +496,10 @@ impl Navigation {
         self.request(route);
         self.search_jump = true;
     }
+    /// Lets a pending jump outlast resizes and focus changes.
+    pub(super) fn keep_jump(&mut self) {
+        self.search_jump = self.pending.is_some();
+    }
     pub(super) fn interrupt_scroll(&mut self, reason: Interruption) {
         let relocate = self.search_jump
             && match reason {

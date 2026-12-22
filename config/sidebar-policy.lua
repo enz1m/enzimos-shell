@@ -303,7 +303,7 @@ local function find(id)
 end
 local function original(w)
     local m=w.monitor
-    return {at=w.at,size=w.size,workspace=w.workspace.id,floating=w.floating,output=m.name,
+    return {at=w.at,size=w.size,title_bar=w.title_bar or 0,workspace=w.workspace.id,floating=w.floating,output=m.name,
         output_x=m.x,output_y=m.y,output_w=enzui_output_w(m),output_h=enzui_output_h(m)}
 end
 local function remove_sidebar_tags(e)
@@ -337,7 +337,8 @@ local function restore(e,detached,recovery_output)
         -- Islands have no frame; windows keep the islands' gaps from the screen edges.
         local side=metrics.islands and metrics.islands.side_gap or metrics.frame
         local far=metrics.islands and metrics.islands.edge_gap or metrics.frame
-        local top=s.bar=="top" and enzui_bar_band(metrics) or far
+        -- The compositor's title bar comes back above the restored window.
+        local top=(s.bar=="top" and enzui_bar_band(metrics) or far)+(e.original.title_bar or 0)
         local bottom=s.bar=="bottom" and enzui_bar_band(metrics) or far
         size={x=math.max(1,math.min(size.x,width-2*side)),
             y=math.max(1,math.min(size.y,height-top-bottom))}
@@ -497,7 +498,7 @@ function enzui_sidebar_pin_window(w,before)
     if not before then
         -- Taken mid-drag at the screen edge: keep the window on its output when it returns.
         first.at={x=math.max(first.output_x,math.min(first.at.x,first.output_x+first.output_w-first.size.x)),
-            y=math.max(first.output_y,math.min(first.at.y,first.output_y+first.output_h-first.size.y))}
+            y=math.max(first.output_y+first.title_bar,math.min(first.at.y,first.output_y+first.output_h-first.size.y))}
     end
     local e={window=w,id=s.next_id,pid=w.pid,stable_id=w.stable_id,original=first,desktop=w.workspace.id,pinned_size=s.saved_sizes[w.stable_id]}
     e.size_limits=read_size_limits(w)
@@ -519,6 +520,10 @@ function enzui_sidebar_pin_window(w,before)
 end
 local function inside(point,at,size)
     return point.x>=at.x and point.y>=at.y and point.x<at.x+size.x and point.y<at.y+size.y
+end
+local function on_frame(point,w)
+    local frame=enzui_window_frame(w)
+    return inside(point,frame,{x=frame.width,y=frame.height})
 end
 local function at_edge(point,g)
     return point.y>=g.rail_y and point.y<g.rail_y+g.rail_h and point.x>=g.rail_x and point.x<g.rail_x+g.rail_w
@@ -622,7 +627,7 @@ function enzui_sidebar_press()
     end
     local candidates={}
     for _,w in ipairs(hl.get_windows()) do
-        if eligible(w,true) and inside(point,w.at,w.size) then
+        if eligible(w,true) and on_frame(point,w) then
             -- A maximized window keeps the restored geometry it has when pinned.
             candidates[#candidates+1]={window=w,before=w.fullscreen==0 and original(w) or nil,stable_id=w.stable_id,pid=w.pid}
         end

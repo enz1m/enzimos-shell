@@ -100,11 +100,11 @@ assert(enzui_sidebar_toggle(id).ok and app.size.x==480 and app.size.y==420)
 assert(enzui_sidebar_hide().ok and enzui_sidebar_toggle(id).ok and app.size.x==480 and app.size.y==420)
 assert(enzui_sidebar_unpin(id,false).ok and app.size.x==700 and app.size.y==500)
 enzui_sidebar.saved_sizes[app.stable_id]=nil
-point={x=500,y=300};subscriptions["enzui.pointer_button"](272,1);assert(#enzui_sidebar.entries==0)
+app.title_bar=37;point={x=500,y=200};subscriptions["enzui.pointer_button"](272,1);assert(#enzui_sidebar.entries==0)
 point={x=18,y=350};app.at={x=-100,y=268};enzui_sidebar_tick();assert(enzui_sidebar.reveal)
 subscriptions["enzui.pointer_button"](272,0);assert(app.workspace.id==1 and #enzui_sidebar.entries==0 and enzui_sidebar.reveal)
 enzui_sidebar_tick();assert(#enzui_sidebar.entries==1 and app.workspace.id==nil and not enzui_sidebar.reveal)
-id=enzui_sidebar.entries[1].id;assert(enzui_sidebar.entries[1].original.at.x==370)
+id=enzui_sidebar.entries[1].id;assert(enzui_sidebar.entries[1].original.at.x==370);app.title_bar=nil
 assert(enzui_sidebar_toggle(id).ok)
 point={x=60,y=170};enzui_sidebar_press();app.at={x=242,y=200};point={x=260,y=222};enzui_sidebar_release();enzui_sidebar_tick()
 assert(#enzui_sidebar.entries==0 and app.size.x==700 and app.at.x==242)

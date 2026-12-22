@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Schermata no
 shell-seeing = Vista
 shell-these-live-on-other-pages = Queste si trovano in altre pagine.
 shell-related-settings = Impostazioni correlate
+shell-password-and-sign-in = Password e accesso
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Raggiungi la tastiera su schermo e le opzioni di accessibilità dalla barra.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Premi Super+Alt+S per avviarlo o fermarlo, qui e nella schermata di blocco.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Legge lo schermo ad alta voce. Super+Alt+S lo avvia o lo ferma, qui e nella schermata di blocco.

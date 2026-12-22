@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = 截图失败
 shell-seeing = 看见
 shell-these-live-on-other-pages = 这些内容位于其他页面上。
 shell-related-settings = 相关设置
+shell-password-and-sign-in = 密码和登录
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = 从栏中访问屏幕键盘和辅助功能选项。
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = 按 Super+Alt+S 可在此处和锁定屏幕上启动或停止它。
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = 大声朗读屏幕。 Super+Alt+S 也可以在此处和锁定屏幕上启动或停止它。

@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = La capture d
 shell-seeing = Vision
 shell-these-live-on-other-pages = Ces options se trouvent sur d’autres pages.
 shell-related-settings = Paramètres associés
+shell-password-and-sign-in = Mot de passe et connexion
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Accédez au clavier visuel et aux options d’accessibilité depuis la barre.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Appuyez sur Super+Alt+S pour le démarrer ou l’arrêter, ici et sur l’écran de verrouillage.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Lit l’écran à voix haute. Super+Alt+S le démarre ou l’arrête aussi, ici et sur l’écran de verrouillage.

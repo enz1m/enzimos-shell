@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Schermafbeel
 shell-seeing = Zien
 shell-these-live-on-other-pages = Deze staan op andere pagina’s.
 shell-related-settings = Gerelateerde instellingen
+shell-password-and-sign-in = Wachtwoord en aanmelden
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Open het schermtoetsenbord en de toegankelijkheidsopties vanuit de balk.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Druk op Super+Alt+S om te starten of te stoppen, hier en op het vergrendelscherm.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Leest het scherm hardop voor. Super+Alt+S start of stopt het ook, hier en op het vergrendelscherm.

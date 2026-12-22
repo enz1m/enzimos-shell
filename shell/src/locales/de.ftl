@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Das Bildschi
 shell-seeing = Sehen
 shell-these-live-on-other-pages = Diese befinden sich auf anderen Seiten.
 shell-related-settings = Verwandte Einstellungen
+shell-password-and-sign-in = Passwort und Anmeldung
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Bildschirmtastatur und Barrierefreiheitsoptionen über die Leiste erreichen.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Drücken Sie Super+Alt+S, um ihn hier und auf dem Sperrbildschirm zu starten oder zu stoppen.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Liest den Bildschirm vor. Super+Alt+S startet oder stoppt ihn ebenfalls, hier und auf dem Sperrbildschirm.

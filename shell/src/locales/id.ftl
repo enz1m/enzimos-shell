@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Tangkapan la
 shell-seeing = Melihat
 shell-these-live-on-other-pages = Ini ada di halaman lain.
 shell-related-settings = Pengaturan terkait
+shell-password-and-sign-in = Kata sandi dan masuk
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Jangkau keyboard di layar dan opsi aksesibilitas dari bilah.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Tekan Super+Alt+S untuk memulai atau menghentikannya, di sini dan di layar kunci.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Membaca layar dengan keras. Super+Alt+S juga memulai atau menghentikannya, di sini dan di layar kunci.

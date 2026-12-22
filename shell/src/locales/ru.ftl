@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Снимок
 shell-seeing = Видя
 shell-these-live-on-other-pages = Они живут на других страницах.
 shell-related-settings = Связанные настройки
+shell-password-and-sign-in = Пароль и вход
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Доступ к экранной клавиатуре и специальным возможностям осуществляется на панели.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Нажмите Super+Alt+S, чтобы запустить или остановить его, здесь и на экране блокировки.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Читает вслух с экрана. Super+Alt+S также запускает или останавливает его здесь и на экране блокировки.

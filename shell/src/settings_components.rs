@@ -1,5 +1,6 @@
 use super::{Message, SettingsApp};
 use enzimos_shell::i18n::tr;
+use enzimos_shell::settings_catalog::Category;
 use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -10,12 +11,60 @@ use iced::{Element, Length, widget::container};
 const HIGHLIGHT_TINT: f32 = 0.08;
 const COMPACT_HIGHLIGHT_GAP: f32 = 4.0;
 
+/// The settings on other pages that `page` links to, with the link's title and icon.
+fn related_routes(page: Category) -> &'static [(&'static str, &'static str, &'static str)] {
+    match page {
+        Category::Accessibility => &[
+            ("sizing/text_size", "shell-text-size", "a-large-small"),
+            ("appearance/style", "shell-high-contrast", "contrast"),
+            ("keyboard/shortcuts", "shell-keyboard-shortcuts", "keyboard"),
+        ],
+        Category::Apps => &[("apps/permissions", "shell-app-permissions", "shield")],
+        Category::DateTime => &[("keyboard/layouts", "shell-input-sources", "keyboard")],
+        Category::Display => &[("power/blank", "shell-blank-screen", "monitor-off")],
+        Category::PrivacySecurity => &[
+            ("users/profile", "shell-password-and-sign-in", "key-round"),
+            (
+                "power/lock",
+                "shell-lock-after-the-screen-turns-off",
+                "lock",
+            ),
+            ("network/firewall", "shell-firewall", "shield-check"),
+        ],
+        _ => &[],
+    }
+}
+
 impl SettingsApp {
     pub(super) fn section_card<'a>(
         &self,
         content: impl Into<Element<'a, Message>>,
     ) -> enzui_widgets::card::EnzCard<'a, Message> {
         super::sections::section_with_scale(self.header_scale(), content)
+    }
+    /// Links to settings on other pages that people also look for on `page`.
+    /// Search only finds the settings themselves.
+    pub(super) fn related_settings(&self, page: Category) -> Option<Element<'_, Message>> {
+        let rows: Vec<_> = related_routes(page)
+            .iter()
+            .filter_map(|&(route, title, icon)| {
+                let entry = enzimos_shell::settings_catalog::find(route)?;
+                self.route_shown(entry).then(|| {
+                    super::settings_row(tr(title))
+                        .icon(icon)
+                        .subtitle(entry.category().title())
+                        .action("", Message::Reveal(route))
+                        .id(format!("related-{route}").into())
+                        .into_element()
+                })
+            })
+            .collect();
+        (!rows.is_empty()).then(|| {
+            self.section_card(iced::widget::Column::with_children(rows).spacing(2))
+                .title(tr("shell-related-settings"))
+                .description(tr("shell-these-live-on-other-pages"))
+                .into_element()
+        })
     }
     pub(super) fn section_card_for<'a>(
         &self,
@@ -379,12 +428,12 @@ impl SettingsApp {
             "windows/super_key" => tr("shell-super-key-note"),
             "power/lid" => tr("shell-lid-docked-note"),
             "updates/metered" => tr("shell-metered-updates-note"),
-            "windows/restore_apps" => {
-                tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
-            }
-            "wallpaper/pause_idle" => {
-                tr("shell-a-live-wallpaper-dims-and-stops-moving-after-five-minutes-without-input-to-s")
-            }
+            "windows/restore_apps" => tr(
+                "shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o",
+            ),
+            "wallpaper/pause_idle" => tr(
+                "shell-a-live-wallpaper-dims-and-stops-moving-after-five-minutes-without-input-to-s",
+            ),
             "accessibility/reduce_motion" => {
                 tr("shell-turns-off-window-animations-and-asks-every-enzui-app-to-keep-still")
             }
@@ -409,4 +458,19 @@ fn choice_label_width(title: &str) -> f32 {
     let tokens = crate::settings_app::settings_row_tokens();
     let size = enzui_theme::text_scale::effective().apply_px(14.0);
     title.chars().count() as f32 * size * 0.56 + tokens.icon_slot + tokens.gap
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn related_links_lead_to_settings_on_other_pages() {
+        for page in Category::ALL {
+            for (route, ..) in related_routes(page) {
+                let setting = enzimos_shell::settings_catalog::find(route);
+                assert!(setting.is_some_and(|s| s.category() != page), "{route}");
+            }
+        }
+    }
 }

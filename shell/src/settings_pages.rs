@@ -1178,7 +1178,7 @@ impl SettingsApp {
                 .spacing(8),
             );
         }
-        match page {
+        let body = match page {
             Category::Appearance => self.appearance_page(body),
             Category::Users => {
                 let mut body = body.push(self.users_page());
@@ -1196,6 +1196,10 @@ impl SettingsApp {
             Category::Notifications => body.push(self.notification_settings()),
             Category::Capture => self.capture_page(body),
             _ => self.system_page(body),
+        };
+        match self.related_settings(page) {
+            Some(links) => body.push(links),
+            None => body,
         }
     }
 }

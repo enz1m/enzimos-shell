@@ -2701,6 +2701,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Screenshot f
 shell-seeing = Seeing
 shell-these-live-on-other-pages = These live on other pages.
 shell-related-settings = Related settings
+shell-password-and-sign-in = Password and sign-in
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Reach the on-screen keyboard and accessibility options from the bar.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Press Super+Alt+S to start or stop it, here and on the lock screen.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Reads the screen aloud. Super+Alt+S also starts or stops it, here and on the lock screen.

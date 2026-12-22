@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = Skärmbilden
 shell-seeing = Syn
 shell-these-live-on-other-pages = De här finns på andra sidor.
 shell-related-settings = Relaterade inställningar
+shell-password-and-sign-in = Lösenord och inloggning
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = Nå skärmtangentbordet och hjälpmedelsalternativen från fältet.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Tryck Super+Alt+S för att starta eller stoppa den, här och på låsskärmen.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Läser upp skärmen. Super+Alt+S startar eller stoppar den också, här och på låsskärmen.

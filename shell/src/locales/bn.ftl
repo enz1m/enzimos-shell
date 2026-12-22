@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = স্ক্
 shell-seeing = দেখা
 shell-these-live-on-other-pages = এগুলি অন্যান্য পৃষ্ঠাগুলিতে বাস করে।
 shell-related-settings = সম্পর্কিত সেটিংস
+shell-password-and-sign-in = পাসওয়ার্ড ও সাইন-ইন
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = বার থেকে অন-স্ক্রীন কীবোর্ড এবং অ্যাক্সেসিবিলিটি বিকল্পগুলিতে পৌঁছান৷
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = এখানে এবং লক স্ক্রিনে এটি শুরু বা বন্ধ করতে Super+Alt+S টিপুন।
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = জোরে জোরে পর্দা পড়ে। Super+Alt+S এটিকে এখানে এবং লক স্ক্রিনে শুরু বা বন্ধ করে।

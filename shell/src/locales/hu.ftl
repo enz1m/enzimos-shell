@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = A képernyő
 shell-seeing = Látás
 shell-these-live-on-other-pages = Ezek más oldalakon találhatók.
 shell-related-settings = Kapcsolódó beállítások
+shell-password-and-sign-in = Jelszó és bejelentkezés
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = A képernyő-billentyűzet és az akadálymentesítési lehetőségek elérése a sávról.
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = Az indításhoz vagy leállításhoz nyomja meg a Super+Alt+S billentyűket, itt és a zárolási képernyőn is.
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = Felolvassa a képernyőt. A Super+Alt+S is elindítja vagy leállítja, itt és a zárolási képernyőn is.

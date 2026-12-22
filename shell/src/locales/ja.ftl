@@ -2635,6 +2635,7 @@ shell-screenshot-failed-or-timed-out-no-other-output-was-captured = スクリー
 shell-seeing = 見る
 shell-these-live-on-other-pages = これらは他のページにあります。
 shell-related-settings = 関連設定
+shell-password-and-sign-in = パスワードとサインイン
 shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar = バーからオンスクリーン キーボードとアクセシビリティ オプションにアクセスします。
 shell-press-super-alt-s-to-start-or-stop-it-here-and-on-the-lock-screen = こことロック画面で Super+Alt+S を押して開始または停止します。
 shell-reads-the-screen-aloud-super-alt-s-also-starts-or-stops-it-here-and-on-the = 画面を読み上げます。 Super+Alt+S もこことロック画面で開始または停止します。

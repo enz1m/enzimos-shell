@@ -7,6 +7,9 @@ use enzui_widgets::{
 };
 use iced::{Element, Length, widget::container};
 
+const HIGHLIGHT_TINT: f32 = 0.08;
+const COMPACT_HIGHLIGHT_GAP: f32 = 4.0;
+
 impl SettingsApp {
     pub(super) fn section_card<'a>(
         &self,
@@ -91,6 +94,18 @@ impl SettingsApp {
     ) -> Element<'a, Message> {
         self.setting_target(key, content, false)
     }
+    /// Marks a control narrower than its card. The highlight hugs the control
+    /// and rounds with it.
+    pub(super) fn mark_compact_setting<'a>(
+        &self,
+        key: &str,
+        content: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let target = container(content)
+            .id(format!("setting-{key}"))
+            .padding(COMPACT_HIGHLIGHT_GAP);
+        self.highlighted_target(key, target, 999.0)
+    }
     fn setting_target<'a>(
         &self,
         key: &str,
@@ -100,22 +115,48 @@ impl SettingsApp {
         let target = container(content)
             .id(format!("setting-{key}"))
             .width(Length::Fill);
-        let opacity = self.highlight.opacity();
-        if !decorate || self.highlighted != Some(key) || opacity == 0.0 {
+        if !decorate {
             return target.into();
         }
-        let palette = self.tokens().palette;
+        self.highlighted_target(
+            key,
+            target,
+            enzui_theme::text_defaults::shape_radius(|shape| shape.row),
+        )
+    }
+    fn highlighted_target<'a>(
+        &self,
+        key: &str,
+        target: iced::widget::Container<'a, Message>,
+        radius: f32,
+    ) -> Element<'a, Message> {
+        let opacity = self.highlight.opacity();
+        if self.highlighted != Some(key) || opacity == 0.0 {
+            return target.into();
+        }
+        let accent = self.tokens().palette.accent;
         target
             .style(move |_| container::Style {
-                background: Some(palette.accent_soft.scale_alpha(opacity).into()),
+                background: Some(accent.scale_alpha(HIGHLIGHT_TINT * opacity).into()),
                 border: iced::Border {
-                    color: palette.accent.scale_alpha(opacity),
-                    width: 1.0,
-                    radius: enzui_theme::text_defaults::shape_radius(|shape| shape.row).into(),
+                    color: accent.scale_alpha(opacity),
+                    width: 2.0,
+                    radius: radius.into(),
                 },
                 ..Default::default()
             })
             .into()
+    }
+    /// The surface behind a setting's text, including its highlight.
+    pub(super) fn setting_backdrop(&self, key: &str) -> iced::Color {
+        let palette = self.tokens().palette;
+        if self.highlighted == Some(key) {
+            palette
+                .background
+                .mix(palette.accent, HIGHLIGHT_TINT * self.highlight.opacity())
+        } else {
+            palette.background
+        }
     }
     pub(super) fn switch_setting<'a>(
         &self,

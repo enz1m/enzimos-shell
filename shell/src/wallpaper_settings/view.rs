@@ -110,9 +110,9 @@ impl SettingsApp {
             WallpaperKind::Image,
             WallpaperKind::Color,
         ];
-        let source = self.mark_setting(
-            "wallpaper/source",
-            container(
+        let source = container(
+            self.mark_compact_setting(
+                "wallpaper/source",
                 enz_view_switcher(
                     vec![
                         SwitcherPage::new("live", tr("shell-live")).with_icon("sparkles"),
@@ -125,10 +125,10 @@ impl SettingsApp {
                 .aria_label(tr("shell-wallpaper-type"))
                 .tab_id_prefix("wallpaper-kind")
                 .into_element(),
-            )
-            .width(Length::Fill)
-            .align_x(iced::Alignment::Center),
-        );
+            ),
+        )
+        .width(Length::Fill)
+        .align_x(iced::Alignment::Center);
         let (name, detail) = self.wallpaper_caption(kind);
         let caption = column![
             enz_text(name)

@@ -162,7 +162,7 @@ impl Shell {
                 history::BAR_HISTORY
             } else if state.transcript.is_empty() {
                 ui_px(HEADER)
-                    + if self.assistant_service_line().is_some() {
+                    + if !state.fetching && self.assistant_service_line().is_some() {
                         32.0
                     } else {
                         0.0
@@ -332,7 +332,11 @@ impl Shell {
         } else if state.history {
             self.assistant_history(&palette)
         } else if state.transcript.is_empty() && state.running.is_none() {
-            self.assistant_empty(&palette, in_bar)
+            if state.fetching {
+                space().into()
+            } else {
+                self.assistant_empty(&palette, in_bar)
+            }
         } else {
             self.assistant_transcript(&palette)
         };

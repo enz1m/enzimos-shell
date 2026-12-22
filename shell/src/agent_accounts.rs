@@ -9,7 +9,10 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 pub const KIND: &str = "agent";
 
 /// Provider name, program name and the company it belongs to.
-const AGENTS: [(&str, &str, &str); 1] = [("agent-codex", "Codex", "OpenAI")];
+const AGENTS: [(&str, &str, &str); 2] = [
+    ("agent-codex", "Codex", "OpenAI"),
+    ("agent-claude", "Claude Code", "Anthropic"),
+];
 
 pub fn ids() -> impl Iterator<Item = &'static str> {
     AGENTS.iter().map(|(id, _, _)| *id)

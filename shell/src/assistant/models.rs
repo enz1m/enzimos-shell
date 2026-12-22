@@ -242,6 +242,8 @@ fn level_name(level: &str) -> &str {
         "low" => tr("shell-assistant-effort-low"),
         "medium" => tr("shell-medium"),
         "high" => tr("shell-assistant-effort-high"),
+        "xhigh" => tr("shell-assistant-effort-xhigh"),
+        "max" => tr("shell-assistant-effort-max"),
         _ => level,
     }
 }

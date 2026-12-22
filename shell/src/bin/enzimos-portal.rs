@@ -31,7 +31,7 @@ use enzui_widgets::title_bar::enz_title_bar;
 use enzui_widgets::title_bar_gesture::WindowCommand;
 use enzui_widgets::{
     breadcrumb::{
-        BreadcrumbEditEvent, BreadcrumbTokens, EDIT_FIELD_SIZE, edit_focus_operation,
+        BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation,
         enz_breadcrumb,
     },
     button::{ButtonKind, enz_button},
@@ -2456,7 +2456,6 @@ impl App {
         let title = dialog.title();
         let base = enz_app_shell_sized(move |width| self.chooser_content(window, dialog, width < 560.0))
             .layout(ShellLayout::TitlebarSidebarContent)
-            .tokens(ShellTokens::default().titlebar_height(chooser_titlebar_height()))
             .breakpoints(self.tokens().breakpoints)
             .state(dialog.nav)
             .on_sidebar_state(move |state| Message::Sidebar(window, state))
@@ -2899,11 +2898,6 @@ impl Measurer {
 
 fn titlebar_height() -> f32 {
     ShellTokens::default().titlebar_height
-}
-
-/// The chooser's title row holds the address field, which grows with the text size.
-fn chooser_titlebar_height() -> f32 {
-    titlebar_height().max(EDIT_FIELD_SIZE.tokens().height + 8.0)
 }
 
 fn dialog_chrome<'a>(

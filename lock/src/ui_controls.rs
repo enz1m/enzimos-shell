@@ -265,7 +265,7 @@ pub(super) fn frosted<'a>(
                         Color::from_rgba(
                             base[0] + accent.r * mix,
                             base[1] + accent.g * mix,
-                            base[2] + accent.b * mix,
+                            (base[2] + accent.b * mix).min(1.0),
                             alpha,
                         )
                         .into(),

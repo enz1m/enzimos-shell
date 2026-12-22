@@ -1,5 +1,6 @@
 use super::*;
 use enzimos_shell::i18n;
+use greetd::Lookup;
 
 /// Events delivered to the greeter loop from greetd or system account watchers.
 pub(super) enum GreeterEvent {
@@ -32,9 +33,8 @@ fn apply_corners(choice: Option<u32>) {
 pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     let users = accounts::users();
     let (last_user, last_session) = accounts::last();
-    let user = last_user
-        .and_then(|n| users.iter().position(|u| u.name == n))
-        .unwrap_or(0);
+    let remembered = last_user.and_then(|n| users.iter().position(|u| u.name == n));
+    let user = remembered.unwrap_or(0);
     let preview = std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1");
     let primary_display = if !preview && let Some(account) = users.get(user) {
         let (language, display, corners) = accounts::preferences(&account.name);
@@ -65,7 +65,7 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     }
     let (events, wake) = ringing(replies);
     let empty = users.is_empty();
-    let choosing = users.len() > 1;
+    let choosing = users.len() > 1 && remembered.is_none();
     if choosing {
         ui.target = ui::Target::Account(user);
     }
@@ -93,15 +93,18 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
             Instant::now(),
         ));
     } else if !choosing {
-        begin(ui, &requests);
+        ui.reveal_prompt(Instant::now());
+        begin(ui, &requests, Lookup::Any);
     }
     (requests, events, wake)
 }
 
-// Recheck on selection because a session can end while the picker is open.
-// Only an explicit choice may activate the returned session.
-fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) -> Option<String> {
-    let greeter = ui.greeter.as_mut()?;
+// The account may already be signed in on this seat (fast user switching). Its own lock screen
+// then asks for the password, so every selection looks for its session again.
+fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>, lookup: Lookup) {
+    let Some(greeter) = ui.greeter.as_mut() else {
+        return;
+    };
     greeter.prompt = None;
     greeter.notice = None;
     greeter.fingerprint = false;
@@ -110,22 +113,14 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) -> Option<St
     greeter.fingerprint_notice = false;
     greeter.face = false;
     greeter.face_waiting = false;
-    let user = greeter.users.get(greeter.user)?;
-    // Already signed in on this seat (fast user switching): its own lock
-    // screen asks for the password, so no second desktop is started.
-    if switch::available()
-        && let Some(id) = switch::existing_session(&user.name)
-    {
-        ui.local(ui::Message::Accounts);
-        let _ = requests.send(greetd::Request::Cancel);
-        return Some(id);
-    }
+    let Some(user) = greeter.users.get(greeter.user) else {
+        return;
+    };
     greeter.fingerprint = enzimos_shell::fingerprint::startup_supported()
         && enzimos_shell::fingerprint::startup_for(user.uid);
     greeter.face = enzimos_shell::face_unlock::greeter_supported()
         && enzimos_shell::face_unlock::greeter_ready(user.uid);
-    let _ = requests.send(greetd::Request::Begin(user.name.clone()));
-    None
+    let _ = requests.send(greetd::Request::Begin(user.name.clone(), lookup));
 }
 
 // Howdy's untranslated messages during a face sign-in, as the greeter's own words.
@@ -174,14 +169,14 @@ pub(super) fn greeter_action(
                     .as_ref()
                     .is_some_and(|g| !g.choosing && !g.users.is_empty())
                 {
-                    let _ = begin(ui, requests);
+                    begin(ui, requests, Lookup::Own { activate: false });
                 } else {
                     let _ = requests.send(greetd::Request::Cancel);
                 }
             }
             return;
         }
-        let _ = begin(ui, requests);
+        begin(ui, requests, Lookup::Own { activate: false });
         return;
     }
     if ui.phase != ui::Phase::Idle {
@@ -231,16 +226,7 @@ pub(super) fn greeter_action(
                         .unwrap_or(0);
                 }
             }
-            if let Some(id) = begin(ui, requests) {
-                std::thread::spawn(move || {
-                    if let Err(error) = switch::activate_existing(&id) {
-                        eprintln!("enzimos-greeter: {error}");
-                        *SWITCH_FAILED
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
-                    }
-                });
-            }
+            begin(ui, requests, Lookup::Own { activate: true });
         }
         ui::Message::NextSession if !greeter.sessions.is_empty() => {
             greeter.session = (greeter.session + 1) % greeter.sessions.len();
@@ -310,7 +296,7 @@ fn greetd_failure(
         ui.started = Instant::now();
     }
     ui.fail(message);
-    begin(ui, requests);
+    begin(ui, requests, Lookup::Own { activate: false });
     false
 }
 
@@ -399,7 +385,7 @@ fn apply_users_inner(
             ui.target = ui::Target::Account(idx);
         } else {
             ui.target = ui::Target::Field;
-            let _ = begin(ui, requests);
+            begin(ui, requests, Lookup::Own { activate: false });
             began = true;
         }
     } else if removed {
@@ -412,7 +398,7 @@ fn apply_users_inner(
             ui.target = ui::Target::Account(idx);
         } else {
             ui.target = ui::Target::Field;
-            let _ = begin(ui, requests);
+            begin(ui, requests, Lookup::Own { activate: false });
             began = true;
         }
     } else if choosing {
@@ -619,6 +605,35 @@ fn greetd_event(
             }
             return true;
         }
+        greetd::Event::SignedIn {
+            user,
+            session,
+            activate,
+        } => {
+            let Some(greeter) = ui.greeter.as_mut().filter(|g| {
+                !g.choosing
+                    && g.users
+                        .get(g.user)
+                        .is_some_and(|current| current.name == user)
+            }) else {
+                return false;
+            };
+            greeter.fingerprint_waiting = false;
+            greeter.face_waiting = false;
+            ui.phase = ui::Phase::Idle;
+            ui.local(ui::Message::Accounts);
+            let _ = requests.send(greetd::Request::Cancel);
+            if activate {
+                std::thread::spawn(move || {
+                    if let Err(error) = switch::activate_existing(&session) {
+                        eprintln!("enzimos-greeter: {error}");
+                        *SWITCH_FAILED
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+                    }
+                });
+            }
+        }
         greetd::Event::Error(text) => {
             *launching = false;
             return greetd_failure(ui, text, requests);
@@ -690,6 +705,18 @@ mod tests {
         });
         ui.target = Target::Account(0);
         ui
+    }
+
+    #[test]
+    fn picker_keeps_first_background_until_selection() {
+        let mut ui = picker();
+        let uid = |ui: &ui::Ui| ui.greeter.as_ref().unwrap().background_user().unwrap().uid;
+        ui.local(Message::MoveAccount(true));
+        assert_eq!(uid(&ui), 1000);
+        ui.local(Message::Account(1));
+        assert_eq!(uid(&ui), 1001);
+        ui.local(Message::Accounts);
+        assert_eq!(uid(&ui), 1000);
     }
 
     #[test]
@@ -821,7 +848,7 @@ mod tests {
         assert_eq!(ui.display_name(), "One");
         assert!(matches!(
             received.try_recv(),
-            Ok(greetd::Request::Begin(ref name)) if name == "one"
+            Ok(greetd::Request::Begin(ref name, _)) if name == "one"
         ));
     }
 
@@ -843,7 +870,7 @@ mod tests {
         assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
         assert!(matches!(
             received.try_recv(),
-            Ok(greetd::Request::Begin(ref name)) if name == "one"
+            Ok(greetd::Request::Begin(ref name, _)) if name == "one"
         ));
 
         ui.phase = ui::Phase::Checking;
@@ -889,7 +916,7 @@ mod tests {
         assert!(ui.greeter.as_ref().unwrap().pending_users.is_none());
         assert!(matches!(
             received.try_recv(),
-            Ok(greetd::Request::Begin(ref name)) if name == "one"
+            Ok(greetd::Request::Begin(ref name, _)) if name == "one"
         ));
     }
 

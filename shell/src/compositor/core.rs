@@ -1001,6 +1001,17 @@ impl Compositor {
             .await;
     }
 
+    /// Hands the shell what follows a login sharing choice: publishing the appearance, or an
+    /// opt-out that Settings could not wait for.
+    pub async fn login_sharing_changed(&self, shared: bool) {
+        let command = if shared {
+            "enzui-command:publish-login-appearance"
+        } else {
+            "enzui-command:stop-login-sharing"
+        };
+        let _ = self.request(&["dispatch", &event_call(command)]).await;
+    }
+
     /// Places the clipboard preview window over `room` on this process's bar, given in bar
     /// coordinates, before the window maps.
     pub async fn prepare_private_preview(&self, room: iced::Rectangle) -> Result<(), String> {

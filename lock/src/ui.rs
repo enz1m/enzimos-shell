@@ -139,6 +139,10 @@ pub(crate) struct Greeter {
 }
 
 impl Greeter {
+    pub(crate) fn background_user(&self) -> Option<&crate::accounts::User> {
+        self.users.get(if self.choosing { 0 } else { self.user })
+    }
+
     pub(crate) fn offers_fingerprint(&self) -> bool {
         self.fingerprint && !self.choosing && !self.users.is_empty() && self.prompt.is_none()
     }
@@ -720,15 +724,17 @@ impl Ui {
     pub(crate) fn view<'a>(
         &'a self,
         images: &'a Images,
+        previous: Option<(&Images, f32)>,
         primary: bool,
         size: iced::Size,
         now: Instant,
     ) -> Element<'a, Message> {
-        i18n::localizer().view(|| self.localized_view(images, primary, size, now))
+        i18n::localizer().view(|| self.localized_view(images, previous, primary, size, now))
     }
     fn localized_view<'a>(
         &'a self,
         images: &'a Images,
+        previous: Option<(&Images, f32)>,
         primary: bool,
         size: iced::Size,
         now: Instant,
@@ -750,60 +756,64 @@ impl Ui {
 
         let cover = (1.0 - intro).max(((outro - 0.35) / 0.65).clamp(0.0, 1.0));
         let presence = if self.xray { 1.0 - cover } else { 1.0 };
-        // Sharp under soft at these opacities composites to `presence` of
-        // the blend between them.
-        let soft_alpha = presence * softness;
-        let sharp_alpha = if soft_alpha >= 0.999 {
-            0.0
-        } else {
-            presence * (1.0 - softness) / (1.0 - soft_alpha)
-        };
-        let mut layers = stack![
-            image(images.wallpaper.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(iced::ContentFit::Cover)
-                .opacity(sharp_alpha)
-        ];
-        layers = layers.push(
-            image(images.soft.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(iced::ContentFit::Cover)
-                .opacity(soft_alpha),
-        );
         // A light backdrop takes a white veil under slate ink: a black dim
         // would only muddy it and take contrast from the ink.
+        let veil = |light: bool| {
+            let (dim, bottom) = if light {
+                (0.07 * content + 0.09 * focus, 0.12)
+            } else {
+                (0.12 * content + 0.18 * focus, 0.22)
+            };
+            let content = content * if self.xray { presence } else { 1.0 };
+            (dim * presence, bottom * content)
+        };
+        let mut layers = stack![];
+        let progress = previous.map_or(1.0, |(_, t)| ease_in_out(t));
+        for (images, weight) in previous
+            .map(|(old, _)| (old, 1.0))
+            .into_iter()
+            .chain([(images, progress)])
+        {
+            // Sharp under soft at these opacities composites to `opacity` of
+            // the blend between them.
+            let opacity = presence * weight;
+            let soft_alpha = opacity * softness;
+            let sharp_alpha = if soft_alpha >= 0.999 {
+                0.0
+            } else {
+                opacity * (1.0 - softness) / (1.0 - soft_alpha)
+            };
+            for (handle, alpha) in [(&images.wallpaper, sharp_alpha), (&images.soft, soft_alpha)] {
+                layers = layers.push(
+                    image(handle.clone())
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .content_fit(iced::ContentFit::Cover)
+                        .opacity(alpha),
+                );
+            }
+            let (dim, bottom) = veil(images.light);
+            let (dim, bottom) = (dim * weight, bottom * weight);
+            // Use stretched textures to reduce compositing work during the animation.
+            let (solid, ramp) = shade(images.light);
+            // Over the uniform dim, the ramp composes to `dim + bottom * y`.
+            let ramp_alpha = (bottom / (1.0 - dim).max(0.01)).min(1.0);
+            for (handle, alpha) in [(solid, dim), (ramp, ramp_alpha)] {
+                if alpha > 0.001 {
+                    layers = layers.push(
+                        image(handle.clone())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .content_fit(iced::ContentFit::Fill)
+                            .opacity(alpha),
+                    );
+                }
+            }
+        }
         let light = images.light;
         let glass = Glass::new(self.clock.material(), light.then_some(&self.light_theme));
-        let dim = if light {
-            0.07 * content + 0.09 * focus
-        } else {
-            0.12 * content + 0.18 * focus
-        } * presence;
+        let (dim, bottom) = veil(light);
         let content = content * if self.xray { presence } else { 1.0 };
-        // Use stretched textures to reduce compositing work during the animation.
-        let (solid, ramp) = shade(light);
-        let bottom = if light { 0.12 } else { 0.22 } * content;
-        if dim > 0.001 {
-            layers = layers.push(
-                image(solid.clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .content_fit(iced::ContentFit::Fill)
-                    .opacity(dim),
-            );
-        }
-        if bottom > 0.001 {
-            // Over the uniform dim, the ramp composes to `dim + bottom * y`.
-            layers = layers.push(
-                image(ramp.clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .content_fit(iced::ContentFit::Fill)
-                    .opacity((bottom / (1.0 - dim).max(0.01)).min(1.0)),
-            );
-        }
 
         let keyboard = ease_in_out(self.keyboard_reveal);
         let compact = primary && (self.keyboard_reveal > 0.001 || size.height < 420.0);

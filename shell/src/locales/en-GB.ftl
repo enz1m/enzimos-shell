@@ -425,3 +425,9 @@ shell-dictation-active-badge = Active
 shell-dictation-streaming-detail = Live streaming · English
 shell-dictation-active-streaming = Words appear as you speak (English). Choose an accurate model for other languages.
 shell-dictation-active-accurate = Transcribes after you finish speaking. Choose Kroko English for live streaming.
+
+shell-public-appearance = Show my wallpaper on the login screen
+shell-public-appearance-note = Everyone can see your clock and wallpaper, including future choices.
+shell-public-appearance-unavailable = This choice can’t be read right now.
+shell-public-appearance-on-failed = Your wallpaper could not be shared with the login screen. Try again.
+shell-public-appearance-off-failed = Sharing could not be turned off, so your wallpaper may still be visible on the login screen. Try again.

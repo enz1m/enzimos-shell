@@ -7140,3 +7140,9 @@ shell-consent-same-target = A saved choice applies only to the target shown abov
 shell-search-with-for = Search { $arg0 } for “{ $arg1 }”
 shell-ask-the-assistant-about = Ask the Assistant about “{ $arg0 }”
 shell-ask = Ask
+
+shell-public-appearance = Show my wallpaper on the login screen
+shell-public-appearance-note = Everyone can see your clock and wallpaper, including future choices.
+shell-public-appearance-unavailable = This choice can’t be read right now.
+shell-public-appearance-on-failed = Your wallpaper could not be shared with the login screen. Try again.
+shell-public-appearance-off-failed = Sharing could not be turned off, so your wallpaper may still be visible on the login screen. Try again.

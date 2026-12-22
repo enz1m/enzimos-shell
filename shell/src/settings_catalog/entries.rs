@@ -1901,6 +1901,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Appearance,
+        "datetime/public_appearance",
+        "shell-public-appearance",
+        "shell-login-screen",
+        "shell-public-appearance-note"
+    ),
+    entry!(
+        Appearance,
         "datetime/lock_media",
         "shell-show-media-controls",
         "shell-login-screen",

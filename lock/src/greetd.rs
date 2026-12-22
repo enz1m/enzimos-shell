@@ -168,8 +168,9 @@ fn read_before(
 }
 
 pub(crate) enum Request {
-    /// Selects the account; PAM starts only when Answer is submitted.
-    Begin(String),
+    /// Selects the account; PAM starts only when Answer is submitted, and not at all while a
+    /// session found by the lookup is already signed in.
+    Begin(String, Lookup),
     /// Ends the sign-in in progress without starting another.
     Cancel,
     Answer(String),
@@ -180,6 +181,15 @@ pub(crate) enum Request {
         command: Vec<String>,
         env: Vec<String>,
     },
+}
+
+/// Which locked session to look for before an account can sign in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    /// Anyone's: the account was preselected, and the picker is better while someone is signed in.
+    Any,
+    /// The account's own, shown at once if the user chose the account.
+    Own { activate: bool },
 }
 
 /// Why greetd refused a sign-in attempt.
@@ -210,12 +220,21 @@ impl Failure {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Event {
-    Prompt { text: String, secret: bool },
+    Prompt {
+        text: String,
+        secret: bool,
+    },
     Notice(String),
     FingerprintUnavailable,
     Failed(Failure),
     Authenticated,
     Launched,
+    /// The lookup for `user` found a session, so no other one is started.
+    SignedIn {
+        user: String,
+        session: String,
+        activate: bool,
+    },
     Error(String),
 }
 
@@ -306,7 +325,7 @@ fn conversation(
         let mut current = control
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if matches!(request, Request::Cancel | Request::Begin(_)) {
+        if matches!(request, Request::Cancel | Request::Begin(..)) {
             current.epoch += 1;
             if let Some(stream) = current.active.take() {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -357,12 +376,28 @@ fn conversation_worker(
         let started = Instant::now();
         let mut first_answer = None;
         let reply = match request {
-            Request::Begin(name) => {
+            Request::Begin(name, lookup) => {
                 if active {
                     let _ = backend.call(json!({"type": "cancel_session"}));
                 }
                 active = false;
-                user = Some(name);
+                let (whose, activate) = match lookup {
+                    Lookup::Any => (None, false),
+                    Lookup::Own { activate } => (Some(name.as_str()), activate),
+                };
+                // Answers wait in the queue meanwhile, so none starts a second desktop.
+                let session = crate::switch::existing_session(whose);
+                if epoch != epoch_now() {
+                    continue;
+                }
+                user = session.is_none().then(|| name.clone());
+                if let Some(session) = session {
+                    let _ = events.send(Event::SignedIn {
+                        user: name,
+                        session,
+                        activate,
+                    });
+                }
                 continue;
             }
             Request::Cancel => {

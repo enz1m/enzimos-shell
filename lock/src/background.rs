@@ -128,35 +128,21 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
                     .map(|image| cover(&image.to_rgba8(), width, height))
             })
     };
-    let (image, has_clock) = match wallpaper.kind {
-        WallpaperKind::Color => (None, false),
-        WallpaperKind::Image => (
-            wallpaper
-                .image
-                .as_deref()
-                .map(|p| {
-                    enzimos_shell::desktop_preferences::bundled_for_shape(Path::new(p), width, height)
-                })
-                .and_then(|p| image_file(&p, width, height)),
-            false,
-        ),
-        WallpaperKind::Default => (default(), false),
-        WallpaperKind::Live => (default(), false),
+    let image = match wallpaper.kind {
+        WallpaperKind::Color => None,
+        WallpaperKind::Image => wallpaper
+            .image
+            .as_deref()
+            .map(|p| {
+                enzimos_shell::desktop_preferences::bundled_for_shape(Path::new(p), width, height)
+            })
+            .and_then(|p| image_file(&p, width, height)),
+        WallpaperKind::Default | WallpaperKind::Live => default(),
     };
     match image {
         Some(mut image) => {
             flatten(&mut image, hex(&wallpaper.color));
-            Backdrop {
-                light: luma(&image) > 0.65,
-                tone: crate::legibility::Tone::measure(
-                    image.width(),
-                    image.height(),
-                    image.as_raw(),
-                ),
-                soft: soften(&image),
-                sharp: Picture::from(image),
-                has_clock,
-            }
+            still(image)
         }
         None => {
             let color = hex(&wallpaper.color);
@@ -172,6 +158,24 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
                     > 0.65,
             }
         }
+    }
+}
+
+/// A picture an account shares with the login screen.
+pub(crate) fn published(png: &[u8], width: u32, height: u32) -> Option<Backdrop> {
+    let image = raster::load_from_memory_with_format(png, raster::ImageFormat::Png).ok()?;
+    let mut image = cover(&image.to_rgba8(), width, height);
+    flatten(&mut image, [0; 3]);
+    Some(still(image))
+}
+
+fn still(image: RgbaImage) -> Backdrop {
+    Backdrop {
+        light: luma(&image) > 0.65,
+        tone: crate::legibility::Tone::measure(image.width(), image.height(), image.as_raw()),
+        soft: soften(&image),
+        sharp: Picture::from(image),
+        has_clock: false,
     }
 }
 

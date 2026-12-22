@@ -175,6 +175,8 @@ impl Shell {
             Command::PointerPress => self.search_pointer_press(),
             Command::OutputRescaling => self.begin_rescale_hold(),
             Command::OutputRescaled => self.rescale_applied(),
+            Command::PublishLoginAppearance => self.publish_login_appearance(),
+            Command::StopLoginSharing => Self::stop_login_sharing(),
             _ => Task::none(),
         }
     }

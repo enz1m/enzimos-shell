@@ -29,6 +29,8 @@ mod local_ai_settings;
 mod local_ai_translate;
 #[path = "settings_lock.rs"]
 mod lock_settings;
+#[path = "settings_login_sharing.rs"]
+mod login_sharing;
 #[path = "model_downloads.rs"]
 mod model_downloads;
 #[path = "settings_navigation.rs"]
@@ -159,6 +161,7 @@ enum Message {
     Change(Change),
     Layout(enzimos_shell::settings_layout::Action),
     Saved(Result<Settings, String>),
+    LoginSharing(login_sharing::Message),
     Loaded(u64, Result<Settings, String>),
     DismissError(String),
     Tick,
@@ -290,6 +293,7 @@ struct SettingsApp {
     // Retain the drag host's measured rows across bar-editor views.
     layout_drag: enzui_widgets::drag_drop_host::DragHostChannel,
     preview_notification_busy: bool,
+    login_sharing: login_sharing::LoginSharing,
     dev_tools_launch: dev_tools::DevToolsLaunch,
     // Disable governed rows while building an inactive settings group.
     suspended: std::cell::Cell<bool>,
@@ -400,6 +404,7 @@ impl SettingsApp {
             layout_preview,
             layout_drag: Default::default(),
             preview_notification_busy: false,
+            login_sharing: Default::default(),
             dev_tools_launch: Default::default(),
         };
         app.sync_night_labels();
@@ -454,6 +459,7 @@ impl SettingsApp {
             self.read_system(true),
             self.read_users(),
             self.detect_platform(),
+            self.read_login_sharing(),
         ])
     }
     pub(super) fn process_subscription(&self) -> Subscription<Message> {

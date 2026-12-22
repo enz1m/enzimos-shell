@@ -24,6 +24,7 @@ mod greeter_session;
 mod keys;
 mod legibility;
 mod live_background;
+mod look;
 mod media;
 #[cfg(feature = "greeter-preview")]
 mod preview;
@@ -120,6 +121,26 @@ struct Capture {
     done: Option<Option<background::Picture>>,
 }
 
+struct WallpaperFade {
+    previous: ui::Images,
+    last: Instant,
+    elapsed: Duration,
+}
+
+impl WallpaperFade {
+    const DURATION: Duration = Duration::from_millis(200);
+
+    fn advance(&mut self, now: Instant) -> f32 {
+        // A slow first texture upload must not consume the entire transition.
+        let step = now
+            .saturating_duration_since(self.last)
+            .min(Self::DURATION / 4);
+        self.last = now;
+        self.elapsed += step;
+        self.elapsed.as_secs_f32() / Self::DURATION.as_secs_f32()
+    }
+}
+
 struct Surface {
     output: usize,
     surface: wl_surface::WlSurface,
@@ -128,6 +149,7 @@ struct Surface {
     configured: bool,
     gpu: Option<SurfaceGpu>,
     images: Option<ui::Images>,
+    fade: Option<WallpaperFade>,
     backdrop_ready: bool,
     cursor: iced::mouse::Cursor,
     events: Vec<iced::Event>,
@@ -559,6 +581,7 @@ fn add_lock_surface(
         configured: false,
         gpu: None,
         images: None,
+        fade: None,
         backdrop_ready: false,
         cursor: iced::mouse::Cursor::Unavailable,
         events: Vec::new(),
@@ -783,10 +806,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
         None
     };
     let mut ui = ui::Ui::new(auth::display_name(), settings.session.clock_24h);
-    ui.clock = settings.session.lock_clock.clone();
     let (theme, light_theme, reduced) = appearance::theme();
     ui.light_theme = light_theme;
-    ui.reduced_motion = reduced || !settings.compositor.animations;
+    let look = look::Look::new(&settings, reduced, mode == Mode::Greeter);
+    ui.clock = look.clock.clone();
+    ui.reduced_motion = look.reduced_motion;
     ui.high_contrast = appearance::high_contrast(&settings);
     ui.wake_glass = early_clock
         && !ui.high_contrast
@@ -794,6 +818,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
+    let mut live_wallpaper = look.live.clone();
+    // The first frame shows these defaults; an account's look follows as the next generation.
+    let mut source = look::Source {
+        defaults: look,
+        account: None,
+        generation: 0,
+    };
     // User switching is optional. Its bus queries must not delay the lock frame.
     let mut switching = greeter.is_none().then(|| {
         let (send, receive) = mpsc::channel();
@@ -832,25 +863,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
             sizes.push((index, physical));
         }
     }
-    let wallpaper = background::selected(
-        &settings.wallpaper,
-        &settings.session.lock_clock,
-        settings.light,
-    );
-    let use_live_wallpaper = mode != Mode::Greeter
-        || settings.wallpaper.kind != enzimos_shell::desktop_preferences::WallpaperKind::Default;
-    let late_backdrops = (backdrops_tx.clone(), wallpaper.clone());
-    std::thread::spawn(move || {
-        for (index, (width, height)) in sizes {
-            let backdrop = background::load(&wallpaper, width, height);
-            if backdrops_tx
-                .send((index, (width, height), backdrop))
-                .is_err()
-            {
-                break;
+    let prepare = |source: &look::Source, batches: Vec<Vec<(usize, (u32, u32))>>| {
+        let (source, sender) = (source.clone(), backdrops_tx.clone());
+        std::thread::spawn(move || {
+            for surfaces in batches {
+                if sender.send(source.prepare(&surfaces)).is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
+    };
+    prepare(&source, sizes.into_iter().map(|size| vec![size]).collect());
 
     for surface in state.surfaces.iter_mut().filter(|s| s.configured) {
         let (width, height) = surface.physical(&state.outputs);
@@ -957,6 +980,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let mut live_size = None;
     let mut live = None;
     let mut redraw = false;
+    let mut shown_generation = 0;
     loop {
         // Outputs that arrive while locked get their own lock surface; until
         // it is drawn the compositor shows nothing of the desktop there.
@@ -979,14 +1003,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 light: false,
                 tone: legibility::Tone::uniform(startup_color),
             });
-            let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
-            std::thread::spawn(move || {
-                let _ = sender.send((
-                    index,
-                    (width, height),
-                    background::load(&wallpaper, width, height),
-                ));
-            });
+            prepare(&source, vec![vec![(index, (width, height))]]);
         }
         // A backdrop requested before a scale or size change is loaded again
         // at the surface's new size.
@@ -1000,11 +1017,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 continue;
             }
             surface.backdrop = Some(physical);
-            let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
-            std::thread::spawn(move || {
-                let (width, height) = physical;
-                let _ = sender.send((index, physical, background::load(&wallpaper, width, height)));
-            });
+            prepare(&source, vec![vec![(index, physical)]]);
         }
         if state.surfaces[initial..]
             .iter()
@@ -1087,15 +1100,39 @@ pub fn run(mode: Mode) -> Result<(), String> {
             let mut drained = [0_u8; 64];
             while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
         }
-        while let Ok((index, size, backdrop)) = backdrops.try_recv() {
-            if let Some(surface) = state
-                .surfaces
-                .get_mut(index)
-                .filter(|s| s.backdrop == Some(size))
-            {
-                let desktop = surface.images.as_ref().and_then(|i| i.desktop.clone());
+        while let Ok(prepared) = backdrops.try_recv() {
+            let current = prepared.generation == source.generation;
+            // Clock, layout and motion change with the picture, on every display at once.
+            let entering = current && shown_generation != prepared.generation;
+            let mut last_frame = None;
+            if entering {
+                shown_generation = prepared.generation;
+                ui.clock = prepared.look.clock;
+                ui.clock_24h = prepared.look.clock_24h;
+                ui.reduced_motion = prepared.look.reduced_motion;
+                live_wallpaper = prepared.look.live;
+                last_frame = live
+                    .take()
+                    .as_ref()
+                    .and_then(live_background::Live::shown)
+                    .cloned();
+                live_size = None;
+                redraw = true;
+            }
+            for (index, size, backdrop) in prepared.backdrops {
+                let Some(surface) = state
+                    .surfaces
+                    .get_mut(index)
+                    .filter(|s| s.backdrop == Some(size))
+                else {
+                    continue;
+                };
+                // The defaults stand in until the account's own picture is ready.
+                if !current && (prepared.generation != 0 || surface.backdrop_ready) {
+                    continue;
+                }
                 let images = ui::Images {
-                    desktop,
+                    desktop: surface.images.as_ref().and_then(|i| i.desktop.clone()),
                     has_clock: backdrop.has_clock,
                     has_date: false,
                     light: backdrop.light,
@@ -1103,7 +1140,21 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     wallpaper: handle(backdrop.sharp),
                     soft: handle(backdrop.soft),
                 };
-                surface.images = Some(images);
+                let previous = surface.images.replace(images);
+                if entering {
+                    surface.fade = last_frame
+                        .clone()
+                        .filter(|frame| {
+                            primary == Some(index) || !(frame.has_clock || frame.has_date)
+                        })
+                        .or(previous)
+                        .filter(|_| !ui.reduced_motion)
+                        .map(|previous| WallpaperFade {
+                            previous,
+                            last: Instant::now(),
+                            elapsed: Duration::ZERO,
+                        });
+                }
                 surface.backdrop_ready = true;
                 redraw = true;
             }
@@ -1112,14 +1163,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if selected_size != live_size {
             live_size = selected_size;
             drop(live.take());
-            live = live_size.filter(|_| use_live_wallpaper).and_then(|size| {
-                live_background::Live::start(
-                    &settings.wallpaper,
-                    &ui.clock,
-                    size,
-                    ui.reduced_motion,
-                )
-            });
+            live = live_size
+                .zip(live_wallpaper.as_ref())
+                .and_then(|(size, wallpaper)| {
+                    live_background::Live::start(wallpaper, &ui.clock, size, ui.reduced_motion)
+                });
             redraw = true;
         }
         if let Some(feed) = &mut live {
@@ -1461,7 +1509,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let dt = now.saturating_duration_since(last).as_secs_f32().min(0.1);
         last = now;
         dirty |= answered.is_ok() || changed;
-        let animating = ui.tick(now, dt) || !revealed || dirty;
+        let animating = ui.tick(now, dt)
+            || !revealed
+            || dirty
+            || state
+                .surfaces
+                .iter()
+                .any(|surface| surface.fade.is_some() && !state.outputs[surface.output].removed);
         let covering = ui.covers(now);
         for index in 0..state.surfaces.len() {
             let surface = &mut state.surfaces[index];
@@ -1564,8 +1618,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     desktop: images.desktop.clone(),
                     ..frame.clone()
                 });
+            let progress = surface.fade.as_mut().map_or(1.0, |fade| fade.advance(now));
+            if progress >= 1.0 || ui.reduced_motion {
+                surface.fade = None;
+            }
             let view = ui.view(
                 live_images.as_ref().unwrap_or(images),
+                surface.fade.as_ref().map(|fade| (&fade.previous, progress)),
                 is_primary,
                 logical,
                 now,
@@ -1727,6 +1786,23 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if let Some((requests, ..)) = &greeter {
             for action in forwarded {
                 greeter_action(&mut ui, action, requests);
+            }
+            let account = ui
+                .greeter
+                .as_ref()
+                .and_then(ui::Greeter::background_user)
+                .map(|user| (user.uid, user.name.clone()));
+            if account != source.account {
+                source.account = account;
+                source.generation += 1;
+                let surfaces = state
+                    .surfaces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.configured && !state.outputs[s.output].removed)
+                    .map(|(index, surface)| (index, surface.physical(&state.outputs)))
+                    .collect();
+                prepare(&source, vec![surfaces]);
             }
         } else if forwarded.contains(&ui::Message::SwitchUser) {
             state.held = None;
@@ -1903,6 +1979,31 @@ fn hyprland_xray() -> bool {
 
 #[cfg(test)]
 mod wake_tests {
+    #[test]
+    fn wallpaper_fade_survives_a_slow_upload_and_finishes_at_normal_frame_rate() {
+        use super::{Duration, Instant, WallpaperFade, legibility, ui};
+        let now = Instant::now();
+        let image = iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]);
+        let mut fade = WallpaperFade {
+            previous: ui::Images {
+                desktop: None,
+                wallpaper: image.clone(),
+                soft: image,
+                has_clock: false,
+                has_date: false,
+                light: false,
+                tone: legibility::Tone::uniform([0; 3]),
+            },
+            last: now,
+            elapsed: Duration::ZERO,
+        };
+        let after_upload = now + Duration::from_secs(1);
+        assert_eq!(fade.advance(after_upload), 0.25);
+        for frame in 1..=6 {
+            fade.advance(after_upload + Duration::from_millis(frame * 25));
+        }
+        assert_eq!(fade.elapsed, WallpaperFade::DURATION);
+    }
 
     #[test]
     fn dismissed_prompt_keeps_the_first_character_and_consumes_only_wake_actions() {

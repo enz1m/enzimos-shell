@@ -793,6 +793,7 @@ impl SettingsApp {
                     }
                 }
             }
+            Message::LoginSharing(message) => self.login_sharing_message(message),
             Message::Loaded(generation, result) => {
                 if generation != self.generation {
                     // An edit made while the newest read was in flight outdates its
@@ -866,6 +867,9 @@ impl SettingsApp {
             Message::Connectivity => self.network_changed(),
             Message::AudioChanged => self.audio_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
+                if let Some(wait) = self.finish_opt_out() {
+                    return wait;
+                }
                 if let Some(size) = self
                     .window_size
                     .filter(|size| !super::fills_work_area(*size, super::launch_work_area()))

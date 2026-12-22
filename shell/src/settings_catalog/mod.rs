@@ -142,7 +142,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "datetime/lock_layout" => "panels-top-left",
         "datetime/lock_font" => "type",
         "datetime/lock_weight" => "bold",
-        "datetime/lock_background" => "image",
+        "datetime/public_appearance" | "datetime/lock_background" => "image",
         "datetime/lock_size" => "scaling",
         "wallpaper/fit" => "crop",
         "sizing/frame_width" => "square-dashed",

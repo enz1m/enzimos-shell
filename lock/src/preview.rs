@@ -561,7 +561,7 @@ impl Preview {
             };
             let base = self
                 .ui
-                .view(images, true, size, Instant::now())
+                .view(images, None, true, size, Instant::now())
                 .map(Message::Control);
             if !self.lens_probe
                 || self.ui.last_input.is_some()

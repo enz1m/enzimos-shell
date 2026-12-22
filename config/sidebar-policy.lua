@@ -575,11 +575,13 @@ local function at_pin_drop(point,g)
     local depth=s.side=="left" and point.x-m.x or m.x+enzui_output_w(m)-point.x
     return depth>=EDGE_SNAP_DEPTH and at_drop(point,g)
 end
-function enzui_sidebar_takes_drop(output)
+function enzui_sidebar_takes_drop(output,point)
     if s.enabled==false or s.output~=output then return false end
     local g=geometry()
-    return g~=nil and at_pin_drop(hl.get_cursor_pos(),g)
+    return g~=nil and at_pin_drop(point,g)
 end
+-- A touch leaves the mouse pointer where it was.
+local function cursor() return s.touch or hl.get_cursor_pos() end
 local function repin_entry(id)
     local e=find(id);local api=scene()
     if not e or not owned(e) or not api or (s.native_version or 0)<6 then return false end
@@ -611,7 +613,7 @@ end
 function enzui_sidebar_press()
     if not s.output or s.enabled==false then return end
     if s.pending and s.pending.window then s.pending=nil end
-    local point=hl.get_cursor_pos();local g=geometry();if not g then return end
+    local point=cursor();local g=geometry();if not g then return end
     if s.shown then
         local e=find(s.shown)
         if e and owned(e) and inside(point,e.window.at,e.window.size) then
@@ -668,15 +670,15 @@ function enzui_sidebar_release()
                         end
                     end
                     local g=geometry()
-                    if detached and g and (at_drop(hl.get_cursor_pos(),g) or not moved(e.window,drag.before)) then
+                    if detached and g and (at_drop(cursor(),g) or not moved(e.window,drag.before)) then
                         s.pending={repin=e.id}
-                    else e.drop_point=hl.get_cursor_pos();s.pending={unpin=e.id} end
+                    else e.drop_point=cursor();s.pending={unpin=e.id} end
                 end
             end
         else
             local g=geometry()
-            if g and at_pin_drop(hl.get_cursor_pos(),g) then
-                s.pending={candidates=drag.candidates or {},point=hl.get_cursor_pos()}
+            if g and at_pin_drop(cursor(),g) then
+                s.pending={candidates=drag.candidates or {},point=cursor()}
             end
         end
     end
@@ -870,7 +872,7 @@ tick_once=function()
             if waiting then s.pending=pending;pocket_hint(true,false);return end
         elseif pending.unpin then enzui_sidebar_unpin(pending.unpin,true)
         elseif pending.candidates then
-            local point=hl.get_cursor_pos();local g=geometry()
+            local point=cursor();local g=geometry()
             if g and at_pin_drop(point,g) and math.abs(point.x-pending.point.x)+math.abs(point.y-pending.point.y)<=2 then
                 for _,candidate in ipairs(pending.candidates) do
                     local ok,result=pcall(candidate_drag,candidate,true)
@@ -897,7 +899,10 @@ tick_once=function()
         end
     end
     local drag=s.drag
-    if not drag then return end
+    if not drag then
+        if not s.pending then s.touch=nil end
+        return
+    end
     if drag.entry then
         local e=find(drag.entry)
         local phase=e and owned(e) and scene() and scene().status(e.window.address)
@@ -912,7 +917,7 @@ tick_once=function()
         local g=geometry()
         if (s.native_version or 0)>=6 and phase=="dragging" and g then
             if not s.reveal then s.reveal=true;emit() end
-            pocket_hint(true,at_drop(hl.get_cursor_pos(),g))
+            pocket_hint(true,at_drop(cursor(),g))
         else
             if s.reveal then s.reveal=false;emit() end
             pocket_hint(false,false)
@@ -922,14 +927,14 @@ tick_once=function()
     end
     local g=geometry()
     local reveal=false
-    if g and (floating() or at_pin_drop(hl.get_cursor_pos(),g)) then
+    if g and (floating() or at_pin_drop(cursor(),g)) then
         for _,candidate in ipairs(drag.candidates or {}) do
             local ok,result=pcall(candidate_drag,candidate,false)
             if ok and result then reveal=true;break end
         end
     end
     if reveal~=s.reveal then s.reveal=reveal;emit() end
-    pocket_hint(reveal,reveal and g and at_pin_drop(hl.get_cursor_pos(),g))
+    pocket_hint(reveal,reveal and g and at_pin_drop(cursor(),g))
 end
 function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,pin_scope,enabled,dock_shares_edge)
     if enabled==nil then enabled=true end
@@ -1049,6 +1054,7 @@ function enzui_install_sidebar()
         for _,binding in ipairs(enzui_sidebar_bindings or {}) do binding:remove() end
         enzui_sidebar_bindings={}
         enzui_sidebar_pointer_binding=hl.on("enzui.pointer_button",function(button,state)
+            s.touch=nil
             if button==272 then if state==1 then enzui_sidebar_press() else enzui_sidebar_release() end
             elseif button==273 then
                 if state==1 and s.shown then
@@ -1056,6 +1062,14 @@ function enzui_install_sidebar()
                     if s.drag and s.drag.entry then s.drag.resizing=true else s.drag=nil end
                 elseif state==0 and s.drag and s.drag.resizing then enzui_sidebar_release() end
             end
+        end)
+    end
+    if not enzui_sidebar_touch_binding then
+        enzui_sidebar_touch_binding=hl.on("enzui.window_touch",function(phase,x,y)
+            if phase=="down" or phase=="motion" then s.touch={x=x,y=y} end
+            if phase=="down" then enzui_sidebar_press()
+            elseif phase=="up" then enzui_sidebar_release()
+            elseif phase=="cancel" then enzui_sidebar_cancel_drag() end
         end)
     end
     if not enzui_sidebar_timer then enzui_sidebar_timer=hl.timer(function()enzui_sidebar_tick()end,{timeout=40,type="repeat"}) end

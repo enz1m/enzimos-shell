@@ -183,8 +183,7 @@ local function drag_zone(window)
     if pointer.y >= monitor.y and pointer.y < top_floor + TRIGGER_DEPTH then
         return "maximize"
     end
-    if not enzui_drag_maximize.touch and enzui_sidebar_takes_drop
-        and enzui_sidebar_takes_drop(monitor.name) then return nil end
+    if enzui_sidebar_takes_drop and enzui_sidebar_takes_drop(monitor.name, pointer) then return nil end
     local left_edge = monitor.x + (reserved.left or 0)
     if pointer.x >= monitor.x and pointer.x < left_edge + TRIGGER_DEPTH then
         return "left"

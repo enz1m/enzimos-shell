@@ -46,7 +46,7 @@ pub(crate) enum Body {
     Image {
         path: String,
         alt: String,
-        image: Option<(iced::widget::image::Handle, u32, u32)>,
+        picture: Picture,
     },
     Thought {
         text: String,
@@ -85,6 +85,22 @@ pub(crate) enum Body {
     Next {
         prompts: Vec<(String, String)>,
     },
+}
+
+/// A picture in an answer. Its size is known before its pixels, so the row
+/// keeps its height once the picture shows.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Picture {
+    pub size: Option<(u32, u32)>,
+    pub pixels: Pixels,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Pixels {
+    #[default]
+    Waiting,
+    Ready(iced::widget::image::Handle),
+    Missing,
 }
 
 /// One line of what an approval would do, as the request states it.
@@ -438,7 +454,7 @@ fn settled(text: &str) -> &str {
     }
 }
 
-fn decode(path: &str) -> Option<(iced::widget::image::Handle, u32, u32)> {
+fn reader(path: &str) -> Option<raster::ImageReader<std::io::BufReader<std::fs::File>>> {
     let path = std::path::Path::new(path.strip_prefix("file://").unwrap_or(path));
     use std::{io::BufReader, os::unix::fs::OpenOptionsExt};
 
@@ -465,19 +481,79 @@ fn decode(path: &str) -> Option<(iced::widget::image::Handle, u32, u32)> {
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     reader.limits(limits);
-    let image = reader.decode().ok()?.into_rgba8();
-    let (width, height) = image.dimensions();
-    (width > 0 && height > 0).then(|| {
-        (
-            iced::widget::image::Handle::from_rgba(width, height, image.into_raw()),
-            width,
-            height,
-        )
+    Some(reader)
+}
+
+/// Reads a picture, no larger than the panel can show it. Blocks.
+pub(super) fn decode(path: &str) -> Picture {
+    // Sharp at three pixels per point, the densest screens in use.
+    const WIDEST: u32 = 3 * CONTENT_WIDTH as u32;
+    let read = || {
+        let image = reader(path)?.decode().ok()?;
+        let (width, height) = (image.width(), image.height());
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let image = if width > WIDEST {
+            let tall = (u64::from(height) * u64::from(WIDEST)).div_ceil(u64::from(width));
+            image.thumbnail_exact(WIDEST, tall as u32)
+        } else {
+            image
+        }
+        .into_rgba8();
+        let (w, h) = image.dimensions();
+        let handle = iced::widget::image::Handle::from_rgba(w, h, image.into_raw());
+        Some(Picture {
+            size: Some((width, height)),
+            pixels: Pixels::Ready(handle),
+        })
+    };
+    read().unwrap_or(Picture {
+        size: None,
+        pixels: Pixels::Missing,
     })
+}
+
+pub(super) type Sizes = HashMap<String, (u32, u32)>;
+
+/// The sizes of a saved chat's pictures, from their headers. Blocks, but gives
+/// up on the rest after a moment so that slow storage cannot hold back the text.
+pub(super) fn sizes(items: &[Value]) -> Sizes {
+    let started = Instant::now();
+    let mut sizes = Sizes::new();
+    for item in items.iter().rev() {
+        let text = item["text"].as_str().unwrap_or_default();
+        if item["kind"] != "assistant" || !text.contains("![") {
+            continue;
+        }
+        for segment in segments(text) {
+            if started.elapsed().as_millis() > 150 {
+                return sizes;
+            }
+            if let Segment::Image { path, .. } = segment
+                && !sizes.contains_key(&path)
+                && let Some(size) = reader(&path).and_then(|reader| reader.into_dimensions().ok())
+                && size.0 > 0
+                && size.1 > 0
+            {
+                sizes.insert(path, size);
+            }
+        }
+    }
+    sizes
 }
 
 /// How the panel's content column is laid out, for height estimates.
 pub(super) const CONTENT_WIDTH: f32 = 368.0;
+
+impl Picture {
+    /// The room the picture takes in the panel.
+    pub(crate) fn shown(&self) -> Option<iced::Size> {
+        let (width, height) = self.size?;
+        let shown = CONTENT_WIDTH.min(width as f32);
+        Some(iced::Size::new(shown, shown * height as f32 / width as f32))
+    }
+}
 
 fn wrapped_lines(text: &str, per_line: usize) -> usize {
     text.lines()
@@ -501,9 +577,7 @@ fn estimate(row: &Row) -> f32 {
                 + 6.0 * code as f32
                 + 10.0 * table as f32
         }
-        Body::Image { image, .. } => image.as_ref().map_or(40.0, |(_, w, h)| {
-            (CONTENT_WIDTH.min(*w as f32) * *h as f32 / *w as f32) + 30.0
-        }),
+        Body::Image { picture, .. } => picture.shown().map_or(40.0, |size| size.height + 30.0),
         Body::Thought { text, .. } => {
             if row.open {
                 44.0 + 17.0 * wrapped_lines(text, 58) as f32
@@ -572,7 +646,9 @@ pub(crate) struct Transcript {
     next: u64,
     live: Option<Live>,
     said: String,
-    images: HashMap<String, Option<(iced::widget::image::Handle, u32, u32)>>,
+    images: HashMap<String, Picture>,
+    /// Counts the chats shown here, so a picture read for an earlier one is told apart.
+    chat: u64,
 }
 
 impl Transcript {
@@ -669,17 +745,73 @@ impl Transcript {
     pub(crate) fn clear(&mut self) {
         *self = Self {
             next: self.next,
+            chat: self.chat + 1,
             ..Self::default()
         };
     }
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
-    fn image(&mut self, path: &str) -> Option<(iced::widget::image::Handle, u32, u32)> {
-        self.images
-            .entry(path.to_owned())
-            .or_insert_with(|| decode(path))
-            .clone()
+    fn image(&mut self, path: &str) -> Picture {
+        self.images.entry(path.to_owned()).or_default().clone()
+    }
+    /// The next picture to read, nearest to what the panel shows, with the chat it is for.
+    pub(crate) fn next_picture(&self, top: f32, bottom: f32) -> Option<(u64, String)> {
+        let waiting = |picture: &Picture| matches!(picture.pixels, Pixels::Waiting);
+        if !self.images.values().any(waiting) {
+            return None;
+        }
+        let mut end = 0.0;
+        let mut nearest: Option<(f32, &str)> = None;
+        for (row, height) in self.rows.iter().zip(&self.heights) {
+            let start = end;
+            end += height;
+            if let Body::Image { path, picture, .. } = &row.body
+                && waiting(picture)
+            {
+                let away = (top - end).max(start - bottom).max(0.0);
+                if nearest.is_none_or(|(least, _)| away < least) {
+                    nearest = Some((away, path));
+                }
+            }
+        }
+        nearest.map(|(_, path)| (self.chat, path.to_owned()))
+    }
+    /// Shows a picture that was read, unless its chat is gone. Returns the
+    /// scroll offset that keeps what is on screen in place.
+    pub(crate) fn pictured(
+        &mut self,
+        chat: u64,
+        path: &str,
+        mut read: Picture,
+        mut scroll: f32,
+    ) -> f32 {
+        if chat != self.chat {
+            return scroll;
+        }
+        let Some(known) = self.images.get_mut(path) else {
+            return scroll;
+        };
+        let grew = known.size.is_none() && read.size.is_some();
+        read.size = known.size.or(read.size);
+        *known = read.clone();
+        for index in 0..self.rows.len() {
+            let row = &mut self.rows[index];
+            match &mut row.body {
+                Body::Image {
+                    path: shown,
+                    picture,
+                    ..
+                } if shown == path => *picture = read.clone(),
+                _ => continue,
+            }
+            if grew {
+                let height = estimate(row);
+                self.geometry();
+                scroll = self.measure(RowMeasurement { index, height }, scroll);
+            }
+        }
+        scroll
     }
     pub(crate) fn geometry(&self) -> &VariableHeightModel {
         self.geometry
@@ -742,7 +874,7 @@ impl Transcript {
                         continue;
                     }
                     Body::Image {
-                        image: self.image(&path),
+                        picture: self.image(&path),
                         alt,
                         path,
                     }
@@ -772,8 +904,15 @@ impl Transcript {
         }
     }
     // A saved chat, as `session.export` lists it.
-    pub(crate) fn load(&mut self, items: &[Value]) {
+    pub(crate) fn load(&mut self, items: &[Value], sizes: Sizes) {
         self.clear();
+        self.images.extend(sizes.into_iter().map(|(path, size)| {
+            let picture = Picture {
+                size: Some(size),
+                pixels: Pixels::Waiting,
+            };
+            (path, picture)
+        }));
         for value in items {
             let Some(item) = Item::from_json(value) else {
                 continue;
@@ -1433,11 +1572,37 @@ mod tests {
             json!({"kind": "assistant", "text": "# Two things\n![Wall](/missing.png)\nA map."}),
         ];
         let mut opened = Transcript::default();
-        opened.load(&items);
+        opened.load(&items, Sizes::new());
         let (question, answer) = last_exchange(&items);
         assert_eq!(question, "What is on the wall?");
         assert!(answer.starts_with("I will look.") && answer.ends_with("A map."));
         assert_eq!((question, answer), opened.ending());
+    }
+
+    #[test]
+    fn pictures_fill_their_reserved_room_from_the_view_outwards() {
+        let answer = |path: &str| json!({"kind": "assistant", "text": format!("![]({path})")});
+        let items = [answer("/a.png"), answer("/b.png"), answer("/c.png")];
+        let sizes = || ["/a.png", "/b.png", "/c.png"].map(|path| (path.to_owned(), (368, 400)));
+        let read = |size| Picture {
+            size: Some(size),
+            pixels: Pixels::Missing,
+        };
+        let mut chat = Transcript::default();
+        chat.load(&items, sizes().into());
+        let tall = chat.geometry().total_height();
+        let (first, path) = chat.next_picture(tall - 300.0, tall).unwrap();
+        assert_eq!(path, "/c.png");
+        assert_eq!(chat.pictured(first, &path, read((9, 9)), 700.0), 700.0);
+        assert_eq!(chat.geometry().total_height(), tall);
+        let next = chat.next_picture(tall - 300.0, tall).unwrap();
+        assert_eq!(next, (first, "/b.png".to_owned()));
+
+        chat.load(&items, sizes().into());
+        chat.pictured(first, "/c.png", read((368, 400)), 0.0);
+        let (second, path) = chat.next_picture(tall - 300.0, tall).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(path, "/c.png", "a late result fills in the next chat");
     }
 
     #[test]

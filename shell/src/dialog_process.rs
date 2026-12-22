@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn private_channel_is_not_inherited_by_launched_programs() {
-        use std::os::fd::OwnedFd;
+        use std::os::fd::{AsRawFd, OwnedFd};
         use std::process::{Command, Stdio};
         if std::env::var_os("ENZUI_CHANNEL_CHILD").is_some() {
             protect().unwrap();
@@ -410,19 +410,23 @@ mod tests {
                 std::fs::read_link("/proc/self/fd/0").unwrap(),
                 std::path::Path::new("/dev/null")
             );
+            // Tests run in parallel and libraries briefly open files that
+            // children inherit, so look for this socket, not for any extra file.
+            let socket =
+                std::fs::read_link(format!("/proc/self/fd/{}", channel.as_raw_fd())).unwrap();
             assert!(
                 Command::new("python3")
                     .args([
                         "-c",
                         r#"
-import os
+import os, sys
 for fd in os.listdir('/proc/self/fd'):
-    if int(fd) < 3: continue
-    try: os.fstat(int(fd))
+    try: target = os.readlink('/proc/self/fd/' + fd)
     except OSError: continue
-    raise AssertionError(fd)
+    assert target != sys.argv[1], fd
 "#
                     ])
+                    .arg(&socket)
                     .status()
                     .unwrap()
                     .success()

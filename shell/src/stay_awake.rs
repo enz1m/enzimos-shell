@@ -298,18 +298,21 @@ mod tests {
             assert!(!what.split(':').any(|item| item == "sleep"));
         }
 
-        let peers = mock.peers.lock().unwrap();
-        assert_eq!(peers.len(), 1);
+        assert_eq!(mock.peers.lock().unwrap().len(), 1);
         assert!(
-            !peer_closed(&peers[0]),
+            !peer_closed(&mock.peers.lock().unwrap()[0]),
             "inhibitor fd must remain open while Stay awake is on"
         );
 
         drop(held);
-        assert!(
-            peer_closed(&peers[0]),
-            "inhibitor fd must close as soon as Stay awake is turned off"
-        );
+        // A process another test is starting can hold a copy until it execs.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !peer_closed(&mock.peers.lock().unwrap()[0]) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("inhibitor fd must close when Stay awake is turned off");
     }
 
     #[test]

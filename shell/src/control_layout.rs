@@ -16,12 +16,48 @@ pub fn row_height(font: f32) -> f32 {
     (font * 2.0 + 18.0).max(44.0)
 }
 
+/// How a tile shows its control, from its width and the grid's `row_height`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    /// The icon alone.
+    Icon,
+    /// The icon above a name of up to two lines and the state.
+    Narrow,
+    /// The icon above the name and the state.
+    Stacked,
+    /// The name and the state beside the icon.
+    Beside,
+}
+impl Face {
+    pub fn of(width: f32, row_height: f32) -> Self {
+        let cells = width / row_height;
+        if cells < 1.95 {
+            Self::Icon
+        } else if cells < 2.5 {
+            Self::Narrow
+        } else if cells < 3.0 {
+            Self::Stacked
+        } else {
+            Self::Beside
+        }
+    }
+    fn height(self, row_height: f32) -> f32 {
+        let line = (row_height - 18.0) * 0.6;
+        match self {
+            Self::Icon | Self::Beside => row_height,
+            Self::Stacked => row_height * 1.25 + 17.0,
+            Self::Narrow => row_height * 1.25 + 20.0 + line,
+        }
+        .round()
+    }
+}
+
 pub fn grid_width(font: f32) -> f32 {
     grid_width_for(font, 6)
 }
 
 pub fn grid_width_for(font: f32, count: u8) -> f32 {
-    (f32::from(count.clamp(2, 6)) * (row_height(font) + CELL_EXTRA)
+    (f32::from(count.clamp(2, 6)) * (row_height(font) + CELL_EXTRA * (font / 13.0).max(1.0))
         + f32::from(count.clamp(2, 6) - 1) * GAP)
         .max(232.0)
 }
@@ -421,13 +457,14 @@ impl Layout {
                 action,
                 bounds: Rectangle {
                     x: 0.0,
-                    y: row as f32 * (height + GAP),
+                    y: row as f32,
                     width: tile_width,
                     height: height.min(tile_width),
                 },
             });
             used += span;
         }
+        let mut y = 0.0;
         for row in placements.chunk_by_mut(|a, b| a.bounds.y == b.bounds.y) {
             let used = row.iter().map(|tile| tile.bounds.width).sum::<f32>()
                 + (row.len() - 1) as f32 * GAP;
@@ -442,13 +479,24 @@ impl Layout {
             let stretch_count = row.iter().filter(|tile| stretchable(tile.action)).count();
             let extra = spare / stretch_count.max(1) as f32;
             let mut x = 0.0;
-            for tile in row {
+            let mut tallest = 0.0_f32;
+            for tile in row.iter_mut() {
                 tile.bounds.x = x;
                 if stretchable(tile.action) {
                     tile.bounds.width += extra;
                 }
                 x += tile.bounds.width + GAP;
+                tallest = tallest.max(if tile.bounds.width < height {
+                    tile.bounds.height
+                } else {
+                    Face::of(tile.bounds.width, height).height(height)
+                });
             }
+            for tile in row {
+                tile.bounds.y = y;
+                tile.bounds.height = tallest;
+            }
+            y += tallest + GAP;
         }
         placements
     }

@@ -1,5 +1,5 @@
 use crate::{
-    control_layout::Shape,
+    control_layout::{Face, Shape},
     settings::{QuickAction, Settings},
     system_controls::SystemSnapshot,
 };
@@ -310,13 +310,12 @@ impl Info {
                     mode.map_or_else(
                         || tr("shell-gamemode-service-unavailable").into(),
                         |mode| {
-                            if mode.requested {
-                                tr("shell-desktop-request-click-to-release").into()
-                            } else if mode.active() {
-                                enzimos_shell::i18n::count("amount-game-clients", mode.clients)
+                            if mode.requested || mode.active() {
+                                tr("shell-on")
                             } else {
-                                tr("shell-off-click-to-request").into()
+                                tr("shell-off")
                             }
+                            .into()
                         },
                     ),
                     Some(mode.is_some_and(super::game_mode::Status::active)),
@@ -397,6 +396,14 @@ impl Info {
             }
             StayAwake if stay_awake => tr("shell-screen-stays-on").into(),
             NightLight => night_light_extra(settings.night_light),
+            GameMode => match &system.game_mode {
+                Some(mode) if mode.requested => tr("shell-desktop-request-click-to-release").into(),
+                Some(mode) if mode.active() => {
+                    enzimos_shell::i18n::count("amount-game-clients", mode.clients)
+                }
+                Some(_) => tr("shell-off-click-to-request").into(),
+                None => String::new(),
+            },
             PowerMode => system
                 .power_mode
                 .as_ref()
@@ -772,10 +779,10 @@ pub fn view<'a, Message: Clone + 'a>(
             info, theme, primary, disclosure, value, preview, expanded, height,
         );
     }
-    let compact = width <= height + 24.0;
-    // Keep long labels readable on two-cell tiles.
-    let narrow = !compact && width < height * 3.0;
-    let radius = height / 2.0;
+    let row_height = crate::control_layout::row_height(font);
+    let face = Face::of(width, row_height);
+    let compact = face == Face::Icon;
+    let radius = row_height / 2.0;
     let disclosure = disclosure.filter(|_| has_disclosure(shape) && !compact);
     let p = theme.palette.clone();
     let bg = tile_background(&theme, info.active);
@@ -801,7 +808,7 @@ pub fn view<'a, Message: Clone + 'a>(
     }
     let enabled = preview || (info.enabled && info.primary_enabled);
     if inline_value(shape)
-        && width >= height * 1.8
+        && width >= row_height * 1.8
         && disclosure.is_none()
         && let Some(value) = value
     {
@@ -823,39 +830,40 @@ pub fn view<'a, Message: Clone + 'a>(
     let content: Element<'a, Message> = if compact {
         icon
     } else {
-        row![
-            icon,
-            column![
-                enz_text(match info.action {
-                    QuickAction::Volume => enzimos_shell::i18n::tr("shell-volume"),
-                    QuickAction::PowerMode if narrow => enzimos_shell::i18n::tr("shell-power"),
-                    _ => info.title,
-                })
-                .size_px(if narrow && info.title.chars().count() > 10 {
-                    (font - 1.5).max(10.0)
-                } else {
-                    font - 0.5
-                })
-                .single_line_elided()
-                .weight_rung(enzui_theme::WeightRung::Semibold)
-                .color(ink)
-                .into_element(),
-                enz_text(info.detail_for(shape).to_owned())
-                    .size_px((font - 2.5).max(10.0))
-                    .single_line_elided()
-                    .color(if info.active {
-                        ink
-                    } else {
-                        p.text_muted_on(bg)
-                    })
-                    .into_element()
-            ]
-            .spacing(0)
-            .width(Length::Fill)
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center)
-        .into()
+        let name = enz_text(info.title)
+            .size_px(font - 0.5)
+            .weight_rung(enzui_theme::WeightRung::Semibold)
+            .color(ink);
+        // A narrow tile has three lines for both: a short state leaves the name
+        // two. Single words are cut off, since they have nowhere to wrap.
+        let detail = info.detail_for(shape).to_owned();
+        let wraps = |text: &str| face == Face::Narrow && text.contains(' ');
+        let short = detail.chars().count() <= 10;
+        let name = if short && wraps(info.title) {
+            name.lines(2)
+        } else {
+            name.single_line_elided()
+        };
+        let state_lines = if !short && wraps(&detail) { 2 } else { 1 };
+        let state = enz_text(detail).size_px(font - 1.5).color(if info.active {
+            ink
+        } else {
+            p.text_muted_on(bg)
+        });
+        let state = if state_lines == 2 {
+            state.lines(2)
+        } else {
+            state.single_line_elided()
+        };
+        let text = column![name.into_element(), state.into_element()].width(Length::Fill);
+        if face == Face::Beside {
+            row![icon, text]
+                .spacing(10)
+                .align_y(iced::Alignment::Center)
+                .into()
+        } else {
+            column![icon, iced::widget::space().height(Length::Fill), text].into()
+        }
     };
     let main = button(
         content,
@@ -875,17 +883,11 @@ pub fn view<'a, Message: Clone + 'a>(
         } else {
             radius.into()
         },
-        if compact {
-            iced::Padding::from([5.0, 0.0])
-        } else if narrow {
-            iced::Padding {
-                top: 5.0,
-                bottom: 5.0,
-                left: 12.0,
-                right: 6.0,
-            }
-        } else {
-            iced::Padding::from([5.0, 12.0])
+        match face {
+            Face::Icon => iced::Padding::from([5.0, 0.0]),
+            Face::Narrow => iced::Padding::from([9.0, 10.0]).right(5.0),
+            Face::Stacked => iced::Padding::from([9.0, 11.0]).right(7.0),
+            Face::Beside => iced::Padding::from([5.0, 12.0]),
         },
         // Keeps details without a chevron reachable from the keyboard while the toggle is unavailable.
         !preview && info.enabled && info.disclosure && disclosure.is_none(),

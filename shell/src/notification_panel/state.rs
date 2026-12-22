@@ -98,6 +98,13 @@ impl State {
         self.pending.contains_key(key) || self.actions.waiting(key)
     }
     pub(super) fn action_source(&self, key: Key) -> Option<window::Id> {
+        // The panel under the clock has the buttons of calls and progress.
+        if self.content == Content::Activity
+            && let Some(pane) = self.center.as_ref().filter(|pane| pane.visible)
+            && self.current(key).is_some_and(|entry| entry.is_live())
+        {
+            return Some(pane.window);
+        }
         if let Some(pane) = self.center.as_ref().filter(|_| self.blocks_toasts()) {
             return (pane.visible
                 && self.content == Content::Notifications

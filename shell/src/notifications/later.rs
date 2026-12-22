@@ -62,6 +62,7 @@ impl Waiting {
                 transient: false,
                 timeout_ms: 0,
                 value: None,
+                on_call: false,
                 saved_file: None,
                 ringing: false,
             },

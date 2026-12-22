@@ -124,6 +124,7 @@ mod tests {
                         image: None,
                         urgency: Urgency::Normal,
                         value: None,
+                        on_call: false,
                         resident: false,
                         transient: false,
                         suppress_sound: false,

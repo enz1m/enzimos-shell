@@ -301,7 +301,7 @@ impl Shell {
                 .notification
                 .current_entries()
                 .iter()
-                .any(|entry| !entry.is_ringing() && entry.later.is_none())
+                .any(|entry| entry.clears_with_others())
             {
                 header = header.push(
                     enz_toolbar_icon("check-check", message(Message::DismissAll))

@@ -112,6 +112,19 @@ impl Notification {
             && !self.draft.transient
             && !self.draft.resident
             && self.draft.value.is_none()
+            && !self.draft.on_call
+    }
+    /// Whether it goes when all are cleared. An alarm and a call wait for
+    /// their own answer.
+    pub fn clears_with_others(&self) -> bool {
+        !self.draft.ringing && !self.draft.on_call && self.later.is_none()
+    }
+    /// Whether it follows something that goes on: a call, or progress.
+    pub fn is_live(&self) -> bool {
+        !self.origin.is_gone()
+            && !self.draft.ringing
+            && !self.draft.transient
+            && (self.draft.on_call || self.draft.value.is_some_and(|value| value < 100))
     }
     pub fn is_ringing(&self) -> bool {
         self.draft.ringing
@@ -329,7 +342,10 @@ impl Model {
                 .ok_or_else(|| tr("shell-notification-identities-exhausted"))?,
         };
         let received_ms = previous.map_or(wall_ms, |old| old.received_ms);
-        let received_at = previous.map_or(now, |old| old.received_at);
+        // A call counts from when it is answered.
+        let received_at = previous
+            .filter(|old| old.draft.on_call == draft.on_call)
+            .map_or(now, |old| old.received_at);
         let revision = self
             .revision
             .checked_add(1)

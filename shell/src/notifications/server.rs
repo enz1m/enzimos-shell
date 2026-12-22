@@ -1427,6 +1427,7 @@ fn system_draft() -> Draft {
         transient: false,
         timeout_ms: -1,
         value: None,
+        on_call: false,
         saved_file: None,
         ringing: false,
     }

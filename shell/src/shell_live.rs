@@ -11,6 +11,7 @@ use enzimos_shell::alarms::{self, Answer, Countdown, Notice, Source};
 use enzimos_shell::bar_layout::Section;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::media::{Player, Status};
+use enzimos_shell::notifications::model::Notification;
 use enzimos_shell::recording::elapsed_text;
 use enzimos_shell::tr;
 use enzui_core::semantics::{Role, Semantics};
@@ -63,6 +64,8 @@ enum What<'a> {
     Timer(Countdown),
     Job(Box<Row<'a>>),
     Music(&'a Player),
+    /// A call or progress that an app tells of in a notification.
+    Note(&'a Notification),
 }
 
 struct Item<'a> {
@@ -79,8 +82,9 @@ impl Item<'_> {
             match self.what {
                 What::TimeUp => 0,
                 _ if self.speaks => 1,
-                What::Music(_) => 3,
-                _ => 2,
+                _ if self.on_call() => 2,
+                What::Music(_) => 4,
+                _ => 3,
             },
             self.ends_in.unwrap_or(Duration::MAX),
         )
@@ -128,12 +132,17 @@ fn figure(row: &Row<'_>) -> Option<String> {
 }
 
 impl Item<'_> {
+    fn on_call(&self) -> bool {
+        matches!(self.what, What::Note(note) if note.draft.on_call)
+    }
+
     fn share(&self) -> Option<f32> {
         match &self.what {
             What::TimeUp => None,
             What::Timer(timer) => Some(timer_share(*timer)),
             What::Job(row) => job_share(row),
             What::Music(player) => track_share(player),
+            What::Note(note) => note.draft.value.map(|value| f32::from(value) / 100.0),
         }
     }
 
@@ -142,6 +151,7 @@ impl Item<'_> {
         match &self.what {
             What::TimeUp => tr("shell-alarm-timer").into(),
             What::Music(player) => Shell::media_name(player),
+            What::Note(note) => format!("{}, {}", note.draft.summary, note_state(note)),
             What::Timer(timer) => format!(
                 "{}, {}",
                 tr("shell-live-timer"),
@@ -157,6 +167,15 @@ impl Item<'_> {
                 }
             }
         }
+    }
+}
+
+/// How long a call has lasted, or how far the progress is.
+fn note_state(note: &Notification) -> String {
+    if note.draft.on_call {
+        elapsed_text(note.received_at.elapsed())
+    } else {
+        percent(f32::from(note.draft.value.unwrap_or_default()) / 100.0)
     }
 }
 
@@ -204,8 +223,28 @@ impl Shell {
             speaks: false,
             ends_in: None,
         }));
+        items.extend(
+            self.notification
+                .snapshot()
+                .into_iter()
+                .flat_map(|snapshot| &snapshot.active)
+                .filter(|note| note.is_live() && (note.draft.on_call || self.activity_enabled()))
+                .map(|note| Item {
+                    what: What::Note(note),
+                    speaks: false,
+                    ends_in: None,
+                }),
+        );
         items.sort_by_key(Item::order);
         items
+    }
+
+    /// Whether the first has words. A recording has its own, so only news and
+    /// a call have some beside it.
+    fn live_speaks(&self, items: &[Item<'_>]) -> bool {
+        items
+            .first()
+            .is_some_and(|item| item.speaks || item.on_call() || self.recording.is_none())
     }
 
     pub(crate) fn has_live_items(&self) -> bool {
@@ -272,6 +311,7 @@ impl Shell {
                 .iter()
                 .any(|item| {
                     item.ends_in.is_some()
+                        || item.on_call()
                         || matches!(item.what, What::Music(player) if player.status == Status::Playing)
                 })
                 .then_some(SECOND);
@@ -281,7 +321,7 @@ impl Shell {
         }) {
             return Some(SECOND);
         }
-        let words = usize::from(self.recording.is_none());
+        let words = usize::from(self.live_speaks(&items));
         items
             .iter()
             .enumerate()
@@ -289,6 +329,7 @@ impl Shell {
                 let ring = |length: Duration| (length / RING_STEPS).max(SECOND);
                 match &item.what {
                     What::Timer(_) if index < words => Some(SECOND),
+                    What::Note(note) if index < words && note.draft.on_call => Some(SECOND),
                     What::Timer(timer) => {
                         Some(ring(Duration::from_millis(timer.total.unsigned_abs())))
                     }
@@ -315,6 +356,7 @@ impl Shell {
         let (name, tint) = match &item.what {
             What::TimeUp => ("circle-check", look.ok),
             What::Music(player) => return self.cover(player, size, size / 4.0),
+            What::Note(note) => return self.note_picture(note, size),
             What::Timer(_) => ("timer", look.fg),
             What::Job(row) => match row.phase {
                 Phase::Running => return symbol(row.job, size, look.fg),
@@ -323,6 +365,17 @@ impl Shell {
             },
         };
         enz_icon(name).size(size).tint(tint).into_element()
+    }
+
+    fn note_picture(&self, note: &Notification, size: f32) -> Element<'static, Message> {
+        self.row_picture(
+            &note.draft.summary,
+            note.draft.image.as_ref(),
+            note.origin.app_icon.as_deref(),
+            &note.origin.icon,
+            size,
+            false,
+        )
     }
 
     fn live_ring<'a>(&self, item: &Item<'_>, size: f32, look: &Look) -> Element<'a, Message> {
@@ -372,7 +425,7 @@ impl Shell {
             )
             .width(Length::Shrink.max(room))
         };
-        let symbol = if matches!(item.what, What::Music(_)) {
+        let symbol = if matches!(item.what, What::Music(_) | What::Note(_)) {
             look.icon + 4.0
         } else {
             look.icon
@@ -394,6 +447,15 @@ impl Shell {
                             .into_element(),
                     );
                 }
+            }
+            What::Note(note) => {
+                words = words.push(label(&note.draft.summary, WeightRung::Medium));
+                let tint = if note.draft.on_call {
+                    look.ok
+                } else {
+                    look.muted
+                };
+                words = words.push(figure_text(note_state(note), text, tint));
             }
             What::Timer(timer) => {
                 words = words.push(figure_text(countdown_text(timer.left()), text, look.fg));
@@ -459,14 +521,12 @@ impl Shell {
         let items = self.live_items();
         let look = self.activity_look();
         let mut part = row![].align_y(Alignment::Center);
-        if let Some(recording) = self.recording_indicator() {
-            part = part.push(recording);
+        let mut recording = self.recording_indicator();
+        // A call comes before the recording.
+        if !items.first().is_some_and(Item::on_call) {
+            part = part.push(recording.take());
         }
-        let in_words = usize::from(
-            items
-                .first()
-                .is_some_and(|item| item.speaks || self.recording.is_none()),
-        );
+        let in_words = usize::from(self.live_speaks(&items));
         if let Some(first) = items.first() {
             let size = f32::from(self.metrics.icon) + 7.0;
             let room = if self.bar_size.width < NARROW {
@@ -518,7 +578,7 @@ impl Shell {
                 );
             }
         }
-        part.into()
+        part.push(recording).into()
     }
 
     /// What is going on, in a bar without the clock.
@@ -591,6 +651,13 @@ impl Shell {
         2.0 * activity_panel::ROW_PADDING + PANEL_RING.max(ButtonSize::Sm.tokens().height)
     }
 
+    /// A call or progress has a second line under its name.
+    fn note_row_height(&self) -> f32 {
+        let m = self.panel_metrics();
+        2.0 * activity_panel::ROW_PADDING
+            + PANEL_RING.max(m.body + activity_panel::LINE_GAP + m.small)
+    }
+
     /// Finished rows can be cleared together once there are several.
     fn live_clearable(items: &[Item<'_>]) -> bool {
         items
@@ -620,6 +687,7 @@ impl Shell {
             .map(|item| match &item.what {
                 What::Job(row) => activity_panel::row_height(row, m),
                 What::Music(_) => 0.0,
+                What::Note(_) => self.note_row_height(),
                 _ => self.live_row_height(),
             })
             .sum();
@@ -681,6 +749,78 @@ impl Shell {
         .into()
     }
 
+    fn live_note_row<'a>(
+        &self,
+        item: &Item<'_>,
+        note: &'a Notification,
+        look: &Look,
+    ) -> Element<'a, Message> {
+        use crate::notification_panel::Message as Panel;
+        let draft = &note.draft;
+        let small = look.text - 1.0;
+        let detail = draft.body.lines().find(|line| !line.trim().is_empty());
+        let (picture, under) = if draft.on_call {
+            (
+                self.note_picture(note, PANEL_RING),
+                figure_text(note_state(note), small, look.ok),
+            )
+        } else {
+            let state = note_state(note);
+            let under = detail.map_or_else(|| state.clone(), |line| format!("{state} · {line}"));
+            (
+                self.live_ring(item, PANEL_RING, look),
+                enz_text(under)
+                    .size_px(small)
+                    .tabular_figures(true)
+                    .color(look.muted)
+                    .single_line_elided()
+                    .width(Length::Fill)
+                    .into_element(),
+            )
+        };
+        let words = column![
+            enz_text(draft.summary.clone())
+                .size_px(look.text)
+                .weight_rung(WeightRung::Semibold)
+                .color(look.fg)
+                .single_line_elided()
+                .width(Length::Fill)
+                .into_element(),
+            under,
+        ]
+        .spacing(activity_panel::LINE_GAP)
+        .width(Length::Fill);
+        let mut content = row![container(picture).center(PANEL_RING), words]
+            .spacing(6)
+            .align_y(Alignment::Center);
+        let ready = self.note_ready(note);
+        for action in draft
+            .actions
+            .iter()
+            .filter(|action| !matches!(action.key.as_str(), "default" | "inline-reply"))
+            .take(2)
+        {
+            content = content.push(
+                enz_button(
+                    action.label.clone(),
+                    Message::Notification(Panel::Invoke(note.key, action.key.clone())),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .enabled(ready)
+                .id(format!("live-note:{}:{}", note.key.id, action.key).into())
+                .into_element(),
+            );
+        }
+        SemanticsContainer::new(
+            container(content)
+                .padding(iced::Padding::default().left(6.0).right(12.0))
+                .center_y(self.note_row_height()),
+            Semantics::new(Role::Group).label(item.name()),
+        )
+        .into()
+    }
+
     pub(crate) fn activity_view(&self) -> Element<'_, Message> {
         let look = self.activity_look();
         let m = self.panel_metrics();
@@ -693,24 +833,12 @@ impl Shell {
                 .into_element()
         };
         let mut rows: Vec<Element<'_, Message>> = Vec::new();
-        if let Some(recording) = &self.recording {
-            rows.push(self.live_row(
-                recording_dot(self.tokens().palette.destructive),
-                tr("shell-live-recording"),
-                Some(elapsed_text(recording.started.elapsed())),
-                vec![button(
-                    tr("shell-stop"),
-                    "live-stop-recording",
-                    Message::StopRecording,
-                )],
-                &look,
-            ));
-        }
         let received = self.activity.snapshot.as_ref().map(|s| s.received);
         for item in &items {
             rows.push(match &item.what {
                 What::Music(_) => continue,
                 What::Job(row) => self.activity_row(row, &look, received),
+                What::Note(note) => self.live_note_row(item, note, &look),
                 What::TimeUp => self.live_row(
                     self.live_symbol(item, 20.0, &look),
                     tr("shell-alarm-timer"),
@@ -737,6 +865,27 @@ impl Shell {
                     &look,
                 ),
             });
+        }
+        if let Some(recording) = &self.recording {
+            // A call comes before the recording.
+            let calls = items
+                .iter()
+                .rposition(Item::on_call)
+                .map_or(0, |last| last + 1);
+            rows.insert(
+                calls,
+                self.live_row(
+                    recording_dot(self.tokens().palette.destructive),
+                    tr("shell-live-recording"),
+                    Some(elapsed_text(recording.started.elapsed())),
+                    vec![button(
+                        tr("shell-stop"),
+                        "live-stop-recording",
+                        Message::StopRecording,
+                    )],
+                    &look,
+                ),
+            );
         }
         let mut content = column![].spacing(m.gap);
         let alone = rows.is_empty();

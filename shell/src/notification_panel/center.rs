@@ -908,7 +908,10 @@ impl Shell {
                     };
                     self.notification.arrivals.sync(keys, visible);
                     self.notification_read_visible();
-                    self.notification_refresh_toasts()
+                    Task::batch([
+                        self.notification_refresh_toasts(),
+                        self.sync_activity_panel(),
+                    ])
                 }
                 Update::Storage(result) => {
                     self.notification.storage_error = result.err();
@@ -1572,7 +1575,7 @@ impl Shell {
                     .notification
                     .current_entries()
                     .into_iter()
-                    .filter(|entry| !entry.is_ringing() && entry.later.is_none())
+                    .filter(|entry| entry.clears_with_others())
                     .map(|entry| entry.key)
                     .filter(|key| {
                         !self.notification.action_pending(key)

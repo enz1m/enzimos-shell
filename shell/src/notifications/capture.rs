@@ -164,6 +164,7 @@ impl CaptureNotice {
             suppress_sound: false,
             timeout_ms: -1,
             value: None,
+            on_call: false,
             saved_file: self.file,
             ringing: false,
         }

@@ -83,7 +83,7 @@ impl Shell {
         f32::from(self.metrics.text)
     }
 
-    pub(super) fn row_picture(
+    pub(crate) fn row_picture(
         &self,
         name: &str,
         image: Option<&Image>,
@@ -326,6 +326,11 @@ impl Shell {
             content,
         );
         self.note_region(entry, popup, false, surface)
+    }
+
+    /// Whether the buttons of a message can be pressed.
+    pub(crate) fn note_ready(&self, entry: &Notification) -> bool {
+        self.notification.ready() && !self.entry_busy(entry)
     }
 
     fn later_icon<'a>(&self, entry: &Notification, id: &str) -> Option<Element<'a, ShellMessage>> {

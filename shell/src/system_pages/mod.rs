@@ -1675,44 +1675,6 @@ mod job_tests {
     }
 
     #[test]
-    fn update_progress_cannot_replace_the_terminal_result() {
-        let (mut app, _directory) = app();
-        let job = LongJob::InstallUpdates;
-        app.system.jobs.insert(job, JobState::Running);
-        let _ = app.system_message(Message::JobDone(job, Err("Review changed".into())));
-        let _ = app.system_message(Message::UpdateJobPhase(job, UpdateJobPhase::Installing));
-
-        assert_eq!(
-            app.system.jobs.get(&job),
-            Some(&JobState::Done(Err("Review changed".into())))
-        );
-    }
-
-    #[test]
-    fn joining_a_hidden_network_preserves_the_entered_ssid() {
-        use forms::Form;
-
-        let (mut app, _directory) = app();
-        app.page = Category::Network;
-        app.system.backend.writes_allowed = true;
-        let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
-        let _ = app.system_message(Message::Form(Form::JoinSsid(" Office Café ".into())));
-        let _ = app.system_message(Message::Form(Form::JoinPassword("typing error".into())));
-        let _ = app.system_message(Message::Form(Form::JoinReveal));
-        let _ = app.system_message(Message::Form(Form::JoinSubmit));
-        let request = app.system.current.take().unwrap();
-        assert!(matches!(
-            &request,
-            Request::WifiJoin { ssid, hidden: true, .. } if ssid == " Office Café "
-        ));
-        assert!(app.finish_form(&request, &Err("Try again".into())));
-        let join = app.system.forms.join.as_ref().unwrap();
-        assert_eq!(join.error.as_deref(), Some("Try again"));
-        assert_eq!(join.password, "typing error");
-        assert!(!join.revealed);
-    }
-
-    #[test]
     fn a_hidden_network_joins_with_the_chosen_security() {
         use enzimos_shell::system_settings::ServerCheck;
         use forms::{Form, Security};

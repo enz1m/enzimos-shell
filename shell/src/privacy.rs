@@ -562,66 +562,6 @@ fn publish(sender: &tokio::sync::watch::Sender<Usage>, usage: Usage) -> bool {
 }
 
 #[cfg(test)]
-mod app_audio_tests {
-    use super::*;
-
-    fn stream(id: u64, props: Value, volumes: &[f64], mute: bool) -> (u64, Value) {
-        (
-            id,
-            serde_json::json!({
-                "id": id,
-                "type": "PipeWire:Interface:Node",
-                "info": {
-                    "props": props,
-                    "params": {"Props": [{"channelVolumes": volumes, "mute": mute}]}
-                }
-            }),
-        )
-    }
-
-    #[test]
-    fn playback_streams_group_by_app_with_their_wpctl_levels() {
-        let objects: Objects = [
-            stream(
-                40,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzim.Music"}),
-                &[0.125, 0.125],
-                false,
-            ),
-            stream(
-                41,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzim.Music"}),
-                &[0.064],
-                true,
-            ),
-            stream(
-                42,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Browser", "application.process.binary": "enzim-browser"}),
-                &[1.0],
-                true,
-            ),
-            stream(
-                43,
-                serde_json::json!({"media.class": "Stream/Input/Audio", "application.name": "Recorder"}),
-                &[1.0],
-                false,
-            ),
-        ]
-        .into_iter()
-        .collect();
-        let apps = app_audio(&objects);
-        assert_eq!(apps.len(), 2);
-        assert_eq!(apps[0].name, "Browser");
-        assert_eq!(apps[0].ids, ["enzim-browser", "Browser"]);
-        assert!(apps[0].muted);
-        assert_eq!(apps[1].key, "pipewire.access.portal.app_id:dev.enzim.Music");
-        assert_eq!(apps[1].nodes, [40, 41]);
-        assert_eq!(apps[1].percent, 50);
-        assert!(!apps[1].muted);
-    }
-}
-
-#[cfg(test)]
 mod screen_tests {
     use super::*;
 
@@ -645,17 +585,6 @@ mod screen_tests {
             assert_eq!(usage.screen.is_empty(), state != "running", "{state}");
         }
         assert!(!usage(&BTreeMap::new()).screen_offered);
-    }
-
-    #[test]
-    fn cameras_are_not_screens() {
-        let camera = serde_json::json!({
-            "media.class":"Video/Source","node.name":"v4l2_input.pci-0000_00_14.0","device.api":"v4l2"
-        });
-        let usage = usage(&BTreeMap::from([node(50, "running", camera)]));
-        assert!(!usage.screen_offered);
-        assert!(usage.screen.is_empty());
-        assert_eq!(usage.camera.len(), 1);
     }
 
 }

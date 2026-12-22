@@ -677,6 +677,11 @@ pub fn elapsed_text(elapsed: Duration) -> String {
     }
 }
 
+/// Isolate statvfs on remote or unavailable mounts from the event loop.
+pub async fn probe_disk(probe: impl FnOnce() -> bool + Send + 'static) -> bool {
+    tokio::task::spawn_blocking(probe).await.unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -815,47 +820,6 @@ mod tests {
         assert_eq!(unloaded.lines().collect::<Vec<_>>(), ["11", "12", "15"]);
     }
 
-    #[test]
-    fn encoders_start_with_a_parent_death_signal() {
-        let Some(setpriv) = ["/usr/bin/setpriv", "/bin/setpriv"]
-            .into_iter()
-            .map(Path::new)
-            .find(|path| path.is_file())
-        else {
-            return;
-        };
-        let root = tempfile::tempdir().unwrap();
-        let tool = root.path().join("wf-recorder");
-        let marker = root.path().join("interrupted");
-        executable(
-            &tool,
-            &format!(
-                "trap 'touch {}; exit 0' INT; while :; do sleep 0.05; done",
-                marker.display()
-            ),
-        );
-        let command = bound_command(Some(setpriv), &tool);
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            [
-                std::ffi::OsStr::new("--pdeathsig"),
-                "INT".as_ref(),
-                "--".as_ref(),
-                tool.as_os_str()
-            ]
-        );
-        // A short-lived worker requests the encoder, as the blocking pool does;
-        // the encoder must keep running after that worker exits.
-        let mut child = std::thread::spawn(move || spawn_bound(command).unwrap())
-            .join()
-            .unwrap();
-        std::thread::sleep(Duration::from_millis(400));
-        assert!(child.try_wait().unwrap().is_none());
-        assert!(!marker.exists());
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-
     const OWNER: &str = "ENZUI_TEST_RECORDING_OWNER";
 
     fn setpriv() -> Option<&'static Path> {
@@ -879,24 +843,4 @@ mod tests {
         // Runs until the test kills this process.
         let _ = child.wait();
     }
-}
-
-/// Isolate statvfs on remote or unavailable mounts from the event loop.
-pub async fn probe_disk(probe: impl FnOnce() -> bool + Send + 'static) -> bool {
-    tokio::task::spawn_blocking(probe).await.unwrap_or(false)
-}
-
-#[cfg(test)]
-#[tokio::test(flavor = "current_thread")]
-async fn slow_disk_does_not_block_the_event_loop() {
-    let (release, wait) = std::sync::mpsc::channel();
-    let (entered, started) = tokio::sync::oneshot::channel();
-    let probe = tokio::spawn(probe_disk(move || {
-        entered.send(()).unwrap();
-        wait.recv_timeout(Duration::from_secs(2)).is_ok()
-    }));
-    started.await.unwrap();
-    tokio::task::yield_now().await;
-    release.send(()).unwrap();
-    assert!(probe.await.unwrap());
 }

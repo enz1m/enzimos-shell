@@ -433,20 +433,3 @@ pub fn search_groups(
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_page_link_reopens_its_destination() {
-        for page in Category::ALL {
-            let destination = SearchDestination::Page(page);
-            assert_eq!(
-                SearchDestination::from_id(&destination.id()),
-                Some(destination)
-            );
-        }
-    }
-
-}

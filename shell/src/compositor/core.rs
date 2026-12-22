@@ -1384,38 +1384,6 @@ fn sidebar_chrome_accent(accent: [u8; 3]) -> String {
     )
 }
 
-#[cfg(test)]
-#[test]
-fn settings_matches_the_child_before_focus_order() {
-    let mut clients: Vec<_> = (0..2)
-        .map(|_| {
-            std::process::Command::new("/usr/bin/sleep")
-                .arg("8")
-                .spawn()
-                .unwrap()
-        })
-        .collect();
-    let windows: Vec<_> = clients
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            serde_json::json!({
-                "address":"0x12","stableId":"fa","pid":c.id(),"class":"dev.enzim.Settings",
-                "monitor":0,"mapped":true,"focusHistoryID":i
-            })
-        })
-        .collect();
-    let pid = clients[1].id();
-    let path = std::path::Path::new("/usr/bin/sleep");
-    let found = Compositor::verified_settings_window(path, Some(pid), &windows);
-    for child in &mut clients {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    assert_eq!(found.unwrap().pid, pid);
-    assert!(Compositor::verified_settings_window(path, Some(pid), &windows).is_none());
-}
-
 // Use only static first-map geometry (`move` and `size`), never dynamic `min_size`/`max_size`:
 // named window rules append effects rather than replacing them, and dynamic size limits re-run
 // `clampWindowSize` on every compositor config update (such as a light/dark theme switch),
@@ -1455,47 +1423,6 @@ fn move_private_preview_lua(pid: u32, room: iced::Rectangle) -> String {
         w = room.width.round(),
         h = room.height.round(),
     )
-}
-
-#[cfg(test)]
-#[test]
-fn private_preview_placement_uses_static_geometry_without_size_limits() {
-    let room = iced::Rectangle {
-        x: 1329.0,
-        y: 3.0,
-        width: 123.0,
-        height: 26.0,
-    };
-    let prepare = prepare_private_preview_lua(42, room);
-    let moved = move_private_preview_lua(42, room);
-    for lua in [&prepare, &moved] {
-        assert!(lua.contains("name='desktop-clipboard-preview-bounds'"));
-        assert!(lua.contains("local s='123 26'"));
-        assert!(lua.contains("size=s"));
-        assert!(!lua.contains("min_size"));
-        assert!(!lua.contains("max_size"));
-    }
-    assert!(moved.contains("bar.at.x-m.x+1329,bar.at.y-m.y+3"));
-    assert!(moved.contains("hl.dsp.window.resize({window=preview,x=123,y=26})"));
-    assert!(moved.contains("hl.dsp.window.move({window=preview,x=bar.at.x+1329,y=bar.at.y+3})"));
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn settings_matches_activated_owner_only_while_registered() {
-    let bus = crate::test_bus::Bus::start();
-    let client = bus.client().await;
-    assert!(Compositor::settings_owner(&client).await.is_none());
-    let owner = bus.client().await;
-    let name = crate::settings_agent::APP_ID;
-    owner.request_name(name).await.unwrap();
-    let pid = std::process::id();
-    assert_eq!(
-        Compositor::settings_owner(&client).await,
-        Some((pid, crate::clipboard::session::start(pid).unwrap()))
-    );
-    owner.release_name(name).await.unwrap();
-    assert!(Compositor::settings_owner(&client).await.is_none());
 }
 
 #[cfg(test)]

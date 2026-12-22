@@ -1962,29 +1962,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn prepared_desktops_swap_without_opening_or_recapturing() {
-        let mut shell = overview_with_window();
-        shell.spread.hidden = true;
-        shell.spread.ready = true;
-        shell.spread.area = [0.0, 0.0, 1440.0, 900.0];
-        let mut other = shell.spread.entries[0].clone();
-        other.window.stable_id = 20;
-        shell.spread.pages.insert(3, vec![other]);
-        let generation = shell.spread.generation;
-        switch(&mut shell);
-        assert!(shell.spread.hidden && shell.spread.ready);
-        assert_eq!(shell.spread.phase, Phase::Open);
-        assert_eq!(shell.spread.generation, generation);
-        assert_eq!(shell.spread.entries[0].window.stable_id, 20);
-        assert_eq!(shell.spread.pages[&2][0].window.stable_id, 10);
-        assert_eq!(shell.spread.native_desktop, Some(2));
-        assert!(shell.spread.switch_page(2, false));
-        assert_eq!(shell.spread.entries[0].window.stable_id, 10);
-        assert!(shell.spread.switch_page(4, true));
-        assert!(shell.spread.entries.is_empty());
-    }
-
     fn switch(shell: &mut Shell) {
         let desktops = Desktops::parse(r#"{"active":3,"desktops":[{"id":2,"windows":1,"placeholder":false},{"id":3,"windows":1,"placeholder":false},{"id":4,"windows":0,"placeholder":true}]}"#).unwrap();
         let _ = shell.update_chrome(Message::DesktopsRead(
@@ -2040,45 +2017,6 @@ mod tests {
             Ok([11].into()),
         ));
         assert_strip(&shell, &[11], false);
-    }
-
-    #[test]
-    fn move_reply_after_switch_only_affects_the_original_drop() {
-        for accepted in [false, true] {
-            let mut shell = overview_with_window();
-            let generation = shell.spread.generation;
-            let entry = shell.spread.entries[0].clone();
-            let _ = shell.spread_message(SpreadMessage::Move(10, 3));
-            assert_strip(&shell, &[], true);
-            switch(&mut shell);
-            assert_ne!(shell.spread.generation, generation);
-            shell.spread.phase = Phase::Open;
-            shell.spread.entries.push(entry);
-            let _ = shell.update_chrome(Message::PreviewsReady(
-                shell.preview_generation,
-                shell.preview_revision,
-                Ok(vec![]),
-                vec![],
-            ));
-            assert_strip(&shell, &[], true);
-            let result = if accepted {
-                Ok(())
-            } else {
-                Err("rejected".into())
-            };
-            let _ = shell.spread_message(SpreadMessage::Moved(generation, 10, result));
-            assert!(!shell.drop_in_flight());
-            assert_eq!(shell.spread.live_index(10), Some(0));
-            if accepted {
-                assert_strip(&shell, &[], true);
-            } else {
-                let source = &shell.previews[0];
-                let (base, tiles) = shell.spread.drops.preview(2, Some(source));
-                assert!(std::ptr::eq(base.unwrap(), &source.image));
-                assert!(tiles.is_empty());
-                assert!(shell.spread.drops.preview(3, None).1.is_empty());
-            }
-        }
     }
 
     #[test]

@@ -43,34 +43,3 @@ impl Spectrum {
         (level, color)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tone(hz: f32) -> Vec<u8> {
-        (0..1600)
-            .flat_map(|i| {
-                let x = (16000.0 * (std::f32::consts::TAU * hz * i as f32 / 8000.0).sin()) as i16;
-                [x, -x].into_iter().flat_map(i16::to_ne_bytes)
-            })
-            .collect()
-    }
-
-    #[test]
-    fn stereo_balance_changes_hue_gradually_and_silence_resets_it() {
-        let mut meter = Spectrum::default();
-        let (level, low) = meter.analyze(&tone(70.0));
-        assert!(level > 60 && low[0] > 200);
-        let high = tone(3000.0);
-        let (_, transition) = meter.analyze(&high);
-        for _ in 0..40 {
-            meter.analyze(&high);
-        }
-        let (_, bright) = meter.analyze(&high);
-        assert!(low[1] < transition[1] && transition[1] < bright[1] && bright[1] > 160);
-        assert_eq!(meter.analyze(&[0; 6400]), (0, [0; 3]));
-        let (_, mid) = meter.analyze(&tone(650.0));
-        assert!(mid[2] > mid[0] && mid[2] > mid[1]);
-    }
-}

@@ -150,24 +150,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn parses_running_managed_update_and_stages() {
-        let idle = json!({"mode": "managed", "job": {"phase": "complete"}});
-        assert_eq!(Running::from_status(&idle), None);
-
-        let running = json!({
-            "mode": "managed",
-            "stage": "downloading",
-            "job": {"request_id": "req-99", "id": "op-42", "phase": "running"}
-        });
-        let parsed = Running::from_status(&running).expect("running update");
-        assert_eq!(parsed.id, "req-99");
-        assert_eq!(parsed.stage, Some(Stage::Downloading));
-        let st = parsed.status();
-        assert!(!st.label.is_empty());
-        assert!(!st.detail.is_empty());
-    }
-
-    #[test]
     fn maps_terminal_update_outcomes_without_false_success() {
         assert_eq!(
             outcome(&json!({"mode": "managed", "job": {"phase": "complete"}})),

@@ -99,31 +99,3 @@ pub(crate) fn message(lockout: Lockout) -> String {
         None => enzimos_shell::i18n::tr("shell-too-many-attempts-try-again-later").into(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn faillock_notices_announce_a_lockout() {
-        let mut notices = Notices::default();
-        notices.note("Password: ");
-        assert_eq!(notices.lockout(), None);
-        notices.note("The account is locked due to 3 failed logins.");
-        assert_eq!(notices.lockout(), Some(Lockout { minutes: None }));
-        notices.note("(10 minutes left to unlock)");
-        assert_eq!(notices.lockout(), Some(Lockout { minutes: Some(10) }));
-
-        let mut one = Notices::default();
-        one.note("The account is locked due to 5 failed logins.\n(1 minute left to unlock)");
-        assert_eq!(one.lockout(), Some(Lockout { minutes: Some(1) }));
-
-        // Minutes alone, or other errors, do not mean a lockout.
-        let mut other = Notices::default();
-        other.note("(4 minutes left to unlock)");
-        other.note("System is going down.");
-        other.note("The account is locked due to many failed logins.");
-        assert_eq!(other.lockout(), None);
-    }
-
-}

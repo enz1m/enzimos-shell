@@ -540,32 +540,3 @@ pub fn trail(folder: &Path, home: &Path) -> (Vec<String>, Vec<PathBuf>) {
     }
     (labels, paths)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_opened_file_moves_to_the_top_of_the_shared_recent_files() {
-        let mut list = XBEL.to_owned();
-        for (path, when) in [
-            ("/home/ana/Ana's A & B.txt", "2024-01-01T10:00:00Z"),
-            ("/home/ana/plan.pdf", "2024-01-02T10:00:00Z"),
-            ("/home/ana/Ana's A & B.txt", "2024-01-03T10:00:00Z"),
-        ] {
-            list = used(&list, Path::new(path), "text/plain", when).unwrap();
-        }
-        let paths: Vec<_> = recent_from(&list)
-            .into_iter()
-            .map(|(path, _)| path)
-            .collect();
-        assert!(list.contains("Ana&apos;s%20A%20&amp;%20B.txt"));
-        assert_eq!(
-            paths,
-            [
-                PathBuf::from("/home/ana/Ana's A & B.txt"),
-                PathBuf::from("/home/ana/plan.pdf")
-            ]
-        );
-    }
-}

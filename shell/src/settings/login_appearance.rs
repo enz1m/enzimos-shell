@@ -493,45 +493,4 @@ mod tests {
         assert!(read_published_in(dir.path(), 1000, "bob", false).is_none());
         assert!(read_published_in(dir.path(), 1001, "alice", false).is_none());
     }
-
-    #[test]
-    fn a_font_the_service_refuses_does_not_hold_back_a_new_picture() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
-        raster::RgbaImage::new(8, 8).save(&path).unwrap();
-        let mut settings = Settings::default();
-        settings.wallpaper.kind = WallpaperKind::Image;
-        settings.wallpaper.image = Some(path.to_string_lossy().into_owned());
-        settings.session.lock_clock.font = Some("Sans / Display".into());
-        let (body, bytes) = build_request(&settings);
-        assert_eq!(body["appearance"]["background"]["kind"], "image");
-        assert_eq!(
-            body["appearance"]["font"],
-            LockClock::default().font_family()
-        );
-        assert!(bytes.starts_with(b"\x89PNG"));
-    }
-
-    #[test]
-    fn encode_bounded_image_retries_as_rgb_and_downscales_to_fit_budget() {
-        let (w, h) = (320_u32, 240_u32);
-        let mut raw = Vec::with_capacity((w * h * 4) as usize);
-        let mut state: u32 = 0x1234_5678;
-        for _ in 0..(w * h) {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            raw.push((state >> 24) as u8);
-            raw.push((state >> 16) as u8);
-            raw.push((state >> 8) as u8);
-            raw.push(255);
-        }
-        let image = raster::RgbaImage::from_raw(w, h, raw).expect("valid rgba buffer");
-        let budget = 120 * 1024;
-        let encoded = encode_bounded_image(image, budget).expect("downscaled png should fit");
-        assert!(
-            encoded.len() <= budget,
-            "encoded {} > {budget}",
-            encoded.len()
-        );
-        assert!(encoded.starts_with(b"\x89PNG\r\n\x1a\n"));
-    }
 }

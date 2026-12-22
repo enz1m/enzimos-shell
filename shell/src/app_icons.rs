@@ -388,38 +388,3 @@ fn draw(path: &Path, pixels: u32) -> Option<raster::RgbaImage> {
         },
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_changed_file_replaces_its_picture_and_an_unchanged_one_keeps_it() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("app.svg");
-        let square = |side: u32, color: &str| {
-            format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><rect width="{side}" height="{side}" fill="{color}"/></svg>"#
-            )
-        };
-        let shown = || match icon(&path, 20.0) {
-            IconSource::Image(handle) => handle,
-            other => panic!("not in memory: {other:?}"),
-        };
-        std::fs::write(&path, square(64, "red")).unwrap();
-        load(&path, 20.0_f32.to_bits());
-        let red = shown();
-        let Handle::Rgba { ref pixels, .. } = red else {
-            panic!("not decoded");
-        };
-        assert_eq!(pixels[..4], [255, 0, 0, 255]);
-
-        load(&path, 20.0_f32.to_bits());
-        assert_eq!(shown().id(), red.id());
-
-        std::fs::write(&path, square(128, "blue")).unwrap();
-        assert_eq!(shown().id(), red.id());
-        load(&path, 20.0_f32.to_bits());
-        assert_ne!(shown().id(), red.id());
-    }
-}

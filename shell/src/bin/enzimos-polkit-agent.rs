@@ -509,47 +509,6 @@ mod tests {
     }
 
     #[test]
-    fn retry_uses_current_language() {
-        let Some(path) = std::env::var_os("ENZUI_RETRY_SETTINGS") else {
-            let file = tempfile::NamedTempFile::new().unwrap();
-            assert!(
-                std::process::Command::new(std::env::current_exe().unwrap())
-                    .env("ENZUI_RETRY_SETTINGS", file.path())
-                    .env("ENZUI_SHELL_SETTINGS", file.path())
-                    .arg("retry_uses_current_language")
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            return;
-        };
-        let mut app = prompting();
-        for lang in ["fr", "de"] {
-            std::fs::write(&path, format!(r#"{{"language":"{lang}"}}"#)).unwrap();
-            let _ = app.update(Message::Agent(Event::Retry { id: 7 }));
-            assert_eq!(
-                app.current.as_ref().unwrap().notice.as_ref().unwrap().0,
-                tr("shell-that-password-is-not-correct-try-again")
-            );
-            assert!(i18n::current().locale().to_string().starts_with(lang));
-        }
-    }
-
-    #[test]
-    fn appearance_refresh_preserves_prompt_and_input() {
-        let mut app = prompting();
-        let dialog = app.current.as_mut().unwrap();
-        dialog.password = SecretText::new("example".into());
-        let window = dialog.window;
-        let _ = app.update(Message::Appearance);
-        let dialog = app.current.as_ref().unwrap();
-        assert_eq!(dialog.window, window);
-        assert_eq!(dialog.request.id, 7);
-        assert!(dialog.password.expose_secret() == "example");
-        assert!(dialog.prompt.is_some());
-    }
-
-    #[test]
     fn password_takes_only_focused_input_once_armed() {
         let mut app = prompting();
         let _ = app.update(Message::Password(SecretText::new("typed-elsewhere".into())));

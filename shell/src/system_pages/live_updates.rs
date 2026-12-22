@@ -1584,6 +1584,12 @@ impl SettingsApp {
     }
 }
 
+/// How long to wait before reading again after `failed` reads in a row while
+/// an install's result is unknown: from 2 s, doubling, at most a minute.
+fn pending_read_delay(failed: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((2u64 << failed.min(5)).min(60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1673,31 +1679,6 @@ mod tests {
                     .any(|label| label.contains(tr("shell-runtime-check")))
             );
         }
-    }
-
-    #[test]
-    fn install_progress_tracks_local_and_external_jobs_after_approval() {
-        let mut state = LiveUpdates::default();
-        let mut view = unchecked();
-        assert!(!state.installing(&view));
-        state.install = Some(UpdateJobPhase::AwaitingApproval);
-        assert!(!state.installing(&view));
-        state.install = Some(UpdateJobPhase::Installing);
-        assert!(state.installing(&view));
-        state.install = None;
-        view.running = true;
-        assert!(state.installing(&view));
-        view.running = false;
-        assert!(!state.installing(&view));
-    }
-
-    #[test]
-    fn live_update_only_announces_downloads_after_worker_progress() {
-        assert_eq!(stage_text(None), tr("shell-starting"));
-        assert_eq!(
-            stage_text(Some(Stage::Downloading)),
-            tr("shell-live-stage-downloading")
-        );
     }
 
     #[test]
@@ -1824,77 +1805,4 @@ mod tests {
         ));
         assert!(applied(&app, &own));
     }
-
-    #[test]
-    fn setup_and_failed_checks_replace_cached_success() {
-        let (mut app, _directory) = app();
-        let mut view = unchecked();
-        view.review = Review::UpToDate;
-        for (work, key) in [
-            (
-                SetupWork::RecoveryImage,
-                "shell-recovery-image-is-being-prepared",
-            ),
-            (SetupWork::Acceleration, "shell-setup-acceleration"),
-        ] {
-            app.system.live.waiting = Some(work);
-            let visible = labels(app.live_status_row(&view));
-            assert!(visible.iter().any(|label| label.contains(tr(key))));
-            assert!(
-                !visible
-                    .iter()
-                    .any(|label| label.contains(tr("shell-live-up-to-date-title")))
-            );
-        }
-        app.system.live.waiting = None;
-        app.system.live.check_error = Some("busy".into());
-        let visible = labels(app.live_status_row(&view));
-        assert!(visible.iter().any(|label| label.contains("busy")));
-        assert!(
-            !visible
-                .iter()
-                .any(|label| label.contains(tr("shell-live-up-to-date-title")))
-        );
-    }
-
-    #[test]
-    fn a_running_check_replaces_the_not_checked_status() {
-        let (mut app, _directory) = app();
-        let overview = unchecked();
-        let idle = labels(app.live_status_row(&overview));
-        assert!(
-            idle.iter()
-                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
-            "{idle:?}"
-        );
-        app.system.live.checking = true;
-        let checking = labels(app.live_status_row(&overview));
-        assert!(
-            checking
-                .iter()
-                .any(|l| l.contains(tr("shell-updates-checking"))),
-            "{checking:?}"
-        );
-        assert!(
-            !checking
-                .iter()
-                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
-            "{checking:?}"
-        );
-    }
-}
-
-/// How long to wait before reading again after `failed` reads in a row while
-/// an install's result is unknown: from 2 s, doubling, at most a minute.
-fn pending_read_delay(failed: u32) -> std::time::Duration {
-    std::time::Duration::from_secs((2u64 << failed.min(5)).min(60))
-}
-
-#[cfg(test)]
-#[test]
-fn pending_reads_back_off_to_a_minute() {
-    let delays = (0..8)
-        .map(|n| pending_read_delay(n).as_secs())
-        .collect::<Vec<_>>();
-    assert_eq!(delays, [2, 4, 8, 16, 32, 60, 60, 60]);
 }

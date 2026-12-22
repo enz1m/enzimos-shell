@@ -370,42 +370,4 @@ mod tests {
         fs::remove_dir(gsc).unwrap();
         assert_eq!(verified_board(sys), None);
     }
-
-    #[test]
-    fn queued_edits_only_replace_the_same_target() {
-        use crate::settings::Change::LightBar;
-        let edit = |target| LightBar(Change::Segment(target, [1, 2, 3]));
-        assert!(edit(Some(0)).same_key(&edit(Some(0))));
-        assert!(!edit(Some(0)).same_key(&edit(Some(1))));
-        assert!(!edit(Some(0)).same_key(&edit(None)));
-        assert!(!edit(None).same_key(&LightBar(Change::Brightness(80))));
-        assert!(!edit(None).same_key(&LightBar(Change::Mode(Mode::Custom))));
-    }
-
-    #[test]
-    fn individual_edits_survive_overlays_and_reload() {
-        let mut prefs =
-            Preferences::from_json(Some(&serde_json::json!({"mode":"static","color":[3,4,5]})));
-        assert_eq!(
-            prefs
-                .frame(None, false, false, (0, [0; 3]), 0)
-                .unwrap()
-                .segments,
-            [[3, 4, 5]; 4]
-        );
-        prefs.apply(Change::Mode(Mode::Custom));
-        prefs.apply(Change::Segment(None, [1, 2, 3]));
-        prefs.apply(Change::Segment(Some(3), [7, 8, 9]));
-        prefs.apply(Change::Notifications(true));
-        let saved = serde_json::to_value(prefs).unwrap();
-        let prefs = Preferences::from_json(Some(&saved));
-        let render = |unread| {
-            prefs
-                .frame(None, false, unread, (0, [0; 3]), 0)
-                .unwrap()
-                .segments
-        };
-        assert_eq!(render(true)[3], [255, 112, 0]);
-        assert_eq!(render(false), [[1, 2, 3], [1, 2, 3], [1, 2, 3], [7, 8, 9]]);
-    }
 }

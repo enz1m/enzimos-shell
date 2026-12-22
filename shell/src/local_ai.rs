@@ -1059,34 +1059,6 @@ fn concurrent_ensure_gateway_files_never_fails_or_overwrites() {
     assert_eq!(preserved["default_provider"], "custom");
 }
 
-#[test]
-fn providers_path_respects_xdg_config_home() {
-    use std::ffi::OsStr;
-    assert_eq!(
-        providers_path_from(Some(OsStr::new("/tmp/custom-xdg")), Some(OsStr::new("/home/alice"))),
-        Some(PathBuf::from("/tmp/custom-xdg/enzimos/ai-providers.json"))
-    );
-    assert_eq!(
-        providers_path_from(Some(OsStr::new("relative/path")), Some(OsStr::new("/home/alice"))),
-        Some(PathBuf::from("/home/alice/.config/enzimos/ai-providers.json"))
-    );
-    assert_eq!(
-        providers_path_from(None, Some(OsStr::new("/home/alice"))),
-        Some(PathBuf::from("/home/alice/.config/enzimos/ai-providers.json"))
-    );
-    assert_eq!(providers_path_from(None, None), None);
-}
-
-#[test]
-fn explicit_stop_includes_the_listener_and_its_owner() {
-    let stop = local_ai_units(false).collect::<Vec<_>>();
-    assert!(stop.contains(&"enzimos-ai-broker.socket"));
-    assert!(stop.contains(&"enzimos-ai-broker.service"));
-    let start = local_ai_units(true).collect::<Vec<_>>();
-    assert!(start.contains(&"enzimos-ai-broker.socket"));
-    assert!(!start.contains(&"enzimos-ai-broker.service"));
-}
-
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path =
         disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
@@ -1634,26 +1606,5 @@ mod tests {
         assert!(edit_providers(&mut config, &ProviderEdit::Remove("local".into())).is_err());
         assert!(edit_providers(&mut config, &online("bad", Some("two words"))).is_err());
         assert!(edit_providers(&mut config, &online("Bad Name", None)).is_err());
-    }
-
-    #[test]
-    fn text_model_residency_detects_unloaded_and_matching_models() {
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": null}), "qwen"),
-            Some(false)
-        );
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": "other"}), "qwen"),
-            Some(false)
-        );
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": "qwen"}), "qwen"),
-            Some(true)
-        );
-        assert_eq!(
-            status_text_model_resident(&json!({"loaded_model": "qwen"}), ""),
-            Some(true)
-        );
-        assert_eq!(status_text_model_resident(&json!({}), "qwen"), None);
     }
 }

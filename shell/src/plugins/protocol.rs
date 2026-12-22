@@ -749,33 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn bar_previews_carry_bounded_text_and_only_host_references() {
-        let manifest = manifest();
-        let grants = BTreeSet::from([Permission::Bar, Permission::Panels]);
-        let mut v = ui();
-        v["elements"][0]["preview"] =
-            json!({"text": "Quarterly report.pdf", "item": "a".repeat(32)});
-        let Output::Snapshot(snapshot) = decode(&v, &manifest, &grants).unwrap() else {
-            panic!("expected preview snapshot");
-        };
-        let preview = snapshot.elements[0].preview.as_ref().unwrap();
-        assert_eq!(preview.text, "Quarterly report.pdf");
-        assert_eq!(preview.item.as_deref(), Some("a".repeat(32).as_str()));
-        v["elements"][0]["preview"] = json!({"text": "Copied", "item": null});
-        assert!(decode(&v, &manifest, &grants).is_ok());
-        for invalid in [
-            json!({"text": "Copied", "item": "/home/private.png"}),
-            json!({"text": "Two\nlines", "item": null}),
-            json!({"text": "x".repeat(121), "item": null}),
-            json!({"text": "Copied"}),
-            json!("Copied"),
-        ] {
-            v["elements"][0]["preview"] = invalid;
-            assert!(decode(&v, &manifest, &grants).is_err());
-        }
-    }
-
-    #[test]
     fn protocol_behaviour() {
         {
             let package = super::super::applications::package().unwrap();

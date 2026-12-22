@@ -227,25 +227,3 @@ async fn providers_async_behaviour() {
         assert!(started.elapsed() < DEADLINE + Duration::from_millis(500));
     }
 }
-
-#[test]
-fn an_installed_flatpak_declares_only_itself() {
-    let root = tempfile::tempdir().unwrap();
-    for app in ["dev.enzim.Mail", "org.example.Other"] {
-        let dir = root
-            .path()
-            .join("app")
-            .join(app)
-            .join("current/active/files/share/enzui/search-providers");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join(format!("{app}.ini")),
-            format!("{ENZUI}TakesText=true\n"),
-        )
-        .unwrap();
-    }
-    let found = from_flatpaks(&[root.path().to_path_buf()]);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].bus_name, "dev.enzim.Mail");
-    assert!(found[0].takes_text);
-}

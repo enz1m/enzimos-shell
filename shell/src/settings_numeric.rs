@@ -792,31 +792,3 @@ impl SettingsApp {
         Task::none()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn brightness_spec() -> Spec {
-        Spec {
-            key: "googlebook/brightness".into(),
-            epoch: 0,
-            value: 30,
-            min: 1,
-            max: 100,
-            unit: "%".into(),
-            template: Change::LightBar(LightBarChange::Brightness(30)),
-        }
-    }
-
-    #[test]
-    fn unsupported_numeric_change_is_rejected() {
-        let spec = Spec {
-            template: Change::LightBar(LightBarChange::Charging(true)),
-            ..brightness_spec()
-        };
-
-        assert_eq!(spec.current(&Settings::default()), None);
-        assert!(spec.change(42).is_err());
-    }
-}

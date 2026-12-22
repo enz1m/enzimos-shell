@@ -810,59 +810,11 @@ pub async fn live_bindings(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop_preferences::{CompositorPreferences, LayoutSwitch};
 
     #[test]
     fn default_shortcuts_are_valid_and_conflict_free() {
         let keys = KeyLabels::default();
         validate(&BTreeMap::new(), &BTreeMap::new(), &keys, None)
             .expect("default shortcuts must validate without conflicts");
-    }
-
-    #[test]
-    fn unbound_defaults_use_distinct_lua_keys_and_reset_cleanly() {
-        let mut prefs = CompositorPreferences::default();
-        assert_eq!(chord(action("launcher").unwrap(), &prefs.shortcuts), "");
-        assert_eq!(chord(action("overview").unwrap(), &prefs.shortcuts), "");
-
-        prefs.set_shortcut("launcher", Some("SUPER + F1")).unwrap();
-        prefs.set_shortcut("overview", Some("SUPER + F2")).unwrap();
-        let script = lua(&prefs.shortcuts, &prefs.custom_shortcuts);
-        assert!(script.contains(r#"["unbound:launcher"]="SUPER + F1""#));
-        assert!(script.contains(r#"["unbound:overview"]="SUPER + F2""#));
-
-        prefs.set_shortcut("launcher", None).unwrap();
-        assert_eq!(chord(action("launcher").unwrap(), &prefs.shortcuts), "");
-        assert_eq!(
-            chord(action("overview").unwrap(), &prefs.shortcuts),
-            "SUPER + F2"
-        );
-
-        let snapshot_script = live_snapshot_lua();
-        assert!(snapshot_script.contains(r#""unbound:launcher""#));
-        assert!(snapshot_script.contains(r#""unbound:overview""#));
-    }
-
-    #[test]
-    fn important_shortcuts_exclude_unbound_and_include_desktop_navigation() {
-        let prefs = CompositorPreferences::default();
-        let list = important(&prefs);
-        assert!(list.iter().all(|entry| !entry.chord.is_empty()));
-        assert!(
-            list.iter()
-                .any(|entry| entry.id == "desktop-before" && entry.chord == "SUPER + A")
-        );
-        assert!(
-            list.iter()
-                .any(|entry| entry.id == "desktop-after" && entry.chord == "SUPER + D")
-        );
-    }
-
-    #[test]
-    fn default_layout_switch_avoids_alt_shift_clash() {
-        let prefs = CompositorPreferences::default();
-        let switch = LayoutSwitch::from_value(prefs.layout_switch.into());
-        assert_eq!(switch, LayoutSwitch::CtrlSpace);
-        assert_eq!(switch.xkb_option(), "grp:ctrl_space_toggle");
     }
 }

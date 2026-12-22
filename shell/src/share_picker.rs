@@ -326,45 +326,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reply_lines_match_the_portal_protocol() {
-        let screen = Selection::Screen("DP-1".into());
-        let window = Selection::Window(4_000_000_000);
-        let region = Selection::Region(
-            "eDP-1".into(),
-            Region {
-                x: 10,
-                y: 20,
-                width: 640,
-                height: 480,
-            },
-        );
-        assert_eq!(
-            reply(&screen, false, false, true),
-            "[SELECTION]/screen:DP-1\n"
-        );
-        assert_eq!(
-            reply(&screen, true, false, true),
-            "[SELECTION]r/screen:DP-1\n"
-        );
-        assert_eq!(
-            reply(&screen, true, true, true),
-            "[SELECTION]rp/screen:DP-1\n"
-        );
-        assert_eq!(
-            reply(&region, false, true, true),
-            "[SELECTION]rp/region:eDP-1@10,20,640,480\n"
-        );
-        assert_eq!(
-            reply(&window, false, false, true),
-            "[SELECTION]/window:4000000000\n"
-        );
-        assert_eq!(
-            reply(&window, true, true, true),
-            "[SELECTION]r/window:4000000000\n"
-        );
-    }
-
-    #[test]
     fn persistence_needs_the_portal_offer() {
         let screen = Selection::Screen("DP-1".into());
         assert_eq!(

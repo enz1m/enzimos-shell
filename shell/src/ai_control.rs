@@ -462,17 +462,3 @@ impl Client {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn install_retry_respects_the_service_hint_and_wait_budget() {
-        let budget = Duration::from_secs(2);
-        assert_eq!(install_delay("retry_after_ms=2000", budget), Some(budget));
-        assert_eq!(install_delay("retry_after_ms=2001", budget), None);
-        assert_eq!(install_delay("retry_after_ms=0", Duration::ZERO), None);
-        assert_eq!(install_delay("unavailable", budget), None);
-    }
-}

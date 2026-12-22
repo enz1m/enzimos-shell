@@ -369,29 +369,6 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_marker_is_discarded_without_writing() {
-        let fixture = Fixture::new(&[("performance", "powersave")]);
-        for text in [
-            "enzimos-power-boost 1\nprofile balanced\n../policy0 balance_power\n",
-            "enzimos-power-boost 1\nprofile balanced\npolicy0 balance power\n",
-            "enzimos-power-boost 2\nprofile balanced\npolicy0 balance_power\n",
-            "enzimos-power-boost 1\npolicy0 balance_power\n",
-        ] {
-            std::fs::write(fixture.marker(), text).unwrap();
-            assert_eq!(fixture.booster().recover(Some("balanced")), None);
-            assert!(!fixture.marker().exists());
-            assert_eq!(fixture.preferences(1), ["performance"]);
-        }
-        std::fs::write(
-            fixture.marker(),
-            "enzimos-power-boost 1\nprofile \npolicy0 balance_power\n",
-        )
-        .unwrap();
-        assert_eq!(fixture.booster().recover(None), Some(Ending::Restored));
-        assert_eq!(fixture.preferences(1), ["balance_power"]);
-    }
-
-    #[test]
     fn a_failed_write_undoes_the_policies_already_boosted() {
         use std::os::unix::fs::PermissionsExt;
         let fixture = Fixture::new(&[

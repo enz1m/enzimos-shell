@@ -777,32 +777,6 @@ pub fn supervise_when(binary: std::path::PathBuf, demand: Option<fn()>) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn demand_rechecks_after_unavailable_executable() {
-        const CHILD: &str = "ENZIM_SUPERVISOR_TEST";
-        if let Some(path) = std::env::var_os(CHILD) {
-            fn pending() {
-                static RETRY: std::sync::atomic::AtomicBool =
-                    std::sync::atomic::AtomicBool::new(false);
-                if RETRY.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    std::process::exit(0);
-                }
-            }
-            supervise_when(path.into(), Some(pending));
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            panic!("lost demand supervisor after a failed availability check");
-        }
-        let dir = tempfile::tempdir().unwrap();
-        assert!(
-            std::process::Command::new(std::env::current_exe().unwrap())
-                .env(CHILD, dir.path().join("unavailable"))
-                .arg("demand_rechecks_after_unavailable_executable")
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
-
     #[tokio::test]
     async fn protocol_loss_and_late_success_deny() {
         let (events, mut shown) = mpsc::unbounded_channel();

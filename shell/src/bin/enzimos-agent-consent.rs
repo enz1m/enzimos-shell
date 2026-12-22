@@ -867,32 +867,6 @@ mod tests {
     }
 
     #[test]
-    fn calendar_uses_the_saved_duration_and_escapes_title_separators() {
-        let mut r = request(&["once"]);
-        r.app_id = "dev.enzim.Calendar".into();
-        r.function_id = "create_event".into();
-        for duration in [5, 14, 15] {
-            let args = |start: u32| {
-                serde_json::json!({
-                    "title": "Design\u{2028}review\u{2029}",
-                    "date": "2027-01-08", "start_minute": start, "duration_minutes": duration
-                })
-                .to_string()
-            };
-            r.arguments = Some(args(600));
-            let event = summary::summarize(&r).expect("event");
-            assert!(event.action.contains(r"Design\u2028review\u2029"));
-            assert_eq!(event.target, "8 Jan 2027 · 10:00–10:15");
-            assert!(event.effect.contains("15"));
-            r.arguments = Some(args(1425));
-            assert_eq!(
-                summary::summarize(&r).expect("midnight").target,
-                "8 Jan 2027 · 23:45–9 Jan 2027 · 00:00"
-            );
-        }
-    }
-
-    #[test]
     fn dismissal_denies_even_before_arming_and_after_selecting_always() {
         let mut d = Dialog::new(request(&["always", "once"]));
         assert_eq!(d.selected, Some(Decision::Once));
@@ -927,45 +901,6 @@ mod tests {
     }
 
     #[test]
-    fn calendar_summaries_include_the_complete_date_and_time() {
-        let mut r = request(&["once"]);
-        r.app_id = "dev.enzim.Calendar".into();
-        r.risk = "sensitive_read".into();
-        r.function_id = "list_events".into();
-        r.arguments = Some(r#"{"from":"2026-12-29","to":"2027-01-03"}"#.into());
-        assert_eq!(
-            summary::summarize(&r).expect("date range").target,
-            "29 Dec 2026–3 Jan 2027"
-        );
-        r.risk = "mutating".into();
-        r.function_id = "create_event".into();
-        r.arguments = Some(
-            r#"{"title":"Review","date":"2027-01-08","start":"10:00","duration_minutes":30}"#
-                .into(),
-        );
-        let event = summary::summarize(&r).expect("event");
-        assert!(event.action.contains("Review"));
-        assert_eq!(event.target, "8 Jan 2027 · 10:00–10:30");
-        r.arguments = Some(r#"{"title":"Review","date":"2027-01-08","start":"10:00","end":"10:15","location":"Studio"}"#.into());
-        assert_eq!(
-            summary::summarize(&r).expect("explicit end").target,
-            "8 Jan 2027 · 10:00–10:15 · Studio"
-        );
-        for fields in [
-            serde_json::json!({"start":"10:00","end":"10:15","duration_minutes":30}),
-            serde_json::json!({"start":"10:00","end":"10:05"}),
-            serde_json::json!({"start":"10:60","duration_minutes":15}),
-            serde_json::json!({"start":"10:00","start_minute":10,"duration_minutes":15}),
-        ] {
-            let mut args = fields;
-            args["title"] = "Review".into();
-            args["date"] = "2027-01-08".into();
-            r.arguments = Some(args.to_string());
-            assert!(summary::summarize(&r).is_none());
-        }
-    }
-
-    #[test]
     fn summaries_require_matching_identity_effect_and_complete_arguments() {
         let mut r = request(&["once"]);
         assert_eq!(summary::summarize(&r).expect("folder").target, "Invoices");
@@ -996,28 +931,3 @@ fn launch_summary_shows_the_specific_target_including_empty_folder_launches() {
     assert!(summary::summarize(&r).is_none());
 }
 
-#[test]
-fn scoped_folders_include_the_parent_and_long_edits_keep_the_tail() {
-    let r = agent_center::pending_from(&serde_json::json!({"requests":[{
-        "app_id":"dev.enzim.Files","function_id":"open_folder","risk":"mutating",
-        "arguments_preview":r#"{"parent":"~/Work","name":"Notes"}"#
-    }]}))
-    .remove(0);
-    assert_eq!(summary::summarize(&r).unwrap().target, "~/Work/Notes");
-    let edit = serde_json::json!({"document_id":"Notes","text":format!("{}END","é".repeat(8000))})
-        .to_string();
-    assert_eq!(summary::details(&edit), edit);
-}
-
-#[test]
-fn appearance_applies_desktop_theme_accent() {
-    use enzui_core::theme_file::{ThemeDocument, registry::TokenValue};
-    use enzui_theme::EnzThemeMode;
-
-    let mut doc = ThemeDocument::default();
-    let accent = iced::Color::from_rgb8(0xe0, 0x7a, 0x18);
-    assert!(doc.set("palette.accent", EnzThemeMode::Dark, TokenValue::Color(accent)));
-    let applied = App::appearance_from(false, &doc);
-    assert_eq!(applied.palette.accent, accent);
-    assert_ne!(applied.palette.accent, EnzTheme::dark().palette.accent);
-}

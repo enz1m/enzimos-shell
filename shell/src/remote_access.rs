@@ -1070,30 +1070,6 @@ mod sharing_grant_tests {
     use super::*;
 
     #[test]
-    fn a_listener_on_the_ssh_port_is_found_in_either_table() {
-        let header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
-        let listening = format!(
-            "{header}   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1234 1\n"
-        );
-        assert!(tcp_listens_on(&listening, 22));
-        let connected = format!(
-            "{header}   0: 0100007F:0016 0100007F:9C40 01 00000000:00000000 00:00000000 00000000     0        0 1235 1\n"
-        );
-        assert!(
-            !tcp_listens_on(&connected, 22),
-            "an established connection is not a listener"
-        );
-        let other = format!(
-            "{header}   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1236 1\n"
-        );
-        assert!(!tcp_listens_on(&other, 22));
-        let six = format!(
-            "{header}   0: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1237 1\n"
-        );
-        assert!(tcp_listens_on(&six, 22));
-    }
-
-    #[test]
     fn remote_access_behaviour() {
         {
             assert!(

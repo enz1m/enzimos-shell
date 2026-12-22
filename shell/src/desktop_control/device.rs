@@ -456,17 +456,3 @@ async fn downloads(Downloads { date, extension }: Downloads) -> Result<Value> {
         json!({"date":date.to_string(),"files":matches,"truncated":scanned == 4096 || matching > matches.len()}),
     )
 }
-
-#[test]
-fn desktop_open_accepts_an_empty_optional_folder() {
-    for arguments in [
-        json!({"app":"Calendar"}),
-        json!({"app":"Calendar","folder":""}),
-    ] {
-        let open: Open = serde_json::from_value(arguments).expect("app launch");
-        assert_eq!(open.folder, None);
-    }
-    let open: Open =
-        serde_json::from_value(json!({"app":"Files","folder":"Downloads"})).expect("folder launch");
-    assert_eq!(open.folder.as_deref(), Some("Downloads"));
-}

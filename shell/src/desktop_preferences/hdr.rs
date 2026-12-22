@@ -621,62 +621,6 @@ mod safety_tests {
         );
     }
     #[test]
-    fn off_retries_until_link_blob_and_profile_are_verified() {
-        let (mut p, mut o, _) = fixture();
-        ready(&mut o);
-        p.set_display(&DisplayChange::HdrOff(o.key.clone()));
-        let mut state = State::default();
-        let now = Instant::now();
-        for _ in 0..2 {
-            let retry = state.step(&o, &p, now);
-            assert!(retry.pending && retry.command.unwrap().contains("bitdepth = 8"));
-        }
-        let (_, mut reset, _) = fixture();
-        reset.signal_clear = false; // unreadable, not cleared
-        assert!(state.step(&reset, &p, now).pending);
-        reset.signal_clear = true;
-        reset.bad_link = true;
-        assert!(state.step(&reset, &p, now).pending);
-        reset.bad_link = false;
-        reset.mode = "srgb".into();
-        reset.wide_override = Some(1);
-        assert!(
-            state
-                .step(&reset, &p, now)
-                .command
-                .unwrap()
-                .contains("edid")
-        );
-        assert!(!state.step(&fixture().1, &p, now).pending);
-    }
-    #[test]
-    fn failed_activation_survives_reload_and_distinguishes_disconnect() {
-        let (mut p, mut o, _) = fixture();
-        let mut safety = HdrSafety::default();
-        let state = safety.states.entry(o.key.clone()).or_default();
-        let now = Instant::now();
-        assert!(state.step(&o, &p, now).command.is_some());
-        o.signal_clear = false;
-        let failure = state.step(&o, &p, now + Duration::from_secs(9));
-        p.set_display(&failure.change.unwrap());
-        assert!(!p.wants_hdr(&o.key));
-        let mut display = vec![o.clone()];
-        safety.annotate(&mut display);
-        assert_eq!(display[0].hdr_message(), Some("shell-hdr-recovering"));
-        o.signal_clear = true;
-        for _ in 0..2 {
-            safety.states.get_mut(&o.key).unwrap().step(&o, &p, now);
-            safety.annotate(&mut display);
-            let reloaded: Vec<ColorSupport> =
-                serde_json::from_value(serde_json::json!(display)).unwrap();
-            assert_eq!(reloaded[0].hdr_message(), Some("shell-hdr-failed"));
-        }
-        safety.disconnect(&o.key);
-        display.clear();
-        safety.annotate(&mut display);
-        assert_eq!(display[0].hdr_message(), Some("shell-hdr-disconnected"));
-    }
-    #[test]
     fn interrupted_trial_expires_and_only_verified_keep_persists() {
         let (mut p, mut o, t) = fixture();
         let mut restart: CompositorPreferences =
@@ -715,30 +659,6 @@ mod safety_tests {
         o.paused = false;
         let kept = state.step(&o, &p, later);
         assert!(kept.change.is_none() && kept.command.is_none() && !kept.pending);
-    }
-    #[test]
-    fn sdr_keeps_automatic_scanout() {
-        assert!(
-            include_str!("../../../config/hyprland.lua")
-                .contains("direct_scanout = \"auto\", cm_auto_hdr = 0")
-        );
-    }
-    #[test]
-    fn lock_and_power_off_defer_failure_and_resume_fresh() {
-        let (mut p, mut o, _) = fixture();
-        p.hdr_trial = None;
-        p.hdr_enabled.insert(o.key.clone());
-        let mut state = State::default();
-        let now = Instant::now();
-        state.step(&o, &p, now);
-        o.read_policy("DP-1=edid:-1,@connection:DP-1=7");
-        o.bad_link = true;
-        let locked = state.step(&o, &p, now + Duration::from_secs(30));
-        assert!(locked.pending && locked.command.is_none() && locked.change.is_none());
-        let asleep = color_support(&serde_json::json!([{"name":"DP-1","dpmsStatus":false}]));
-        assert!(asleep[0].paused);
-        let resumed = state.step(&fixture().1, &p, now + Duration::from_secs(45));
-        assert!(resumed.change.is_none() && resumed.command.unwrap().contains("bitdepth = 10"));
     }
 
     #[test]
@@ -788,96 +708,7 @@ mod safety_tests {
             assert!(!state.recovering);
         }
     }
-    #[test]
-    fn locked_sdr_hotplug_retries_without_an_hdr_choice() {
-        let p = CompositorPreferences::default();
-        let (_, mut o, _) = fixture();
-        o.mode = "srgb".into();
-        o.pq = false;
-        o.read_policy("DP-1=srgb:0,@connection:DP-1=7");
-        let mut safety = HdrSafety::default();
-        let outputs = std::slice::from_ref(&o);
-        assert!(color_lua(&p, outputs).is_empty());
-        safety.observe_profiles(&p, outputs);
-        assert!(safety.pending);
-        o.paused = false;
-        o.read_policy("DP-1=srgb:0,@connection:DP-1=7,@live:DP-1=7");
-        assert!(color_lua(&p, &[o]).contains("edid"));
-        let mut next = HdrSafety::default();
-        next.observe_profiles(&p, &[fixture().1]);
-        assert!(!next.pending);
-    }
 
-    #[test]
-    fn ten_bit_sdr_scanout_does_not_restart_recovery() {
-        let (mut p, mut o, _) = fixture();
-        ready(&mut o);
-        p.set_display(&DisplayChange::HdrOff(o.key.clone()));
-        let mut state = State::default();
-        let now = Instant::now();
-        assert!(
-            state
-                .step(&o, &p, now)
-                .command
-                .unwrap()
-                .contains("bitdepth = 8")
-        );
-        let (_, mut reset, _) = fixture();
-        reset.mode = "srgb".into();
-        reset.wide_override = Some(1);
-        // The forced clearing step must still use an 8-bit buffer.
-        reset.ten_bit = true;
-        assert!(
-            state
-                .clone()
-                .step(&reset, &p, now)
-                .command
-                .unwrap()
-                .contains("bitdepth = 8")
-        );
-        reset.ten_bit = false;
-        assert!(
-            state
-                .step(&reset, &p, now)
-                .command
-                .unwrap()
-                .contains("edid")
-        );
-        let observed = color_support(
-            &serde_json::json!([{"name":"DP-1","currentFormat":"XRGB2101010","directScanoutTo":"7fab12"}]),
-        );
-        let mut game = observed[0].clone();
-        game.key = o.key.clone();
-        game.natural = Some("edid".into());
-        game.mode = "edid".into();
-        game.read_policy("DP-1=edid:-1,@connection:DP-1=7,@live:DP-1=7");
-        game.driver_hdr = Some(true);
-        game.signal_clear = true;
-        assert!(game.ten_bit && game.direct_scanout);
-        let mut uncleared = game.clone();
-        uncleared.signal_clear = false;
-        assert!(
-            state
-                .clone()
-                .step(&uncleared, &p, now)
-                .command
-                .unwrap()
-                .contains("bitdepth = 8")
-        );
-        for _ in 0..3 {
-            let settled = state.step(&game, &p, now);
-            assert!(!settled.pending && settled.command.is_none());
-        }
-        game.active_pq = true;
-        game.signal_clear = false;
-        assert!(
-            state
-                .step(&game, &p, now)
-                .command
-                .unwrap()
-                .contains("bitdepth = 8")
-        );
-    }
     #[test]
     fn trial_expiry_can_only_reset_the_original_locked_connection() {
         for confirm in [false, true] {

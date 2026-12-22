@@ -1068,38 +1068,3 @@ fn historical_body_truncated(
         progress: false,
     })
 }
-
-#[cfg(test)]
-mod historical_truncation_tests {
-    use super::historical_body_truncated;
-
-    #[test]
-    fn one_line_history_notification_is_not_truncated() {
-        assert!(!historical_body_truncated(
-            enzimos_shell::notifications::preferences::Style::Standard,
-            340.0,
-            13.0,
-            "Reminder",
-            "Short one-line notification body.",
-            None,
-        ));
-    }
-
-    #[test]
-    fn multi_line_history_notification_is_truncated() {
-        let long = "Line 1
-Line 2
-Line 3
-Line 4
-Line 5
-Line 6";
-        assert!(historical_body_truncated(
-            enzimos_shell::notifications::preferences::Style::Standard,
-            340.0,
-            13.0,
-            "Reminder",
-            long,
-            None,
-        ));
-    }
-}

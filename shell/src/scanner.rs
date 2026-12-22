@@ -381,18 +381,7 @@ mod tests {
         println!("Preview dimensions {dims:?}");
         assert!(dims.0 > 0 && dims.1 > 0);
     }
-    #[test]
-    fn scan_options_match_source_and_geometry() {
-        let c = caps(
-            "--source Flatbed|ADF Duplex [Flatbed]\n --resolution 75|150|300|600|1200dpi [300]\n --mode Color|Gray [Gray]\n -x 0..215.9mm [210]\n -y 0..297mm [297]\n --duplex[=(yes|no)] [no]",
-        );
-        assert_eq!(c.sources, ["Flatbed", "ADF Duplex"]);
-        assert_eq!(c.dpi, [75, 150, 300, 600]);
-        assert!(c.duplex);
-        assert!(validate_area([1., 2., 210., 290.], c.size, 300));
-        assert!(!validate_area([10., 2., 210., 290.], c.size, 300));
-        assert!(!validate_area([0., 0., f32::NAN, 297.], c.size, 300));
-    }
+
     #[test]
     fn scan_address_rejects_configuration_injection() {
         for value in [

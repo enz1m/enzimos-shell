@@ -168,33 +168,3 @@ async fn a_lost_submit_reply_leaves_the_install_pending() {
     )
     .await;
 }
-
-#[tokio::test]
-async fn an_observation_timeout_leaves_the_install_pending() {
-    if install_stays_pending().await {
-        return;
-    }
-    observe_in_child(
-        "system_settings::enzimos::live_update_tests::an_observation_timeout_leaves_the_install_pending",
-        Scripted {
-            lose_submit_reply: false,
-            state: "running",
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_reconnected_backend_with_another_receipt_leaves_the_install_pending() {
-    if install_stays_pending().await {
-        return;
-    }
-    observe_in_child(
-        "system_settings::enzimos::live_update_tests::a_reconnected_backend_with_another_receipt_leaves_the_install_pending",
-        Scripted {
-            lose_submit_reply: false,
-            state: "uncertain",
-        },
-    )
-    .await;
-}

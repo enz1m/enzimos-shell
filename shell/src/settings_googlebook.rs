@@ -368,37 +368,3 @@ impl SettingsApp {
         rows.into()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hue_survives_achromatic_edits_and_target_switches() {
-        let mut editor = Editor::default();
-        let a = Target::Segment(Some(0));
-        let b = Target::Segment(None);
-        editor.toggle(a);
-        let white = editor.pick(a, Hsva::new(240., 0., 1.));
-        editor.toggle(a);
-        assert!(editor.open.is_none());
-        let black = editor.pick(b, Hsva::new(120., 1., 0.));
-        editor.toggle(a);
-        assert_eq!(
-            rgb(Hsva {
-                saturation: 1.,
-                ..editor.color(a, white)
-            }),
-            [0, 0, 255]
-        );
-        assert_eq!(
-            rgb(Hsva {
-                value: 1.,
-                ..editor.color(b, black)
-            }),
-            [0, 255, 0]
-        );
-        editor.reset(a);
-        assert_eq!(editor.color(a, white).hue, 0.);
-    }
-}

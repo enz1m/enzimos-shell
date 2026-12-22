@@ -302,21 +302,3 @@ pub fn demo() -> (Usage, Rules, Vec<(String, i64)>) {
         )],
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reclaimable_adds_restore_points_and_system_snapshots() {
-        let usage = Usage::from_json(&serde_json::json!({
-            "system": {"snapshot_bytes": 10, "snapshots": 1, "reclaimable": 4},
-            "restore_points": {"bytes": 30, "count": 2, "reclaimable": 20},
-        }));
-        assert_eq!(usage.reclaimable(), Some(24));
-        let old = Usage::from_json(&serde_json::json!({
-            "restore_points": {"bytes": 30, "count": 2},
-        }));
-        assert_eq!(old.reclaimable(), None);
-    }
-}

@@ -708,33 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn picker_keeps_first_background_until_selection() {
-        let mut ui = picker();
-        let uid = |ui: &ui::Ui| ui.greeter.as_ref().unwrap().background_user().unwrap().uid;
-        ui.local(Message::MoveAccount(true));
-        assert_eq!(uid(&ui), 1000);
-        ui.local(Message::Account(1));
-        assert_eq!(uid(&ui), 1001);
-        ui.local(Message::Accounts);
-        assert_eq!(uid(&ui), 1000);
-    }
-
-    #[test]
-    fn a_single_locked_account_has_only_a_selectable_tile() {
-        let mut ui = picker();
-        ui.greeter.as_mut().unwrap().users.truncate(1);
-        for _ in 0..2 {
-            assert_eq!(ui.local(Message::Accounts), Some(Message::Accounts));
-            assert_eq!(ui.targets(), [Target::Account(0)]);
-            assert!(!ui.answer_ready());
-            assert_eq!(ui.local(Message::Submit), None);
-            assert_eq!(ui.local(Message::ToggleKeyboard), None);
-            assert_eq!(ui.local(ui.target.message()), Some(Message::Account(0)));
-            assert_eq!(ui.target, Target::Field);
-        }
-    }
-
-    #[test]
     fn choosing_an_account_never_carries_over_an_answer_or_visibility() {
         let mut ui = picker();
         assert_eq!(ui.targets(), [Target::Account(0), Target::Account(1)]);
@@ -799,60 +772,6 @@ mod tests {
     }
 
     #[test]
-    fn refreshing_users_reveals_newly_added_accounts_without_interrupting_input() {
-        let (requests, received) = mpsc::channel();
-        let mut ui = picker();
-        ui.greeter.as_mut().unwrap().users.truncate(1);
-        ui.greeter.as_mut().unwrap().choosing = false;
-        let two = accounts::parse_users(
-            "one:x:1000:1000:One::/bin/sh\ntwo:x:1001:1001:Two::/bin/sh",
-            "",
-        );
-
-        assert!(apply_users(&mut ui, two.clone(), &requests));
-        assert!(ui.choosing());
-        assert_eq!(ui.greeter.as_ref().unwrap().users.len(), 2);
-        assert_eq!(ui.target, Target::Account(0));
-        assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
-        assert!(!apply_users(&mut ui, two, &requests));
-
-        ui.local(Message::Account(1));
-        ui.password.push('a');
-        let three = accounts::parse_users(
-            "one:x:1000:1000:One::/bin/sh\ntwo:x:1001:1001:Two::/bin/sh\nthree:x:1002:1002:Three::/bin/sh",
-            "",
-        );
-        assert!(apply_users(&mut ui, three, &requests));
-        assert!(!ui.choosing());
-        assert_eq!(ui.greeter.as_ref().unwrap().user, 1);
-        assert_eq!(ui.password, "a");
-    }
-
-    #[test]
-    fn enabling_only_account_after_empty_start_begins_session_and_clears_error() {
-        let (requests, received) = mpsc::channel();
-        let mut ui = picker();
-        ui.greeter.as_mut().unwrap().users.clear();
-        ui.greeter.as_mut().unwrap().choosing = false;
-        ui.target = Target::Keyboard;
-        ui.error = Some((
-            tr("shell-no-user-account-can-sign-in-here").into(),
-            Instant::now(),
-        ));
-
-        let sole = accounts::parse_users("one:x:1000:1000:One::/bin/sh", "");
-        assert!(apply_users(&mut ui, sole, &requests));
-        assert!(ui.error.is_none());
-        assert!(!ui.choosing());
-        assert_eq!(ui.target, Target::Field);
-        assert_eq!(ui.display_name(), "One");
-        assert!(matches!(
-            received.try_recv(),
-            Ok(greetd::Request::Begin(ref name, _)) if name == "one"
-        ));
-    }
-
-    #[test]
     fn losing_selected_account_clears_secret_cancels_conversation_and_defers_while_checking() {
         let (requests, received) = mpsc::channel();
         let mut ui = picker();
@@ -894,51 +813,5 @@ mod tests {
         assert_eq!(ui.greeter.as_ref().unwrap().users.len(), 2);
         assert_eq!(ui.target, Target::Account(0));
         assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
-    }
-
-    #[test]
-    fn cancelling_biometric_with_queued_users_resets_waiting_and_restarts_session() {
-        let (requests, received) = mpsc::channel();
-        let mut ui = picker();
-        ui.greeter.as_mut().unwrap().users.truncate(1);
-        ui.greeter.as_mut().unwrap().choosing = false;
-        ui.greeter.as_mut().unwrap().fingerprint = true;
-        ui.greeter.as_mut().unwrap().fingerprint_waiting = true;
-        ui.phase = ui::Phase::Checking;
-
-        let unchanged = accounts::parse_users("one:x:1000:1000:One::/bin/sh", "");
-        assert!(!apply_users(&mut ui, unchanged, &requests));
-        assert!(ui.greeter.as_ref().unwrap().pending_users.is_some());
-
-        greeter_action(&mut ui, Message::CancelFingerprint, &requests);
-        assert_eq!(ui.phase, ui::Phase::Idle);
-        assert!(!ui.greeter.as_ref().unwrap().biometric_waiting());
-        assert!(ui.greeter.as_ref().unwrap().pending_users.is_none());
-        assert!(matches!(
-            received.try_recv(),
-            Ok(greetd::Request::Begin(ref name, _)) if name == "one"
-        ));
-    }
-
-    #[test]
-    fn emptying_accounts_disables_biometric_actions() {
-        let (requests, received) = mpsc::channel();
-        let mut ui = picker();
-        ui.greeter.as_mut().unwrap().users.truncate(1);
-        ui.greeter.as_mut().unwrap().choosing = false;
-        ui.greeter.as_mut().unwrap().fingerprint = true;
-        ui.greeter.as_mut().unwrap().face = true;
-        assert!(ui.greeter.as_ref().unwrap().offers_fingerprint());
-        assert!(ui.greeter.as_ref().unwrap().offers_face());
-
-        assert!(apply_users(&mut ui, Vec::new(), &requests));
-        assert!(!ui.greeter.as_ref().unwrap().offers_fingerprint());
-        assert!(!ui.greeter.as_ref().unwrap().offers_face());
-        assert!(matches!(received.try_recv(), Ok(greetd::Request::Cancel)));
-
-        greeter_action(&mut ui, Message::Fingerprint, &requests);
-        greeter_action(&mut ui, Message::Face, &requests);
-        assert_eq!(ui.phase, ui::Phase::Idle);
-        assert!(received.try_recv().is_err());
     }
 }

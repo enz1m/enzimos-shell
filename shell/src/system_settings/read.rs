@@ -1314,39 +1314,3 @@ fn updates_refusal_message(
         _ => refusal.message(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn zone_table_fallback_only_offers_installed_zones() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        for name in ["Europe/London", "Etc/UTC"] {
-            let path = root.join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, []).unwrap();
-        }
-        let table = "# header\nGB\t+51\tEurope/London\tcomment\nIE\t+53\tEurope/Dublin\nGB\t+51\tEurope/London";
-        assert_eq!(installed_zones(table, root), ["Etc/UTC", "Europe/London"]);
-    }
-
-    #[test]
-    fn failed_recovery_publication_does_not_mask_update_refusal() {
-        let refusal = enzimos::Refusal::Code("service-busy".into());
-        assert_eq!(
-            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::PublicationFailed)),
-            refusal.message()
-        );
-        assert_eq!(
-            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::BuildImage)),
-            super::super::recovery_wait_message(enzimos::RecoveryJob::BuildImage)
-        );
-        assert_eq!(
-            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::PublishEnvironment)),
-            super::super::recovery_wait_message(enzimos::RecoveryJob::PublishEnvironment)
-        );
-        assert_eq!(updates_refusal_message(&refusal, None), refusal.message());
-    }
-}

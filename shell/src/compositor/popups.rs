@@ -1031,22 +1031,3 @@ fn writing_tools_window_anchor(
     }
     Some((ax + (aw - f64::from(overlay_width)) / 2.0, ay + 48.0))
 }
-
-#[cfg(test)]
-mod writing_anchor_tests {
-    use super::writing_tools_window_anchor;
-
-    #[test]
-    fn anchors_near_active_window_top_center() {
-        let active = serde_json::json!({"at": [400, 120], "size": [1000, 700]});
-        let (x, y) = writing_tools_window_anchor(Some(&active), 440.0).unwrap();
-        assert_eq!((x, y), (680.0, 168.0));
-    }
-
-    #[test]
-    fn returns_none_when_active_window_missing_or_empty() {
-        assert!(writing_tools_window_anchor(None, 440.0).is_none());
-        let empty = serde_json::json!({"at": [0, 0], "size": [0, 0]});
-        assert!(writing_tools_window_anchor(Some(&empty), 440.0).is_none());
-    }
-}

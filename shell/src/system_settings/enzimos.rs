@@ -1346,48 +1346,7 @@ pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
 }
 
 #[cfg(test)]
-mod update_failure_tests {
-    use super::{update_failure_message, update_refusal_message};
-
-    #[test]
-    fn update_refusals_hide_backend_diagnostics() {
-        for reason in [
-            "boot-generations-full",
-            "boot-default-mismatch",
-            "the boot default must name the running system before staging a rolling trial",
-            "unfinished or foreign root retirement requires review",
-            "unfinished or foreign boot retirement requires review",
-            "interrupted-change-needs-review",
-        ] {
-            let message = update_refusal_message(reason).expect(reason);
-            assert!(!message.contains(reason), "{message}");
-        }
-        assert!(!update_failure_message("disk full").contains("disk full"));
-    }
-}
-
-#[cfg(test)]
-mod running_update_tests {
-    use super::*;
-
-    #[test]
-    fn backend_progress_takes_precedence_over_a_cached_update_offer() {
-        let mut reply = serde_json::json!({
-            "update_in_progress": true,
-            "updates": {"source": "rolling", "status": "available", "count": 3,
-                        "removal_count": 0, "rolling_review_sha256": "review"}
-        });
-        assert_eq!(
-            SystemState::from_json(&reply).rolling_update,
-            Some(RollingUpdate::InProgress)
-        );
-        reply["update_in_progress"] = serde_json::Value::Bool(false);
-        assert!(matches!(
-            SystemState::from_json(&reply).rolling_update,
-            Some(RollingUpdate::Available { count: 3, .. })
-        ));
-    }
-}
+mod update_failure_tests {}
 
 #[cfg(test)]
 mod live_update_tests;

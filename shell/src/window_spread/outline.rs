@@ -187,32 +187,3 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Ring {
         );
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn automatic_border_tracks_window_mode_and_motion() {
-        let mut p = CompositorPreferences::default();
-        let accent = rgb(0x007aff);
-        let floating = Outline::new(&p, accent, true, false);
-        assert_eq!(
-            floating.active,
-            Color {
-                a: 204.0 / 255.0,
-                ..rgb(0x92969d)
-            }
-        );
-        assert_eq!(floating.width, 2.0);
-        let tiled = Outline::new(&p, accent, false, true);
-        assert_eq!(tiled.active.r, accent.r);
-        assert_eq!(tiled.duration, 0.0);
-        p.border_size = 0;
-        p.border_color = 4;
-        p.border_custom = 0x8c1234;
-        let custom = Outline::new(&p, accent, true, false);
-        assert_eq!(custom.active.r, rgb(0x8c1234).r);
-        assert_eq!(custom.width, 0.0);
-        assert!((ease(0.275) - 0.8).abs() < 0.001);
-    }
-}

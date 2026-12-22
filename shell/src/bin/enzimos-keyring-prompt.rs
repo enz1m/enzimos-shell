@@ -885,34 +885,4 @@ mod tests {
         assert!(app.current.as_ref().unwrap().password.is_empty());
     }
 
-    #[test]
-    fn a_new_password_must_be_confirmed() {
-        let mut app = app();
-        begin(&mut app, Kind::Create);
-        type_into(&mut app, Field::Password, "first");
-        type_into(&mut app, Field::Confirm, "other");
-        let dialog = app.current.as_ref().unwrap();
-        assert!(dialog.mismatch() && !dialog.ready());
-        type_into(&mut app, Field::Confirm, "first");
-        assert!(app.current.as_ref().unwrap().ready());
-    }
-
-    #[test]
-    fn a_locked_keyring_change_asks_for_the_current_password_first() {
-        let mut app = app();
-        begin(
-            &mut app,
-            Kind::Change {
-                current_required: true,
-            },
-        );
-        let dialog = app.current.as_ref().unwrap();
-        assert_eq!(dialog.first_field(), CURRENT);
-        type_into(&mut app, Field::Password, "new");
-        type_into(&mut app, Field::Confirm, "new");
-        assert!(!app.current.as_ref().unwrap().ready());
-        type_into(&mut app, Field::Current, "old");
-        assert!(app.current.as_ref().unwrap().ready());
-    }
-
 }

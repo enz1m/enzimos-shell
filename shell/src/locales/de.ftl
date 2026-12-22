@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Vorschau-Akzent kann nicht kodiert werd
 shell-cannot-encode-notification-shortcut = Benachrichtigungskürzel kann nicht kodiert werden
 shell-cannot-encode-settings-shortcut = Einstellungskürzel kann nicht kodiert werden
 shell-muted = Stummgeschaltet
-shell-waiting-2 = Wartet
 shell-back = Zurück
 shell-navigation-back = Zurück
 shell-deny = Ablehnen

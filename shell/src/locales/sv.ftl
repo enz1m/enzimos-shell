@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Det går inte att koda förhandsvisning
 shell-cannot-encode-notification-shortcut = Det går inte att koda aviseringskortkommandot
 shell-cannot-encode-settings-shortcut = Det går inte att koda kortkommandot för Inställningar
 shell-muted = Ljud av
-shell-waiting-2 = Väntar
 shell-back = Tillbaka
 shell-navigation-back = Tillbaka
 shell-deny = Neka

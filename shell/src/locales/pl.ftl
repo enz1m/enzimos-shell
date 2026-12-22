@@ -4574,7 +4574,6 @@ shell-cannot-encode-the-preview-accent = Nie można zakodować akcentu podglądu
 shell-cannot-encode-notification-shortcut = Nie można zakodować skrótu powiadomień
 shell-cannot-encode-settings-shortcut = Nie można zakodować skrótu Ustawień
 shell-muted = Wyciszone
-shell-waiting-2 = Oczekiwanie
 shell-back = Wstecz
 shell-navigation-back = Wstecz
 shell-deny = Odmów

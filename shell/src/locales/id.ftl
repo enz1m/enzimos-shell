@@ -4582,7 +4582,6 @@ shell-cannot-encode-the-preview-accent = Tidak dapat menyandikan aksen pratinjau
 shell-cannot-encode-notification-shortcut = Tidak dapat menyandikan pintasan notifikasi
 shell-cannot-encode-settings-shortcut = Tidak dapat menyandikan pintasan Pengaturan
 shell-muted = Meredam
-shell-waiting-2 = Menunggu
 shell-back = Kembali
 shell-navigation-back = Kembali
 shell-deny = Membantah

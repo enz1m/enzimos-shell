@@ -23,6 +23,12 @@ pub struct Network {
     pub wifi_enabled: Option<bool>,
     /// NetworkManager is expected on this computer, but is not running.
     pub service_unavailable: bool,
+    /// A device is setting up its connection.
+    pub connecting: bool,
+    /// The connected Wi-Fi network's name.
+    pub wifi_name: Option<String>,
+    /// The name of the network this computer shares its connection on.
+    pub hotspot: Option<String>,
     /// NetworkManager's internet check, kept by the shell as it changes.
     pub connectivity: crate::network_connectivity::State,
 }
@@ -66,6 +72,8 @@ pub struct SystemSnapshot {
     pub bluetooth: Option<bool>,
     /// A Bluetooth adapter is present in sysfs, but BlueZ did not answer.
     pub bluetooth_service_unavailable: bool,
+    /// The names of the connected Bluetooth devices.
+    pub bluetooth_devices: Vec<String>,
     pub phone: Option<crate::phone_link::Presence>,
     pub brightness: Option<Brightness>,
     pub battery: Option<Battery>,
@@ -528,15 +536,16 @@ impl SystemControls {
         let bluetooth = async {
             let Ok(mut entries) = tokio::fs::read_dir(self.sysfs.join("class/bluetooth")).await
             else {
-                return (None, false);
+                return (None, false, Vec::new());
             };
             if entries.next_entry().await.ok().flatten().is_none() {
-                return (None, false);
+                return (None, false, Vec::new());
             }
             if self.bus
-                && let Some(powered) = crate::bus::bounded(bluetooth_powered()).await.flatten()
+                && let Some((powered, devices)) =
+                    crate::bus::bounded(bluetooth_state()).await.flatten()
             {
-                return (Some(powered), false);
+                return (Some(powered), false, devices);
             }
             match self
                 .run("bluetoothctl", &["--timeout", "1", "show"])
@@ -544,8 +553,8 @@ impl SystemControls {
                 .ok()
                 .and_then(|s| parse_bluetooth(&s))
             {
-                Some(powered) => (Some(powered), false),
-                None => (None, true),
+                Some(powered) => (Some(powered), false, Vec::new()),
+                None => (None, true, Vec::new()),
             }
         };
         // Prefer the bus to avoid spawning a process per read.
@@ -574,7 +583,12 @@ impl SystemControls {
             });
             (network, false)
         };
-        let (audio, microphone, (mut network, nm_failed), (bluetooth, bluetooth_service_unavailable)) = tokio::join!(
+        let (
+            audio,
+            microphone,
+            (mut network, nm_failed),
+            (bluetooth, bluetooth_service_unavailable, bluetooth_devices),
+        ) = tokio::join!(
             volume(crate::audio_devices::Kind::Output),
             volume(crate::audio_devices::Kind::Input),
             network,
@@ -636,6 +650,7 @@ impl SystemControls {
             network,
             bluetooth,
             bluetooth_service_unavailable,
+            bluetooth_devices,
             brightness: self.brightness().await,
             battery,
             battery_warning_level,
@@ -1077,6 +1092,9 @@ impl From<crate::network_connectivity::Devices> for Network {
             wifi_present: devices.wifi_present,
             wifi_connected: devices.wifi_connected,
             wifi_enabled: devices.wifi_enabled,
+            connecting: devices.connecting,
+            wifi_name: devices.wifi_name,
+            hotspot: devices.hotspot,
             service_unavailable: false,
             connectivity: crate::network_connectivity::State::default(),
         }
@@ -1100,9 +1118,9 @@ fn parse_network(text: &str) -> Network {
     }
     result
 }
-/// Whether BlueZ's first adapter is powered, read over the system bus;
-/// `None` when BlueZ does not answer there.
-async fn bluetooth_powered() -> Option<bool> {
+/// Whether BlueZ's first adapter is powered and the names of the connected
+/// devices, read over the system bus; `None` when BlueZ does not answer there.
+async fn bluetooth_state() -> Option<(bool, Vec<String>)> {
     let system = crate::bus::system().await?;
     let objects = zbus::fdo::ObjectManagerProxy::builder(&system)
         .destination("org.bluez")
@@ -1118,7 +1136,19 @@ async fn bluetooth_powered() -> Option<bool> {
         .ok()?
         .ok()?;
     let (_, properties) = first_adapter(&managed)?;
-    bool::try_from(properties.get("Powered")?).ok()
+    let powered = bool::try_from(properties.get("Powered")?).ok()?;
+    let mut devices: Vec<String> = managed
+        .values()
+        .filter_map(|interfaces| {
+            let (_, props) = interfaces
+                .iter()
+                .find(|(name, _)| name.as_str() == "org.bluez.Device1")?;
+            (bool::try_from(props.get("Connected")?).ok() == Some(true)).then_some(())?;
+            crate::network_connectivity::shown_name(<&str>::try_from(props.get("Alias")?).ok()?)
+        })
+        .collect();
+    devices.sort();
+    Some((powered, devices))
 }
 
 pub(crate) fn first_adapter(

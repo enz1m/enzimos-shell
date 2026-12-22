@@ -291,6 +291,18 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
     if action == QuickAction::Dictation && shell.system.dictation && shell.dictation.downloaded {
         info.detail = tr("shell-dictation-ready").into();
     }
+    if action == QuickAction::Volume
+        && let Some(devices) = shell
+            .privacy
+            .audio_devices
+            .as_ref()
+            .or_else(|| shell.audio_devices.as_ref()?.as_ref().ok())
+        && let Some(output) = devices.nodes.iter().find(|device| {
+            device.kind == enzimos_shell::audio_devices::Kind::Output && devices.selected(device)
+        })
+    {
+        info.tip.clone_from(&output.label);
+    }
     let lane = match action {
         QuickAction::Network => Some(Lane::Network),
         QuickAction::Bluetooth => Some(Lane::Bluetooth),

@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Não é possível codificar o destaque 
 shell-cannot-encode-notification-shortcut = Não é possível codificar o atalho de notificações
 shell-cannot-encode-settings-shortcut = Não é possível codificar o atalho de Configurações
 shell-muted = Silenciado
-shell-waiting-2 = Aguardando
 shell-back = Voltar
 shell-navigation-back = Voltar
 shell-deny = Negar

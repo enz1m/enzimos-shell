@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Impossible d’encoder l’accent de l�
 shell-cannot-encode-notification-shortcut = Impossible d’encoder le raccourci des notifications
 shell-cannot-encode-settings-shortcut = Impossible d’encoder le raccourci des Paramètres
 shell-muted = En sourdine
-shell-waiting-2 = En attente
 shell-back = Retour
 shell-navigation-back = Précédent
 shell-deny = Refuser

@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Az előnézeti kiemelőszín nem kódol
 shell-cannot-encode-notification-shortcut = Az értesítési billentyűparancs nem kódolható
 shell-cannot-encode-settings-shortcut = A Beállítások billentyűparancsa nem kódolható
 shell-muted = Némítva
-shell-waiting-2 = Várakozik
 shell-back = Vissza
 shell-navigation-back = Vissza
 shell-deny = Elutasítás

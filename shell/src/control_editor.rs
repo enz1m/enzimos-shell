@@ -48,6 +48,7 @@ pub(super) enum Message {
     Details(Option<QuickAction>),
     Shape(QuickAction, Shape, Arc<Layout>),
     Columns(u8, Arc<Layout>),
+    Taller(bool, Arc<Layout>),
     Move(QuickAction, i32, Arc<Layout>),
     Visible(QuickAction, bool, u32),
     Reset(Arc<Layout>),
@@ -220,6 +221,11 @@ impl SettingsApp {
                     return Task::none();
                 }
                 (expected, Arc::new(value), Some("controls-columns".into()))
+            }
+            Message::Taller(taller, expected) => {
+                let mut value = (*expected).clone();
+                value.set_taller(taller);
+                (expected, Arc::new(value), Some("controls-taller".into()))
             }
             Message::Shape(action, shape, expected) => {
                 let mut value = (*expected).clone();
@@ -450,6 +456,17 @@ impl SettingsApp {
                     .into_element(),
                 )
                 .into_element();
+        let controls = std::sync::Arc::clone(&self.settings.controls);
+        let taller = crate::settings_app::settings_row(tr("shell-taller-tiles"))
+            .icon("rows-2")
+            .subtitle(tr("shell-taller-tiles-detail"))
+            .subtitle_wrap(true)
+            .id_prefix("controls-taller")
+            .switch(self.settings.controls.taller(), move |taller| {
+                Parent::Controls(Message::Taller(taller, std::sync::Arc::clone(&controls)))
+            })
+            .enabled(!self.closing)
+            .into_element();
         let panel = container(
             container(Element::from(grid))
                 .width(enzimos_shell::control_layout::grid_width_for(font, columns)),
@@ -473,7 +490,7 @@ impl SettingsApp {
             ..Default::default()
         });
         let mut body = column![
-            column_choices,
+            column![column_choices, taller].spacing(2),
             self.preview_frame(
                 column![
                     enz_text(tr(

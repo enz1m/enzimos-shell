@@ -4582,7 +4582,6 @@ shell-cannot-encode-the-preview-accent = পূর্বরূপ উচ্চ�
 shell-cannot-encode-notification-shortcut = বিজ্ঞপ্তি শর্টকাট এনকোড করা যাবে না
 shell-cannot-encode-settings-shortcut = সেটিংস শর্টকাট এনকোড করা যাবে না
 shell-muted = নিঃশব্দ
-shell-waiting-2 = অপেক্ষা করছে
 shell-back = পিছনে
 shell-navigation-back = পিছনে
 shell-deny = অস্বীকার করুন

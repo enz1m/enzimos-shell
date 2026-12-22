@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Impossibile codificare l’accento dell
 shell-cannot-encode-notification-shortcut = Impossibile codificare la scorciatoia delle notifiche
 shell-cannot-encode-settings-shortcut = Impossibile codificare la scorciatoia di Impostazioni
 shell-muted = Silenziato
-shell-waiting-2 = In attesa
 shell-back = Indietro
 shell-navigation-back = Indietro
 shell-deny = Nega

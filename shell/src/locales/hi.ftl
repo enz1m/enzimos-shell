@@ -4582,7 +4582,6 @@ shell-cannot-encode-the-preview-accent = पूर्वावलोकन उ�
 shell-cannot-encode-notification-shortcut = अधिसूचना शॉर्टकट को एन्कोड नहीं किया जा सकता
 shell-cannot-encode-settings-shortcut = सेटिंग शॉर्टकट को एन्कोड नहीं किया जा सकता
 shell-muted = म्यूट किए गए
-shell-waiting-2 = इंतज़ार में
 shell-back = वापस
 shell-navigation-back = वापस
 shell-deny = अस्वीकार करना

@@ -747,6 +747,8 @@ shell-unavailable = Unavailable
 shell-hidden-controls = Hidden controls
 shell-not-available-on-this-computer = Not available on this computer
 shell-columns-in-control-center = Columns in Control Center
+shell-taller-tiles = Taller tiles
+shell-taller-tiles-detail = Shows the icon above the text, with room for longer names.
 shell-drag-to-arrange-pull-the-round-edge-handle-to-resize-preview-controls-do-not = Drag to arrange. Pull the round edge handle to resize. Preview controls do not change hardware settings.
 shell-add-an-available-control-below = Add an available control below.
 shell-control-size = Control size
@@ -775,6 +777,10 @@ shell-connected = Connected
 shell-off = Off
 shell-not-connected = Not connected
 shell-on = On
+amount-bluetooth-devices = { $count ->
+    [one] 1 device
+   *[other] { $count } devices
+    }
 shell-no-adapter = No adapter
 shell-light = Light
 shell-dark = Dark
@@ -4614,7 +4620,6 @@ shell-cannot-encode-the-preview-accent = Cannot encode the preview accent
 shell-cannot-encode-notification-shortcut = Cannot encode notification shortcut
 shell-cannot-encode-settings-shortcut = Cannot encode Settings shortcut
 shell-muted = Muted
-shell-waiting-2 = Waiting
 shell-back = Back
 shell-navigation-back = Back
 shell-deny = Deny

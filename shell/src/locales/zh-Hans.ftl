@@ -4582,7 +4582,6 @@ shell-cannot-encode-the-preview-accent = 无法对预览重音进行编码
 shell-cannot-encode-notification-shortcut = 无法对通知快捷方式进行编码
 shell-cannot-encode-settings-shortcut = 无法对设置快捷方式进行编码
 shell-muted = 静音
-shell-waiting-2 = 等待
 shell-back = 返回
 shell-navigation-back = 返回
 shell-deny = 否定

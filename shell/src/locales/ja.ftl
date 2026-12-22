@@ -4582,7 +4582,6 @@ shell-cannot-encode-the-preview-accent = プレビューアクセントをエン
 shell-cannot-encode-notification-shortcut = 通知ショートカットをエンコードできません
 shell-cannot-encode-settings-shortcut = 設定ショートカットをエンコードできません
 shell-muted = ミュート
-shell-waiting-2 = 待っている
 shell-back = 戻る
 shell-navigation-back = 戻る
 shell-deny = 拒否

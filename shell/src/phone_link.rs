@@ -68,6 +68,8 @@ pub struct Presence {
     pub connected: usize,
     pub paired: usize,
     pub battery: Option<u8>,
+    /// The connected phone's name, when only one is connected.
+    pub name: Option<String>,
 }
 
 pub fn available() -> bool {
@@ -151,7 +153,13 @@ fn decode_list<T: serde::de::DeserializeOwned>(
 pub async fn presence() -> Option<Presence> {
     let reply = command(Request::Devices).await.ok()?;
     let devices: Vec<Device> = decode_list(&reply.0, "devices").ok()?;
+    let mut connected = devices.iter().filter(|phone| phone.connected);
+    let name = match (connected.next(), connected.next()) {
+        (Some(phone), None) => crate::network_connectivity::shown_name(&phone.name),
+        _ => None,
+    };
     Some(Presence {
+        name,
         paired: devices.len(),
         connected: devices.iter().filter(|phone| phone.connected).count(),
         battery: devices

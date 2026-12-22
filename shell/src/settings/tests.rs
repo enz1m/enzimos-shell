@@ -409,3 +409,30 @@ fn history_fixture(store: &Store) -> crate::notifications::server::Snapshot {
     });
     snapshot
 }
+
+#[test]
+fn control_center_tiles_share_one_height_unless_taller_tiles_are_on() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let mut layout = crate::control_layout::Layout::default();
+    layout.set_column_count(4).unwrap();
+    let heights = |layout: &crate::control_layout::Layout| {
+        let row = crate::control_layout::row_height(13.0);
+        layout
+            .placements(260.0, row, |_| true)
+            .iter()
+            .map(|tile| (tile.bounds.height - row).round())
+            .collect::<Vec<_>>()
+    };
+    assert!(heights(&layout).iter().all(|extra| *extra == 0.0));
+    layout.set_taller(true);
+    store
+        .update(Change::ControlsLayout {
+            expected: store.load().unwrap().controls,
+            value: layout.into(),
+        })
+        .unwrap();
+    let saved = store.load().unwrap();
+    assert!(saved.controls.taller());
+    assert!(heights(&saved.controls).iter().any(|extra| *extra > 0.0));
+}

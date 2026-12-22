@@ -4582,7 +4582,6 @@ shell-cannot-encode-the-preview-accent = Невозможно закодиров
 shell-cannot-encode-notification-shortcut = Невозможно закодировать ярлык уведомления
 shell-cannot-encode-settings-shortcut = Невозможно закодировать ярлык настроек
 shell-muted = Без звука
-shell-waiting-2 = Ожидающий
 shell-back = Назад
 shell-navigation-back = Назад
 shell-deny = Отрицать

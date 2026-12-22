@@ -16,7 +16,7 @@ pub fn row_height(font: f32) -> f32 {
     (font * 2.0 + 18.0).max(44.0)
 }
 
-/// How a tile shows its control, from its width and the grid's `row_height`.
+/// How a tile shows its control. Only the taller tiles use the stacked faces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Face {
     /// The icon alone.
@@ -29,6 +29,7 @@ pub enum Face {
     Beside,
 }
 impl Face {
+    /// The face of a taller tile, from its width and the grid's `row_height`.
     pub fn of(width: f32, row_height: f32) -> Self {
         let cells = width / row_height;
         if cells < 1.95 {
@@ -114,6 +115,8 @@ pub struct Layout {
     order: Vec<QuickAction>,
     shapes: [Shape; QuickAction::ALL.len()],
     columns: u8,
+    /// Narrow tiles show their icon above the text, in a taller row.
+    taller: bool,
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -122,6 +125,7 @@ impl Default for Layout {
             order: QuickAction::ALL.to_vec(),
             shapes: [Shape::Compact; QuickAction::ALL.len()],
             columns: 6,
+            taller: false,
         };
         for action in [Network, Bluetooth, Phone, Appearance, Tiling] {
             value.set_shape(action, Shape::Pill);
@@ -246,6 +250,12 @@ impl Layout {
         self.columns = count;
         Ok(())
     }
+    pub fn taller(&self) -> bool {
+        self.taller
+    }
+    pub fn set_taller(&mut self, taller: bool) {
+        self.taller = taller;
+    }
     pub fn shape(&self, action: QuickAction) -> Shape {
         if action == QuickAction::Volume {
             Shape::Wide
@@ -287,6 +297,7 @@ impl Layout {
         if let Some(count) = object.get("columns") {
             layout.set_column_count(count.as_u64().unwrap_or(0).try_into().unwrap_or(0))?;
         }
+        layout.taller = object.get("taller").and_then(Value::as_bool) == Some(true);
         if let Some(order) = object.get("order") {
             // Controls missing from a saved order follow it in their default order.
             let order = order
@@ -335,6 +346,7 @@ impl Layout {
             .ok_or_else(|| tr("shell-invalid-control-center-layout"))?;
         object.insert("version".into(), json!(1));
         object.insert("columns".into(), json!(self.columns));
+        object.insert("taller".into(), json!(self.taller));
         object.insert(
             "order".into(),
             json!(
@@ -488,8 +500,10 @@ impl Layout {
                 x += tile.bounds.width + GAP;
                 tallest = tallest.max(if tile.bounds.width < height {
                     tile.bounds.height
-                } else {
+                } else if self.taller {
                     Face::of(tile.bounds.width, height).height(height)
+                } else {
+                    height
                 });
             }
             for tile in row {

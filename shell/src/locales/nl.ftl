@@ -4568,7 +4568,6 @@ shell-cannot-encode-the-preview-accent = Kan het voorbeeldaccent niet coderen
 shell-cannot-encode-notification-shortcut = Kan sneltoets voor meldingen niet coderen
 shell-cannot-encode-settings-shortcut = Kan sneltoets voor Instellingen niet coderen
 shell-muted = Gedempt
-shell-waiting-2 = Wachten
 shell-back = Terug
 shell-navigation-back = Terug
 shell-deny = Weigeren

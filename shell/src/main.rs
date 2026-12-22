@@ -872,6 +872,7 @@ impl Shell {
                     let network: enzimos_shell::system_controls::Network = devices.into();
                     let changed = network.wifi_enabled != self.system.network.wifi_enabled
                         || network.wifi_connected != self.system.network.wifi_connected
+                        || network.wifi_name != self.system.network.wifi_name
                         || network.ethernet != self.system.network.ethernet
                         || network.service_unavailable != self.system.network.service_unavailable;
                     if network.wifi_enabled == Some(false)

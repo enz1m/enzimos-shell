@@ -410,7 +410,13 @@ mod tests {
         })
         .await
         .unwrap();
-        assert!(peer_closed(&mock1.peers.lock().unwrap()[0]));
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !peer_closed(&mock1.peers.lock().unwrap()[0]) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the first owner's inhibitor fd must close");
         assert!(!peer_closed(&mock2.peers.lock().unwrap()[0]));
 
         // Exercise real power_policy lid handling while Stay awake is active.

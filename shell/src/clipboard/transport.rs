@@ -675,6 +675,16 @@ mod tests {
             receiver,
         )
     }
+    /// Reads until the pipe closes. A process another test is starting can
+    /// hold a copy of the writing end until it execs.
+    fn receive(state: &mut State) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        state.transfer();
+        while state.incoming.is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            state.transfer();
+        }
+    }
     #[test]
     fn transport_behaviour() {
         // Publish only complete selections received before the deadline and within the size
@@ -723,7 +733,7 @@ mod tests {
                     mime: Mime::Text,
                     started,
                 });
-                state.transfer();
+                receive(&mut state);
                 if invalid {
                     let Event::Rejected {
                         error,
@@ -751,7 +761,7 @@ mod tests {
                 mime: Mime::Text,
                 started: Instant::now(),
             });
-            state.transfer();
+            receive(&mut state);
             let Event::Copied { content, .. } = events.try_recv().unwrap() else {
                 panic!("Expected clipboard event")
             };

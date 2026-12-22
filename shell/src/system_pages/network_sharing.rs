@@ -1,15 +1,13 @@
 use super::forms::Form;
 use super::*;
+use crate::settings_app::row_form::{RowForm, form_row};
 use enzimos_shell::network_proxy::{self, Mode};
 use enzimos_shell::system_settings::{Network, Secret, hotspot};
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     text_field::enz_text_field,
 };
-use iced::{
-    Length,
-    widget::{Space, column, container, row},
-};
+use iced::widget::column;
 
 fn form(event: Form) -> Parent {
     Parent::System(Message::Form(event))
@@ -49,17 +47,18 @@ impl SettingsApp {
                     .into_element(),
             },
         };
-        let mut rows = column![self.mark_setting(route, content)];
-        if let Some(edit) = &self.system.forms.proxy {
-            rows = rows.push(self.proxy_form(edit, writes));
-        }
-        self.section_card_for(route, rows)
+        let content = match &self.system.forms.proxy {
+            Some(edit) => self.proxy_form(content, edit, writes),
+            None => content,
+        };
+        self.section_card_for(route, self.mark_setting(route, content))
             .title(tr("shell-network-proxy"))
             .into_element()
     }
 
     fn proxy_form<'a>(
         &'a self,
+        opener: Element<'a, Parent>,
         edit: &'a network_proxy::Configuration,
         writes: bool,
     ) -> Element<'a, Parent> {
@@ -68,7 +67,7 @@ impl SettingsApp {
         let saving = self.busy_with(|request| matches!(request, Request::Proxy(_)));
         let interactive = writes && !saving;
         let mut rows = column![
-            crate::settings_app::settings_row(tr("shell-network-proxy-mode"))
+            form_row(tr("shell-network-proxy-mode"))
                 .id_prefix("control-network-proxy-mode")
                 .value_menu(
                     mode_label(edit.mode),
@@ -81,8 +80,7 @@ impl SettingsApp {
                 )
                 .enabled(interactive)
                 .into_element(),
-        ]
-        .spacing(8);
+        ];
         match edit.mode {
             Mode::Manual => {
                 rows = rows
@@ -140,32 +138,23 @@ impl SettingsApp {
             );
         }
         rows = rows.push(self.caption(tr("shell-network-proxy-apps")));
-        container(
-            rows.push(
-                row![
-                    Space::new().width(Length::Fill),
-                    enz_button(tr("shell-cancel"), form(Form::ProxyEdit(false)))
-                        .id("network-proxy-cancel".into())
-                        .kind(ButtonKind::Plain)
-                        .enabled(!saving)
-                        .into_element(),
-                    enz_button(
-                        tr(if saving {
-                            "shell-applying"
-                        } else {
-                            "shell-apply"
-                        }),
-                        form(Form::ProxySave)
-                    )
-                    .id("network-proxy-save".into())
-                    .enabled(interactive && edit.valid())
-                    .into_element(),
-                ]
-                .spacing(8),
-            ),
-        )
-        .padding([8, 12])
-        .into()
+        RowForm::new(opener, rows)
+            .buttons(
+                enz_button(tr("shell-cancel"), form(Form::ProxyEdit(false)))
+                    .id("network-proxy-cancel".into())
+                    .enabled(!saving),
+                enz_button(
+                    tr(if saving {
+                        "shell-applying"
+                    } else {
+                        "shell-apply"
+                    }),
+                    form(Form::ProxySave),
+                )
+                .id("network-proxy-save".into())
+                .enabled(interactive && edit.valid()),
+            )
+            .view(self)
     }
 
     pub(super) fn hotspot_card<'a>(&'a self, network: Option<&Network>) -> Element<'a, Parent> {
@@ -231,68 +220,60 @@ impl SettingsApp {
                 }
             }
         };
-        let mut rows = column![self.mark_setting(route, content)];
-        if let Some(edit) = &self.system.forms.hotspot {
+        let content = if let Some(edit) = &self.system.forms.hotspot {
             let writable = writes && !busy;
             let locale = enzimos_shell::i18n::current();
             let ready = network.is_some_and(|n| {
                 n.hotspot.ready && n.hotspot.active.is_none() && n.wifi_radio == Some(true)
             });
-            rows = rows.push(
-                container(
-                    column![
-                        enz_text_field(
-                            locale.text("shell-network-name"),
-                            "enzimOS",
-                            &edit.ssid,
-                            |value| form(Form::HotspotName(value))
-                        )
-                        .id("network-hotspot-name".into())
-                        .enabled(writable)
-                        .into_element(),
-                        enz_text_field(
-                            locale.text("shell-password"),
-                            "",
-                            &edit.password.0,
-                            |value| form(Form::HotspotPassword(Secret(value)))
-                        )
-                        .secure(true)
-                        .description(locale.text("shell-hotspot-password-description"))
-                        .id("network-hotspot-password".into())
-                        .enabled(writable)
-                        .into_element(),
-                        self.caption(tr("shell-hotspot-wifi-disconnect")),
-                        row![
-                            Space::new().width(Length::Fill),
-                            enz_button(tr("shell-cancel"), form(Form::HotspotEdit(false)))
-                                .kind(ButtonKind::Plain)
-                                .enabled(!busy)
-                                .id("network-hotspot-cancel".into())
-                                .into_element(),
-                            enz_button(
-                                tr(if busy {
-                                    "shell-applying"
-                                } else {
-                                    "shell-hotspot-start"
-                                }),
-                                form(Form::HotspotStart)
-                            )
-                            .enabled(
-                                writable
-                                    && ready
-                                    && hotspot::valid_credentials(&edit.ssid, &edit.password.0)
-                            )
-                            .id("network-hotspot-start".into())
-                            .into_element(),
-                        ]
-                        .spacing(8),
-                    ]
-                    .spacing(8),
+            RowForm::new(
+                content,
+                column![
+                    enz_text_field(
+                        locale.text("shell-network-name"),
+                        "enzimOS",
+                        &edit.ssid,
+                        |value| form(Form::HotspotName(value))
+                    )
+                    .id("network-hotspot-name".into())
+                    .enabled(writable)
+                    .into_element(),
+                    enz_text_field(
+                        locale.text("shell-password"),
+                        "",
+                        &edit.password.0,
+                        |value| form(Form::HotspotPassword(Secret(value)))
+                    )
+                    .secure(true)
+                    .description(locale.text("shell-hotspot-password-description"))
+                    .id("network-hotspot-password".into())
+                    .enabled(writable)
+                    .into_element(),
+                    self.caption(tr("shell-hotspot-wifi-disconnect")),
+                ],
+            )
+            .buttons(
+                enz_button(tr("shell-cancel"), form(Form::HotspotEdit(false)))
+                    .enabled(!busy)
+                    .id("network-hotspot-cancel".into()),
+                enz_button(
+                    tr(if busy {
+                        "shell-applying"
+                    } else {
+                        "shell-hotspot-start"
+                    }),
+                    form(Form::HotspotStart),
                 )
-                .padding([8, 12]),
-            );
-        }
-        self.section_card_for(route, rows)
+                .enabled(
+                    writable && ready && hotspot::valid_credentials(&edit.ssid, &edit.password.0),
+                )
+                .id("network-hotspot-start".into()),
+            )
+            .view(self)
+        } else {
+            content
+        };
+        self.section_card_for(route, self.mark_setting(route, content))
             .title(title)
             .into_element()
     }

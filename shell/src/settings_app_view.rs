@@ -135,9 +135,7 @@ impl SettingsApp {
                         return None;
                     };
                     if key == Key::Named(Named::Escape) && modifiers.is_empty() {
-                        return Some(Message::Assistant(assistant_settings::Message::Terminal(
-                            enzimos_shell::agent_harness::terminal::Action::Cancel,
-                        )));
+                        return Some(Message::Escape);
                     }
                     (modifiers == Modifiers::CTRL
                         && key
@@ -243,8 +241,6 @@ impl SettingsApp {
             Assistant,
             Startup,
             Background,
-            BackupShare,
-            DiskUnlock,
         }
         let (dialog, label, open) = if let Some(dialog) = self.startup_dialog() {
             (Some(dialog), tr("shell-add-startup-app"), Open::Startup)
@@ -254,10 +250,6 @@ impl SettingsApp {
                 tr("shell-background-activity"),
                 Open::Background,
             )
-        } else if let Some(dialog) = self.backup_share_dialog() {
-            (Some(dialog), tr("shell-network-share"), Open::BackupShare)
-        } else if let Some(dialog) = self.disk_unlock_dialog() {
-            (Some(dialog), tr("shell-disk-unlock"), Open::DiskUnlock)
         } else if let Some(dialog) = self.app_permissions_dialog() {
             (Some(dialog), tr("shell-app-permissions"), Open::Permissions)
         } else if let Some(dialog) = self.plugin_details_dialog() {
@@ -291,8 +283,6 @@ impl SettingsApp {
                 Open::Background => {
                     Message::Background(background_settings::Message::DetailHost(event))
                 }
-                Open::BackupShare => system_pages::backup_share_host(event),
-                Open::DiskUnlock => system_pages::disk_unlock_host(event),
             })
             .label(label);
         let page = match self

@@ -1,3 +1,4 @@
+use super::row_form::{OpenForm, RowForm, form_row};
 use super::{Message as ParentMessage, SettingsApp, settings_row};
 use enzimos_shell::{
     compositor::Compositor,
@@ -385,8 +386,24 @@ impl SettingsApp {
             .map(|(_, reason)| feedback(reason))
     }
 
+    pub(super) fn shortcut_form(&self) -> Option<OpenForm> {
+        let (id, _) = self.shortcuts.draft.as_ref()?;
+        let known = self.settings.compositor.custom_shortcuts.contains_key(id);
+        Some(OpenForm {
+            name: id.clone(),
+            opener: if known {
+                format!("shortcut-edit-{id}")
+            } else {
+                "shortcut-custom-add".into()
+            },
+            busy: false,
+            close: event(Message::Cancel),
+        })
+    }
+
     fn custom_shortcut_editor<'a>(
         &'a self,
+        opener: Element<'a, ParentMessage>,
         draft: &'a CustomShortcut,
     ) -> Element<'a, ParentMessage> {
         let options = std::iter::once((
@@ -408,7 +425,7 @@ impl SettingsApp {
         };
         let width =
             super::components::value_menu_width(options.iter().map(|(label, _)| label.as_str()));
-        let target = settings_row(tr("shell-shortcuts-run"))
+        let target = form_row(tr("shell-shortcuts-run"))
             .accessory_width(width)
             .value_menu(
                 selection,
@@ -424,8 +441,7 @@ impl SettingsApp {
             ))
             .into_element(),
             target,
-        ]
-        .spacing(10);
+        ];
         if let CustomTarget::Command(command) = &draft.target {
             fields = fields.push(
                 enz_text_field(tr("shell-shortcuts-command"), "", command, |command| {
@@ -435,31 +451,22 @@ impl SettingsApp {
             );
         }
         fields = fields.push(
-            settings_row(tr("shell-keyboard-shortcut"))
+            form_row(tr("shell-keyboard-shortcut"))
                 .control(self.shortcut_chip(DRAFT, tr("shell-keyboard-shortcut"), &draft.chord))
                 .into_element(),
         );
         if let Some(error) = self.shortcut_feedback(DRAFT) {
             fields = fields.push(error);
         }
-        fields
-            .push(
-                row![
-                    iced::widget::Space::new().width(Length::Fill),
-                    button(
-                        "shell-cancel",
-                        "shortcut-editor-cancel",
-                        Message::Cancel,
-                        true
-                    ),
-                    enz_button(tr("shell-save"), event(Message::Save))
-                        .id("shortcut-editor-save".into())
-                        .enabled(self.controls_live())
-                        .into_element(),
-                ]
-                .spacing(8),
+        RowForm::new(opener, fields)
+            .buttons(
+                enz_button(tr("shell-cancel"), event(Message::Cancel))
+                    .id("shortcut-editor-cancel".into()),
+                enz_button(tr("shell-save"), event(Message::Save))
+                    .id("shortcut-editor-save".into())
+                    .enabled(self.controls_live()),
             )
-            .into()
+            .view(self)
     }
 
     pub(super) fn shortcuts_view(&self) -> Element<'_, ParentMessage> {
@@ -495,21 +502,24 @@ impl SettingsApp {
             ),
         ]
         .spacing(20);
-        let mut custom = column![
-            settings_row(tr("shell-shortcuts-custom"))
-                .icon("command")
-                .control(button(
-                    "shell-shortcuts-add",
-                    "shortcut-custom-add",
-                    Message::Edit(None),
-                    live && preferences.custom_shortcuts.len() < shortcut_map::MAX_CUSTOM
-                ))
-                .into_element()
-        ]
+        let draft = self.shortcuts.draft.as_ref();
+        let editing = |id: &str| draft.filter(|(editing, _)| editing == id);
+        let adding = draft.filter(|(id, _)| !preferences.custom_shortcuts.contains_key(id));
+        let add = settings_row(tr("shell-shortcuts-custom"))
+            .icon("command")
+            .control(button(
+                "shell-shortcuts-add",
+                "shortcut-custom-add",
+                Message::Edit(None),
+                live && adding.is_none()
+                    && preferences.custom_shortcuts.len() < shortcut_map::MAX_CUSTOM,
+            ))
+            .into_element();
+        let mut custom = column![match adding {
+            Some((_, draft)) => self.custom_shortcut_editor(add, draft),
+            None => add,
+        }]
         .spacing(8);
-        if let Some((_, draft)) = &self.shortcuts.draft {
-            custom = custom.push(container(self.custom_shortcut_editor(draft)).padding(12));
-        }
         for (id, shortcut) in &preferences.custom_shortcuts {
             let controls = row![
                 enz_text(self.shortcuts.key_labels.badge(&shortcut.chord))
@@ -519,7 +529,7 @@ impl SettingsApp {
                     "shell-edit",
                     format!("shortcut-edit-{id}"),
                     Message::Edit(Some(id.clone())),
-                    live
+                    live && editing(id).is_none()
                 ),
                 button(
                     "shell-remove",
@@ -536,13 +546,15 @@ impl SettingsApp {
                     shortcut_map::action(id).map_or("", |action| i18n::label(action.name))
                 }
             };
-            custom = custom.push(
-                settings_row(shortcut.name.as_str())
-                    .icon("keyboard")
-                    .subtitle(target)
-                    .control(controls)
-                    .into_element(),
-            );
+            let row = settings_row(shortcut.name.as_str())
+                .icon("keyboard")
+                .subtitle(target)
+                .control(controls)
+                .into_element();
+            custom = custom.push(match editing(id) {
+                Some((_, draft)) => self.custom_shortcut_editor(row, draft),
+                None => row,
+            });
         }
         groups = groups.push(super::sections::group_card(custom));
         if !preferences.shortcuts.is_empty() || !preferences.custom_shortcuts.is_empty() {

@@ -49,6 +49,8 @@ mod previews;
 mod quick_search_settings;
 #[path = "settings_removal.rs"]
 mod removal;
+#[path = "settings_row_form.rs"]
+mod row_form;
 #[path = "sandbox_settings.rs"]
 mod sandbox_settings;
 #[path = "settings_sections.rs"]
@@ -150,6 +152,7 @@ enum Message {
     SectionObserved(u64, Option<(&'static str, f32)>),
     InterruptScroll(navigation::Interruption),
     FindSetting,
+    Escape,
     Traverse(enzui_core::focus::Traversal, window::Id),
     ToggleSearchGroup(&'static str),
     RevealSection(&'static str),

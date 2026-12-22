@@ -1,4 +1,5 @@
 use super::automatic_login;
+use super::row_form::{OpenForm, RowForm, form_row};
 use super::{ImagePurpose, Message as Parent, SettingsApp};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::{
@@ -16,6 +17,8 @@ use iced::{
     Alignment, Element, Length, Task,
     widget::{column, container, row},
 };
+
+const OWN_PASSWORD: &str = "user-change-password";
 
 /// How long a success notice stays before it goes away by itself.
 const NOTICE_TIME: std::time::Duration = std::time::Duration::from_secs(6);
@@ -173,56 +176,76 @@ impl SettingsApp {
         } else {
             "user-password"
         };
-        let fields_value = fields.value.expose_secret();
-        let fields_row = row![
-            container(
-                enz_secure_field(
-                    fields.value.expose_secret(),
-                    move |v| changed(false, v),
-                    fields.revealed[0],
-                    reveal(false)
-                )
-                .label(enzimos_shell::i18n::current().text(if creating {
-                    "shell-password"
-                } else {
-                    "shell-new-password"
-                }))
-                .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
-                .id(format!("{prefix}-secret").into())
-                .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
-                .into_element()
+        let mut first = column![
+            enz_secure_field(
+                fields.value.expose_secret(),
+                move |v| changed(false, v),
+                fields.revealed[0],
+                reveal(false)
             )
-            .width(Length::Fill),
-            container(
-                enz_secure_field(
-                    fields.confirmation.expose_secret(),
-                    move |v| changed(true, v),
-                    fields.revealed[1],
-                    reveal(true)
-                )
-                .label(enzimos_shell::i18n::current().text("shell-confirm-password"))
-                .placeholder(enzimos_shell::i18n::current().text("shell-enter-the-same-password"))
-                .id(format!("{prefix}-confirmation").into())
-                .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
-                .into_element()
-            )
-            .width(Length::Fill),
+            .label(enzimos_shell::i18n::current().text(if creating {
+                "shell-password"
+            } else {
+                "shell-new-password"
+            }))
+            .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
+            .id(format!("{prefix}-secret").into())
+            .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
+            .into_element()
         ]
-        .spacing(12);
-        // The fields keep their place in the tree when the hint appears, so typing keeps
-        // its cursor.
-        let mut fields = column![fields_row].spacing(6);
-        if let Some((text, tone)) = strength_hint(fields_value) {
-            fields = fields.push(
+        .spacing(6);
+        // The hint shares a column with its field, so typing keeps its cursor when
+        // the hint appears.
+        if let Some((text, tone)) = strength_hint(fields.value.expose_secret()) {
+            first = first.push(
                 if tone == enzui_widgets::text::TextTone::Muted {
                     enz_text(text).tone(tone)
                 } else {
-                    enz_text(text).tone_on(tone, self.tokens().palette.background)
+                    enz_text(text).tone_on(tone, self.tokens().palette.surface_alt)
                 }
                 .into_element(),
             );
         }
-        fields.into()
+        let second = enz_secure_field(
+            fields.confirmation.expose_secret(),
+            move |v| changed(true, v),
+            fields.revealed[1],
+            reveal(true),
+        )
+        .label(enzimos_shell::i18n::current().text("shell-confirm-password"))
+        .placeholder(enzimos_shell::i18n::current().text("shell-enter-the-same-password"))
+        .id(format!("{prefix}-confirmation").into())
+        .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
+        .into_element();
+        column![first, second].spacing(12).into()
+    }
+    pub(super) fn user_forms(&self) -> Vec<OpenForm> {
+        let u = &self.users;
+        let Some(data) = &u.data else {
+            return Vec::new();
+        };
+        let form = |name: String, opener: String, close| OpenForm {
+            name,
+            opener,
+            busy: u.busy,
+            close: msg(close),
+        };
+        let password = u.password.as_ref().map(|(uid, _)| {
+            form(
+                format!("password/{uid}"),
+                if *uid == data.current {
+                    OWN_PASSWORD.into()
+                } else {
+                    format!("user-set-password-{uid}")
+                },
+                Message::PasswordDialog(None),
+            )
+        });
+        let new = u
+            .new
+            .as_ref()
+            .map(|_| form("new".into(), "user-add".into(), Message::New(false)));
+        password.into_iter().chain(new).collect()
     }
     pub(super) fn users_pending(&self) -> bool {
         self.users.pending.is_some()
@@ -501,10 +524,6 @@ impl SettingsApp {
             Message::New(open) => {
                 self.users.new = open.then(NewUser::default);
                 self.users.password = None;
-                if open {
-                    self.highlighted = Some("users/new");
-                    self.reveal_pending = true;
-                }
             }
             Message::NewSecret(confirm, value) => {
                 if let Some(new) = &mut self.users.new {
@@ -519,21 +538,6 @@ impl SettingsApp {
             Message::PasswordDialog(uid) => {
                 self.users.password = uid.map(|id| (id, PasswordFields::default()));
                 self.users.new = None;
-                if uid.is_some() {
-                    self.highlighted = Some(
-                        if self
-                            .users
-                            .data
-                            .as_ref()
-                            .is_some_and(|data| uid == Some(data.current))
-                        {
-                            "users/password"
-                        } else {
-                            "users/profile"
-                        },
-                    );
-                    self.reveal_pending = true;
-                }
             }
             Message::PasswordSecret(confirm, value) => {
                 if let Some((_, fields)) = &mut self.users.password {
@@ -794,49 +798,51 @@ impl SettingsApp {
                 .map(|(_, fields)| fields);
             let password = super::settings_row(tr("shell-password"))
                 .icon("key-round")
-                .action(
-                    tr("shell-change-own-password"),
-                    msg(Message::PasswordDialog(Some(account.uid))),
-                )
-                .enabled(writable && fields.is_none())
-                .into_element();
-            controls = controls.push(self.mark_setting("users/password", password));
-            if let Some(fields) = fields {
-                let form = column![]
-                    .spacing(8)
-                    .push(
-                        enz_secure_field(
-                            fields.current.expose_secret(),
-                            |value| msg(Message::CurrentSecret(SecretText::new(value))),
-                            fields.current_revealed,
-                            msg(Message::CurrentReveal),
-                        )
-                        .label(tr("shell-current-password"))
-                        .id("user-current-password".into())
-                        .enabled(writable)
-                        .into_element(),
+                .id(OWN_PASSWORD.into())
+                .enabled(writable);
+            let password = if let Some(fields) = fields {
+                let form = column![
+                    enz_secure_field(
+                        fields.current.expose_secret(),
+                        |value| msg(Message::CurrentSecret(SecretText::new(value))),
+                        fields.current_revealed,
+                        msg(Message::CurrentReveal),
                     )
-                    .push(self.password_fields(fields, false))
-                    .push(
-                        row![
-                            iced::widget::Space::new().width(Length::Fill),
-                            enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
-                                .kind(ButtonKind::Secondary)
-                                .into_element(),
-                            enz_button(tr("shell-save-password"), msg(Message::SavePassword))
-                                .enabled(
-                                    writable
-                                        && fields.valid()
-                                        && user_accounts::valid_current_password(
-                                            fields.current.expose_secret()
-                                        )
-                                )
-                                .into_element(),
-                        ]
-                        .spacing(8),
-                    );
-                controls = controls.push(container(form).padding([0.0, super::settings_row_tokens().padding_x]));
-            }
+                    .label(tr("shell-current-password"))
+                    .id("user-current-password".into())
+                    .enabled(writable)
+                    .into_element(),
+                    self.password_fields(fields, false),
+                ];
+                RowForm::new(
+                    password
+                        .disclosure(true, msg(Message::PasswordDialog(None)))
+                        .into_element(),
+                    form,
+                )
+                .buttons(
+                    enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
+                        .id("user-password-cancel".into()),
+                    enz_button(tr("shell-save-password"), msg(Message::SavePassword))
+                        .id("user-password-save".into())
+                        .enabled(
+                            writable
+                                && fields.valid()
+                                && user_accounts::valid_current_password(
+                                    fields.current.expose_secret(),
+                                ),
+                        ),
+                )
+                .view(self)
+            } else {
+                password
+                    .action(
+                        tr("shell-change-own-password"),
+                        msg(Message::PasswordDialog(Some(account.uid))),
+                    )
+                    .into_element()
+            };
+            controls = controls.push(self.mark_setting("users/password", password));
         }
         // An unlocked administrator may still hand the role on.
         if data.administrator && self.users.unlocked && account.local {
@@ -853,8 +859,10 @@ impl SettingsApp {
         }
         controls.into()
     }
+    /// The details of another account, under its row.
     fn manage_editor<'a>(
         &'a self,
+        opener: Element<'a, Parent>,
         data: &'a Accounts,
         account: &'a Account,
         writable: bool,
@@ -862,7 +870,10 @@ impl SettingsApp {
         let u = &self.users;
         let admin = data.administrator && u.unlocked;
         let edit = writable && admin && account.local;
-        let mut controls = column![self.identity_editor(account, edit, false)].spacing(12);
+        let inset = super::settings_row_tokens().padding_x;
+        let mut controls =
+            column![container(self.identity_editor(account, edit, false)).padding([0.0, inset])]
+                .spacing(12);
         if data.administrator && !u.unlocked && account.local {
             controls = controls.push(
                 super::settings_row(tr("shell-unlock-to-manage-account"))
@@ -881,11 +892,15 @@ impl SettingsApp {
         }
         if !account.local {
             controls = controls.push(
-                enz_text(tr("shell-this-account-is-managed-by-your-organization")).into_element(),
+                container(
+                    enz_text(tr("shell-this-account-is-managed-by-your-organization"))
+                        .into_element(),
+                )
+                .padding([0.0, inset]),
             );
         }
         if admin && account.local {
-            let mut rows = column![
+            let rows = column![
                 super::settings_row(tr("shell-administrator"))
                     .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
                     .icon("shield-check")
@@ -922,46 +937,43 @@ impl SettingsApp {
                     "shell-setting-a-password-enables-sign-in-for-this-account",
                 ));
             }
-            rows = rows.push(
-                password
-                    .control(
-                        enz_button(
-                            tr("shell-set-password"),
-                            msg(Message::PasswordDialog(Some(account.uid))),
-                        )
-                        .id(format!("user-set-password-{}", account.uid).into())
-                        .kind(ButtonKind::Secondary)
-                        .size(enzui_widgets::button::ButtonSize::Sm)
-                        .enabled(writable && !editing_password)
-                        .into_element(),
+            let password = password
+                .control(
+                    enz_button(
+                        tr("shell-set-password"),
+                        msg(Message::PasswordDialog(Some(account.uid))),
                     )
+                    .id(format!("user-set-password-{}", account.uid).into())
+                    .kind(ButtonKind::Secondary)
+                    .size(enzui_widgets::button::ButtonSize::Sm)
+                    .enabled(writable && !editing_password)
                     .into_element(),
-            );
-            controls = controls.push(rows);
-            if let Some((_, fields)) = u.password.as_ref().filter(|(uid, _)| *uid == account.uid) {
-                // A reset without the previous password cannot re-encrypt the saved passwords.
-                if account.uid != data.current && account.password_mode == 0 {
-                    controls = controls.push(
-                        enz_banner(tr("shell-password-reset-keyring-warning"))
-                            .tone(BannerTone::Warning)
-                            .into_element(),
-                    );
+                )
+                .into_element();
+            let password = match u.password.as_ref().filter(|(uid, _)| *uid == account.uid) {
+                Some((_, fields)) => {
+                    let mut form = column![];
+                    // A reset without the previous password cannot re-encrypt the saved passwords.
+                    if account.uid != data.current && account.password_mode == 0 {
+                        form = form.push(
+                            enz_banner(tr("shell-password-reset-keyring-warning"))
+                                .tone(BannerTone::Warning)
+                                .into_element(),
+                        );
+                    }
+                    RowForm::new(password, form.push(self.password_fields(fields, false)))
+                        .buttons(
+                            enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
+                                .id("user-password-cancel".into()),
+                            enz_button(tr("shell-save-password"), msg(Message::SavePassword))
+                                .id("user-password-save".into())
+                                .enabled(writable && fields.valid()),
+                        )
+                        .view(self)
                 }
-                controls = controls.push(self.password_fields(fields, false)).push(
-                    row![
-                        iced::widget::Space::new().width(Length::Fill),
-                        enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
-                            .id("user-password-cancel".into())
-                            .kind(ButtonKind::Secondary)
-                            .into_element(),
-                        enz_button(tr("shell-save-password"), msg(Message::SavePassword))
-                            .id("user-password-save".into())
-                            .enabled(writable && fields.valid())
-                            .into_element()
-                    ]
-                    .spacing(8),
-                );
-            }
+                None => password,
+            };
+            controls = controls.push(rows.push(password));
             controls = controls.push(
                 super::settings_row(tr("shell-remove-account-2"))
                     .subtitle(tr("shell-remove-account-detail"))
@@ -985,15 +997,15 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        controls = controls.push(row![
-            iced::widget::Space::new().width(Length::Fill),
-            enz_button(tr("shell-done"), msg(Message::Select(data.current)))
-                .kind(ButtonKind::Secondary)
-                .size(enzui_widgets::button::ButtonSize::Sm)
-                .id("user-manage-done".into())
-                .into_element(),
-        ]);
-        controls.into()
+        RowForm::new(opener, controls)
+            .panel()
+            .buttons(
+                enz_button(tr("shell-done"), msg(Message::Select(data.current)))
+                    .size(enzui_widgets::button::ButtonSize::Sm)
+                    .id("user-manage-done".into()),
+                None,
+            )
+            .view(self)
     }
     /// The outcome of the last change on the Users page.
     pub(super) fn users_notice(&self) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
@@ -1109,15 +1121,21 @@ impl SettingsApp {
                     "user-round"
                 })
                 .id_prefix(format!("user-account-{}", account.uid));
-            let row = if own {
-                row
+            people = people.push(if own {
+                row.into_element()
+            } else if u.selected == Some(account.uid) {
+                let row = row
+                    .disclosure(true, msg(Message::Select(data.current)))
+                    .enabled(!u.busy)
+                    .into_element();
+                self.manage_editor(row, data, account, writable)
             } else {
                 row.action(tr("shell-manage"), msg(Message::Select(account.uid)))
                     .enabled(!u.busy)
-            };
-            people = people.push(row.into_element());
+                    .into_element()
+            });
         }
-        if !(admin && u.new.is_some()) {
+        {
             let locked = data.administrator && !u.unlocked;
             let mut add = super::settings_row(tr("shell-add-a-person"))
                 .subtitle(if admin {
@@ -1146,11 +1164,15 @@ impl SettingsApp {
                     .kind(ButtonKind::Secondary)
                     .size(enzui_widgets::button::ButtonSize::Sm)
                     .id("user-add".into())
-                    .enabled(writable)
+                    .enabled(writable && u.new.is_none())
                     .into_element(),
                 );
             }
-            people = people.push(self.anchor_setting("users/new", add.into_element()));
+            let add = match &u.new {
+                Some(new) => self.new_user_form(add.into_element(), new, writable),
+                None => add.into_element(),
+            };
+            people = people.push(self.anchor_setting("users/new", add));
         }
         body = body.push(
             self.user_section("users/accounts", people)
@@ -1158,75 +1180,58 @@ impl SettingsApp {
                 .description(tr("shell-accounts-description"))
                 .into_element(),
         );
-        if admin && let Some(n) = &u.new {
-            body = body.push(
-                self.user_section(
-                    "users/new",
-                    column![
-                        enz_text_field(
-                            enzimos_shell::i18n::current().text("shell-full-name"),
-                            enzimos_shell::i18n::current().text("shell-alex-morgan"),
-                            &n.display,
-                            |v| msg(Message::NewDisplay(v))
-                        )
-                        .id("user-new-display".into())
-                        .enabled(writable)
-                        .into_element(),
-                        enz_text_field(
-                            enzimos_shell::i18n::current().text("shell-username"),
-                            "alex",
-                            &n.name,
-                            |v| msg(Message::NewName(v))
-                        )
-                        .description(
-                            enzimos_shell::i18n::current()
-                                .text("shell-lowercase-letters-numbers-hyphens-or-underscores")
-                        )
-                        .id("user-new-name".into())
-                        .enabled(writable)
-                        .into_element(),
-                        self.password_fields(&n.passwords, true),
-                        super::settings_row(enzimos_shell::i18n::tr("shell-administrator"))
-                            .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
-                            .switch(n.admin, |v| msg(Message::NewAdmin(v)))
-                            .enabled(writable)
-                            .into_element(),
-                        row![
-                            iced::widget::Space::new().width(Length::Fill),
-                            enz_button(tr("shell-cancel"), msg(Message::New(false)))
-                                .id("user-new-cancel".into())
-                                .kind(ButtonKind::Secondary)
-                                .into_element(),
-                            enz_button(tr("shell-add-user"), msg(Message::Create))
-                                .id("user-new-create".into())
-                                .enabled(
-                                    writable
-                                        && user_accounts::valid_name(&n.name)
-                                        && !n.display.trim().is_empty()
-                                        && n.passwords.valid()
-                                )
-                                .into_element()
-                        ]
-                        .spacing(8),
-                    ]
-                    .spacing(12),
-                )
-                .title(tr("shell-add-a-person"))
-                .into_element(),
-            );
-        }
-        if let Some(account) = data
-            .users
-            .iter()
-            .find(|a| Some(a.uid) == u.selected && a.uid != data.current)
-        {
-            body = body.push(
-                self.user_section("users/manage", self.manage_editor(data, account, writable))
-                    .title(&enzimos_shell::tr!("shell-manage-account-named", "arg0" => account.display.clone()))
-                    .into_element(),
-            );
-        }
         container(body).width(Length::Fill).into()
+    }
+    fn new_user_form<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        n: &'a NewUser,
+        writable: bool,
+    ) -> Element<'a, Parent> {
+        let fields = column![
+            enz_text_field(
+                enzimos_shell::i18n::current().text("shell-full-name"),
+                enzimos_shell::i18n::current().text("shell-alex-morgan"),
+                &n.display,
+                |v| msg(Message::NewDisplay(v))
+            )
+            .id("user-new-display".into())
+            .enabled(writable)
+            .into_element(),
+            enz_text_field(
+                enzimos_shell::i18n::current().text("shell-username"),
+                "alex",
+                &n.name,
+                |v| msg(Message::NewName(v))
+            )
+            .description(
+                enzimos_shell::i18n::current()
+                    .text("shell-lowercase-letters-numbers-hyphens-or-underscores")
+            )
+            .id("user-new-name".into())
+            .enabled(writable)
+            .into_element(),
+            self.password_fields(&n.passwords, true),
+            form_row(enzimos_shell::i18n::tr("shell-administrator"))
+                .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
+                .switch(n.admin, |v| msg(Message::NewAdmin(v)))
+                .enabled(writable)
+                .into_element(),
+        ];
+        RowForm::new(opener, fields)
+            .buttons(
+                enz_button(tr("shell-cancel"), msg(Message::New(false)))
+                    .id("user-new-cancel".into()),
+                enz_button(tr("shell-add-user"), msg(Message::Create))
+                    .id("user-new-create".into())
+                    .enabled(
+                        writable
+                            && user_accounts::valid_name(&n.name)
+                            && !n.display.trim().is_empty()
+                            && n.passwords.valid(),
+                    ),
+            )
+            .view(self)
     }
 }
 /// The account a fresh Users page shows: your own, else the first.

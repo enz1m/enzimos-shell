@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::RowForm;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::system_settings::{
     About, Backed, Clock, Power, critical_confirmation, critical_label, critical_risk,
@@ -995,65 +996,62 @@ impl SettingsApp {
             .align_y(Alignment::Center),
         )
         .padding([12, 12]);
-        let rename: Element<'a, Parent> = match &self.system.forms.hostname {
-            None => crate::settings_app::settings_row(tr("shell-device-name"))
-                .icon("laptop")
-                .subtitle(tr(
-                    "shell-how-this-computer-appears-to-other-devices-on-the-network",
-                ))
-                .control(
-                    enzui_widgets::button::enz_button(
-                        tr("shell-rename"),
-                        Parent::System(Message::Form(super::forms::Form::Hostname(
-                            about.hostname.clone(),
-                        ))),
-                    )
-                    .kind(enzui_widgets::button::ButtonKind::Secondary)
-                    .size(enzui_widgets::button::ButtonSize::Sm)
-                    .id("about-rename".into())
-                    .enabled(self.system_writes())
-                    .into_element(),
+        let editing = self.system.forms.hostname.as_ref();
+        let row = crate::settings_app::settings_row(tr("shell-device-name"))
+            .icon("laptop")
+            .subtitle(tr(
+                "shell-how-this-computer-appears-to-other-devices-on-the-network",
+            ))
+            .control(
+                enzui_widgets::button::enz_button(
+                    tr("shell-rename"),
+                    Parent::System(Message::Form(super::forms::Form::Hostname(
+                        about.hostname.clone(),
+                    ))),
                 )
+                .kind(enzui_widgets::button::ButtonKind::Secondary)
+                .size(enzui_widgets::button::ButtonSize::Sm)
+                .id("about-rename".into())
+                .enabled(self.system_writes() && editing.is_none())
                 .into_element(),
+            )
+            .into_element();
+        let rename: Element<'a, Parent> = match editing {
+            None => row,
             Some(name) => {
                 use super::forms::Form;
-                container(
-                    column![
-                        enzui_widgets::text_field::enz_text_field(
-                            enzimos_shell::i18n::current().text("shell-device-name"),
-                            "my-laptop",
-                            name,
-                            |t| Parent::System(Message::Form(Form::Hostname(Some(t))))
+                let saving = self.busy_with(|r| matches!(r, Request::Hostname(_)));
+                let fields = column![
+                    enzui_widgets::text_field::enz_text_field(
+                        enzimos_shell::i18n::current().text("shell-device-name"),
+                        "my-laptop",
+                        name,
+                        |t| Parent::System(Message::Form(Form::Hostname(Some(t))))
+                    )
+                    .description(
+                        enzimos_shell::i18n::current().text("shell-letters-numbers-and-hyphens")
+                    )
+                    .on_submit(Parent::System(Message::Form(Form::HostnameSave)))
+                    .id("about-hostname".into())
+                    .enabled(!saving)
+                    .into_element(),
+                ];
+                RowForm::new(row, fields)
+                    .buttons(
+                        enzui_widgets::button::enz_button(
+                            tr("shell-cancel"),
+                            Parent::System(Message::Form(Form::Hostname(None))),
                         )
-                        .description(
-                            enzimos_shell::i18n::current().text("shell-letters-numbers-and-hyphens")
+                        .id("hostname-cancel".into())
+                        .enabled(!saving),
+                        enzui_widgets::button::enz_button(
+                            enzimos_shell::i18n::tr("shell-save"),
+                            Parent::System(Message::Form(Form::HostnameSave)),
                         )
-                        .on_submit(Parent::System(Message::Form(Form::HostnameSave)))
-                        .id("about-hostname".into())
-                        .into_element(),
-                        iced::widget::row![
-                            Space::new().width(Length::Fill),
-                            enzui_widgets::button::enz_button(
-                                tr("shell-cancel"),
-                                Parent::System(Message::Form(Form::Hostname(None)))
-                            )
-                            .id("hostname-cancel".into())
-                            .kind(enzui_widgets::button::ButtonKind::Plain)
-                            .into_element(),
-                            enzui_widgets::button::enz_button(
-                                enzimos_shell::i18n::tr("shell-save"),
-                                Parent::System(Message::Form(Form::HostnameSave))
-                            )
-                            .id("about-hostname-save".into())
-                            .enabled(self.system_writes() && !name.trim().is_empty())
-                            .into_element(),
-                        ]
-                        .spacing(8),
-                    ]
-                    .spacing(8),
-                )
-                .padding([8, 12])
-                .into()
+                        .id("about-hostname-save".into())
+                        .enabled(self.system_writes() && !saving && !name.trim().is_empty()),
+                    )
+                    .view(self)
             }
         };
         let device = column![self.mark_setting("about/device", hero), rename].spacing(2);
@@ -1227,7 +1225,7 @@ impl SettingsApp {
             .subtitle(now)
             .icon("calendar");
         // With network time on, the switch above is the way to change it.
-        if edit.is_none() && !automatic {
+        if !automatic {
             row = row.control(
                 enz_button(
                     tr("shell-change"),
@@ -1236,7 +1234,7 @@ impl SettingsApp {
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
                 .id(super::forms::CLOCK_CHANGE.into())
-                .enabled(writes)
+                .enabled(writes && edit.is_none())
                 .into_element(),
             );
         }
@@ -1275,58 +1273,26 @@ impl SettingsApp {
             )
             .width(200),
             iced::widget::container(time.into_element()).width(130),
-            iced::widget::Space::new().width(Length::Fill),
-            // The buttons sit beside the field boxes, below a blank line the
-            // height of the field labels, so a refused time's hint under the
-            // time field moves nothing else.
-            iced::widget::column![
-                iced::widget::text(" ")
-                    .size(enzui_theme::text_scale::ui_px(12.0))
-                    .font(enzui_theme::text_defaults::font(
-                        enzui_theme::FontRole::Ui,
-                        enzui_theme::WeightRung::Medium,
-                    )),
-                iced::widget::container(
-                    iced::widget::row![
-                        enz_button(
-                            tr("shell-cancel"),
-                            Self::clock_form(super::forms::Form::Clock(false))
-                        )
-                        .kind(ButtonKind::Plain)
-                        .id("datetime-manual-cancel".into())
-                        .into_element(),
-                        enz_button(
-                            tr("shell-apply"),
-                            Self::clock_form(super::forms::Form::ClockSave)
-                        )
-                        .kind(ButtonKind::Accent)
-                        .id("datetime-manual-apply".into())
-                        .enabled(!saving && !edit.error)
-                        .into_element(),
-                    ]
-                    .spacing(10)
-                    .align_y(iced::Alignment::Center)
-                )
-                .height(enzui_widgets::tokens::FieldSizeTokens::MD.height)
-                .align_y(iced::Alignment::Center),
-            ]
-            .spacing(4),
         ]
         .spacing(10)
         .align_y(iced::Alignment::Start);
-        // The fields line up with the row's title, past its icon.
-        self.mark_setting(
-            "datetime/manual",
-            iced::widget::column![
-                row.into_element(),
-                iced::widget::container(editor).padding(iced::Padding {
-                    top: 2.0,
-                    right: 12.0,
-                    bottom: 10.0,
-                    left: 44.0,
-                }),
-            ],
-        )
+        let form = RowForm::new(row.into_element(), iced::widget::column![editor.wrap()])
+            .buttons(
+                enz_button(
+                    tr("shell-cancel"),
+                    Self::clock_form(super::forms::Form::Clock(false)),
+                )
+                .id("datetime-manual-cancel".into())
+                .enabled(!saving),
+                enz_button(
+                    tr("shell-apply"),
+                    Self::clock_form(super::forms::Form::ClockSave),
+                )
+                .id("datetime-manual-apply".into())
+                .enabled(!saving && !edit.error),
+            )
+            .view(self);
+        self.mark_setting("datetime/manual", form)
     }
 
     fn clock_form(form: super::forms::Form) -> Parent {

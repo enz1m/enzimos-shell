@@ -106,10 +106,6 @@ pub(in crate::settings_app) fn share_for(id: String) -> Parent {
     send(BackupsMessage::Share(share::ShareMessage::OpenFor(id)))
 }
 
-pub(super) fn share_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
-    send(BackupsMessage::Share(share::ShareMessage::Host(event)))
-}
-
 fn send(message: BackupsMessage) -> Parent {
     Parent::System(Message::Backups(message))
 }
@@ -311,10 +307,6 @@ impl SettingsApp {
                     review: None,
                     id: restore_id(),
                 });
-                return Task::batch([
-                    iced::widget::operation::focus(iced::widget::Id::new("backup-restore-path")),
-                    Task::done(Parent::Reveal("backups/points")),
-                ]);
             }
             BackupsMessage::Path(text) => {
                 if let Some(form) = state.restore.as_mut() {

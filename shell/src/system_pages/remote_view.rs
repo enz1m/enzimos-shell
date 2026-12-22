@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use iced::widget::column;
 
 impl SettingsApp {
@@ -8,7 +9,7 @@ impl SettingsApp {
                 top: 0.0,
                 right: 12.0,
                 bottom: 8.0,
-                left: 44.0,
+                left: crate::settings_app::row_form::text_inset(),
             })
             .into()
     }
@@ -51,18 +52,17 @@ impl SettingsApp {
         )
     }
 
+    /// Where a change stands. It shows in the open form, else below the rows.
     fn remote_progress<'a>(&'a self, kind: Kind) -> Option<Element<'a, Parent>> {
         let state = &self.system.remote;
         if kind == Kind::Sharing && state.unattended.is_some() {
             return None;
         }
         if state.reviewing.is_some_and(|(_, k)| k == kind) {
-            return Some(self.remote_inset(self.remote_spinner(tr("shell-preparing-the-review"))));
+            return Some(self.remote_spinner(tr("shell-preparing-the-review")));
         }
         if state.applying.is_some_and(|(_, k)| k == kind) {
-            return Some(
-                self.remote_inset(self.remote_spinner(tr("shell-waiting-for-an-administrator"))),
-            );
+            return Some(self.remote_spinner(tr("shell-waiting-for-an-administrator")));
         }
         match &state.review {
             Some((epoch, k, Ok(review))) if *k == kind => {
@@ -80,41 +80,53 @@ impl SettingsApp {
                     Kind::Ssh => "remote-ssh",
                     Kind::Sharing => "remote-sharing",
                 };
+                lines = lines.push(self.caption(tr(
+                    "shell-an-administrator-approves-this-change-nothing-changes-until-then",
+                )));
                 lines = lines.push(
                     row![
                         iced::widget::Space::new().width(iced::Length::Fill),
                         enz_button(tr("shell-cancel"), message(RemoteMessage::Discard(*epoch)))
-                            .kind(ButtonKind::Plain)
-                            .size(ButtonSize::Sm)
+                            .kind(ButtonKind::Secondary)
                             .id(format!("{id}-review-cancel").into())
                             .into_element(),
                         enz_button(verb, message(RemoteMessage::Apply(*epoch)))
                             .kind(ButtonKind::Accent)
-                            .size(ButtonSize::Sm)
                             .id(format!("{id}-apply").into())
                             .enabled(self.controls_live())
                             .into_element(),
                     ]
                     .spacing(8),
                 );
-                lines = lines.push(self.caption(tr(
-                    "shell-an-administrator-approves-this-change-nothing-changes-until-then",
-                )));
-                Some(self.remote_inset(lines))
+                Some(lines.into())
             }
-            Some((_, k, Err(error))) if *k == kind => {
-                Some(self.remote_inset(self.caption(error.as_str())))
-            }
+            Some((_, k, Err(error))) if *k == kind => Some(self.caption(error.as_str())),
             _ => match &state.outcome {
-                Some((k, Err(error))) if *k == kind => {
-                    Some(self.remote_inset(self.caption(error.as_str())))
-                }
+                Some((k, Err(error))) if *k == kind => Some(self.caption(error.as_str())),
                 _ => None,
             },
         }
     }
 
-    fn remote_form<'a>(&'a self, draft: &'a Draft) -> Element<'a, Parent> {
+    pub(in crate::settings_app) fn remote_open_form(&self) -> Option<OpenForm> {
+        let state = &self.system.remote;
+        let (name, opener) = match state.draft.as_ref()?.kind {
+            Kind::Ssh => ("ssh", "remote-ssh-edit"),
+            Kind::Sharing => ("sharing", "remote-sharing-edit"),
+        };
+        Some(OpenForm {
+            name: name.into(),
+            opener: opener.into(),
+            busy: state.busy(),
+            close: message(RemoteMessage::CancelEdit),
+        })
+    }
+
+    fn remote_form<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        draft: &'a Draft,
+    ) -> Element<'a, Parent> {
         let state = &self.system.remote;
         let editable = !state.busy() && self.controls_live();
         let addresses = state
@@ -127,7 +139,7 @@ impl SettingsApp {
             Kind::Ssh => "remote-ssh",
             Kind::Sharing => "remote-sharing",
         };
-        let mut fields = column![].spacing(8);
+        let mut fields = column![];
         if addresses.is_empty() {
             fields = fields.push(self.caption(tr("shell-this-computer-has-no-network-address-to-listen-on-connect-to-a-network-first")));
         } else {
@@ -330,7 +342,7 @@ impl SettingsApp {
                 fields = fields
                     .push(keys)
                     .push(
-                        crate::settings_app::settings_row(tr("shell-ssh-allow-password"))
+                        form_row(tr("shell-ssh-allow-password"))
                             .subtitle(tr("shell-ssh-password-detail"))
                             .id_prefix("remote-ssh-password-auth")
                             .switch(draft.allow_password, |on| {
@@ -340,7 +352,7 @@ impl SettingsApp {
                             .into_element(),
                     )
                     .push(
-                        crate::settings_app::settings_row(tr("shell-start-with-the-computer"))
+                        form_row(tr("shell-start-with-the-computer"))
                             .subtitle(tr("shell-listen-from-startup-before-anyone-signs-in-here"))
                             .id_prefix("control-remote-ssh-autostart")
                             .switch(draft.autostart, |on| message(RemoteMessage::Autostart(on)))
@@ -350,7 +362,7 @@ impl SettingsApp {
             }
             Kind::Sharing => {
                 fields = fields.push(
-                    crate::settings_app::settings_row(tr("shell-allow-control"))
+                    form_row(tr("shell-allow-control"))
                         .subtitle(if draft.control {
                             tr("shell-viewers-can-use-the-mouse-and-keyboard")
                         } else {
@@ -364,38 +376,37 @@ impl SettingsApp {
                 fields = fields.push(self.sharing_password_choice(draft, editable));
             }
         }
-        if state
-            .review
-            .as_ref()
-            .is_none_or(|(_, k, result)| *k != draft.kind || result.is_err())
-            && state.reviewing.is_none()
-            && state.applying.is_none()
-        {
-            fields = fields.push(
-                row![
-                    iced::widget::Space::new().width(iced::Length::Fill),
-                    enz_button(tr("shell-cancel"), message(RemoteMessage::CancelEdit))
-                        .kind(ButtonKind::Plain)
-                        .id(format!("{id}-cancel").into())
-                        .into_element(),
-                    enz_button(
-                        enzimos_shell::i18n::tr("shell-review-2"),
-                        message(RemoteMessage::ReviewDraft)
-                    )
-                    .id(format!("{id}-review").into())
-                    .enabled(
-                        editable
-                            && self.system.backend.writes_allowed
-                            && draft.address.is_some()
-                            && !matches!(&draft.password, SharingPassword::Own(password)
-                                if !remote::sharing_password_allowed(password.expose_secret()))
-                    )
-                    .into_element(),
-                ]
-                .spacing(8),
-            );
+        // The review takes the place of the form's own buttons.
+        let asked = state.reviewing.is_some()
+            || state.applying.is_some()
+            || state
+                .review
+                .as_ref()
+                .is_some_and(|(_, kind, result)| *kind == draft.kind && result.is_ok());
+        if let Some(progress) = self.remote_progress(draft.kind) {
+            fields = fields.push(progress);
         }
-        container(fields).padding([8, 12]).into()
+        let form = RowForm::new(opener, fields);
+        if asked {
+            return form.view(self);
+        }
+        form.buttons(
+            enz_button(tr("shell-cancel"), message(RemoteMessage::CancelEdit))
+                .id(format!("{id}-cancel").into()),
+            enz_button(
+                enzimos_shell::i18n::tr("shell-review-2"),
+                message(RemoteMessage::ReviewDraft),
+            )
+            .id(format!("{id}-review").into())
+            .enabled(
+                editable
+                    && self.system.backend.writes_allowed
+                    && draft.address.is_some()
+                    && !matches!(&draft.password, SharingPassword::Own(password)
+                        if !remote::sharing_password_allowed(password.expose_secret())),
+            ),
+        )
+        .view(self)
     }
 
     fn sharing_password_choice<'a>(&self, draft: &'a Draft, editable: bool) -> Element<'a, Parent> {
@@ -554,18 +565,16 @@ impl SettingsApp {
                         idle,
                     ));
                 }
-                if draft_open(Kind::Ssh).is_none() {
-                    controls = controls.push(small(
-                        if on {
-                            tr("shell-change")
-                        } else {
-                            tr("shell-set-up-2")
-                        },
-                        RemoteMessage::Edit(Kind::Ssh),
-                        "remote-ssh-edit",
-                        idle && overview.capabilities.ssh,
-                    ));
-                }
+                controls = controls.push(small(
+                    if on {
+                        tr("shell-change")
+                    } else {
+                        tr("shell-set-up-2")
+                    },
+                    RemoteMessage::Edit(Kind::Ssh),
+                    "remote-ssh-edit",
+                    idle && overview.capabilities.ssh && draft_open(Kind::Ssh).is_none(),
+                ));
                 let mut tokens = crate::settings_app::settings_row_tokens();
                 tokens.inline_field_width = 240.0;
                 let row = crate::settings_app::settings_row(tr("shell-ssh-and-sftp"))
@@ -575,6 +584,10 @@ impl SettingsApp {
                     .icon("terminal")
                     .control(Element::from(controls))
                     .into_element();
+                let row = match draft_open(Kind::Ssh) {
+                    Some(draft) => self.remote_form(row, draft),
+                    None => row,
+                };
                 ssh_rows = ssh_rows.push(self.mark_setting(ssh_route, row));
                 if let Some(setup) = ssh.setup.as_ref().filter(|s| s.enabled) {
                     if let Some(host) = &ssh.host_key {
@@ -614,13 +627,12 @@ impl SettingsApp {
                         .into_element();
                     ssh_rows = ssh_rows.push(row);
                 }
-                if let Some(draft) = draft_open(Kind::Ssh) {
-                    ssh_rows = ssh_rows.push(self.remote_form(draft));
-                }
             }
         }
-        if let Some(progress) = self.remote_progress(Kind::Ssh) {
-            ssh_rows = ssh_rows.push(progress);
+        if draft_open(Kind::Ssh).is_none()
+            && let Some(progress) = self.remote_progress(Kind::Ssh)
+        {
+            ssh_rows = ssh_rows.push(self.remote_inset(progress));
         }
 
         let mut sharing_rows = column![].spacing(2);
@@ -660,12 +672,12 @@ impl SettingsApp {
                         "remote-sharing-stop",
                         idle,
                     ));
-                } else if draft_open(Kind::Sharing).is_none() {
+                } else {
                     controls = controls.push(small(
                         tr("shell-share"),
                         RemoteMessage::Edit(Kind::Sharing),
                         "remote-sharing-edit",
-                        idle,
+                        idle && draft_open(Kind::Sharing).is_none(),
                     ));
                 }
                 let row = crate::settings_app::settings_row(tr("shell-share-this-desktop"))
@@ -674,6 +686,10 @@ impl SettingsApp {
                     .icon("screen-share")
                     .control(Element::from(controls))
                     .into_element();
+                let row = match draft_open(Kind::Sharing) {
+                    Some(draft) => self.remote_form(row, draft),
+                    None => row,
+                };
                 sharing_rows = sharing_rows.push(self.mark_setting(sharing_route, row));
                 let unattended = sharing.unattended.is_some();
                 if overview.capabilities.desktop_unattended && (sharing.listening || unattended) {
@@ -765,13 +781,12 @@ impl SettingsApp {
                     );
                     sharing_rows = sharing_rows.push(self.caption_row(tr("shell-give-the-viewer-this-password-separately-from-your-account-password-their-vn")));
                 }
-                if let Some(draft) = draft_open(Kind::Sharing) {
-                    sharing_rows = sharing_rows.push(self.remote_form(draft));
-                }
             }
         }
-        if let Some(progress) = self.remote_progress(Kind::Sharing) {
-            sharing_rows = sharing_rows.push(progress);
+        if draft_open(Kind::Sharing).is_none()
+            && let Some(progress) = self.remote_progress(Kind::Sharing)
+        {
+            sharing_rows = sharing_rows.push(self.remote_inset(progress));
         }
 
         body.push(

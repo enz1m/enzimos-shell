@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use enzimos_shell::disks::{Disk, FILESYSTEMS, size_text, valid_label};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
@@ -98,6 +99,17 @@ fn fs_name(fs: &str) -> &'static str {
         "swap" => tr("shell-disks-fs-swap"),
         "" => tr("shell-disks-fs-empty"),
         _ => tr("shell-disks-fs-other"),
+    }
+}
+
+/// The button that opens a form.
+fn opener_id(form: &Form) -> String {
+    match form {
+        Form::Check { path, repair, .. } => format!("disks-check-{path}-{repair}"),
+        Form::Format { path, .. } => format!("disks-format-{path}"),
+        Form::Create { disk, offset, .. } => format!("disks-create-{disk}-{offset}"),
+        Form::Delete { path, .. } => format!("disks-delete-{path}"),
+        Form::Erase { disk, .. } => format!("disks-erase-{disk}"),
     }
 }
 
@@ -390,14 +402,36 @@ impl SettingsApp {
         bar.into()
     }
 
-    fn disk_form<'a>(&'a self, form: &Form) -> Element<'a, Parent> {
+    pub(super) fn disk_open_form(&self) -> Option<OpenForm> {
+        let state = &self.system.disks;
+        let form = state.form.as_ref()?;
+        Some(OpenForm {
+            name: format!("{form:?}"),
+            opener: opener_id(form),
+            busy: state.busy,
+            close: wrap(DisksMessage::Cancel),
+        })
+    }
+
+    /// The row under `opens`, with its form when one of those is open.
+    fn disk_form_row<'a>(
+        &'a self,
+        row: impl Into<Element<'a, Parent>>,
+        opens: &[Form],
+    ) -> Element<'a, Parent> {
+        match &self.system.disks.form {
+            Some(form) if opens.contains(form) => self.disk_form(row.into(), form),
+            _ => row.into(),
+        }
+    }
+
+    fn disk_form<'a>(&'a self, opener: Element<'a, Parent>, form: &Form) -> Element<'a, Parent> {
         let state = &self.system.disks;
         let route_fs = "disks/form-fs";
         let route_table = "disks/form-table";
-        let mut rows = column![].spacing(2);
-        let (title, warning, confirm) = match form {
-            Form::Check { name, repair, .. } => (
-                name.clone(),
+        let mut rows = column![];
+        let (lead, confirm) = match form {
+            Form::Check { repair, .. } => (
                 tr(if *repair {
                     "shell-disks-repair-warning"
                 } else {
@@ -411,38 +445,36 @@ impl SettingsApp {
                 }),
             ),
             Form::Format { name, mounted, .. } => (
-                tr!("shell-disks-format-title", "arg0" => name.clone()),
-                if *mounted {
-                    tr("shell-disks-format-warning-mounted").to_owned()
-                } else {
-                    tr("shell-disks-format-warning").to_owned()
-                },
+                tr!(
+                    if *mounted {
+                        "shell-disks-format-lead-mounted"
+                    } else {
+                        "shell-disks-format-lead"
+                    },
+                    "arg0" => name.clone()
+                ),
                 tr("shell-disks-format"),
             ),
-            Form::Create { max, .. } => (
-                tr!("shell-disks-create-title", "arg0" => size_text(*max)),
+            Form::Create { .. } => (
                 tr("shell-disks-create-detail").to_owned(),
                 tr("shell-disks-create"),
             ),
             Form::Delete { name, mounted, .. } => (
-                tr!("shell-disks-delete-title", "arg0" => name.clone()),
-                if *mounted {
-                    tr("shell-disks-delete-warning-mounted").to_owned()
-                } else {
-                    tr("shell-disks-delete-warning").to_owned()
-                },
+                tr!(
+                    if *mounted {
+                        "shell-disks-delete-lead-mounted"
+                    } else {
+                        "shell-disks-delete-lead"
+                    },
+                    "arg0" => name.clone()
+                ),
                 tr("shell-disks-delete"),
             ),
             Form::Erase { name, .. } => (
-                tr!("shell-disks-erase-title", "arg0" => name.clone()),
-                tr("shell-disks-erase-warning").to_owned(),
+                tr!("shell-disks-erase-lead", "arg0" => name.clone()),
                 tr("shell-disks-erase"),
             ),
         };
-        if let Some(target) = &state.target {
-            rows = rows.push(self.info_row("hard-drive", &target.name, size_text(target.size)));
-        }
-        rows = rows.push(self.info_row("triangle-alert", &title, &warning));
         if matches!(form, Form::Format { .. } | Form::Create { .. }) {
             let choices: Vec<(String, Parent)> = FILESYSTEMS
                 .iter()
@@ -453,8 +485,21 @@ impl SettingsApp {
                     )
                 })
                 .collect();
+            let mut name = enzui_widgets::text_field::enz_text_field(
+                tr("shell-disks-name"),
+                tr("shell-disks-name-placeholder"),
+                &state.label,
+                |text| wrap(DisksMessage::Label(text)),
+            )
+            .id("disks-label".into())
+            .enabled(!state.busy);
+            // Enter in this field must not erase anything.
+            if matches!(form, Form::Create { .. }) {
+                name = name.on_submit(wrap(DisksMessage::Confirm));
+            }
+            rows = rows.push(name.into_element());
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-disks-file-system"))
+                form_row(tr("shell-disks-file-system"))
                     .subtitle(match state.fs.as_str() {
                         "exfat" => tr("shell-disks-fs-exfat-detail"),
                         "vfat" => tr("shell-disks-fs-fat32-detail"),
@@ -462,7 +507,7 @@ impl SettingsApp {
                         "btrfs" => tr("shell-disks-fs-btrfs-detail"),
                         _ => tr("shell-disks-fs-ext4-detail"),
                     })
-                    .icon("hard-drive")
+                    .subtitle_wrap(true)
                     .value_menu(
                         fs_name(&state.fs).to_owned(),
                         self.menu.as_deref() == Some(route_fs),
@@ -470,23 +515,22 @@ impl SettingsApp {
                         Parent::Menu(route_fs.into(), false),
                         choices,
                     )
-                    .into_element(),
-            );
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-disks-name"))
-                    .icon("tag")
-                    .entry(&state.label, tr("shell-disks-name-placeholder"), |text| {
-                        wrap(DisksMessage::Label(text))
-                    })
+                    .enabled(!state.busy)
                     .into_element(),
             );
         }
         if matches!(form, Form::Create { .. }) {
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-disks-size-gb"))
-                    .icon("ruler")
-                    .entry(&state.size, "", |text| wrap(DisksMessage::Size(text)))
-                    .into_element(),
+                enzui_widgets::text_field::enz_text_field(
+                    tr("shell-disks-size-gb"),
+                    "",
+                    &state.size,
+                    |text| wrap(DisksMessage::Size(text)),
+                )
+                .on_submit(wrap(DisksMessage::Confirm))
+                .id("disks-size".into())
+                .enabled(!state.busy)
+                .into_element(),
             );
         }
         if matches!(form, Form::Erase { .. }) {
@@ -501,9 +545,10 @@ impl SettingsApp {
                 ),
             ];
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-disks-table"))
+                form_row(tr("shell-disks-table"))
                     .subtitle(tr("shell-disks-table-detail"))
-                    .icon("layout-list")
+                    .subtitle_wrap(true)
+                    .enabled(!state.busy)
                     .value_menu(
                         if state.table == "dos" {
                             tr("shell-disks-table-mbr")
@@ -529,49 +574,26 @@ impl SettingsApp {
             form,
             Form::Create { .. } | Form::Check { repair: false, .. }
         );
-        let buttons = row![
-            iced::widget::Space::new().width(Length::Fill),
-            enz_button(tr("shell-cancel"), wrap(DisksMessage::Cancel))
-                .kind(ButtonKind::Secondary)
-                .size(ButtonSize::Sm)
-                .id("disks-cancel".into())
-                .enabled(!state.busy)
-                .into_element(),
-            enz_button(
-                if state.busy {
-                    tr("shell-disks-working")
-                } else {
-                    confirm
-                },
-                wrap(DisksMessage::Confirm)
-            )
-            .kind(if destructive {
-                ButtonKind::Destructive
+        let confirm = enz_button(
+            if state.busy {
+                tr("shell-disks-working")
             } else {
-                ButtonKind::Accent
-            })
-            .size(ButtonSize::Sm)
-            .id("disks-confirm".into())
-            .enabled(!state.busy)
-            .into_element(),
-        ]
-        .spacing(8)
-        .padding([6, 12]);
-        container(rows.push(buttons))
-            .padding(4)
-            .style({
-                let palette = self.tokens().palette;
-                move |_| container::Style {
-                    background: Some(palette.surface_alt.into()),
-                    border: iced::Border {
-                        radius: 10.0.into(),
-                        width: 1.0,
-                        color: palette.border_strong,
-                    },
-                    ..Default::default()
-                }
-            })
-            .into()
+                confirm
+            },
+            wrap(DisksMessage::Confirm),
+        )
+        .id("disks-confirm".into())
+        .enabled(!state.busy);
+        RowForm::new(opener, rows)
+            .lead(lead)
+            .destructive(destructive)
+            .buttons(
+                enz_button(tr("shell-cancel"), wrap(DisksMessage::Cancel))
+                    .id("disks-cancel".into())
+                    .enabled(!state.busy),
+                confirm,
+            )
+            .view(self)
     }
 
     pub(super) fn disks_page<'a>(
@@ -617,13 +639,19 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        let idle = !state.busy && state.form.is_none();
+        let idle = |form: &Form| !state.busy && state.form.as_ref() != Some(form);
+        // One button of a row, which opens a form under it.
+        let button = |form: &Form, label: &'static str, kind: ButtonKind| {
+            enz_button(tr(label), wrap(DisksMessage::Open(form.clone())))
+                .kind(kind)
+                .size(ButtonSize::Sm)
+                .id(opener_id(form).into())
+                .enabled(idle(form))
+                .into_element()
+        };
         for (disk_index, disk) in disks.iter().enumerate() {
             let locked = disk.system || disk.read_only;
             let mut rows = column![self.disk_bar(disk)].spacing(6);
-            if let Some(form) = state.form.as_ref().filter(|f| f.disk() == disk.path) {
-                rows = rows.push(self.disk_form(form));
-            }
             let mut list = column![].spacing(2);
             if disk.system {
                 list = list.push(self.info_row(
@@ -648,39 +676,31 @@ impl SettingsApp {
                     );
                 }
                 let mounted = !part.mounts.is_empty();
+                let forms = [
+                    Form::Format {
+                        disk: disk.path.clone(),
+                        path: part.path.clone(),
+                        name: name.clone(),
+                        mounted,
+                        size: part.size,
+                    },
+                    Form::Delete {
+                        disk: disk.path.clone(),
+                        path: part.path.clone(),
+                        name: name.clone(),
+                        mounted,
+                    },
+                ];
                 let control: Element<'a, Parent> = if locked || part.system {
                     self.status_badge(tr("shell-disks-in-use"), BadgeTone::Default)
                 } else {
                     row![
-                        enz_button(
-                            tr("shell-disks-format"),
-                            wrap(DisksMessage::Open(Form::Format {
-                                disk: disk.path.clone(),
-                                path: part.path.clone(),
-                                name: name.clone(),
-                                mounted,
-                                size: part.size
-                            }))
-                        )
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .id(format!("disks-format-{disk_index}-{index}").into())
-                        .enabled(idle)
-                        .into_element(),
-                        enz_button(
-                            tr("shell-disks-delete"),
-                            wrap(DisksMessage::Open(Form::Delete {
-                                disk: disk.path.clone(),
-                                path: part.path.clone(),
-                                name: name.clone(),
-                                mounted
-                            }))
-                        )
-                        .kind(ButtonKind::DestructiveOutlined)
-                        .size(ButtonSize::Sm)
-                        .id(format!("disks-delete-{disk_index}-{index}").into())
-                        .enabled(idle)
-                        .into_element(),
+                        button(&forms[0], "shell-disks-format", ButtonKind::Secondary),
+                        button(
+                            &forms[1],
+                            "shell-disks-delete",
+                            ButtonKind::DestructiveOutlined
+                        ),
                     ]
                     .spacing(6)
                     .into()
@@ -695,6 +715,7 @@ impl SettingsApp {
                     .icon("hard-drive")
                     .control(control)
                     .into_element();
+                let row = self.disk_form_row(row, &forms);
                 list = list.push(if disk_index == 0 && index == 0 {
                     self.mark_setting(route, row)
                 } else {
@@ -712,7 +733,7 @@ impl SettingsApp {
                         &disk.label,
                         disk.size,
                     )));
-                for (i, (path, fs, label, size)) in volumes.enumerate() {
+                for (path, fs, label, size) in volumes {
                     if !matches!(fs.as_str(), "ext4" | "vfat" | "exfat" | "ntfs") {
                         continue;
                     }
@@ -726,117 +747,83 @@ impl SettingsApp {
                         fs_name(fs),
                         size_text(size)
                     );
-                    let action = |repair| {
-                        enz_button(
-                            tr(if repair {
-                                "shell-disks-repair"
-                            } else {
-                                "shell-disks-check"
-                            }),
-                            wrap(DisksMessage::Open(Form::Check {
-                                disk: disk.path.clone(),
-                                path: path.clone(),
-                                name: name.clone(),
-                                repair,
-                            })),
+                    let forms = [false, true].map(|repair| Form::Check {
+                        disk: disk.path.clone(),
+                        path: path.clone(),
+                        name: name.clone(),
+                        repair,
+                    });
+                    let row = crate::settings_app::settings_row(tr("shell-disks-health"))
+                        .subtitle(name.clone())
+                        .icon("hard-drive")
+                        .accessory_width(enzui_theme::text_scale::ui_px(200.0))
+                        .control(
+                            row![
+                                button(&forms[0], "shell-disks-check", ButtonKind::Secondary),
+                                button(&forms[1], "shell-disks-repair", ButtonKind::Secondary),
+                            ]
+                            .spacing(6),
                         )
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .id(format!("disks-check-{disk_index}-{i}-{repair}").into())
-                        .enabled(idle)
-                        .into_element()
-                    };
-                    list = list.push(
-                        crate::settings_app::settings_row(tr("shell-disks-health"))
-                            .subtitle(name.clone())
-                            .icon("hard-drive")
-                            .accessory_width(enzui_theme::text_scale::ui_px(200.0))
-                            .control(row![action(false), action(true)].spacing(6))
-                            .into_element(),
-                    );
+                        .into_element();
+                    list = list.push(self.disk_form_row(row, &forms));
                 }
             }
             if disk.partitions.is_empty() && !disk.table.is_empty() && disk.free.is_empty() {
                 list = list.push(self.info_row("hard-drive", tr("shell-disks-no-partitions"), ""));
             }
             if disk.table.is_empty() && !disk.content.is_empty() && !locked {
-                list = list.push(
-                    crate::settings_app::settings_row(if disk.label.is_empty() {
-                        fs_name(&disk.content).to_owned()
-                    } else {
-                        disk.label.clone()
-                    })
-                    .subtitle(format!(
-                        "{} · {}",
-                        fs_name(&disk.content),
-                        tr("shell-disks-no-partition-table")
-                    ))
-                    .icon("hard-drive")
-                    .control(
-                        enz_button(
-                            tr("shell-disks-format"),
-                            wrap(DisksMessage::Open(Form::Format {
-                                disk: disk.path.clone(),
-                                path: disk.path.clone(),
-                                name: disk.name.clone(),
-                                mounted: false,
-                                size: disk.size,
-                            })),
-                        )
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .id(format!("disks-format-whole-{disk_index}").into())
-                        .enabled(idle)
-                        .into_element(),
-                    )
-                    .into_element(),
-                );
+                let form = Form::Format {
+                    disk: disk.path.clone(),
+                    path: disk.path.clone(),
+                    name: disk.name.clone(),
+                    mounted: false,
+                    size: disk.size,
+                };
+                let row = crate::settings_app::settings_row(if disk.label.is_empty() {
+                    fs_name(&disk.content).to_owned()
+                } else {
+                    disk.label.clone()
+                })
+                .subtitle(format!(
+                    "{} · {}",
+                    fs_name(&disk.content),
+                    tr("shell-disks-no-partition-table")
+                ))
+                .icon("hard-drive")
+                .control(button(&form, "shell-disks-format", ButtonKind::Secondary))
+                .into_element();
+                list = list.push(self.disk_form_row(row, &[form]));
             }
-            for (index, free) in disk.free.iter().enumerate() {
-                list = list.push(
-                    crate::settings_app::settings_row(tr("shell-disks-unallocated"))
-                        .subtitle(size_text(free.size))
-                        .icon("square-dashed")
-                        .control(
-                            enz_button(
-                                tr("shell-disks-create"),
-                                wrap(DisksMessage::Open(Form::Create {
-                                    disk: disk.path.clone(),
-                                    table: disk.table.clone(),
-                                    offset: free.offset,
-                                    max: free.size,
-                                })),
-                            )
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .id(format!("disks-create-{disk_index}-{index}").into())
-                            .enabled(idle && !locked)
-                            .into_element(),
-                        )
-                        .into_element(),
-                );
+            for free in &disk.free {
+                let form = Form::Create {
+                    disk: disk.path.clone(),
+                    table: disk.table.clone(),
+                    offset: free.offset,
+                    max: free.size,
+                };
+                let mut row = crate::settings_app::settings_row(tr("shell-disks-unallocated"))
+                    .subtitle(size_text(free.size))
+                    .icon("square-dashed");
+                if !locked {
+                    row = row.control(button(&form, "shell-disks-create", ButtonKind::Secondary));
+                }
+                list = list.push(self.disk_form_row(row.into_element(), &[form]));
             }
             if !locked {
-                list = list.push(
-                    crate::settings_app::settings_row(tr("shell-disks-erase-disk"))
-                        .subtitle(tr("shell-disks-erase-disk-detail"))
-                        .icon("eraser")
-                        .control(
-                            enz_button(
-                                tr("shell-disks-erase"),
-                                wrap(DisksMessage::Open(Form::Erase {
-                                    disk: disk.path.clone(),
-                                    name: disk.name.clone(),
-                                })),
-                            )
-                            .kind(ButtonKind::DestructiveOutlined)
-                            .size(ButtonSize::Sm)
-                            .id(format!("disks-erase-{disk_index}").into())
-                            .enabled(idle)
-                            .into_element(),
-                        )
-                        .into_element(),
-                );
+                let form = Form::Erase {
+                    disk: disk.path.clone(),
+                    name: disk.name.clone(),
+                };
+                let row = crate::settings_app::settings_row(tr("shell-disks-erase-disk"))
+                    .subtitle(tr("shell-disks-erase-disk-detail"))
+                    .icon("eraser")
+                    .control(button(
+                        &form,
+                        "shell-disks-erase",
+                        ButtonKind::DestructiveOutlined,
+                    ))
+                    .into_element();
+                list = list.push(self.disk_form_row(row, &[form]));
             }
             rows = rows.push(list);
             let kind = if disk.removable {

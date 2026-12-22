@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use iced::widget::column;
 
 impl SettingsApp {
@@ -353,7 +354,15 @@ impl SettingsApp {
                     .kind(ButtonKind::Secondary)
                     .size(ButtonSize::Sm)
                     .id(format!("backup-restore-{id}").into())
-                    .enabled(writes && !busy && point.complete)
+                    .enabled(
+                        writes
+                            && !busy
+                            && point.complete
+                            && state
+                                .restore
+                                .as_ref()
+                                .is_none_or(|form| form.point != point.id),
+                    )
                     .into_element(),
                 );
             }
@@ -365,18 +374,45 @@ impl SettingsApp {
             .into_element()
     }
 
-    fn restore_form<'a>(&'a self, form: &'a RestoreForm, safety: &Safety) -> Element<'a, Parent> {
-        let now = chrono::Local::now();
+    pub(in crate::settings_app) fn backup_forms(&self) -> Vec<OpenForm> {
+        let state = &self.system.backups;
+        let restore = state.restore.as_ref().map(|form| OpenForm {
+            name: format!("restore/{}", form.point),
+            opener: format!(
+                "backup-restore-{}",
+                form.point.get(..12).unwrap_or(&form.point)
+            ),
+            busy: state.working.is_some(),
+            close: send(BackupsMessage::CloseRestore),
+        });
+        let retention = state.retention.as_ref().map(|form| {
+            let (name, opener) = if form.home.is_some() {
+                ("keep-snapshots", "backup-retention-change")
+            } else {
+                ("keep-backups", "backup-keep-change")
+            };
+            OpenForm {
+                name: name.into(),
+                opener: opener.into(),
+                busy: state.asking,
+                close: send(BackupsMessage::EditRetention(None)),
+            }
+        });
+        restore
+            .into_iter()
+            .chain(retention)
+            .chain(self.backup_setup_form())
+            .chain(self.backup_share_form())
+            .collect()
+    }
+
+    fn restore_form<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        form: &'a RestoreForm,
+        safety: &Safety,
+    ) -> Element<'a, Parent> {
         let working = self.system.backups.working.is_some();
-        let from = safety
-            .points
-            .iter()
-            .flatten()
-            .find(|p| p.id == form.point)
-            .map_or_else(
-                || tr("shell-the-chosen-backup").to_owned(),
-                |p| when(&p.time, now).to_lowercase(),
-            );
         let kind = enz_view_switcher(
             vec![
                 SwitcherPage::new("file", tr("shell-a-file")),
@@ -412,49 +448,27 @@ impl SettingsApp {
             (false, None) if single => tr("shell-continue"),
             (false, _) => tr("shell-restore-2"),
         };
-        let buttons = row![
-            iced::widget::space::horizontal(),
-            enz_button(tr("shell-cancel"), send(BackupsMessage::CloseRestore))
-                .id("backups-restore-cancel".into())
-                .kind(ButtonKind::Ghost)
-                .size(ButtonSize::Sm)
-                .enabled(!working)
-                .into_element(),
-            enz_button(label, send(BackupsMessage::Restore))
-                .kind(ButtonKind::Primary)
-                .size(ButtonSize::Sm)
-                .id("backup-restore-go".into())
-                .enabled(!working && !form.path.trim().is_empty() && self.system_writes())
-                .into_element(),
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
         let caption = match (&form.review, form.folder, single) {
             (Some(plan), _, _) => tr!("shell-it-arrives-as-in-your-home-folder-nothing-is-overwritten-an-administra", "arg0" => plan.filename.clone()),
             (None, true, _) => tr("shell-the-folder-is-saved-as-one-archive-file-in-your-home-folder-at-most-4096-ite").into(),
             (None, false, true) => tr("shell-the-file-arrives-as-a-new-file-in-your-home-folder-so-nothing-is-overwritten").into(),
             (None, false, false) => tr("shell-the-file-arrives-as-a-new-file-in-your-home-folder-nothing-is-overwritten-an").into(),
         };
-        self.mark_setting(
-            "backups/points",
-            iced::widget::container(
-                column![
-                    enz_text(enzimos_shell::tr!("shell-restore-from-the-backup-made", "arg0" => enzimos_shell::i18n::argument(&(from))))
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                    kind,
-                    field,
-                    self.caption(caption),
-                    buttons,
-                ]
-                .spacing(10),
+        RowForm::new(opener, column![kind, field, self.caption(caption)])
+            .buttons(
+                enz_button(tr("shell-cancel"), send(BackupsMessage::CloseRestore))
+                    .id("backups-restore-cancel".into())
+                    .enabled(!working),
+                enz_button(label, send(BackupsMessage::Restore))
+                    .id("backup-restore-go".into())
+                    .enabled(!working && !form.path.trim().is_empty() && self.system_writes()),
             )
-            .padding([10, 12]),
-        )
+            .view(self)
     }
 
     fn retention_row<'a>(&self, retention: Retention, safety: &Safety) -> Element<'a, Parent> {
         let state = &self.system.backups;
+        let form = state.retention.as_ref().filter(|form| form.home.is_some());
         let parts: Vec<String> = [
             (retention.hourly, "hourly"),
             (retention.daily, "daily"),
@@ -473,7 +487,7 @@ impl SettingsApp {
             .subtitle(parts.join(", "))
             .subtitle_wrap(true)
             .icon("layers");
-        if safety.offers("home-retention-set") && state.retention.is_none() {
+        if safety.offers("home-retention-set") {
             row = row.control(
                 enz_button(
                     tr("shell-change-2"),
@@ -482,15 +496,14 @@ impl SettingsApp {
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
                 .id("backup-retention-change".into())
-                .enabled(self.system_writes())
+                .enabled(self.system_writes() && form.is_none())
                 .into_element(),
             );
         }
-        let mut column = column![row.into_element()].spacing(2);
-        if let Some(form) = state.retention.as_ref().filter(|form| form.home.is_some()) {
-            column = column.push(self.retention_form(form));
+        match form {
+            Some(form) => self.retention_form(row.into_element(), form),
+            None => row.into_element(),
         }
-        column.into()
     }
 
     fn cleanup_row<'a>(
@@ -546,11 +559,15 @@ impl SettingsApp {
         rows.into()
     }
 
-    fn retention_form<'a>(&self, form: &RetentionForm) -> Element<'a, Parent> {
+    fn retention_form<'a>(
+        &self,
+        opener: Element<'a, Parent>,
+        form: &RetentionForm,
+    ) -> Element<'a, Parent> {
         let asking = self.system.backups.asking;
         let stepper =
             |index: usize, title: &'static str, value: u32, min: u32| -> Element<'a, Parent> {
-                crate::settings_app::settings_row(title)
+                form_row(title)
                     .control(
                         enzui_widgets::stepper::enz_stepper(
                             i32::try_from(value).unwrap_or(0),
@@ -564,7 +581,7 @@ impl SettingsApp {
                     )
                     .into_element()
             };
-        let mut rows = column![].spacing(2);
+        let mut rows = column![];
         if let Some(home) = form.home {
             rows = rows
                 .push(self.caption(tr("shell-home-snapshots-kept-by-future-cleanup")))
@@ -576,7 +593,7 @@ impl SettingsApp {
                 .push(stepper(5, tr("shell-taken-by-hand"), home.manual, 1));
         }
         if let Some(policy) = form.backup {
-            rows = rows.push(crate::settings_app::settings_row(tr("shell-remove-old-backups-automatically"))
+            rows = rows.push(form_row(tr("shell-remove-old-backups-automatically"))
                 .subtitle(tr("shell-cleanup-follows-successful-local-backups-and-network-copies-turning-it-off-c"))
                 .switch(policy.automatic, |v| send(BackupsMessage::CleanupAutomatic(v))).enabled(!asking).into_element());
             let picker = enzui_widgets::combo_box::enz_combo_box(
@@ -601,7 +618,7 @@ impl SettingsApp {
             .enabled(!asking)
             .into_element();
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-keep-backups"))
+                form_row(tr("shell-keep-backups"))
                     .control(picker)
                     .into_element(),
             );
@@ -622,42 +639,26 @@ impl SettingsApp {
         } else {
             tr("shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i")
         }));
-        rows = rows.push(
-            row![
-                iced::widget::space::horizontal(),
+        RowForm::new(opener, rows)
+            .buttons(
                 enz_button(
                     tr("shell-cancel"),
-                    send(BackupsMessage::EditRetention(None))
+                    send(BackupsMessage::EditRetention(None)),
                 )
                 .id("backups-retention-cancel".into())
-                .kind(ButtonKind::Ghost)
-                .size(ButtonSize::Sm)
-                .enabled(!asking)
-                .into_element(),
+                .enabled(!asking),
                 enz_button(
                     if asking {
                         enzimos_shell::i18n::tr("shell-waiting")
                     } else {
                         enzimos_shell::i18n::tr("shell-apply")
                     },
-                    send(BackupsMessage::ApplyRetention)
+                    send(BackupsMessage::ApplyRetention),
                 )
-                .kind(ButtonKind::Primary)
-                .size(ButtonSize::Sm)
                 .id("backup-retention-apply".into())
-                .enabled(!asking && valid && self.system_writes())
-                .into_element(),
-            ]
-            .spacing(8),
-        );
-        iced::widget::container(rows)
-            .padding(iced::Padding {
-                left: 28.0,
-                top: 4.0,
-                bottom: 8.0,
-                right: 0.0,
-            })
-            .into()
+                .enabled(!asking && valid && self.system_writes()),
+            )
+            .view(self)
     }
 
     fn outcome_banner<'a>(&self, in_history: bool) -> Option<Element<'a, Parent>> {
@@ -879,7 +880,7 @@ impl SettingsApp {
                         top: 2.0,
                         right: 10.0,
                         bottom: 6.0,
-                        left: 44.0,
+                        left: crate::settings_app::row_form::text_inset(),
                     }),
                 );
             }
@@ -948,7 +949,13 @@ impl SettingsApp {
             let mut row = crate::settings_app::settings_row(tr("shell-keep-backups"))
                 .subtitle(summary)
                 .icon("archive");
-            if safety.offers("backup-retention-set") && self.system.backups.retention.is_none() {
+            let form = self
+                .system
+                .backups
+                .retention
+                .as_ref()
+                .filter(|form| form.backup.is_some());
+            if safety.offers("backup-retention-set") {
                 row = row.control(
                     enz_button(
                         tr("shell-change-2"),
@@ -957,20 +964,14 @@ impl SettingsApp {
                     .kind(ButtonKind::Secondary)
                     .size(ButtonSize::Sm)
                     .id("backup-keep-change".into())
-                    .enabled(self.system_writes())
+                    .enabled(self.system_writes() && form.is_none())
                     .into_element(),
                 );
             }
-            backups = backups.push(row.into_element());
-            if let Some(form) = self
-                .system
-                .backups
-                .retention
-                .as_ref()
-                .filter(|form| form.backup.is_some())
-            {
-                backups = backups.push(self.retention_form(form));
-            }
+            backups = backups.push(match form {
+                Some(form) => self.retention_form(row.into_element(), form),
+                None => row.into_element(),
+            });
         } else if let Some(keep) = safety.keep_last {
             backups = backups.push(crate::settings_app::settings_row(tr("shell-backups-kept")).subtitle(tr!("shell-the-last-this-backend-does-not-report-the-current-cleanup-policy", "arg0" => format!("{:}", keep))).into_element());
         }
@@ -1032,8 +1033,11 @@ impl SettingsApp {
             if let Some(banner) = self.outcome_banner(false) {
                 rows = rows.push(iced::widget::container(banner).padding([6, 4]));
             }
-            if let Some(form) = &state.restore {
-                rows = rows.push(self.restore_form(form, safety));
+            if let Some(form) = &state.restore
+                && !points.iter().any(|point| point.id == form.point)
+            {
+                let row = self.info_row("archive", tr("shell-the-chosen-backup"), "");
+                rows = rows.push(self.restore_form(row, form, safety));
             }
             if points.is_empty() {
                 rows = rows.push(self.mark_setting(
@@ -1050,9 +1054,18 @@ impl SettingsApp {
             } else {
                 points.len().min(SHORT_LIST)
             };
-            for (index, point) in points[..shown].iter().enumerate() {
+            for (index, point) in points.iter().enumerate() {
+                let form = state.restore.as_ref().filter(|form| form.point == point.id);
+                // The backup being restored from stays, however short the list is.
+                if index >= shown && form.is_none() {
+                    continue;
+                }
                 let row = self.point_row(point, safety, now);
-                rows = rows.push(if index == 0 && state.restore.is_none() {
+                let row = match form {
+                    Some(form) => self.restore_form(row, form, safety),
+                    None => row,
+                };
+                rows = rows.push(if index == 0 {
                     self.mark_setting("backups/points", row)
                 } else {
                     row

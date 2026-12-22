@@ -1,3 +1,4 @@
+use super::row_form::{FIELDS, FORM};
 use super::{Message, SettingsApp};
 use enzimos_shell::settings_catalog::{Category, SECTIONS, Section};
 use iced::{
@@ -221,6 +222,34 @@ impl SettingsApp {
         let revision = self.navigation.spy_revision;
         iced_runtime::task::widget_in(window, ViewportSections::new(sections))
             .map(move |route| Message::SectionObserved(revision, route))
+    }
+
+    /// Brings the open form into view and puts the cursor in its first field.
+    pub(super) fn show_form(&mut self) -> Task<Message> {
+        let Some(window) = self.window else {
+            return Task::none();
+        };
+        self.navigation.cancel();
+        self.navigation.locating = true;
+        let epoch = self.navigation.epoch;
+        Task::batch([
+            iced_runtime::task::widget_in(window, Locate::form())
+                .map(move |position| Message::SectionLocated(epoch, position)),
+            enzui_core::app_runtime::window_operation_task(window, Box::new(FormFocus::default())),
+        ])
+    }
+
+    /// Focuses the control that opened a form, unless the focus is elsewhere.
+    pub(super) fn focus_after_form(&self, opener: &str) -> Task<Message> {
+        self.window.map_or_else(Task::none, |window| {
+            enzui_core::app_runtime::window_operation_task(
+                window,
+                Box::new(FocusUnless {
+                    target: opener.to_owned().into(),
+                    focused: false,
+                }),
+            )
+        })
     }
 
     pub(super) fn reveal_route(&mut self, route: &'static str) -> Task<Message> {
@@ -672,6 +701,8 @@ impl Operation<Option<(&'static str, f32)>> for ViewportSections {
 }
 
 struct Locate {
+    /// Move no further than needed to show the whole target.
+    whole: bool,
     target: Id,
     section: Id,
     anchor: Option<Rectangle>,
@@ -680,8 +711,16 @@ struct Locate {
     ambiguous: bool,
 }
 impl Locate {
+    fn form() -> Self {
+        Self {
+            whole: true,
+            target: FORM.into(),
+            ..Self::new(FORM)
+        }
+    }
     fn new(route: &str) -> Self {
         Self {
+            whole: false,
             target: format!("setting-{route}").into(),
             section: format!("section-{route}").into(),
             anchor: None,
@@ -724,7 +763,14 @@ impl Operation<Option<Position>> for Locate {
             .filter(|_| !self.ambiguous)
             .and_then(|((view, content, translation), target)| {
                 let maximum = (content.height - view.height).max(0.0);
-                let to = (target.y - view.y - 16.0).clamp(0.0, maximum);
+                let top = target.y - view.y - 16.0;
+                let bottom = top + target.height + 32.0 - view.height;
+                let to = if self.whole {
+                    translation.y.max(bottom).min(top)
+                } else {
+                    top
+                }
+                .clamp(0.0, maximum);
                 [to, translation.y, maximum]
                     .into_iter()
                     .all(f32::is_finite)
@@ -820,13 +866,86 @@ impl Operation for SearchFocusOrder {
         Outcome::Chain(Box::new(FocusAt {
             target: order[target],
             index: 0,
+            reveal: true,
         }))
+    }
+}
+
+/// Finds the open form's first text field, or its first control without one.
+#[derive(Default)]
+struct FormFocus {
+    entering: bool,
+    inside: bool,
+    total: usize,
+    control: Option<usize>,
+    text: Option<usize>,
+}
+
+impl Operation for FormFocus {
+    fn container(&mut self, id: Option<&Id>, _: Rectangle, _: &Rectangle) {
+        self.entering = id == Some(&Id::new(FIELDS));
+    }
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let outside = self.inside;
+        self.inside |= std::mem::take(&mut self.entering);
+        visit(self);
+        self.inside = outside;
+    }
+    fn text_input(
+        &mut self,
+        _: Option<&Id>,
+        _: Rectangle,
+        _: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        // A text input reports itself here just before it does as focusable.
+        if self.inside {
+            self.text.get_or_insert(self.total);
+        }
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, _: &mut dyn Focusable) {
+        if self.inside {
+            self.control.get_or_insert(self.total);
+        }
+        self.total += 1;
+    }
+    fn finish(&self) -> Outcome<()> {
+        self.text.or(self.control).map_or(Outcome::None, |target| {
+            Outcome::Chain(Box::new(FocusAt {
+                target,
+                index: 0,
+                reveal: false,
+            }))
+        })
+    }
+}
+
+struct FocusUnless {
+    target: Id,
+    focused: bool,
+}
+
+impl Operation for FocusUnless {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        self.focused |= state.is_focused();
+    }
+    fn finish(&self) -> Outcome<()> {
+        if self.focused {
+            Outcome::None
+        } else {
+            Outcome::Chain(Box::new(
+                iced::advanced::widget::operation::focusable::focus(self.target.clone()),
+            ))
+        }
     }
 }
 
 struct FocusAt {
     target: usize,
     index: usize,
+    reveal: bool,
 }
 
 impl Operation for FocusAt {
@@ -846,7 +965,11 @@ impl Operation for FocusAt {
     }
 
     fn finish(&self) -> Outcome<()> {
-        Outcome::Chain(enzui_core::focus::reveal_focused_all())
+        if self.reveal {
+            Outcome::Chain(enzui_core::focus::reveal_focused_all())
+        } else {
+            Outcome::None
+        }
     }
 }
 

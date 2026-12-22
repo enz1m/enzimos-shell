@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
 use super::{Message as System, Parent, SettingsApp};
+use crate::settings_app::row_form::{OpenForm, RowForm};
 use enzimos_shell::i18n::tr;
 use enzui_core::form::SecretText;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
-    dialog_actions::dialog_action,
-    modal_host::{ModalHostEvent, focus_wrap_operation},
     secure_field::enz_secure_field,
-    task_dialog::enz_task_dialog,
     text::{TextSize, TextTone, enz_text},
     toggle::{SwitchGeometry, enz_toggle},
 };
@@ -19,6 +17,7 @@ const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
 const AUTOMATIC_ROW: &str = "disk-unlock-automatic";
 const PIN_ROW: &str = "disk-unlock-pin";
+const REPAIR: &str = "disk-unlock-repair";
 const PASSPHRASE: &str = "disk-unlock-passphrase";
 
 fn focus(id: &'static str) -> Task<Parent> {
@@ -82,6 +81,17 @@ impl DiskUnlock {
             && (self.chosen != Some(Mode::Pin) || text(&self.pin, valid_pin))
     }
 
+    /// The control that opened the form, by its id.
+    fn opener(&self) -> Option<&'static str> {
+        let current = self.status.as_ref().and_then(Mode::from_status)?;
+        Some(match self.chosen? {
+            chosen if chosen == current => REPAIR,
+            Mode::Pin => PIN_ROW,
+            Mode::Tpm if current == Mode::Pin => PIN_ROW,
+            _ => AUTOMATIC_ROW,
+        })
+    }
+
     /// Whether the disk is encrypted, so there is something to show even when this start
     /// cannot change it.
     pub(super) fn applies(&self) -> bool {
@@ -106,7 +116,6 @@ pub(in crate::settings_app) enum Message {
     Pin(SecretText),
     Reveal,
     Cancel,
-    Host(ModalHostEvent),
     Apply,
     Applied(Result<Value, String>),
 }
@@ -121,10 +130,6 @@ fn unavailable_reason(status: &Value) -> &'static str {
         Some("no-recovery-key") => "shell-disk-unlock-no-recovery-key",
         _ => "shell-disk-unlock-unavailable",
     })
-}
-
-pub(in crate::settings_app) fn host(event: ModalHostEvent) -> Parent {
-    send(Message::Host(event))
 }
 
 fn valid_passphrase(value: &str) -> bool {
@@ -198,22 +203,12 @@ impl SettingsApp {
             Message::Choose(mode) if writable && !state.busy => {
                 state.close();
                 state.chosen = Some(mode);
-                return focus(PASSPHRASE);
             }
             Message::Password(text) => state.password = Some(text),
             Message::Pin(text) => state.pin = Some(text),
             Message::Reveal => state.reveal = !state.reveal,
-            // The change can't be taken back once it was sent, so its dialog stays.
-            Message::Cancel | Message::Host(ModalHostEvent::Dismissed(_)) if !state.busy => {
-                let pin = state.status.as_ref().and_then(Mode::from_status) == Some(Mode::Pin)
-                    || state.chosen == Some(Mode::Pin);
-                state.close();
-                return focus(if pin { PIN_ROW } else { AUTOMATIC_ROW });
-            }
-            Message::Host(event) => {
-                return focus_wrap_operation(event)
-                    .map_or_else(Task::none, iced::advanced::widget::operate);
-            }
+            // The change can't be taken back once it was sent, so its form stays.
+            Message::Cancel if !state.busy => state.close(),
             Message::Apply if writable && state.ready() => {
                 if let (Some(mode), Some(password)) = (state.chosen, state.password.take()) {
                     let pin = state.pin.take();
@@ -270,12 +265,13 @@ impl SettingsApp {
                 Mode::Passphrase => tr("shell-disk-unlock-automatic-off"),
             })
             .subtitle_wrap(true);
-        let choose = |on| {
-            send(Message::Choose(if on {
-                Mode::Tpm
+        let opener = state.opener();
+        let choose = move |on| {
+            send(if opener == Some(AUTOMATIC_ROW) {
+                Message::Cancel
             } else {
-                Mode::Passphrase
-            }))
+                Message::Choose(if on { Mode::Tpm } else { Mode::Passphrase })
+            })
         };
         // Only the switch is dimmed when it can't be used, so the reason stays readable.
         unlock = if offered.is_none() {
@@ -305,8 +301,8 @@ impl SettingsApp {
                 )
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
-                .enabled(live)
-                .id("disk-unlock-repair".into()),
+                .enabled(live && opener != Some(REPAIR))
+                .id(REPAIR.into()),
             );
         }
         let pin = crate::settings_app::settings_row(tr("shell-disk-unlock-ask-pin"))
@@ -319,8 +315,12 @@ impl SettingsApp {
             .subtitle_wrap(true)
             .enabled(live && automatic)
             .id(PIN_ROW.into())
-            .switch(current == Mode::Pin, |on| {
-                send(Message::Choose(if on { Mode::Pin } else { Mode::Tpm }))
+            .switch(current == Mode::Pin, move |on| {
+                send(if opener == Some(PIN_ROW) {
+                    Message::Cancel
+                } else {
+                    Message::Choose(if on { Mode::Pin } else { Mode::Tpm })
+                })
             });
         let passphrase = crate::settings_app::settings_row(tr("shell-disk-unlock-passphrase"))
             .icon("key-round")
@@ -335,42 +335,48 @@ impl SettingsApp {
                     .size(TextSize::Footnote)
                     .tone(TextTone::Muted),
             );
-        column![
-            unlock.into_element(),
-            pin.into_element(),
-            passphrase.into_element()
-        ]
-        .into()
+        let (mut unlock, mut pin) = (unlock.into_element(), pin.into_element());
+        match opener {
+            Some(PIN_ROW) => pin = self.disk_unlock_row_form(pin),
+            Some(_) => unlock = self.disk_unlock_row_form(unlock),
+            None => {}
+        }
+        column![unlock, pin, passphrase.into_element()].into()
+    }
+
+    pub(super) fn disk_unlock_form(&self) -> Option<OpenForm> {
+        let state = &self.system.disk_unlock;
+        let opener = state.opener()?;
+        Some(OpenForm {
+            name: format!("{opener}/{:?}", state.chosen),
+            opener: opener.into(),
+            busy: state.busy,
+            close: send(Message::Cancel),
+        })
     }
 
     /// Confirms a change with the disk passphrase, and a new PIN where one is set.
-    pub(in crate::settings_app) fn disk_unlock_dialog(&self) -> Option<Element<'_, Parent>> {
+    fn disk_unlock_row_form<'a>(&'a self, row: Element<'a, Parent>) -> Element<'a, Parent> {
         let state = &self.system.disk_unlock;
-        let current = state.status.as_ref().and_then(Mode::from_status)?;
-        let chosen = state.chosen?;
-        let (title, detail, confirm) = match chosen {
-            Mode::Passphrase => (
-                "shell-disk-unlock-off-title",
-                "shell-disk-unlock-off-detail",
-                "shell-disk-unlock-turn-off",
-            ),
+        let current = state.status.as_ref().and_then(Mode::from_status);
+        let Some(chosen) = state.chosen else {
+            return row;
+        };
+        let (detail, confirm) = match chosen {
+            Mode::Passphrase => ("shell-disk-unlock-off-detail", "shell-disk-unlock-turn-off"),
             Mode::Pin => (
-                "shell-disk-unlock-pin-title",
                 "shell-disk-unlock-confirm-detail",
                 "shell-disk-unlock-set-pin",
             ),
-            Mode::Tpm if current == Mode::Pin => (
-                "shell-disk-unlock-pin-off-title",
+            Mode::Tpm if current == Some(Mode::Pin) => (
                 "shell-disk-unlock-pin-off-detail",
                 "shell-disk-unlock-turn-off",
             ),
-            Mode::Tpm if current == Mode::Tpm => (
-                "shell-disk-unlock-again-title",
+            Mode::Tpm if current == Some(Mode::Tpm) => (
                 "shell-disk-unlock-confirm-detail",
                 "shell-disk-unlock-set-up-again",
             ),
             Mode::Tpm => (
-                "shell-disk-unlock-on-title",
                 "shell-disk-unlock-confirm-detail",
                 "shell-disk-unlock-turn-on",
             ),
@@ -391,7 +397,7 @@ impl SettingsApp {
         if let Some(error) = &state.error {
             password = password.error(error.as_str());
         }
-        let mut fields = column![password.into_element()].spacing(12);
+        let mut fields = column![password.into_element()];
         if chosen == Mode::Pin {
             fields = fields.push(
                 enz_secure_field(
@@ -414,20 +420,17 @@ impl SettingsApp {
                     .tone(TextTone::Muted),
             );
         }
-        Some(
-            enz_task_dialog(tr(title))
-                .subtitle(tr(detail))
-                .content(fields)
-                .action(
-                    dialog_action(tr("shell-cancel"), send(Message::Cancel)).enabled(!state.busy),
-                )
-                .action(
-                    dialog_action(tr(confirm), send(Message::Apply))
-                        .kind(ButtonKind::Accent)
-                        .enabled(state.ready()),
-                )
-                .into_surface(),
-        )
+        RowForm::new(row, fields)
+            .lead(tr(detail))
+            .buttons(
+                enz_button(tr("shell-cancel"), send(Message::Cancel))
+                    .id("disk-unlock-cancel".into())
+                    .enabled(!state.busy),
+                enz_button(tr(confirm), send(Message::Apply))
+                    .id("disk-unlock-apply".into())
+                    .enabled(state.ready()),
+            )
+            .view(self)
     }
 }
 

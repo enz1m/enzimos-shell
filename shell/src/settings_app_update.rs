@@ -55,7 +55,9 @@ impl SettingsApp {
         };
         let previous = self.highlighted;
         let text_scale = self.text_px(1.0);
-        let mut task = self.update_message(message);
+        let (page, forms) = (self.page, self.open_forms());
+        let task = self.update_message(message);
+        let mut task = Task::batch([task, self.settle_forms(page, &forms)]);
         if self.page == Page::Appearance && self.text_px(1.0) != text_scale {
             self.navigation.reanchor_text_size();
         }
@@ -101,7 +103,7 @@ impl SettingsApp {
         }
     }
 
-    fn update_message(&mut self, message: Message) -> Task<Message> {
+    pub(super) fn update_message(&mut self, message: Message) -> Task<Message> {
         if matches!(
             &message,
             Message::Change(_)
@@ -267,6 +269,14 @@ impl SettingsApp {
                 } else {
                     window::invalidate(window::Invalidation::none())
                 }
+            }
+            Message::Escape => {
+                let terminal = self.update_message(Message::Assistant(
+                    super::assistant_settings::Message::Terminal(
+                        enzimos_shell::agent_harness::terminal::Action::Cancel,
+                    ),
+                ));
+                return Task::batch([terminal, self.escape_form()]);
             }
             Message::FindSetting => return iced::widget::operation::focus(SEARCH_FIELD),
             Message::Traverse(direction, window) => {

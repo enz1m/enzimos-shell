@@ -103,7 +103,7 @@ fn row_bar<'a>(fraction: f32) -> Element<'a, Parent> {
         top: 0.0,
         right: 10.0,
         bottom: 6.0,
-        left: 44.0,
+        left: crate::settings_app::row_form::text_inset(),
     })
     .width(Length::Fill)
     .into()
@@ -684,7 +684,7 @@ impl SettingsApp {
                 top: 0.0,
                 right: 12.0,
                 bottom: 6.0,
-                left: 44.0,
+                left: crate::settings_app::row_form::text_inset(),
             })
             .into()
     }
@@ -833,7 +833,7 @@ impl SettingsApp {
                         top: 2.0,
                         right: 10.0,
                         bottom: 2.0,
-                        left: 44.0,
+                        left: crate::settings_app::row_form::text_inset(),
                     },
                 ));
             }

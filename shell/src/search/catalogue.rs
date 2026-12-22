@@ -804,7 +804,8 @@ pub fn single_main_window(path: &Path) -> bool {
 pub fn app_single_main_window(app: &AppTarget) -> bool {
     match app {
         AppTarget::Desktop { path, .. } => single_main_window(path),
-        AppTarget::Prepared(id) => installed_entry(id).is_some_and(|path| single_main_window(&path)),
+        AppTarget::Prepared(id) => installed_entry(crate::catalog::desktop_id(id).unwrap_or(id))
+            .is_some_and(|path| single_main_window(&path)),
     }
 }
 

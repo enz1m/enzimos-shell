@@ -156,6 +156,20 @@ pub(super) async fn execute(
     }
 }
 
+/// Ends before the broker's request timeout, so a change reported as failed is
+/// never applied afterwards.
+const SAVE_WAIT: Duration = Duration::from_secs(2);
+
+async fn save(change: Change) -> Result<()> {
+    let store = Store::from_environment().ok_or(UNAVAILABLE)?;
+    tokio::task::spawn_blocking(move || store.update_within(SAVE_WAIT, change))
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .map(|_| ())
+        .ok_or(UNAVAILABLE)
+}
+
 async fn set(Setting { setting, value }: Setting) -> Result<Value> {
     let controls = SystemControls::from_environment();
     match setting.as_str() {
@@ -170,10 +184,7 @@ async fn set(Setting { setting, value }: Setting) -> Result<Value> {
             } else {
                 Change::Notification(notifications::preferences::Change::Dnd(enabled))
             };
-            Store::from_environment()
-                .ok_or(UNAVAILABLE)?
-                .update(change)
-                .map_err(|_| UNAVAILABLE)?;
+            save(change).await?;
             Ok(json!({"setting":setting, "enabled":enabled}))
         }
         "brightness" | "volume" => {

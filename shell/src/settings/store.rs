@@ -110,7 +110,12 @@ impl Store {
     }
 
     pub fn update(&self, change: Change) -> Result<Settings, String> {
-        self.mutate_document(|value| {
+        self.update_within(LOCK_WAIT, change)
+    }
+
+    /// [`Self::update`] for a caller that answers before [`LOCK_WAIT`] ends.
+    pub(crate) fn update_within(&self, wait: Duration, change: Change) -> Result<Settings, String> {
+        self.mutate_document_within(wait, |value| {
             match change {
                 Change::Font(ref change) => {
                     crate::font_settings::Fonts::update_json(value, change)?;
@@ -538,6 +543,14 @@ impl Store {
         &self,
         apply: impl FnOnce(&mut serde_json::Value) -> Result<(), String>,
     ) -> Result<Settings, String> {
+        self.mutate_document_within(LOCK_WAIT, apply)
+    }
+
+    fn mutate_document_within(
+        &self,
+        wait: Duration,
+        apply: impl FnOnce(&mut serde_json::Value) -> Result<(), String>,
+    ) -> Result<Settings, String> {
         let directory = self
             .path
             .parent()
@@ -552,18 +565,7 @@ impl Store {
             .mode(0o600)
             .open(self.path.with_extension("lock"))
             .map_err(|_| tr("shell-cannot-open-shell-settings-lock"))?;
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            match lock.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => {
-                    return Err(tr("shell-shell-settings-are-busy-or-cannot-be-locked").into());
-                }
-            }
-        }
+        wait_for_lock(&lock, wait)?;
         let mut value = self.document()?;
         parse(&value)?;
         let original = value.clone();
@@ -592,6 +594,29 @@ impl Store {
         enzui_security::durable::sync_parent_dir(&self.path)
             .map_err(|_| tr("shell-cannot-sync-shell-settings"))?;
         Ok(settings)
+    }
+}
+
+/// How long a save waits for another one. A save holds the lock while it syncs
+/// to disk, which can take seconds on a busy machine, so callers must not wait
+/// on the interface thread.
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+fn wait_for_lock(lock: &std::fs::File, wait: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(tr("shell-change-not-saved-settings-busy").into());
+            }
+            Err(std::fs::TryLockError::Error(_)) => {
+                return Err(tr("shell-cannot-open-shell-settings-lock").into());
+            }
+        }
     }
 }
 

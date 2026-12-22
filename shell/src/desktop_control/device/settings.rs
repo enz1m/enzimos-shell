@@ -176,7 +176,7 @@ pub(super) async fn set(setting: &str, value: &str) -> Result<Value> {
         }
         _ => return Err(INVALID),
     };
-    store()?.update(change).map_err(|_| UNAVAILABLE)?;
+    super::save(change).await?;
     Ok(json!({"setting":setting,"value":value}))
 }
 
@@ -200,7 +200,10 @@ fn set_scale(output: &str, scale: f64) -> Result<()> {
     display::pack(&mut layout, &display::sides(&previous));
     display::apply(&layout).map_err(|_| UNAVAILABLE)?;
     if store
-        .update(Change::Displays(display::saved(&displays, &layout)))
+        .update_within(
+            super::SAVE_WAIT,
+            Change::Displays(display::saved(&displays, &layout)),
+        )
         .is_err()
     {
         let _ = display::apply(&previous);
@@ -393,17 +396,16 @@ pub(super) async fn change(
             .target(coerced.as_ref().unwrap_or(value), &context)
             .map_err(|error| error.code)?;
         if let crate::settings_agent::Target::User(change) = target {
-            store()?.update(change).map_err(|_| UNAVAILABLE)?;
+            super::save(change).await?;
         } else {
             return Err(UNAVAILABLE);
         }
     } else if id == "display/night_light_schedule" {
         let scheduled = value.as_bool().ok_or(INVALID)?;
-        store()?
-            .update(Change::NightLight(night_light::Change::Scheduled(
-                scheduled,
-            )))
-            .map_err(|_| UNAVAILABLE)?;
+        super::save(Change::NightLight(night_light::Change::Scheduled(
+            scheduled,
+        )))
+        .await?;
     } else if let Some(setting) = control(id) {
         let typed;
         let value = match value {

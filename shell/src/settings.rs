@@ -19,4 +19,5 @@ pub use login_display::{LOGIN_DISPLAY_INTERFACE, publish_login_display};
 pub use metrics::{Metric, Metrics, TextStep, apply_text_scale};
 pub use model::valid_primary_display;
 pub use model::{Change, MAX_ASSISTANT_WIDTH, MIN_ASSISTANT_WIDTH, NotificationState, Settings};
+pub(crate) use store::LOCK_WAIT;
 pub use store::Store;

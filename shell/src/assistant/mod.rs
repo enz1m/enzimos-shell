@@ -88,7 +88,6 @@ pub(crate) enum Message {
     Edit(text_editor::Action),
     Send,
     Stop,
-    FocusComposer,
     NewChat,
     History(bool),
     Open(String),
@@ -568,6 +567,18 @@ fn export(id: String) -> Task<ShellMessage> {
         }
         .await;
         Message::Loaded(id, result)
+    })
+}
+
+// A press on the composer both focuses it and dismisses an open menu, whose
+// dismissal must not take the focus back to its trigger.
+fn focus_unless_composing(trigger: &'static str) -> Task<ShellMessage> {
+    iced::widget::operation::is_focused(COMPOSER).then(move |composing| {
+        if composing {
+            Task::none()
+        } else {
+            iced::widget::operation::focus(trigger)
+        }
     })
 }
 
@@ -1423,11 +1434,6 @@ impl Shell {
                 }
                 _ => Task::none(),
             },
-            Message::FocusComposer => {
-                self.assistant.model_picker.open = false;
-                self.assistant.choosing_approval = false;
-                iced::widget::operation::focus(COMPOSER)
-            }
             Message::Stop => {
                 if let Some(stop) = self
                     .assistant
@@ -1550,7 +1556,7 @@ impl Shell {
             }
             Message::ShowApprovals(_) => {
                 self.assistant.close_permissions();
-                iced::widget::operation::focus("assistant-approval-policy")
+                focus_unless_composing("assistant-approval-policy")
             }
             Message::DefaultRead(revision, mode) => {
                 let state = &mut self.assistant;

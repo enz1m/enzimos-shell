@@ -270,7 +270,7 @@ impl Shell {
             Message::Close if state.open || state.effort_open => {
                 let trigger = if state.effort_open { EFFORT } else { TRIGGER };
                 state.close();
-                iced::widget::operation::focus(trigger)
+                super::focus_unless_composing(trigger)
             }
             Message::Restored(saved) => {
                 if let Some((snapshot, _)) = &saved {

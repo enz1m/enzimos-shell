@@ -1008,13 +1008,6 @@ impl Shell {
                     .then(|| Binding::Sequence(Vec::new()))
             })
             .into_element();
-        let input = if state.model_picker.open || state.choosing_approval {
-            iced::widget::mouse_area(input)
-                .on_press(message(Message::FocusComposer))
-                .into()
-        } else {
-            input
-        };
         let radius = (f32::from(self.metrics.radius) - PANEL_INSET).max(0.0);
         let card = container(
             column![input]

@@ -166,6 +166,11 @@ impl Shell {
         let session = &self.desired_settings.session;
         let idle = enzimos_shell::idle::subscription(self.idle_config())
             .map(|(config, event)| Message::Idle(config, event));
+        let recording = if self.recording.is_some() {
+            iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
+        } else {
+            Subscription::none()
+        };
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
         if mode.nested() || remote {
@@ -187,7 +192,7 @@ impl Shell {
                 } else {
                     Subscription::none()
                 };
-            return Subscription::batch([idle, dock, stay_awake]);
+            return Subscription::batch([idle, dock, stay_awake, recording]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
@@ -210,11 +215,7 @@ impl Shell {
             enzimos_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
             enzimos_shell::privacy::subscription().map(Message::Privacy),
-            if self.recording.is_some() {
-                iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
-            } else {
-                Subscription::none()
-            },
+            recording,
         ])
     }
 

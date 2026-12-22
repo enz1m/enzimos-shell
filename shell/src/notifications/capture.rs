@@ -66,7 +66,8 @@ impl CaptureNotice {
     }
 
     /// Builds a notice for a finished recording. Failed recordings keep the error detail.
-    pub fn recording(ending: Ending) -> Self {
+    /// `stopped` says why it ended when nobody asked it to.
+    pub fn recording(ending: Ending, stopped: Option<&'static str>) -> Self {
         let (summary, body, file) = match ending {
             Ending::Saved(file) => ("shell-recording-saved", String::new(), Some(file)),
             Ending::Incomplete(file) => (
@@ -76,11 +77,16 @@ impl CaptureNotice {
             ),
             Ending::Failed(error) => ("shell-recording-failed", error, None),
         };
+        let (summary, body) = match stopped {
+            Some(reason) if body.is_empty() => (reason, tr(summary).to_owned()),
+            Some(reason) => (reason, body),
+            None => (tr(summary), body),
+        };
         Self {
-            summary: tr(summary),
+            summary,
             body,
             icon: "video",
-            transient: file.is_none(),
+            transient: file.is_none() && stopped.is_none(),
             image: None,
             file,
             copied: false,
@@ -500,7 +506,7 @@ mod tests {
         std::fs::create_dir(&pictures).unwrap();
 
         let picture = saved(&pictures, "Screenshot 1.png", b"png bytes");
-        let draft = CaptureNotice::recording(Ending::Saved(picture.clone())).into_draft();
+        let draft = CaptureNotice::recording(Ending::Saved(picture.clone()), None).into_draft();
         let keys: Vec<_> = draft
             .actions
             .iter()
@@ -508,7 +514,7 @@ mod tests {
             .collect();
         assert_eq!(keys, ["default", SHOW, COPY, DELETE]);
         assert!(
-            CaptureNotice::recording(Ending::Failed("no".into()))
+            CaptureNotice::recording(Ending::Failed("no".into()), None)
                 .into_draft()
                 .actions
                 .is_empty()
@@ -548,7 +554,7 @@ mod tests {
             percent_encode(temp.path())
         )));
         assert!(trashed.trash_blocking(&trash).is_err());
-        let original = CaptureNotice::recording(Ending::Saved(picture.clone())).into_draft();
+        let original = CaptureNotice::recording(Ending::Saved(picture.clone()), None).into_draft();
         let undo = CaptureNotice::trashed(trashed.clone(), &original, 7);
         assert_eq!(undo.replaces, 7);
         assert_eq!(undo.body, "Screenshot 1.png");

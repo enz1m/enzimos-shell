@@ -122,6 +122,8 @@ struct Shell {
     private_preview: shell_private_preview::State,
     disk_probe_pending: bool,
     recording: Option<enzimos_shell::recording::Recording>,
+    // Why the shell ended the last recording, until its notification is sent.
+    recording_stopped: Option<&'static str>,
     recording_start: Option<bool>,
     night_light: Option<enzimos_shell::night_light::NightLight>,
     night_light_target: u16,
@@ -439,6 +441,7 @@ impl Shell {
             private_preview: Default::default(),
             disk_probe_pending: false,
             recording: None,
+            recording_stopped: None,
             recording_start: None,
             night_light: None,
             night_light_target: enzimos_shell::night_light::NEUTRAL,
@@ -1091,8 +1094,8 @@ impl Shell {
                         .as_ref()
                         .is_some_and(|r| r.started == started)
                 {
-                    self.notice =
-                        Some(tr("shell-recording-stopped-the-disk-is-nearly-full").into());
+                    self.recording_stopped =
+                        Some(tr("shell-recording-stopped-the-disk-is-nearly-full"));
                     return self.stop_recording();
                 }
                 Task::none()
@@ -1112,7 +1115,10 @@ impl Shell {
                 Task::batch([stop, self.return_app_focus()])
             }
             Message::RecordingSaved(ending) => {
-                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(ending);
+                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(
+                    ending,
+                    self.recording_stopped.take(),
+                );
                 let fallback = capture.fallback().to_owned();
                 if !self.notification.send(
                     enzimos_shell::notifications::server::Command::PostCapture(capture),

@@ -282,11 +282,11 @@ impl Shell {
         // The compositor ends screen capture when the session locks; finish
         // the file rather than leave the encoder waiting for frames.
         if enzimos_shell::session_lock::locking() {
-            self.notice = Some(tr("shell-recording-stopped-the-screen-locked").into());
+            self.recording_stopped = Some(tr("shell-recording-stopped-the-screen-locked"));
             return self.stop_recording();
         }
         if !recording.running() {
-            self.notice = Some(tr("shell-recording-stopped-unexpectedly").into());
+            self.recording_stopped = Some(tr("shell-recording-stopped-unexpectedly"));
             return self.stop_recording();
         }
         if self.disk_probe_pending {

@@ -97,6 +97,7 @@ pub enum Command {
 enum Inner {
     Register(String, String),
     Read(String, Answer),
+    Retry(String),
     Left(String),
     Menu(String, Option<Arc<Menu>>),
 }
@@ -137,6 +138,8 @@ struct Entry {
     shown: Option<Item>,
     reading: Reading,
     menu_reading: Reading,
+    /// How many reads in a row the app was too busy to answer.
+    late: u32,
 }
 
 type Names = Arc<Mutex<Vec<String>>>;
@@ -315,6 +318,7 @@ impl Host {
                             shown: None,
                             reading: Reading::Idle,
                             menu_reading: Reading::Idle,
+                            late: 0,
                         },
                     );
                     self.announce(&key, true).await;
@@ -327,19 +331,33 @@ impl Host {
                 let again = entry.reading.end();
                 let changed = match read {
                     Answer::Item(item, menu) => {
+                        entry.late = 0;
                         entry.menu = menu;
                         (entry.shown.as_ref() != Some(&item)).then(|| {
                             entry.shown = Some((*item).clone());
                             Event::Changed(*item)
                         })
                     }
-                    Answer::Late => None,
+                    Answer::Late => {
+                        let wait = Duration::from_secs(1 << entry.late.min(5));
+                        entry.late += 1;
+                        let (inner, key) = (self.inner.clone(), key.clone());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(wait).await;
+                            let _ = inner.send(Inner::Retry(key));
+                        });
+                        None
+                    }
                     Answer::Gone => return self.remove(key).await,
                 };
                 if again {
                     self.refresh(&key);
                 }
                 changed
+            }
+            Inner::Retry(key) => {
+                self.refresh(&key);
+                None
             }
             Inner::Left(owner) => {
                 let gone: Vec<_> = self

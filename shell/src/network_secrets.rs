@@ -753,24 +753,30 @@ mod tests {
             .unwrap();
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
             let (tx, mut rx) = mpsc::unbounded_channel();
-            let deadline = tokio::time::Instant::now()
-                + Duration::from_millis(if cancel { 5000 } else { 500 });
+            let limit = Duration::from_secs(30);
+            let deadline = tokio::time::Instant::now() + limit;
             let connection = Settings::new();
             let request = vpn_request(&script, &connection, false, &mut rx, deadline);
             let stop = async {
-                while !pid.exists() {
+                while !std::fs::read_to_string(&pid).is_ok_and(|pid| pid.ends_with('\n')) {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
                 if cancel {
                     tx.send(Command::Cancel { id: 1 }).unwrap();
+                } else {
+                    // Only the clock moves; ending the helper takes real time.
+                    tokio::time::pause();
+                    tokio::time::advance(limit).await;
+                    tokio::time::resume();
                 }
             };
-            let (answer, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+            let (answer, ()) = tokio::time::timeout(limit * 2, async {
                 tokio::join!(request, stop)
             })
             .await
             .unwrap();
             assert!(matches!(answer, Err(AgentError::AgentCanceled(_))));
+            assert_eq!(cancel, tokio::time::Instant::now() < deadline);
             let pid = std::fs::read_to_string(pid).unwrap();
             assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
         }

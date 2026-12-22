@@ -161,6 +161,7 @@ tempfile = "3"
 
 [dev-dependencies]
 enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+tokio = { version = "1", features = ["test-util"] }
 
 [lints]
 workspace = true

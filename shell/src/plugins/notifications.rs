@@ -94,6 +94,7 @@ mod tests {
         snapshot.active = (1..=64)
             .map(|id| {
                 Arc::new(Notification {
+                    later: None,
                     key: Key {
                         epoch: 1,
                         id,

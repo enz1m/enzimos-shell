@@ -13,6 +13,9 @@ use std::{
     time::Duration,
 };
 
+/// No bus name looks like this.
+const GONE: &str = "gone";
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct Origin {
     pub sender: String,
@@ -277,6 +280,36 @@ impl Origin {
 
     pub fn is_internal(&self) -> bool {
         self.sender.is_empty()
+    }
+
+    /// Whether the sender is no longer on the bus, so nothing can reach it.
+    pub fn is_gone(&self) -> bool {
+        self.sender == GONE
+    }
+    pub(super) fn leave(&mut self) {
+        GONE.clone_into(&mut self.sender);
+    }
+    /// The sender of a message from an earlier session.
+    pub(super) fn earlier(
+        principal: String,
+        label: String,
+        icon: String,
+        app_icon: Option<PathBuf>,
+        desktop: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            sender: GONE.into(),
+            principal,
+            label,
+            icon,
+            app_icon,
+            desktop,
+            pid: 0,
+            start: 0,
+            device: 0,
+            inode: 0,
+            portal: false,
+        }
     }
 
     /// The sending process and its start time, which tell it apart from a

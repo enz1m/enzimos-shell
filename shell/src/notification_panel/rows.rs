@@ -46,7 +46,7 @@ const BLOCK_GAP: f32 = 10.0;
 const PROGRESS: f32 = 4.0;
 const PREVIEW: f32 = 128.0;
 /// The end of a row, which holds its time or, under the pointer, its buttons.
-const END: f32 = 74.0;
+const END: f32 = 80.0;
 
 /// What a row shows, from a current or a past notification.
 struct Words<'a> {
@@ -274,6 +274,7 @@ impl Shell {
                 let end = if hovered {
                     row![
                         more,
+                        self.later_icon(entry, &id),
                         enz_toolbar_icon("x", message(Message::Dismiss(entry.key)))
                             .size(24.0, 14.0)
                             .aria_label(tr("shell-dismiss-notification"))
@@ -285,7 +286,7 @@ impl Shell {
                 } else {
                     row![self.row_time(words.time.clone(), &palette), more]
                 }
-                .spacing(4)
+                .spacing(if hovered { 0 } else { 4 })
                 .align_y(Alignment::Center);
                 container(
                     row![
@@ -318,6 +319,21 @@ impl Shell {
         self.note_region(entry, popup, false, surface)
     }
 
+    fn later_icon<'a>(&self, entry: &Notification, id: &str) -> Option<Element<'a, ShellMessage>> {
+        entry.can_wait().then(|| {
+            enz_toolbar_icon("clock", message(Message::Postpone(entry.key)))
+                .size(24.0, 14.0)
+                .aria_label(tr(if entry.later.is_some() {
+                    "shell-notifications-later-change"
+                } else {
+                    "shell-later"
+                }))
+                .id(format!("{id}:later").into())
+                .enabled(!self.entry_busy(entry))
+                .into_element()
+        })
+    }
+
     fn note_region<'a>(
         &'a self,
         entry: &'a Notification,
@@ -345,13 +361,28 @@ impl Shell {
         .into()
     }
 
-    /// "now" and "5 min" in a pop-up; the time of day in the list.
+    /// "now" and "5 min" in a pop-up; the time of day in the list, or when a
+    /// message put off comes back.
     fn entry_time(&self, entry: &Notification, popup: bool) -> String {
-        if popup {
+        if let Some(until) = entry.later {
+            self.coming_time(until)
+        } else if popup {
             super::view::relative_minutes(entry.received_at.elapsed().as_secs() / 60)
         } else {
             self.time_of_day(entry.received_ms)
         }
+    }
+
+    fn coming_time(&self, until_ms: u64) -> String {
+        use chrono::TimeZone;
+        i64::try_from(until_ms)
+            .ok()
+            .and_then(|ms| chrono::Local.timestamp_millis_opt(ms).single())
+            .filter(|at| at.date_naive() == chrono::Local::now().date_naive())
+            .map_or_else(
+                || tr("shell-tomorrow").into(),
+                |at| enzimos_shell::i18n::time(&at, self.desired_settings.session.clock_24h),
+            )
     }
 
     pub(super) fn time_of_day(&self, received_ms: u64) -> String {
@@ -392,6 +423,20 @@ impl Shell {
         let ready = self.notification.ready() && !self.notification.action_pending(&entry.key);
         let busy = self.entry_busy(entry);
         let mut buttons = Vec::new();
+        if self.notification.postponing == Some(entry.key) {
+            buttons.extend(super::later::When::offered().map(|when| {
+                (
+                    when.label(),
+                    enz_button(when.label(), message(Message::Later(entry.key, when)))
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id(format!("{id}:later:{}", when.key()).into())
+                        .enabled(ready && !busy)
+                        .into_element(),
+                )
+            }));
+            return buttons;
+        }
         if entry.draft.reply.is_some() {
             let label = tr("shell-reply");
             buttons.push((
@@ -416,6 +461,18 @@ impl Shell {
                 .id(format!("{id}:action:{}", action.key).into())
                 .enabled(ready && !busy)
                 .into_element(),
+            ));
+        }
+        if entry.can_wait() {
+            let label = tr("shell-later");
+            buttons.push((
+                label,
+                enz_button(label, message(Message::Postpone(entry.key)))
+                    .kind(ButtonKind::Quiet)
+                    .size(ButtonSize::Sm)
+                    .id(format!("{id}:later").into())
+                    .enabled(ready && !busy)
+                    .into_element(),
             ));
         }
         buttons

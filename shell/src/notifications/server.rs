@@ -102,6 +102,8 @@ pub enum Command {
         token: Option<String>,
     },
     Dismiss(Key),
+    /// Puts a message off until this wall time in milliseconds.
+    Later(Key, u64),
     Read(Vec<Key>),
     HoldToasts(Vec<Key>),
     Policy(Policy),
@@ -194,7 +196,7 @@ async fn failure(
 }
 async fn close_signals(connection: &Connection, closed: Vec<Closed>) -> Result<(), String> {
     for closed in closed {
-        if closed.origin.is_internal() {
+        if closed.origin.is_internal() || closed.origin.is_gone() {
             continue;
         }
         write(connection.emit_signal(
@@ -253,6 +255,43 @@ impl Service {
         close_signals(&self.connection, closed).await
     }
 
+    async fn held_by_fullscreen(&self, principal: &str, urgency: Urgency) -> bool {
+        let policy = self.model.policy();
+        if policy.hold_fullscreen
+            && urgency != Urgency::Critical
+            && policy.toast(principal, urgency)
+            && let Some(compositor) = &self.compositor
+        {
+            tokio::time::timeout(Duration::from_millis(150), compositor.desktop_fullscreen())
+                .await
+                .unwrap_or(false)
+        } else {
+            false
+        }
+    }
+
+    async fn bring_back_due(&mut self) {
+        for entry in self.model.due(wall_ms()) {
+            let gone = entry.origin.is_gone()
+                || !self.portal_notifications.contains_key(&entry.key.id)
+                    && entry
+                        .origin
+                        .verify(&self.identity, self.target.unit())
+                        .await
+                        .is_err();
+            let held = self
+                .held_by_fullscreen(&entry.origin.principal, entry.draft.urgency)
+                .await;
+            if self
+                .model
+                .bring_back(entry.key.id, gone, Instant::now(), !held)
+                && !entry.draft.suppress_sound
+            {
+                self.model.policy().alerts.play();
+            }
+        }
+    }
+
     async fn post(&mut self, origin: Origin, draft: Draft) -> Result<Posted, String> {
         let quiet = origin.is_internal()
             && (draft.permits_action(OPEN_AI_COMPONENTS)
@@ -262,18 +301,7 @@ impl Service {
         let policy = self.model.policy();
         let alerts = policy.alerts;
         let may_play = draft.replaces == 0 && !draft.suppress_sound;
-        let fullscreen = if !quiet
-            && policy.hold_fullscreen
-            && draft.urgency != Urgency::Critical
-            && policy.toast(&origin.principal, draft.urgency)
-            && let Some(compositor) = &self.compositor
-        {
-            tokio::time::timeout(Duration::from_millis(150), compositor.desktop_fullscreen())
-                .await
-                .unwrap_or(false)
-        } else {
-            false
-        };
+        let fullscreen = !quiet && self.held_by_fullscreen(&origin.principal, draft.urgency).await;
         let posted = if quiet {
             self.model
                 .post_with_banner(origin, draft, Instant::now(), wall_ms(), false)?
@@ -1087,6 +1115,19 @@ impl Service {
                 let closed = self.model.dismiss(key, wall_ms());
                 close_signals(&self.connection, closed.into_iter().collect()).await?;
             }
+            Command::Later(key, until_ms) => {
+                let desktop = self.model.get(key).and_then(|entry| {
+                    let app = match self.portal_notifications.get(&key.id) {
+                        Some(delivery) => delivery.app_id.as_str(),
+                        None => crate::catalog::APPS
+                            .iter()
+                            .find(|app| app.name == entry.origin.label)
+                            .and_then(|app| crate::catalog::desktop_id(app.id))?,
+                    };
+                    crate::default_apps::entry_path(app)
+                });
+                self.model.postpone(key, until_ms, wall_ms(), desktop);
+            }
             Command::Read(keys) => {
                 for key in keys.into_iter().take(64) {
                     self.model.mark_read(key);
@@ -1129,6 +1170,7 @@ pub struct Initial {
     pub root: PathBuf,
     pub policy: Policy,
     pub history: Vec<Archived>,
+    pub(crate) later: Vec<super::later::Entry>,
 }
 pub async fn run(
     root: PathBuf,
@@ -1142,6 +1184,7 @@ pub async fn run(
             root,
             policy,
             history: Vec::new(),
+            later: Vec::new(),
         },
         commands,
         snapshots,
@@ -1159,6 +1202,7 @@ pub async fn run_initialized(
         root,
         policy,
         history,
+        later,
     } = initial;
     if !root.is_absolute() {
         return Err(tr("shell-notification-source-root-must-be-explicit").into());
@@ -1166,6 +1210,7 @@ pub async fn run_initialized(
     let epoch = snapshots.borrow().epoch;
     let mut model = Model::new(epoch, policy)?;
     model.restore_history(history, wall_ms())?;
+    model.restore_later(later, Instant::now());
     let target = tokio::task::spawn_blocking(Target::from_environment)
         .await
         .map_err(|_| tr("shell-notification-scope-reader-stopped"))??;
@@ -1235,7 +1280,7 @@ pub async fn run_initialized(
             () = snapshots.closed() => break Ok(()),
             () = service.connection.closed() => break Err(tr("shell-notification-bus-connection-closed").into()),
             () = service.identity.closed() => break Err(tr("shell-notification-identity-connection-closed").into()),
-            () = tokio::time::sleep_until(next) => { ticked = true; let closed = service.model.expire(Instant::now(), wall_ms()); close_signals(&service.connection, closed).await },
+            () = tokio::time::sleep_until(next) => { ticked = true; service.bring_back_due().await; let closed = service.model.expire(Instant::now(), wall_ms()); close_signals(&service.connection, closed).await },
             command = commands.recv() => match command { Some(command) => service.command(command, &events).await, None => break Ok(()) },
             Some(()) = dialog_changes.next() => service.refresh_prompts().await,
             message = incoming.next() => match message { Some(Ok(message)) => service.method(message).await, _ => break Err(tr("shell-notification-method-stream-ended").into()) },

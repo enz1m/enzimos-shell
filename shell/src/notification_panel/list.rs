@@ -74,9 +74,14 @@ impl Shell {
         let state = &self.notification;
         let (earlier, fresh): (Vec<_>, Vec<_>) =
             state.current_entries().into_iter().partition(|entry| {
-                !entry.unread && !entry.is_ringing() && entry.received_at.elapsed() > EARLIER
+                !entry.unread
+                    && !entry.is_ringing()
+                    && entry.later.is_none()
+                    && entry.received_at.elapsed() > EARLIER
             });
         let mut lines = Vec::new();
+        let (mut later, fresh): (Vec<_>, Vec<_>) =
+            fresh.into_iter().partition(|entry| entry.later.is_some());
         for group in fresh.chunk_by(|a, b| a.origin.group() == b.origin.group()) {
             let origin = &group[0].origin;
             let key = (origin.principal.clone(), origin.label.clone());
@@ -93,6 +98,11 @@ impl Shell {
                     count: group.len() - shown,
                 });
             }
+        }
+        if !later.is_empty() {
+            later.sort_by_key(|entry| entry.later);
+            lines.push(Line::Heading(tr("shell-later").into()));
+            lines.extend(later.iter().map(|entry| Line::Current(entry)));
         }
         let past = state
             .snapshot
@@ -284,7 +294,7 @@ impl Shell {
                 .notification
                 .current_entries()
                 .iter()
-                .any(|entry| !entry.is_ringing())
+                .any(|entry| !entry.is_ringing() && entry.later.is_none())
             {
                 header = header.push(
                     enz_toolbar_icon("check-check", message(Message::DismissAll))

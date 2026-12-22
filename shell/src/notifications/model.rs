@@ -13,6 +13,7 @@ use std::{
 pub const MAX_ACTIVE: usize = 64;
 pub const MAX_PER_APP: usize = 16;
 pub const MAX_HISTORY: usize = 256;
+const MAX_WAIT_MS: u64 = 8 * 24 * 60 * 60 * 1000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Allow,
@@ -99,8 +100,19 @@ pub struct Notification {
     pub unread: bool,
     pub expires: Option<Instant>,
     pub toast: Toast,
+    /// The wall time at which a message put off for later comes back.
+    pub later: Option<u64>,
 }
 impl Notification {
+    /// Whether a person can put this off: a message from an app, not a
+    /// notice that follows the state of something.
+    pub fn can_wait(&self) -> bool {
+        !self.origin.is_internal()
+            && !self.draft.ringing
+            && !self.draft.transient
+            && !self.draft.resident
+            && self.draft.value.is_none()
+    }
     pub fn is_ringing(&self) -> bool {
         self.draft.ringing
     }
@@ -131,6 +143,19 @@ pub struct Archived {
     pub reason: CloseReason,
 }
 impl Archived {
+    pub(super) fn current(notification: &Notification) -> Self {
+        Self {
+            id: 0,
+            principal: notification.origin.principal.clone(),
+            source: notification.origin.label.clone(),
+            summary: notification.draft.summary.clone(),
+            body: notification.draft.body.clone(),
+            image: notification.draft.image.clone(),
+            received_ms: notification.received_ms,
+            closed_ms: notification.updated_ms,
+            reason: CloseReason::Unspecified,
+        }
+    }
     /// The archived form of [`Origin::group`](super::origin::Origin::group).
     pub fn group(&self) -> (&str, &str) {
         (&self.principal, &self.source)
@@ -339,7 +364,7 @@ impl Model {
                     .active
                     .values()
                     .filter(|n| n.origin.principal == origin.principal && !n.draft.ringing)
-                    .min_by_key(|n| n.key.revision)
+                    .min_by_key(|n| (n.later.is_some(), n.key.revision))
                     .expect("the active set exceeds its nonzero capacity")
                     .key
                     .id;
@@ -350,7 +375,7 @@ impl Model {
                     .active
                     .values()
                     .filter(|n| !n.draft.ringing)
-                    .min_by_key(|n| n.key.revision)
+                    .min_by_key(|n| (n.later.is_some(), n.key.revision))
                     .expect("the active set exceeds its nonzero capacity")
                     .key
                     .id;
@@ -403,6 +428,7 @@ impl Model {
             unread: true,
             expires,
             toast: Toast::new(toast_until),
+            later: None,
         });
         self.active.insert(id, std::sync::Arc::clone(&notification));
         Ok(Posted {
@@ -464,6 +490,106 @@ impl Model {
             notification.toast.clear();
         }
     }
+    /// Puts a message away until `until_ms`; `desktop` is what opens its app
+    /// should the app have closed by then.
+    pub fn postpone(
+        &mut self,
+        key: Key,
+        until_ms: u64,
+        wall_ms: u64,
+        desktop: Option<std::path::PathBuf>,
+    ) {
+        if until_ms <= wall_ms
+            || until_ms - wall_ms > MAX_WAIT_MS
+            || !self.get(key).is_some_and(|entry| entry.can_wait())
+        {
+            return;
+        }
+        if let Some(entry) = self.active.get_mut(&key.id) {
+            let entry = Arc::make_mut(entry);
+            entry.later = Some(until_ms);
+            entry.unread = false;
+            entry.expires = None;
+            entry.toast.clear();
+            if entry.origin.desktop.is_none() {
+                entry.origin.desktop = desktop;
+            }
+            self.dirty = true;
+        }
+    }
+    /// Takes back the messages an earlier session put off.
+    pub(crate) fn restore_later(&mut self, entries: Vec<super::later::Entry>, now: Instant) {
+        for entry in entries.into_iter().take(MAX_ACTIVE) {
+            let (Some(id), Some(revision)) =
+                (self.next_id.checked_add(1), self.revision.checked_add(1))
+            else {
+                return;
+            };
+            if self.policy.rule(&entry.origin.principal) == Rule::Block {
+                continue;
+            }
+            self.next_id = id;
+            self.revision = revision;
+            self.dirty = true;
+            self.active.insert(
+                id,
+                Arc::new(Notification {
+                    key: Key {
+                        epoch: self.epoch,
+                        id,
+                        revision,
+                    },
+                    origin: entry.origin,
+                    draft: entry.draft,
+                    received_ms: entry.received_ms,
+                    received_at: now,
+                    updated_ms: entry.received_ms,
+                    unread: false,
+                    expires: None,
+                    toast: Toast::default(),
+                    later: Some(entry.until_ms),
+                }),
+            );
+        }
+    }
+    /// The messages whose time has come.
+    pub fn due(&self, wall_ms: u64) -> Vec<Arc<Notification>> {
+        self.active
+            .values()
+            .filter(|entry| entry.later.is_some_and(|until| until <= wall_ms))
+            .cloned()
+            .collect()
+    }
+    /// Shows a put-off message as if it had just arrived, and says whether it
+    /// pops up. Without its sender only its words and its app are left.
+    pub fn bring_back(&mut self, id: u32, sender_gone: bool, now: Instant, banner: bool) -> bool {
+        let Some(revision) = self.revision.checked_add(1) else {
+            return false;
+        };
+        let Some(entry) = self.active.get_mut(&id) else {
+            return false;
+        };
+        let entry = Arc::make_mut(entry);
+        let toast = banner
+            && self
+                .policy
+                .toast(&entry.origin.principal, entry.draft.urgency);
+        self.revision = revision;
+        self.dirty = true;
+        entry.key.revision = revision;
+        entry.later = None;
+        entry.unread = true;
+        entry.received_at = now;
+        entry.expires = Some(now + Duration::from_secs(24 * 60 * 60));
+        entry.toast =
+            Toast::new(toast.then(|| now + Duration::from_millis(self.policy.toast_ms.into())));
+        if sender_gone {
+            entry.origin.leave();
+            entry.draft.actions.clear();
+            entry.draft.reply = None;
+        }
+        toast
+    }
     pub fn hold_toasts(&mut self, keys: &[Key], now: Instant) {
         let keys: BTreeSet<_> = keys.iter().take(MAX_ACTIVE).copied().collect();
         for notification in self.active.values_mut() {
@@ -502,7 +628,7 @@ impl Model {
     }
     /// Whether a notification is showing, so expiry and toast motion need ticks.
     pub fn has_active(&self) -> bool {
-        !self.active.is_empty()
+        self.active.values().any(|entry| entry.later.is_none())
     }
     pub fn expire(&mut self, now: Instant, wall_ms: u64) -> Vec<Closed> {
         let expired: Vec<_> = self

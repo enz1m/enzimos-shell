@@ -411,6 +411,17 @@ pub fn identity(path: &std::path::Path) -> (Option<String>, Option<PathBuf>) {
     }
 }
 
+/// The desktop entry an app ID names.
+pub(crate) fn entry_path(id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || id.contains('/') || id.starts_with('.') {
+        return None;
+    }
+    directories()
+        .into_iter()
+        .map(|directory| directory.join(format!("{id}.desktop")))
+        .find(|path| path.is_file())
+}
+
 /// The `Name` of an installed desktop entry, by ID with or without `.desktop`.
 #[must_use]
 pub fn name(id: &str) -> Option<String> {

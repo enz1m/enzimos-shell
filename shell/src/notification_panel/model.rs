@@ -90,6 +90,8 @@ pub(crate) struct State {
     pub(super) history_query: String,
     pub(super) page: usize,
     pub(super) expanded: Option<Key>,
+    // The message whose buttons ask when it should come back.
+    pub(super) postponing: Option<Key>,
     // Senders whose folded messages the open list shows.
     pub(super) unfolded: std::collections::BTreeSet<(String, String)>,
     pub(super) expanded_history: Option<u64>,
@@ -170,6 +172,9 @@ pub(crate) enum Message {
     HistoricalDetails(u64),
     Page(usize),
     Expand(Key),
+    /// Ask when a message should come back, or stop asking.
+    Postpone(Key),
+    Later(Key, super::later::When),
     Unfold((String, String)),
     Reply(Key),
     EditReply(Key, String),

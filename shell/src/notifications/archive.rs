@@ -28,7 +28,7 @@ struct Picture {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
+pub(super) struct Record {
     principal: String,
     source: String,
     summary: String,
@@ -69,7 +69,7 @@ fn records<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Record>, D:
     deserializer.deserialize_seq(Bounded)
 }
 impl Record {
-    fn from_entry(entry: &Archived) -> Self {
+    pub(super) fn from_entry(entry: &Archived) -> Self {
         Self {
             principal: entry.principal.clone(),
             source: entry.source.clone(),
@@ -89,7 +89,7 @@ impl Record {
             reason: entry.reason as u32,
         }
     }
-    fn into_entry(self, id: u64) -> Result<Archived, String> {
+    pub(super) fn into_entry(self, id: u64) -> Result<Archived, String> {
         let mut policy = Policy::default();
         policy
             .rules
@@ -162,20 +162,10 @@ pub(crate) fn bounded(mut entries: Vec<Archived>, policy: &Policy, now_ms: u64) 
 fn projection(snapshot: &Snapshot, policy: &Policy, now_ms: u64) -> Vec<Archived> {
     let mut entries = snapshot.history.clone();
     for notification in &snapshot.active {
-        if notification.draft.transient {
+        if notification.draft.transient || notification.later.is_some() {
             continue;
         }
-        entries.push(Archived {
-            id: 0,
-            principal: notification.origin.principal.clone(),
-            source: notification.origin.label.clone(),
-            summary: notification.draft.summary.clone(),
-            body: notification.draft.body.clone(),
-            image: notification.draft.image.clone(),
-            received_ms: notification.received_ms,
-            closed_ms: notification.updated_ms,
-            reason: CloseReason::Unspecified,
-        });
+        entries.push(Archived::current(notification));
     }
     bounded(entries, policy, now_ms)
 }
@@ -202,11 +192,14 @@ pub(crate) struct Storage {
 }
 impl Storage {
     pub(crate) fn for_settings(settings: &Path) -> Result<Self, String> {
+        Self::beside(settings, ".notifications")
+    }
+    pub(super) fn beside(settings: &Path, suffix: &str) -> Result<Self, String> {
         let mut filename = settings
             .file_name()
             .ok_or_else(|| tr("shell-invalid-notification-history-location"))?
             .to_owned();
-        filename.push(".notifications");
+        filename.push(suffix);
         Ok(Self {
             path: settings.with_file_name(filename),
         })
@@ -261,12 +254,9 @@ impl Storage {
             self.erase()?;
             return Ok(Vec::new());
         }
-        self.directory()?;
-        if !self.exists()? {
+        let Some(bytes) = self.read()? else {
             return Ok(Vec::new());
-        }
-        let bytes = crate::clipboard::session::private_bytes(&self.path, MAX_FILE_BYTES)
-            .map_err(|_| tr("shell-cannot-read-private-notification-history"))?;
+        };
         Ok(bounded(
             decode(&bytes, policy.history_generation)?,
             policy,
@@ -283,15 +273,10 @@ impl Storage {
         if !policy.history {
             return self.erase();
         }
-        let directory = self.directory()?;
-        let old = if self.exists()? {
-            let bytes = crate::clipboard::session::private_bytes(&self.path, MAX_FILE_BYTES)
-                .map_err(|_| tr("shell-cannot-read-private-notification-history"))?;
-            decode(&bytes, policy.history_generation)?;
-            Some(bytes)
-        } else {
-            None
-        };
+        let old = self.read()?;
+        if let Some(bytes) = &old {
+            decode(bytes, policy.history_generation)?;
+        }
         let document = Document {
             version: 1,
             generation: policy.history_generation,
@@ -302,16 +287,29 @@ impl Storage {
         };
         let bytes = serde_json::to_vec(&document)
             .map_err(|_| tr("shell-cannot-encode-notification-history"))?;
-        if bytes.len() > MAX_FILE_BYTES {
-            return Err(tr("shell-notification-history-exceeds-its-file-limit").into());
-        }
         if old.as_deref() == Some(bytes.as_slice()) {
             return Ok(());
         }
+        self.write(&bytes)
+    }
+    pub(super) fn read(&self) -> Result<Option<Vec<u8>>, String> {
+        self.directory()?;
+        if !self.exists()? {
+            return Ok(None);
+        }
+        crate::clipboard::session::private_bytes(&self.path, MAX_FILE_BYTES)
+            .map(Some)
+            .map_err(|_| tr("shell-cannot-read-private-notification-history").into())
+    }
+    pub(super) fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(tr("shell-notification-history-exceeds-its-file-limit").into());
+        }
+        let directory = self.directory()?;
         let mut temporary = tempfile::NamedTempFile::new_in(directory)
             .map_err(|_| tr("shell-cannot-prepare-private-notification-history"))?;
         temporary
-            .write_all(&bytes)
+            .write_all(bytes)
             .map_err(|_| tr("shell-cannot-write-notification-history"))?;
         temporary
             .as_file()

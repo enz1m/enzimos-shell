@@ -301,6 +301,7 @@ impl Shell {
             self.notification.history = false;
             self.notification.page = 0;
             self.notification.expanded = None;
+            self.notification.postponing = None;
             self.notification.unfolded.clear();
             self.notification_prepare_center()
         };
@@ -1181,8 +1182,7 @@ impl Shell {
                         if let Some(pane) = self.notification.center.as_mut() {
                             // The compositor gives the open panel its new size.
                             pane.geometry = geometry;
-                            return window::set_min_size(pane.window, None)
-                                .chain(window::set_max_size(pane.window, None));
+                            return Task::none();
                         }
                         let (id, open) = window::open(window_settings(
                             "dev.enzim.NotificationCenter",
@@ -1279,6 +1279,7 @@ impl Shell {
                         // A click left the keyboard here, which alone does not
                         // keep the pop-ups open.
                         self.notification.toast_focused = false;
+                        self.notification.postponing = None;
                         self.notification.expanded = None;
                     }
                     self.notification.sync_hold(false);
@@ -1355,7 +1356,35 @@ impl Shell {
                 self.notification.page = page.min(32);
                 Task::none()
             }
+            Message::Postpone(key) => {
+                let asked = self.notification.postponing == Some(key);
+                self.notification.postponing = (!asked).then_some(key);
+                self.notification.expanded = (!asked).then_some(key);
+                if self.notification.bell {
+                    self.refresh_popup()
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Later(key, when) => {
+                let free = !self.notification.action_pending(&key)
+                    && self
+                        .notification
+                        .reply
+                        .as_ref()
+                        .is_none_or(|reply| reply.key != key || reply.text.is_empty());
+                if free
+                    && let Some(until) = when.at()
+                    && self.notification.send(Command::Later(key, until))
+                {
+                    self.notification.postponing = None;
+                    self.notification.expanded = None;
+                    self.notification_start_leaving(&[key]);
+                }
+                Task::none()
+            }
             Message::Expand(key) => {
+                self.notification.postponing = None;
                 self.notification.expanded = if self.notification.expanded == Some(key) {
                     None
                 } else {
@@ -1526,7 +1555,7 @@ impl Shell {
                     .notification
                     .current_entries()
                     .into_iter()
-                    .filter(|entry| !entry.is_ringing())
+                    .filter(|entry| !entry.is_ringing() && entry.later.is_none())
                     .map(|entry| entry.key)
                     .filter(|key| {
                         !self.notification.action_pending(key)

@@ -493,6 +493,18 @@ impl Store {
             Ok(())
         })
     }
+    /// Messages put off for later, which are kept whether or not history is.
+    pub(crate) fn read_notifications_later(
+        &self,
+    ) -> Result<Vec<crate::notifications::later::Entry>, String> {
+        crate::notifications::later::load(&self.path)
+    }
+    pub(crate) fn save_notifications_later(
+        &self,
+        snapshot: &crate::notifications::server::Snapshot,
+    ) -> Result<(), String> {
+        crate::notifications::later::save(&self.path, snapshot)
+    }
     pub fn save_notification_history_for(
         &self,
         snapshot: &crate::notifications::server::Snapshot,

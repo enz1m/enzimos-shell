@@ -119,6 +119,8 @@ pub enum Event {
         key: Key,
         result: Result<(), String>,
     },
+    /// A saved capture or its folder was opened in an app.
+    OpenedCapture,
     Policy(Result<(), String>),
 }
 impl std::fmt::Debug for Event {
@@ -919,10 +921,16 @@ impl Service {
                                         Err(error) => Err(error),
                                     }
                                 }
-                                Action::Invoke(action) if action == capture::SHOW => {
-                                    file.open(token.as_deref(), true).await
+                                action => {
+                                    let folder = matches!(action, Action::Invoke(action) if action == capture::SHOW);
+                                    let opened = file.open(token.as_deref(), folder).await;
+                                    if opened.is_ok() {
+                                        events.try_send(Event::OpenedCapture).map_err(|_| {
+                                            "Notification consumer is unavailable or busy"
+                                        })?;
+                                    }
+                                    opened
                                 }
-                                _ => file.open(token.as_deref(), false).await,
                             }
                         } else {
                             Err(tr("shell-notification-action-is-unavailable-or-invalid").into())

@@ -974,6 +974,7 @@ impl Shell {
                     }
                     Task::none()
                 }
+                Update::Operation(server::Event::OpenedCapture) => self.close_notifications(),
                 Update::Operation(server::Event::Launch(app)) => {
                     let compositor = self.compositor.clone();
                     let root = self.root.clone();

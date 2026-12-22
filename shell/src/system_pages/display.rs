@@ -249,8 +249,9 @@ impl SettingsApp {
                 enz_text(format!("{}", index + 1))
                     .size(TextSize::Title2)
                     .into_element(),
-                enz_text(output.name.clone())
+                enz_text(displays.title(output))
                     .size(TextSize::Caption)
+                    .single_line_elided()
                     .muted_on(palette.surface_alt)
                     .into_element(),
             ]
@@ -275,7 +276,7 @@ impl SettingsApp {
             .style(PressableStyle::Plain)
             .selected(active)
             .selectable(true)
-            .aria_label(tr!("shell-display-2", "arg0" => format!("{:}", index + 1), "arg1" => output.title().clone()))
+            .aria_label(tr!("shell-display-2", "arg0" => format!("{:}", index + 1), "arg1" => displays.title(output)))
             .id(format!("display-tile-{}-{active}", output.name).into())
             .radius(8.0)
             .border_width(0.0)
@@ -351,14 +352,17 @@ impl SettingsApp {
     fn display_rows<'a>(&'a self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let enabled = displays.outputs.iter().filter(|o| o.enabled).count();
         let mut rows = column![].spacing(2);
-        if displays.outputs.len() > 1 {
+        // The arrangement above picks a display, except one it does not draw.
+        let undrawn = self.settings.display_mirror
+            || displays.outputs.iter().any(|o| !o.enabled || o.current_mode().is_none());
+        if displays.outputs.len() > 1 && undrawn {
             let choices = displays
                 .outputs
                 .iter()
                 .enumerate()
                 .map(|(i, o)| {
                     (
-                        format!("{}. {}", i + 1, o.title()),
+                        format!("{}. {}", i + 1, displays.title(o)),
                         Parent::System(Message::SelectDisplay(o.name.clone())),
                     )
                 })
@@ -368,7 +372,7 @@ impl SettingsApp {
                     .icon("monitor")
                     .id_prefix("control-display/choose")
                     .value_menu(
-                        output.title(),
+                        displays.title(output),
                         self.menu.as_deref() == Some("display/choose"),
                         Parent::Menu("display/choose".into(), true),
                         Parent::Menu("display/choose".into(), false),
@@ -377,12 +381,14 @@ impl SettingsApp {
                     .enabled(self.controls_live())
                     .into_element(),
             );
+        }
+        if displays.outputs.len() > 1 {
             let choices = std::iter::once((
                 tr("shell-primary-display-automatic").to_owned(),
                 Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(None)),
             ))
             .chain(displays.outputs.iter().filter(|o| o.enabled).map(|o| (
-                o.title(),
+                displays.title(o),
                 Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
             )))
             .collect();
@@ -391,14 +397,14 @@ impl SettingsApp {
                 || tr("shell-primary-display-automatic").to_owned(),
                 |name| {
                     displays.outputs.iter().find(|o| o.name == name)
-                        .map_or_else(|| name.to_owned(), Output::title)
+                        .map_or_else(|| name.to_owned(), |o| displays.title(o))
                 },
             );
             rows = rows.push(
                 self.mark_setting(
                     "display/primary",
                     crate::settings_app::settings_row(tr("shell-primary-display"))
-                        .icon("monitor")
+                        .icon("monitor-check")
                         .id_prefix("control-display/primary")
                         .value_menu(
                             selected,
@@ -415,7 +421,7 @@ impl SettingsApp {
                 self.mark_setting(
                     "display/bar-all-displays",
                     crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
-                        .icon("monitor")
+                        .icon("panel-top")
                         .id_prefix("control-display/bar-all-displays")
                         .switch(self.settings.bar_all_displays, |on| {
                             Parent::Change(enzimos_shell::settings::Change::BarAllDisplays(on))
@@ -706,7 +712,7 @@ impl SettingsApp {
             .outputs
             .iter()
             .find(|o| o.name == main)
-            .map(Output::title)
+            .map(|o| displays.title(o))
             .unwrap_or(main);
         let choices = Side::ALL
             .iter()
@@ -814,7 +820,7 @@ impl SettingsApp {
             ),
             Some(d) => {
                 let output = self.display_selected(d).expect("A display is listed");
-                let mut parts = vec![output.title()];
+                let mut parts = vec![output.details()];
                 if let Some(inches) = output.diagonal_inches() {
                     parts.push(format!("{inches:.0}″"));
                 }

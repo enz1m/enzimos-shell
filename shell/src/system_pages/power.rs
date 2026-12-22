@@ -988,15 +988,9 @@ impl SettingsApp {
         let hero = container(
             row![
                 badge,
-                column![
-                    enz_text(about.hostname.clone().unwrap_or_else(unknown))
-                        .size(TextSize::Title2)
-                        .into_element(),
-                    enz_text(about.os.clone().unwrap_or_else(|| "Linux".into()))
-                    .muted_on(palette.surface)
+                enz_text(about.hostname.clone().unwrap_or_else(unknown))
+                    .size(TextSize::Title2)
                     .into_element(),
-                ]
-                .spacing(3),
             ]
             .spacing(16)
             .align_y(Alignment::Center),
@@ -1073,23 +1067,24 @@ impl SettingsApp {
                 )
             ),
             self.property_row(enzimos_shell::i18n::tr("shell-kernel"), about.kernel.clone().unwrap_or_else(unknown)),
-            self.property_row(
-                enzimos_shell::i18n::tr("shell-desktop"),
-                about
-                    .compositor
-                    .as_ref()
-                    .filter(|_| !about.os.as_deref().is_some_and(enzimos_shell::brand::is_enzimos))
-                    .map_or_else(|| "enzimOS".to_owned(), |c| enzimos_shell::tr!("shell-enzimos-on", "arg0" => enzimos_shell::i18n::argument(c)))
-            ),
         ]
         .spacing(2);
         let mut system = system;
+        if !about.os.as_deref().is_some_and(enzimos_shell::brand::is_enzimos) {
+            system = system.push(self.property_row(
+                enzimos_shell::i18n::tr("shell-desktop"),
+                about.compositor.as_ref().map_or_else(
+                    || "enzimOS".to_owned(),
+                    |c| enzimos_shell::tr!("shell-enzimos-on", "arg0" => enzimos_shell::i18n::argument(c)),
+                ),
+            ));
+        }
         if let Some(release) = about.os_build.as_ref().or_else(|| {
             about
                 .enzimos
                 .as_ref()
                 .and_then(|state| state.release.as_ref())
-        }) {
+        }).filter(|release| !about.os.as_deref().is_some_and(|os| os.contains(release.as_str()))) {
             system = system.push(self.property_row(tr("shell-os-build"), release.clone()));
         }
         if let Some(network) = self.network_elsewhere() {
@@ -1128,7 +1123,7 @@ impl SettingsApp {
         };
         let memory = about.memory_kib.map_or_else(
             unknown,
-            |kib| tr!("shell-gib-2", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", kib as f64 / 1024.0 / 1024.0))),
+            |kib| tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", kib as f64 / 1024.0 / 1024.0))),
         );
         let graphics = if about.gpus.is_empty() {
             unknown()

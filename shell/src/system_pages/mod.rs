@@ -1548,10 +1548,10 @@ impl SettingsApp {
         value: impl Into<String>,
     ) -> Element<'a, Parent> {
         let palette = self.tokens().palette;
+        let row = crate::settings_app::settings_row_tokens();
         iced::widget::container(
             iced::widget::row![
                 enz_text(title)
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
                     .no_wrap()
                     .into_element(),
                 enz_text(value.into())
@@ -1563,7 +1563,7 @@ impl SettingsApp {
             .spacing(24)
             .align_y(iced::Alignment::Center),
         )
-        .padding([13, 12])
+        .padding([8.0, row.padding_x])
         .width(iced::Length::Fill)
         .into()
     }

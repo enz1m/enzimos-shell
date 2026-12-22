@@ -129,14 +129,28 @@ impl Output {
             || self.name.starts_with("ENZREMOTE-"))
     }
 
-    pub fn title(&self) -> String {
+    /// The maker's name for this display, when it reports one.
+    fn product(&self) -> Option<String> {
         let product = format!("{} {}", self.make.trim(), self.model.trim());
         let product = product.trim();
-        if product.is_empty() || product.eq_ignore_ascii_case("unknown unknown") {
-            self.name.clone()
+        (!product.is_empty() && !product.eq_ignore_ascii_case("unknown unknown"))
+            .then(|| product.to_owned())
+    }
+
+    fn friendly_name(&self) -> String {
+        if self.is_built_in() {
+            tr("shell-corners-internal").to_owned()
         } else {
-            format!("{product} ({})", self.name)
+            self.product().unwrap_or_else(|| self.name.clone())
         }
+    }
+
+    /// The product and the connector, for the details under a display's name.
+    pub fn details(&self) -> String {
+        self.product().map_or_else(
+            || self.name.clone(),
+            |product| format!("{product} ({})", self.name),
+        )
     }
     pub fn current_mode(&self) -> Option<Mode> {
         self.current.and_then(|i| self.modes.get(i).copied())
@@ -160,6 +174,23 @@ pub struct Displays {
     /// `false` when the compositor does not offer wlr-output-management.
     pub supported: bool,
     pub outputs: Vec<Output>,
+}
+
+impl Displays {
+    /// What people call a display. The connector is added only when another
+    /// display has the same name.
+    pub fn title(&self, output: &Output) -> String {
+        let name = output.friendly_name();
+        if self
+            .outputs
+            .iter()
+            .any(|other| other.name != output.name && other.friendly_name() == name)
+        {
+            format!("{name} ({})", output.name)
+        } else {
+            name
+        }
+    }
 }
 
 fn logical(mode: Mode, scale: f64, rotation: Rotation) -> (f64, f64) {

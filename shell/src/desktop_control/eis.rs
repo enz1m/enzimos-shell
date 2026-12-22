@@ -275,7 +275,8 @@ fn keymap(device: NonNull<Device>) -> Result<HashMap<char, Tap>> {
             return Err(unavailable());
         }
         (
-            rustix::io::dup(BorrowedFd::borrow_raw(fd)).map_err(|_| unavailable())?,
+            rustix::io::fcntl_dupfd_cloexec(BorrowedFd::borrow_raw(fd), 0)
+                .map_err(|_| unavailable())?,
             size,
         )
     };
@@ -330,7 +331,8 @@ impl Eis {
             }
             (
                 context,
-                rustix::io::dup(BorrowedFd::borrow_raw(poll)).map_err(|_| unavailable())?,
+                rustix::io::fcntl_dupfd_cloexec(BorrowedFd::borrow_raw(poll), 0)
+                    .map_err(|_| unavailable())?,
             )
         };
         // SAFETY: the owned duplicate stays open and its descriptor is stable until unregister.

@@ -31,7 +31,7 @@ pub(crate) fn view(
             (true, true) => "%H\n%M",
             (false, true) => "%I\n%M",
             (true, false) => "%H:%M",
-            (false, false) => "%I:%M",
+            (false, false) => "%-I:%M",
         })
         .to_string();
     let style = prefs.material().style();
@@ -270,12 +270,16 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     let (paths, width, height) = enzimos_shell::lock_fonts::outlines(family, weight, time)
         .or_else(|| enzimos_shell::lock_fonts::outlines("Fredoka", 600, time))
         .expect("bundled numeral outlines");
+    // Keep the digits the same size when the hour has one digit.
+    let full =
+        width.max(height * enzimos_shell::lock_fonts::aspect(family, weight, time.contains('\n')));
+    let left = (width - full) * 0.5;
     let document = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}'><g fill='white'>{paths}</g></svg>"
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='{left} 0 {full} {height}'><g fill='white'>{paths}</g></svg>"
     );
     let graphic = Arc::new(Graphic {
         silhouette: Arc::new(
-            GlassSilhouette::from_svg(&document, width, height).expect("clock silhouette"),
+            GlassSilhouette::from_svg(&document, full, height).expect("clock silhouette"),
         ),
         document,
         simple: std::sync::OnceLock::new(),

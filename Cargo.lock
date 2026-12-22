@@ -1069,6 +1069,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "ttf-parser",
+ "unicode-normalization",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",

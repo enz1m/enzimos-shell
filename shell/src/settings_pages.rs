@@ -741,8 +741,9 @@ impl SettingsApp {
                 min,
                 max,
                 match key {
-                    OptionKey::PointerSpeed
-                    | OptionKey::AnimationRate
+                    // An offset from the device's default speed, not a share of the maximum.
+                    OptionKey::PointerSpeed => "",
+                    OptionKey::AnimationRate
                     | OptionKey::ScrollSpeed
                     | OptionKey::BorderOpacity
                     | OptionKey::InactiveBorderOpacity

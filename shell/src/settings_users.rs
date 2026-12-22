@@ -611,7 +611,11 @@ impl SettingsApp {
             }
             Message::NewDisplay(name) => {
                 if let Some(n) = &mut self.users.new {
+                    let derived = n.name == user_accounts::suggested_name(&n.display);
                     n.display = name.chars().take(160).collect();
+                    if derived {
+                        n.name = user_accounts::suggested_name(&n.display);
+                    }
                 }
             }
             Message::NewAdmin(on) => {
@@ -899,12 +903,14 @@ impl SettingsApp {
                 .password
                 .as_ref()
                 .is_some_and(|(uid, _)| *uid == account.uid);
+            let mut password = super::settings_row(tr("shell-password")).icon("key-round");
+            if account.locked || account.password_mode != 0 {
+                password = password.subtitle(tr(
+                    "shell-setting-a-password-enables-sign-in-for-this-account",
+                ));
+            }
             rows = rows.push(
-                super::settings_row(tr("shell-password"))
-                    .subtitle(tr(
-                        "shell-setting-a-password-enables-sign-in-for-this-account",
-                    ))
-                    .icon("key-round")
+                password
                     .control(
                         enz_button(
                             tr("shell-set-password"),

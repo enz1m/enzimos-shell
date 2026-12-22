@@ -100,8 +100,9 @@ impl DiskUnlock {
             .is_some_and(|status| status["available"] == true || status["encrypted"] == true)
     }
 
-    pub(super) fn known(&self) -> bool {
-        self.status.is_some()
+    /// Whether the status is read, or its service doesn't answer.
+    pub(super) fn settled(&self) -> bool {
+        self.status.is_some() || self.failed_reads > 1
     }
 
     pub(super) fn fell_back(&self) -> bool {

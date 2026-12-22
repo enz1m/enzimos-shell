@@ -383,7 +383,7 @@ impl SettingsApp {
         }
         // These sit below cards that grow once they are read.
         if matches!(route, "apps/parental" | "apps/screen_time") && !self.users_ready()
-            || route == "privacy-security/disk-unlock" && !self.system.disk_unlock.known()
+            || route == "privacy-security/disk-unlock" && !self.system.disk_unlock.settled()
             || matches!(
                 route,
                 "about/storage" | "power/memory" | "power/temporary_storage"

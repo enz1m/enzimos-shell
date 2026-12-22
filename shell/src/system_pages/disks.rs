@@ -721,7 +721,7 @@ impl SettingsApp {
                 };
                 let row = crate::settings_app::settings_row(name)
                     .accessory_width(if locked || part.system {
-                        enzui_theme::text_scale::ui_px(90.0)
+                        enzui_theme::text_scale::ui_px(140.0)
                     } else {
                         enzui_theme::text_scale::ui_px(200.0)
                     })

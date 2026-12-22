@@ -15,6 +15,20 @@ pub fn find_section(route: &str) -> Option<Section> {
     sections().find(|section| section.route == route)
 }
 
+/// The listed section a setting belongs to.
+pub fn section_of(route: &str) -> Option<Section> {
+    let entry = find(route)?;
+    SECTIONS
+        .iter()
+        .copied()
+        .find(|section| section.route == route)
+        .or_else(|| {
+            SECTIONS.iter().copied().find(|section| {
+                section.category == entry.category && section.label == entry.section_key
+            })
+        })
+}
+
 impl SearchDestination {
     pub fn section(id: &str) -> Option<Section> {
         find_section(id.strip_prefix("section/")?)

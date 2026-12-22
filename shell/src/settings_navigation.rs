@@ -258,6 +258,9 @@ impl SettingsApp {
 
     pub(super) fn reveal_route(&mut self, route: &'static str) -> Task<Message> {
         self.navigation.request(route);
+        if let Some(section) = enzimos_shell::settings_catalog::section_of(route) {
+            self.navigation.selected = Some(section.route);
+        }
         self.navigation_frame()
     }
 

@@ -112,6 +112,21 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
 }
 
 #[test]
+fn a_jump_marks_the_section_that_holds_the_setting() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let _ = app.update(Message::Reveal("shell/chrome_opacity"));
+    let _ = app.reveal_route("shell/chrome_opacity");
+    let marked = app.navigation.selected.unwrap();
+    assert!(
+        app.sections(app.page)
+            .iter()
+            .any(|section| section.route == marked && section.label == "shell-color-shadows")
+    );
+}
+
+#[test]
 fn repeated_reveal_restarts_the_highlight_and_reduced_motion_skips_the_fade() {
     let directory = tempfile::tempdir().unwrap();
     let store = Store::at(directory.path().join("settings.json")).unwrap();

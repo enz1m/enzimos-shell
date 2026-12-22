@@ -13,31 +13,60 @@ impl SettingsApp {
             .into()
     }
 
+    fn remote_spinner<'a>(&self, label: &'a str) -> Element<'a, Parent> {
+        row![
+            enzui_widgets::spinner::enz_spinner()
+                .size(14.0)
+                .into_element(),
+            self.caption(label)
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
+
+    fn remote_consequences<'a>(&self, lines: &[String]) -> iced::widget::Column<'a, Parent> {
+        lines.iter().fold(column![].spacing(4), |list, line| {
+            list.push(self.caption(format!("• {line}")))
+        })
+    }
+
+    /// What follows from the unattended access switch, right below it.
+    fn unattended_progress(&self) -> Option<Element<'_, Parent>> {
+        let state = &self.system.remote;
+        if let Some(error) = &state.unattended_error {
+            return Some(self.remote_inset(self.caption(error.as_str())));
+        }
+        let change = state.unattended.as_ref().filter(|_| state.busy())?;
+        let waiting = if state.applying.is_some() {
+            tr("shell-waiting-for-an-administrator")
+        } else {
+            tr("shell-preparing-the-review")
+        };
+        Some(
+            self.remote_inset(
+                self.remote_consequences(&change.consequences)
+                    .push(self.remote_spinner(waiting)),
+            ),
+        )
+    }
+
     fn remote_progress<'a>(&'a self, kind: Kind) -> Option<Element<'a, Parent>> {
         let state = &self.system.remote;
-        let spinner = |label: &'a str| -> Element<'a, Parent> {
-            row![
-                enzui_widgets::spinner::enz_spinner()
-                    .size(14.0)
-                    .into_element(),
-                self.caption(label)
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center)
-            .into()
-        };
+        if kind == Kind::Sharing && state.unattended.is_some() {
+            return None;
+        }
         if state.reviewing.is_some_and(|(_, k)| k == kind) {
-            return Some(self.remote_inset(spinner(tr("shell-preparing-the-review"))));
+            return Some(self.remote_inset(self.remote_spinner(tr("shell-preparing-the-review"))));
         }
         if state.applying.is_some_and(|(_, k)| k == kind) {
-            return Some(self.remote_inset(spinner(tr("shell-waiting-for-an-administrator"))));
+            return Some(
+                self.remote_inset(self.remote_spinner(tr("shell-waiting-for-an-administrator"))),
+            );
         }
         match &state.review {
             Some((epoch, k, Ok(review))) if *k == kind => {
-                let mut lines = column![].spacing(4);
-                for line in &review.consequences {
-                    lines = lines.push(self.caption(format!("• {line}")));
-                }
+                let mut lines = self.remote_consequences(&review.consequences);
                 let verb = match &review.change {
                     Change::Ssh(request) if request.enabled => tr("shell-turn-on-ssh"),
                     Change::Ssh(_) => tr("shell-turn-off-ssh"),
@@ -593,12 +622,19 @@ impl SettingsApp {
                             })
                             .subtitle_wrap(true)
                             .id_prefix("control-remote-sharing-unattended")
-                            .switch(unattended, |on| {
-                                message(RemoteMessage::ReviewUnattended(on))
-                            })
+                            .switch(
+                                state
+                                    .unattended
+                                    .as_ref()
+                                    .map_or(unattended, |change| change.on),
+                                |on| message(RemoteMessage::ReviewUnattended(on)),
+                            )
                             .enabled(idle && draft_open(Kind::Sharing).is_none())
                             .into_element(),
                     );
+                    if let Some(progress) = self.unattended_progress() {
+                        sharing_rows = sharing_rows.push(progress);
+                    }
                 }
                 if overview.capabilities.desktop_sharing {
                     sharing_rows = sharing_rows.push(

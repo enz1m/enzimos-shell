@@ -32,6 +32,12 @@ pub(super) struct Draft {
     control: bool,
 }
 
+/// A change of unattended access the switch shows until the OS reports it.
+struct UnattendedChange {
+    on: bool,
+    consequences: Vec<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Remote {
     // `Some(None)`: this system has no remote access service.
@@ -47,6 +53,8 @@ pub(super) struct Remote {
     review: Option<(u64, Kind, Result<Review, String>)>,
     applying: Option<(u64, Kind)>,
     outcome: Option<(Kind, Result<(), String>)>,
+    unattended: Option<UnattendedChange>,
+    unattended_error: Option<String>,
     show_password: bool,
     key_work: Option<u64>,
     key_epoch: u64,
@@ -61,6 +69,9 @@ impl Remote {
         self.draft = None;
         self.reviewing = None;
         self.review = None;
+        if self.applying.is_none() {
+            self.unattended = None;
+        }
         self.show_password = false;
         self.epoch = self.epoch.saturating_add(1);
     }
@@ -332,6 +343,8 @@ impl SettingsApp {
         state.epoch = epoch;
         state.review = None;
         state.outcome = None;
+        state.unattended = None;
+        state.unattended_error = None;
         state.reviewing = Some((epoch, kind));
         if self.system.backend.demo {
             let consequences = remote::consequences(&change, &serde_json::Value::Null);
@@ -386,6 +399,9 @@ impl SettingsApp {
                 state.read_at = Some(Instant::now());
                 state.overview = Some(overview.map(|value| *value));
                 state.credentials = credentials;
+                if !state.busy() && !state.read_again {
+                    state.unattended = None;
+                }
                 if std::mem::take(&mut state.read_again) {
                     self.remote_read(true)
                 } else {
@@ -401,6 +417,7 @@ impl SettingsApp {
                 let state = &mut self.system.remote;
                 state.retire_precommit();
                 state.outcome = None;
+                state.unattended_error = None;
                 state.draft = Some(draft);
                 Task::none()
             }
@@ -678,7 +695,12 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.draft = None;
-                self.remote_start_review(Change::Unattended(on))
+                let review = self.remote_start_review(Change::Unattended(on));
+                self.system.remote.unattended = Some(UnattendedChange {
+                    on,
+                    consequences: Vec::new(),
+                });
+                review
             }
             RemoteMessage::ReviewDisconnect => {
                 if !admitted || state.busy() {
@@ -695,6 +717,22 @@ impl SettingsApp {
                     return Task::none();
                 };
                 state.reviewing = None;
+                if let Some(change) = state.unattended.as_mut() {
+                    match result {
+                        // The switch was the decision; the administrator's approval follows.
+                        Ok(review) if admitted => {
+                            change.consequences.clone_from(&review.consequences);
+                            state.review = Some((current, kind, Ok(review)));
+                            return self.remote_message(RemoteMessage::Apply(epoch));
+                        }
+                        Ok(_) => state.unattended = None,
+                        Err(error) => {
+                            state.unattended = None;
+                            state.unattended_error = Some(error);
+                        }
+                    }
+                    return Task::none();
+                }
                 state.review = Some((current, kind, result));
                 Task::none()
             }
@@ -749,7 +787,16 @@ impl SettingsApp {
                 if result.is_ok() {
                     state.draft = None;
                 }
-                state.outcome = Some((kind, result));
+                match result {
+                    Err(error) if state.unattended.take().is_some() => {
+                        state.unattended_error = Some(error);
+                    }
+                    result => state.outcome = Some((kind, result)),
+                }
+                if state.loading {
+                    state.read_again = true;
+                    return Task::none();
+                }
                 self.remote_read(true)
             }
             RemoteMessage::ShowPassword(shown) => {

@@ -193,6 +193,8 @@ impl Store {
                     value["assistant_width"] =
                         super::model::clamp_assistant_width(width.into()).into();
                 }
+                Change::AssistantPlace(place) => value["assistant_place"] = place.key().into(),
+                Change::AssistantFullHeight(full) => value["assistant_full_height"] = full.into(),
                 Change::AssistantShortcut(..) => {
                     let mut settings = super::model::parse(value)?;
                     settings.preview(change)?;

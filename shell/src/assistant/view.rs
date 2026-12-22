@@ -1,15 +1,15 @@
 #[path = "permissions.rs"]
 mod permissions;
 use super::{
-    COMPOSER, HistoryAction, Message, Screenshots, TRANSCRIPT, attachments, message, resize,
-    shortcuts,
-    transcript::{Body, Call, Decision, Row, ToolStatus, summarize},
+    COMPOSER, Message, Screenshots, TRANSCRIPT, attachments, history, message, resize, shortcuts,
+    transcript::{Body, CHANGES, Call, Change, Decision, Row, ToolStatus, summarize},
 };
 use crate::{Message as ShellMessage, Shell, region};
 use enzimos_shell::ai_readiness::Readiness;
+use enzimos_shell::morph::Morph;
 use enzimos_shell::tr;
 use enzimos_shell::{agent_harness::ApprovalMode, i18n::tr};
-use enzui_theme::Palette;
+use enzui_theme::{Palette, text_scale::ui_px};
 use enzui_widgets::{
     button::{ButtonIconPosition, ButtonKind, ButtonSize, ButtonSizeTokens, enz_button},
     code_block::enz_code_block,
@@ -18,27 +18,42 @@ use enzui_widgets::{
     frame_clock::{enz_frame_clock, frame_clock_phase},
     icon::enz_icon,
     markdown::{self, enz_markdown_blocks},
-    motion::{MotionEffect, SlideDirection, motion},
+    menu_button::enz_kebab_menu_button,
+    motion::{MotionEffect, motion},
     pressable::{PressableStyle, enz_pressable},
     selection_scope::{enz_selection_row, enz_selection_scope, selection_row_key},
     spinner::enz_spinner,
     tail_follow::enz_tail_follow,
     text::enz_text,
     text_area::{TextAreaVariant, enz_text_area},
-    text_field::enz_text_field,
     toolbar_icon::enz_toolbar_icon,
     virtual_list::enz_virtual_list_with_geometry,
 };
 use iced::{
-    Alignment, Color, Element, Length, Padding,
+    Alignment, Color, Element, Length, Padding, Size,
+    alignment::Horizontal,
     font::Weight,
     widget::{column, container, mouse_area, row, space, stack, text_editor},
 };
 
-const BODY: f32 = 13.0;
+const BODY: f32 = 14.0;
+/// The rows of a card inside an answer.
+const ITEM: f32 = 13.0;
 const SMALL: f32 = 12.0;
 const TINY: f32 = 11.0;
 const PANEL_INSET: f32 = 12.0;
+const HEADER: f32 = 36.0;
+/// The box of the icon buttons in the header and the composer.
+const ICON: f32 = 28.0;
+/// The longest question set as a heading.
+const HEADING: usize = 140;
+const SHEET_GAP: f32 = 6.0;
+const HANDLE: f32 = 18.0;
+/// The part of the panel whose height follows its text: the composer, or the
+/// whole quick question.
+const FOOT: &str = "assistant-foot";
+/// The Ask bar's height for the shortcuts list.
+const BAR_SHORTCUTS: f32 = 400.0;
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
     Color::from_rgba(
@@ -62,10 +77,6 @@ fn tool_icon(tool: &str) -> &'static str {
     }
 }
 
-fn tool_title(tool: &str, title: &str) -> String {
-    enzimos_shell::assistant_tools::summary(tool, title, &serde_json::Value::Null)
-}
-
 fn seconds(millis: u64) -> String {
     if millis < 1000 {
         tr!("shell-ms", "arg0" => format!("{:}", millis))
@@ -74,13 +85,34 @@ fn seconds(millis: u64) -> String {
     }
 }
 
-fn ago(updated: i64) -> String {
-    let minutes = (chrono::Utc::now().timestamp() - updated).max(0) / 60;
-    match minutes {
-        0 => enzimos_shell::i18n::tr("shell-now").into(),
-        1..=59 => format!("{minutes}m"),
-        60..=1439 => format!("{}h", minutes / 60),
-        _ => format!("{}d", minutes / 1440),
+/// A quiet inset for the details of an answer.
+fn well<'a>(
+    content: impl Into<Element<'a, ShellMessage>>,
+    fill: Color,
+) -> Element<'a, ShellMessage> {
+    container(content)
+        .padding([12, 14])
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(fill.into()),
+            border: iced::Border::default().rounded(12.0),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn field_style(radius: f32) -> impl Fn(&iced::Theme) -> container::Style {
+    move |theme| {
+        let palette = enzui_widgets::theme_lookup::palette(theme);
+        container::Style {
+            background: Some(palette.field.into()),
+            border: iced::Border {
+                color: palette.field_border,
+                width: 1.0,
+                radius: radius.into(),
+            },
+            ..Default::default()
+        }
     }
 }
 
@@ -94,323 +126,173 @@ impl Shell {
             .panel
             .as_ref()
             .filter(|pane| pane.window == id)?;
-        let corner = self.desired_settings.assistant_corner;
+        let state = &self.assistant;
+        let layout = &pane.layout;
+        let radius = f32::from(self.metrics.radius);
         let width = self.assistant_body_width();
-        let mut attachment = pane.geometry.attachment;
-        if corner.right()
-            && let enzimos_shell::reveal::Attachment::Island { center, .. } = &mut attachment
-        {
-            *center -= pane.geometry.width - width;
+        let mut attachment = layout.attachment;
+        if let enzimos_shell::reveal::Attachment::Island { center, .. } = &mut attachment {
+            *center = match layout.side {
+                Horizontal::Left => *center,
+                Horizontal::Center => width / 2.0,
+                Horizontal::Right => *center - (layout.body.width - width),
+            };
         }
         let mut popup = self.popup(
             id,
-            pane.visible && !self.assistant.attachment_loader.choosing(),
+            pane.visible && !state.attachment_loader.choosing(),
             attachment,
             message(Message::Hidden(id)),
         );
-        popup.bottom = corner.bottom();
+        popup.bottom = layout.bottom;
+        let shadow = enzimos_shell::reveal::margins(layout.bottom, attachment);
+        let shadows = Size::new(shadow.left + shadow.right, shadow.top + shadow.bottom);
+        let far = attachment.join(radius);
+        let full = self.assistant_full();
+        let limit = layout.body.height + shadows.height;
+        let inner = self.assistant_padding();
+        // The bar and the quick question are as tall as what they hold.
+        let (height, fits) = if state.quick {
+            (shadows.height + inner.top + inner.bottom, true)
+        } else if self.assistant_in_bar() {
+            let sheet = if state.shortcuts {
+                ui_px(HEADER) + BAR_SHORTCUTS
+            } else if state.history {
+                history::BAR_HISTORY
+            } else if state.transcript.is_empty() {
+                ui_px(HEADER)
+                    + if self.assistant_service_line().is_some() {
+                        32.0
+                    } else {
+                        0.0
+                    }
+            } else {
+                ui_px(HEADER) + state.transcript.geometry().total_height() + 6.0
+            };
+            (
+                shadows.height + inner.top + inner.bottom + sheet + SHEET_GAP * 2.0,
+                true,
+            )
+        } else if full {
+            // The body runs past the window by the room its far side keeps, so
+            // it meets the frame's opposite edge.
+            let past = if layout.bottom {
+                shadow.top
+            } else {
+                shadow.bottom
+            };
+            (layout.window.height + past + far, false)
+        } else {
+            (limit, false)
+        };
         let panel = enz_file_drop_target_with_receipt(self.assistant_panel(), |drop| {
             message(Message::Attachments(attachments::Message::Drop(drop)))
         })
-        .enabled(pane.visible && self.assistant.attachments_available())
+        .enabled(pane.visible && state.attachments_available())
         .copy_only(true)
-        .key((self.assistant.session.as_deref(), self.assistant.history));
-        let shadow = enzimos_shell::reveal::margins(corner.bottom(), attachment);
-        let panel = container(region::popup_in_slot(panel.into(), popup))
-            .width(width + shadow.left + shadow.right)
-            .height(Length::Fill);
-        let slot = container(panel).width(Length::Fill).height(Length::Fill);
-        Some(if corner.right() {
-            slot.align_right(Length::Fill).into()
-        } else {
-            slot.align_left(Length::Fill).into()
-        })
+        .key((state.session.as_deref(), state.history));
+        let column = layout.tall.then_some(enzimos_shell::reveal::Column {
+            room: layout.window.height,
+            sideways: full,
+        });
+        // An open menu can reach past the body, so the whole window listens.
+        let shaped = !state.menu_open();
+        let panel = region::popup_in_slot(panel.into(), popup, column, shaped);
+        let mut morph = Morph::new(
+            panel,
+            Size::new(width + shadows.width, height),
+            layout.side,
+            layout.bottom,
+            &self.tokens().iced_theme(),
+        )
+        .moving(pane.started && state.drag.is_none());
+        if fits {
+            morph = morph.fit(FOOT.into(), limit);
+        }
+        Some(morph.into())
     }
 
-    fn assistant_trigger(&self, id: iced::window::Id) -> Element<'_, ShellMessage> {
-        let Some(trigger) = &self.assistant.trigger else {
-            return space().into();
+    /// The room inside the body: its inset, and what its joins to the frame take.
+    fn assistant_padding(&self) -> Padding {
+        let Some(pane) = &self.assistant.panel else {
+            return Padding::new(PANEL_INSET);
         };
-        let input = self.surface_inputs.get(&id);
-        if !trigger.placed || !self.chrome_shown() {
-            if let Some(input) = input {
-                let _commit = input.commit_together();
-                input.empty();
-                input.clear_glass();
-            }
-            return space().into();
-        }
-        let layout = &trigger.layout;
-        let shown = self.assistant.shown && self.assistant.panel.is_none();
-        let tokens = self.tokens();
-        let palette = tokens.palette.clone();
-        let on_glass = self.chrome_glass().is_some();
-        let icon = enz_icon("ai.assistant")
-            .size(if layout.joined { 20.0 } else { 22.0 })
-            .tint(palette.text)
-            .into_element();
-        // The tab and the round button are their own shape; a hover tint
-        // would draw a rectangle over them.
-        let quiet = enzui_widgets::pressable::PressableTokens {
-            hover_overlay: Color::TRANSPARENT,
-            pressed_overlay: Color::TRANSPARENT,
-            ..enzui_widgets::pressable::PressableTokens::from_palette(&palette)
-        };
-        let button: Element<'_, ShellMessage> = if layout.joined {
-            let tab = enz_pressable(
-                container(icon)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill)
-                    .into(),
-                message(Message::Toggle),
-            )
-            .style(PressableStyle::Plain)
-            .tokens(quiet)
-            .id("assistant-open".into())
-            .aria_label(tr("shell-open-the-assistant"))
-            .width(Length::Fixed(enzimos_shell::compositor::FRAME_TAB.width))
-            .into_element();
-            let mut reveal = enzimos_shell::reveal::Reveal::popup(
-                layout.corner.bottom(),
-                enzimos_shell::reveal::Attachment::Bar,
-                f32::from(self.metrics.radius),
-                palette.surface,
-                enzimos_shell::reveal::PanelShadow::NONE,
-            );
-            reveal.shape_input = true;
-            // The tab's body sits between its fillets; the reveal keeps a
-            // radius of room on the side away from the join.
-            let radius = f32::from(self.metrics.radius);
-            let placed = container(
-                container(tab).height(Length::Fixed(enzimos_shell::compositor::FRAME_TAB.height)),
-            )
-            .padding(Padding {
-                left: radius,
-                top: if layout.corner.bottom() { radius } else { 0.0 },
-                ..Padding::ZERO
-            })
-            .width(Length::Fixed(layout.button.width))
-            .height(Length::Fixed(layout.button.height));
-            enzimos_shell::presentation::attached_fitted(
-                container(placed)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into(),
-                shown,
-                if layout.corner.bottom() {
-                    SlideDirection::Down
-                } else {
-                    SlideDirection::Up
-                },
-                &tokens.iced_theme(),
-                None,
-                reveal,
-                None,
-                input.cloned(),
-                None,
-                None,
-            )
+        let radius = f32::from(self.metrics.radius);
+        let (left, right) = pane.layout.attachment.insets(radius);
+        let far = pane.layout.attachment.join(radius);
+        let inset = if self.assistant.quick {
+            16.0
         } else {
-            let _commit = input.map(enzimos_shell::surface_input::SurfaceInput::commit_together);
-            if let Some(input) = input {
-                if shown {
-                    input.rounded_rectangles(&[layout.button], layout.button.width / 2.0);
-                } else {
-                    input.empty();
-                    input.clear_glass();
-                }
-            }
-            if !shown {
-                return space().into();
-            }
-            let shadow = self.panel_shadow();
-            let lit = self.light;
-            let size = layout.button.width;
-            let circle = enz_pressable(
-                container(icon)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill)
-                    .into(),
-                message(Message::Toggle),
-            )
-            .style(PressableStyle::Plain)
-            .tokens(quiet)
-            .id("assistant-open".into())
-            .aria_label(tr("shell-open-the-assistant"))
-            .width(Length::Fixed(size))
-            .min_height(size)
-            .min_height_center()
-            .into_element();
-            let surface = self.glass_tint(id, palette.surface);
-            // The compositor's glass supplies the body when the glass panel style is enabled.
-            let glass = match (self.surface_inputs.get(&id), self.chrome_glass()) {
-                (Some(input), Some(style)) if shown => {
-                    let bounds = iced::Rectangle {
-                        x: layout.button.x,
-                        y: layout.button.y,
-                        width: size,
-                        height: size,
-                    };
-                    input.glass(
-                        &[(bounds, size / 2.0)],
-                        &enzimos_shell::reveal::glass_tokens(style, tokens.motion.reduced_motion),
-                        surface,
-                        enzimos_shell::reveal::glass_shadow(shadow.level, surface, false),
-                    )
-                }
-                (Some(input), _) => {
-                    input.clear_glass();
-                    false
-                }
-                _ => false,
-            };
-            let body = container(circle)
-                .width(Length::Fixed(size))
-                .height(Length::Fixed(size))
-                .style(move |_| container::Style {
-                    background: (!glass).then_some(surface.into()),
-                    border: iced::Border {
-                        radius: (size / 2.0).into(),
-                        width: if on_glass { 1.0 } else { 0.0 },
-                        color: if lit {
-                            Color::from_rgba(0.0, 0.0, 0.0, 0.08)
-                        } else {
-                            Color::from_rgba(1.0, 1.0, 1.0, 0.06)
-                        },
-                    },
-                    shadow: if glass {
-                        iced::Shadow::default()
-                    } else {
-                        iced::Shadow {
-                            color: Color::from_rgba(
-                                0.0,
-                                0.0,
-                                0.0,
-                                if shadow.level == 0 {
-                                    0.0
-                                } else if lit {
-                                    0.18
-                                } else {
-                                    0.34
-                                },
-                            ),
-                            offset: iced::Vector::new(0.0, 3.0),
-                            blur_radius: 12.0,
-                        }
-                    },
-                    ..Default::default()
-                });
-            let placed = container(body).padding(Padding {
-                left: layout.button.x,
-                top: layout.button.y,
-                ..Padding::ZERO
-            });
-            return mouse_area(placed.width(Length::Fill).height(Length::Fill))
-                .on_enter(message(Message::Hover(true)))
-                .on_exit(message(Message::Hover(false)))
-                .into();
+            PANEL_INSET
         };
-        let placed = container(
-            container(button)
-                .width(Length::Fixed(layout.button.width))
-                .height(Length::Fixed(layout.button.height)),
-        )
-        .padding(Padding {
-            left: layout.button.x,
-            top: layout.button.y,
-            ..Padding::ZERO
-        })
-        .width(Length::Fill)
-        .height(Length::Fill);
-        mouse_area(placed)
-            .on_enter(message(Message::Hover(true)))
-            .on_exit(message(Message::Hover(false)))
-            .into()
+        // The handle that changes the height sits on the far edge.
+        let handle = if self.assistant_has_handle() {
+            4.0
+        } else {
+            0.0
+        };
+        let (near, away) = (inset, inset - 2.0 + far + handle);
+        Padding {
+            top: if pane.layout.bottom { away } else { near },
+            bottom: if pane.layout.bottom { near } else { away },
+            left: inset + left,
+            right: inset + right,
+        }
+    }
+
+    /// Only a frame has an opposite edge the panel can grow to.
+    fn assistant_has_handle(&self) -> bool {
+        self.metrics.islands.is_none() && !self.assistant.quick && !self.assistant_in_bar()
     }
 
     fn assistant_panel(&self) -> Element<'_, ShellMessage> {
         let palette = self.tokens().palette;
         let state = &self.assistant;
-        let header = self.assistant_header();
+        let in_bar = self.assistant_in_bar();
+        let padding = self.assistant_padding();
+        if state.quick {
+            return container(self.assistant_quick(&palette))
+                .padding(padding)
+                .width(Length::Fill)
+                .into();
+        }
+        let mut content = column![].spacing(SHEET_GAP);
+        if !(in_bar && state.history) {
+            content = content.push(self.assistant_header());
+        }
         let body: Element<'_, ShellMessage> = if state.shortcuts {
             self.assistant_shortcuts()
+        } else if state.history && in_bar {
+            self.assistant_bar_history(&palette)
         } else if state.history {
             self.assistant_history(&palette)
         } else if state.transcript.is_empty() && state.running.is_none() {
-            self.assistant_empty(&palette)
+            self.assistant_empty(&palette, in_bar)
         } else {
             self.assistant_transcript(&palette)
         };
         let body = motion(body, true, MotionEffect::Fade);
-        let mut content = column![header, container(body).height(Length::Fill)].spacing(4);
-        if !state.history && !state.shortcuts {
-            if let Some(error) = &state.error {
-                content = content.push(
-                    container(
-                        row![
-                            enz_icon("circle-alert")
-                                .size(14.0)
-                                .tint(palette.danger)
-                                .into_element(),
-                            enz_text(error.clone())
-                                .size_px(SMALL)
-                                .wrap(true)
-                                .into_element(),
-                        ]
-                        .spacing(6)
-                        .align_y(Alignment::Center),
-                    )
-                    .padding(Padding {
-                        left: 4.0,
-                        right: 4.0,
-                        ..Padding::ZERO
-                    }),
-                );
-            }
-            if state.export_failed {
-                if let Some(id) = &state.session {
-                    content = content.push(
-                        enz_button(tr("shell-try-again"), message(Message::Open(id.clone())))
-                            .id("assistant-reload-chat".into())
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .enabled(!state.approval_busy)
-                            .into_element(),
-                    );
-                }
-            } else {
-                content = content.push(self.assistant_composer(&palette));
-            }
-        }
-        // The body leaves room for the fillets beside a join and a radius
-        // on the side away from it.
-        let radius = f32::from(self.metrics.radius);
-        let attachment = state
-            .panel
-            .as_ref()
-            .map(|pane| pane.geometry.attachment)
-            .unwrap_or_default();
-        let (left, right) = attachment.insets(radius);
-        let far = attachment.join(radius);
-        let bottom = self.desired_settings.assistant_corner.bottom();
+        content = content.push(container(body).height(Length::Fill));
+        let foot = if state.history && in_bar {
+            Some(self.assistant_finder(&palette))
+        } else if state.history || state.shortcuts {
+            None
+        } else {
+            Some(self.assistant_foot(&palette))
+        };
+        let content = content.push(container(foot).id(FOOT).width(Length::Fill));
         let content = container(content)
-            .padding(Padding {
-                top: 10.0 + if bottom { far } else { 0.0 },
-                right: PANEL_INSET + right,
-                bottom: PANEL_INSET + if bottom { 0.0 } else { far },
-                left: PANEL_INSET + left,
-            })
+            .padding(padding)
             .width(Length::Fill)
             .height(Length::Fill);
-        let right_side = self.desired_settings.assistant_corner.right();
+        if in_bar {
+            return content.into();
+        }
         let grip = mouse_area(
             container(
                 container(space().width(2).height(26)).style(move |_| container::Style {
                     background: Some(mix(palette.surface, palette.text, 0.23).into()),
-                    border: iced::Border {
-                        radius: 1.0.into(),
-                        ..Default::default()
-                    },
+                    border: iced::Border::default().rounded(1.0),
                     ..Default::default()
                 }),
             )
@@ -419,330 +301,372 @@ impl Shell {
         )
         .on_press(message(Message::Resize(resize::Message::Start)))
         .interaction(iced::mouse::Interaction::ResizingHorizontally);
-        let grip = container(grip).width(Length::Fill).height(Length::Fill);
-        let grip = if right_side {
+        let radius = f32::from(self.metrics.radius);
+        let attachment = state
+            .panel
+            .as_ref()
+            .map(|pane| pane.layout.attachment)
+            .unwrap_or_default();
+        let (left, right) = attachment.insets(radius);
+        // The grip stands on the body's free side, past the room of its join.
+        let grip = container(grip)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(Padding {
+                left,
+                right,
+                ..Padding::ZERO
+            });
+        let grip = if self.assistant_on_right() {
             grip.align_left(Length::Fill)
         } else {
             grip.align_right(Length::Fill)
         };
-        stack![content, grip].into()
+        let mut layers = stack![content, grip];
+        if self.assistant_has_handle() {
+            layers = layers.push(self.assistant_handle(attachment.join(radius)));
+        }
+        layers.into()
     }
 
-    fn assistant_header(&self) -> Element<'_, ShellMessage> {
+    /// The handle on the panel's far edge that grows it to the screen's height
+    /// and back.
+    fn assistant_handle(&self, far: f32) -> Element<'_, ShellMessage> {
+        let full = self.desired_settings.assistant_full_height;
+        let bottom = self
+            .assistant
+            .panel
+            .as_ref()
+            .is_none_or(|pane| pane.layout.bottom);
+        let label = tr(if full {
+            "shell-assistant-normal-height"
+        } else {
+            "shell-assistant-use-full-height"
+        });
+        let handle = enz_toolbar_icon(
+            if full == bottom {
+                "chevron-down"
+            } else {
+                "chevron-up"
+            },
+            message(Message::FullHeight(!full)),
+        )
+        .tokens(self.icon_tokens())
+        .size(HANDLE, 14.0)
+        .aria_label(label)
+        .tooltip(label)
+        .id("assistant-full-height".into())
+        .into_element();
+        let edge = container(handle).padding(Padding {
+            top: if bottom { far + 1.0 } else { 0.0 },
+            bottom: if bottom { 0.0 } else { far + 1.0 },
+            ..Padding::ZERO
+        });
+        let edge = container(edge).center_x(Length::Fill).height(Length::Fill);
+        if bottom {
+            edge.align_top(Length::Fill)
+        } else {
+            edge.align_bottom(Length::Fill)
+        }
+        .into()
+    }
+
+    /// One question in place of the panel: the chat it goes to and a field.
+    fn assistant_quick(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let state = &self.assistant;
-        let title = if state.shortcuts {
-            tr("shell-assistant-shortcuts").to_owned()
-        } else if state.history {
-            tr("shell-chats").to_owned()
-        } else if state.title.is_empty() {
+        let title = if state.title.is_empty() {
             tr("shell-new-chat").to_owned()
         } else {
             state.title.clone()
         };
-        let leading = if state.shortcuts {
-            enz_toolbar_icon("arrow-left", message(Message::Shortcuts(false)))
-                .tokens(self.icon_tokens())
-                .id("assistant-shortcuts-back".into())
-                .aria_label(tr("shell-back-to-the-chat"))
-                .tooltip("")
-                .into_element()
-        } else if state.history {
-            enz_toolbar_icon("arrow-left", message(Message::History(false)))
-                .tokens(self.icon_tokens())
-                .id("assistant-back".into())
-                .aria_label(tr("shell-back-to-the-chat"))
-                .tooltip("")
-                .into_element()
-        } else {
-            enz_toolbar_icon("history", message(Message::History(true)))
-                .tokens(self.icon_tokens())
-                .id("assistant-history".into())
-                .aria_label(tr("shell-chat-history"))
-                .tooltip(tr("shell-chat-history"))
-                .into_element()
-        };
-        let pinned = self.desired_settings.assistant_pinned;
-        let pin_label = if pinned {
-            tr("shell-assistant-unpin-panel")
-        } else {
-            tr("shell-assistant-pin-panel")
-        };
-        let progress: Element<'_, ShellMessage> =
-            if let Some(progress) = &state.model_picker.progress {
-                container(
-                    enzui_widgets::progress_bar::enz_progress_bar(progress.fraction())
-                        .bar_height(4.0)
-                        .label(&progress.label())
-                        .into_element(),
-                )
-                .width(48)
-                .into()
-            } else {
-                space().width(Length::Shrink).into()
-            };
-        row![
-            leading,
-            enz_text(title)
-                .size_px(BODY + 1.0)
-                .weight(Weight::Semibold)
-                .ellipsis(iced::widget::text::Ellipsis::End)
-                .width(Length::Fill)
-                .into_element(),
-            progress,
-            if !state.history && state.approval_mode == ApprovalMode::AllowAll {
-                enz_text(ApprovalMode::AllowAll.label())
-                    .size_px(SMALL)
-                    .weight(Weight::Semibold)
-                    .color(self.tokens().palette.danger)
-                    .into_element()
-            } else {
-                space().width(Length::Shrink).into()
-            },
-            enz_toolbar_icon("settings", message(Message::ModelSettings))
-                .tokens(self.icon_tokens())
-                .id("assistant-model-settings".into())
-                .aria_label(tr("shell-assistant-settings-open"))
-                .tooltip("")
-                .into_element(),
-            enz_toolbar_icon("keyboard", message(Message::Shortcuts(!state.shortcuts)))
-                .tokens(self.icon_tokens())
-                .id("assistant-shortcuts".into())
-                .aria_label(tr("shell-assistant-shortcuts"))
-                .tooltip(tr("shell-assistant-shortcuts"))
-                .into_element(),
-            enz_toolbar_icon("square-pen", message(Message::NewChat))
-                .tokens(self.icon_tokens())
-                .id("assistant-new".into())
-                .aria_label(tr("shell-new-chat"))
-                .tooltip(tr("shell-new-chat"))
-                .enabled(state.running.is_none() && !state.approval_busy)
-                .into_element(),
-            enz_toolbar_icon("pin", message(Message::Pin(!pinned)))
-                .tokens(self.icon_tokens())
-                .id("assistant-pin".into())
-                .active(pinned)
-                .aria_label(pin_label)
-                .tooltip(pin_label)
-                .into_element(),
-            enz_toolbar_icon("x", message(Message::Close))
-                .tokens(self.icon_tokens())
-                .id("assistant-close".into())
-                .aria_label(tr("shell-close-the-assistant"))
-                .tooltip("")
-                .into_element(),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .height(Length::Fixed(34.0))
-        .into()
-    }
-
-    fn assistant_empty(&self, palette: &Palette) -> Element<'_, ShellMessage> {
-        let muted = palette.text_muted;
-        // While on-device AI is set up, the composer says so instead.
-        let service = match &self.assistant.service {
-            _ if self.assistant.waiting_for_ai().is_some() => None,
-            None => Some(tr("shell-starting-the-assistant").to_owned()),
-            Some(Err(error)) => Some(error.clone()),
-            Some(Ok(())) => None,
-        };
+        let answer = history::plain(&state.transcript.ending().1);
         let mut body = column![
-            enz_icon("ai.assistant")
-                .size(28.0)
-                .tint(muted)
-                .into_element(),
-            enz_text(tr("shell-how-can-i-help"))
-                .size_px(enzui_theme::text_scale::effective().apply_px(16.0))
+            enz_text(title)
+                .size_px(14.0)
                 .weight(Weight::Semibold)
-                .into_element(),
-            enz_text(tr(
-                "shell-ask-a-question-or-let-me-look-something-up-on-this-computer"
-            ))
-            .size_px(SMALL)
-            .color(muted)
-            .wrap(true)
-            .into_element(),
-        ]
-        .spacing(8)
-        .align_x(Alignment::Center);
-        if let Some(service) = service {
-            body = body.push(enz_text(service).size_px(SMALL).color(muted).into_element());
-        }
-        container(body)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
-    }
-
-    fn assistant_history(&self, palette: &Palette) -> Element<'_, ShellMessage> {
-        let state = &self.assistant;
-        let muted = palette.text_muted;
-        let mut list = column![].spacing(2);
-        let query = state.history_search.trim().to_lowercase();
-        let mut matches = 0;
-        for session in &state.sessions {
-            if !query.is_empty()
-                && !session.title.to_lowercase().contains(&query)
-                && !session.preview.to_lowercase().contains(&query)
-            {
-                continue;
-            }
-            matches += 1;
-            let active = state.session.as_deref() == Some(session.id.as_str());
-            let content = column![
-                row![
-                    enz_text(session.title.clone())
-                        .size_px(BODY)
-                        .weight(Weight::Semibold)
-                        .ellipsis(iced::widget::text::Ellipsis::End)
-                        .into_element(),
-                    space().width(Length::Fill),
-                    enz_text(ago(session.updated))
-                        .size_px(TINY)
-                        .color(muted)
-                        .into_element(),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                enz_text(session.preview.replace(['*', '`'], ""))
-                    .size_px(SMALL)
-                    .color(muted)
-                    .wrap(false)
-                    .ellipsis(iced::widget::text::Ellipsis::End)
-                    .into_element(),
-            ]
-            .spacing(2);
-            let open = enz_pressable(
-                container(content)
-                    .padding(Padding {
-                        top: 7.0,
-                        right: 10.0,
-                        bottom: 7.0,
-                        left: 10.0,
-                    })
-                    .into(),
-                message(Message::Open(session.id.clone())),
-            )
-            .id(format!("assistant-session-{}", session.id).into())
-            .aria_label(session.title.clone())
-            .style(PressableStyle::Row)
-            .selected(active)
-            .width(Length::Fill)
-            .into_element();
-            let rename = enz_toolbar_icon(
-                "pencil",
-                message(Message::HistoryAction(Some(HistoryAction::Rename {
-                    id: session.id.clone(),
-                    title: session.title.clone(),
-                }))),
-            )
-            .tokens(self.icon_tokens())
-            .aria_label(
-                enzimos_shell::tr!("shell-assistant-rename-chat", "title" => session.title.clone()),
-            )
-            .tooltip("")
-            .id(format!("assistant-rename-{}", session.id).into())
-            .enabled(!state.approval_busy && state.running.is_none())
-            .into_element();
-            let delete = enz_toolbar_icon(
-                "trash-2",
-                message(Message::HistoryAction(Some(HistoryAction::Delete {
-                    id: session.id.clone(),
-                    title: session.title.clone(),
-                }))),
-            )
-            .tokens(self.icon_tokens())
-            .aria_label(
-                enzimos_shell::tr!("shell-assistant-delete-chat", "title" => session.title.clone()),
-            )
-            .tooltip("")
-            .id(format!("assistant-delete-{}", session.id).into())
-            .enabled(!state.approval_busy && state.running.is_none())
-            .into_element();
-            list = list.push(
-                row![open, rename, delete]
-                    .spacing(2)
-                    .align_y(Alignment::Center),
-            );
-        }
-        if matches == 0 {
-            list = list.push(
-                enz_text(tr(if query.is_empty() {
-                    "shell-no-chats-yet"
-                } else {
-                    "shell-assistant-no-chat-matches"
-                }))
-                .size_px(SMALL)
-                .color(muted)
-                .into_element(),
-            );
-        }
-        let mut content = column![
-            enz_text_field(
-                "",
-                tr("shell-assistant-search-chats"),
-                &state.history_search,
-                |value| message(Message::HistorySearch(value))
-            )
-            .id("assistant-search".into())
-            .aria_label(tr("shell-assistant-search-chats"))
-            .into_element(),
-            enzui_widgets::scroll_view::enz_scroll_view(list)
-                .height(Length::Fill)
-                .scrollbar_tokens(self.tokens().scrollbar)
+                .single_line_elided()
                 .into_element(),
         ]
-        .spacing(8)
-        .height(Length::Fill);
-        if let Some(action) = &state.history_action {
-            let (editor, submit, enabled) = match action {
-                HistoryAction::Rename { title, .. } => (
-                    enz_text_field("", tr("shell-assistant-chat-title"), title, |value| {
-                        message(Message::ChatTitle(value))
-                    })
-                    .id("assistant-chat-title".into())
-                    .aria_label(tr("shell-assistant-chat-title"))
-                    .on_submit(message(Message::SaveHistoryAction))
+        .spacing(6);
+        if !answer.is_empty() {
+            body = body.push(
+                enz_text(answer)
+                    .size_px(ITEM)
+                    .color(palette.text_muted)
+                    .wrap(true)
+                    .lines(2)
                     .into_element(),
-                    tr("shell-save"),
-                    !title.trim().is_empty(),
-                ),
-                HistoryAction::Delete { title, .. } => (
-                    enz_text(enzimos_shell::tr!("shell-assistant-delete-confirmation", "title" => title.clone()))
-                        .size_px(SMALL).wrap(true).into_element(),
-                    tr("shell-assistant-delete"),
-                    true,
-                ),
-            };
-            content = content.push(editor).push(
-                row![
-                    space().width(Length::Fill),
-                    enz_button(tr("shell-cancel"), message(Message::HistoryAction(None)))
-                        .kind(ButtonKind::Quiet)
-                        .size(ButtonSize::Sm)
-                        .id("assistant-history-cancel".into())
-                        .enabled(!state.approval_busy)
-                        .into_element(),
-                    enz_button(submit, message(Message::SaveHistoryAction))
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .id("assistant-history-save".into())
-                        .enabled(enabled && !state.approval_busy)
-                        .into_element(),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
             );
         }
         if let Some(error) = &state.error {
-            content = content.push(
+            body = body.push(
                 enz_text(error.clone())
                     .size_px(SMALL)
+                    .color(palette.danger)
                     .wrap(true)
                     .into_element(),
             );
         }
+        let field = row![
+            container(self.assistant_input(tr("shell-assistant-quick"))).width(Length::Fill),
+            self.assistant_send_button(ui_px(28.0)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let field = container(field)
+            .padding(Padding {
+                left: 8.0,
+                right: 4.0,
+                top: 3.0,
+                bottom: 3.0,
+            })
+            .width(Length::Fill)
+            .style(field_style(18.0));
+        container(body.push(space().height(4)).push(field))
+            .id(FOOT)
+            .width(Length::Fill)
+            .into()
+    }
+
+    /// The Ask bar while it searches the saved chats.
+    fn assistant_finder(&self, _: &Palette) -> Element<'_, ShellMessage> {
+        row![
+            self.assistant_search(),
+            enz_button(tr("shell-assistant-back"), message(Message::History(false)))
+                .kind(ButtonKind::Quiet)
+                .size(ButtonSize::Sm)
+                .id("assistant-back".into())
+                .into_element(),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// What stays under the chat: an error, and the composer.
+    fn assistant_foot(&self, palette: &Palette) -> Element<'_, ShellMessage> {
+        let state = &self.assistant;
+        let mut content = column![].spacing(SHEET_GAP);
+        if let Some(error) = &state.error {
+            content = content.push(
+                container(
+                    row![
+                        enz_icon("circle-alert")
+                            .size(14.0)
+                            .tint(palette.danger)
+                            .into_element(),
+                        enz_text(error.clone())
+                            .size_px(SMALL)
+                            .wrap(true)
+                            .into_element(),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([0, 4]),
+            );
+        }
+        if state.export_failed {
+            if let Some(id) = &state.session {
+                content = content.push(
+                    enz_button(tr("shell-try-again"), message(Message::Open(id.clone())))
+                        .id("assistant-reload-chat".into())
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .enabled(!state.approval_busy)
+                        .into_element(),
+                );
+            }
+        } else {
+            content = content.push(self.assistant_composer(palette));
+        }
         content.into()
+    }
+
+    fn assistant_header(&self) -> Element<'_, ShellMessage> {
+        let state = &self.assistant;
+        let tool = |icon: &'static str, label: &'static str, id: &'static str, event: Message| {
+            enz_toolbar_icon(icon, message(event))
+                .tokens(self.icon_tokens())
+                .size(ICON, 16.0)
+                .id(id.into())
+                .aria_label(label)
+        };
+        let heading = |text: String| {
+            enz_text(text)
+                .size_px(ui_px(14.0))
+                .weight(Weight::Semibold)
+                .single_line_elided()
+        };
+        if state.shortcuts || state.history {
+            let (title, back) = if state.shortcuts {
+                ("shell-assistant-shortcuts", Message::Shortcuts(false))
+            } else {
+                ("shell-chats", Message::History(false))
+            };
+            let new = (!state.shortcuts).then(|| {
+                enz_button(tr("shell-new-chat"), message(Message::NewChat))
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .icon("plus")
+                    .id("assistant-new".into())
+                    .enabled(state.running.is_none() && !state.approval_busy)
+                    .into_element()
+            });
+            return row![
+                container(heading(tr(title).to_owned()).into_element())
+                    .padding([0, 8])
+                    .width(Length::Fill)
+            ]
+            .push(new)
+            .push(
+                tool("x", tr("shell-back-to-the-chat"), "assistant-back", back)
+                    .tooltip("")
+                    .into_element(),
+            )
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .height(ui_px(HEADER))
+            .into();
+        }
+        let muted = self.tokens().palette.text_muted;
+        let title = if state.title.is_empty() {
+            tr("shell-new-chat").to_owned()
+        } else {
+            state.title.clone()
+        };
+        let extras = [
+            state.model_picker.progress.is_some(),
+            state.approval_mode == ApprovalMode::AllowAll,
+        ]
+        .into_iter()
+        .filter(|shown| *shown)
+        .count() as f32;
+        let chats = enz_pressable(
+            row![
+                heading(title.clone())
+                    .text_max_width(
+                        (self.assistant_body_width() - ui_px(190.0) - 64.0 * extras).max(90.0)
+                    )
+                    .into_element(),
+                enz_icon("chevron-down")
+                    .size(14.0)
+                    .tint(muted)
+                    .into_element(),
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center)
+            .into(),
+            message(Message::History(true)),
+        )
+        .style(PressableStyle::Row)
+        .radius(8.0)
+        .padding([5, 8])
+        .width(Length::Shrink)
+        .id("assistant-history".into())
+        .aria_label(format!("{title}, {}", tr("shell-chat-history")))
+        .into_element();
+        let progress = state.model_picker.progress.as_ref().map(|progress| {
+            container(
+                enzui_widgets::progress_bar::enz_progress_bar(progress.fraction())
+                    .bar_height(4.0)
+                    .label(&progress.label())
+                    .into_element(),
+            )
+            .width(48)
+        });
+        let everything = (state.approval_mode == ApprovalMode::AllowAll).then(|| {
+            enz_text(ApprovalMode::AllowAll.label())
+                .size_px(SMALL)
+                .weight(Weight::Semibold)
+                .color(self.tokens().palette.danger)
+                .into_element()
+        });
+        let close = if self.assistant_full() {
+            if self.assistant_on_right() {
+                "panel-right-close"
+            } else {
+                "panel-left-close"
+            }
+        } else {
+            "x"
+        };
+        row![chats, space().width(Length::Fill)]
+            .push(progress)
+            .push(everything)
+            .push(
+                tool(
+                    "square-pen",
+                    tr("shell-new-chat"),
+                    "assistant-new",
+                    Message::NewChat,
+                )
+                .tooltip(tr("shell-new-chat"))
+                .enabled(state.running.is_none() && !state.approval_busy)
+                .into_element(),
+            )
+            .push(
+                enz_kebab_menu_button(&state.more.model, &state.more.state, |event| {
+                    message(Message::More(event))
+                })
+                .alignment(enzui_core::placement::Alignment::End)
+                .aria_label(tr("shell-assistant-more"))
+                .menu_id("assistant-more".into())
+                .into_element(),
+            )
+            .push(
+                tool(
+                    close,
+                    tr("shell-close-the-assistant"),
+                    "assistant-close",
+                    Message::Close,
+                )
+                .tooltip("")
+                .into_element(),
+            )
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .height(ui_px(HEADER))
+            .into()
+    }
+
+    /// Why an empty chat cannot be used yet. While on-device AI is set up, the
+    /// composer says so instead.
+    fn assistant_service_line(&self) -> Option<String> {
+        match &self.assistant.service {
+            _ if self.assistant.waiting_for_ai().is_some() => None,
+            None => Some(tr("shell-starting-the-assistant").to_owned()),
+            Some(Err(error)) => Some(error.clone()),
+            Some(Ok(())) => None,
+        }
+    }
+
+    fn assistant_empty(&self, palette: &Palette, in_bar: bool) -> Element<'_, ShellMessage> {
+        let muted = palette.text_muted;
+        let service = self
+            .assistant_service_line()
+            .map(|line| enz_text(line).size_px(SMALL).color(muted).into_element());
+        if in_bar {
+            return container(service).padding([4, 8]).into();
+        }
+        container(
+            column![
+                enz_icon("ai.assistant")
+                    .size(26.0)
+                    .tint(muted)
+                    .into_element(),
+                enz_text(tr("shell-how-can-i-help"))
+                    .size_px(enzui_theme::text_scale::effective().apply_px(16.0))
+                    .weight(Weight::Semibold)
+                    .into_element(),
+            ]
+            .push(service)
+            .spacing(10)
+            .align_x(Alignment::Center),
+        )
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into()
     }
 
     fn assistant_transcript(&self, palette: &Palette) -> Element<'_, ShellMessage> {
@@ -751,7 +675,7 @@ impl Shell {
         let elevated = palette.surface_elevated;
         let running = state.running.is_some();
         let can_revise = state.can_revise();
-        let last = state.transcript.rows.len() as u64;
+        let last = state.transcript.said_rows() as u64;
         let geometry = state.transcript.geometry();
         let viewport = state.viewport.max(200.0);
         let offset = if state.away {
@@ -767,6 +691,7 @@ impl Shell {
                 row,
                 &palette,
                 running,
+                index,
                 index + 1 == last,
                 can_revise,
                 can_switch_default,
@@ -856,6 +781,9 @@ impl Shell {
     // The approval label is the composer's only long translated text, so it takes
     // its own line rather than being cut short beside the fixed-width controls.
     fn assistant_approval_needs_row(&self, stop_shown: bool) -> bool {
+        if self.assistant_in_bar() {
+            return false;
+        }
         let state = &self.assistant;
         let size = enzui_theme::text_scale::effective().apply_px(12.0);
         let label = permissions::short_label(state.approval_mode)
@@ -867,7 +795,7 @@ impl Shell {
         let (left, right) = state
             .panel
             .as_ref()
-            .map(|pane| pane.geometry.attachment)
+            .map(|pane| pane.layout.attachment)
             .unwrap_or_default()
             .insets(f32::from(self.metrics.radius));
         let toolbar = self.assistant_body_width() - 2.0 * PANEL_INSET - left - right - 16.0;
@@ -876,39 +804,39 @@ impl Shell {
         } else {
             19.0
         };
-        let stop = if stop_shown { 31.0 } else { 0.0 };
-        // Attach, model picker and send, with the spacing between them.
-        let fixed = 31.0 + 218.0 + 35.0 + camera + stop;
+        // Attach, stop, model picker, voice and send, with the spacing between them.
+        let icon = ui_px(ICON) + 3.0;
+        let stop = if stop_shown { icon } else { 0.0 };
+        let mic = if self.system.dictation { icon } else { 0.0 };
+        let fixed = icon + 170.0 + ui_px(32.0) + 3.0 + camera + stop + mic;
         label > toolbar - fixed
     }
 
-    fn assistant_composer(&self, palette: &Palette) -> Element<'_, ShellMessage> {
+    fn assistant_can_send(&self) -> bool {
         let state = &self.assistant;
-        let running = state.running.is_some();
         let draft = state.composer.text();
-        let bytes = draft.trim().len();
-        let too_long = super::prompt_too_long(&draft);
-        let empty = bytes == 0;
-        let muted = palette.text_muted;
-        let waiting = state.composer_waiting();
-        let can_send = (!empty
-            || (!state.files.is_empty() && state.revision.is_none() && !running))
+        let empty = draft.trim().is_empty();
+        (!empty || (!state.files.is_empty() && state.revision.is_none() && state.running.is_none()))
             && (state.session.is_some() || !state.model_picker.needs_choice())
-            && !waiting
-            && !too_long
+            && !state.composer_waiting()
+            && !super::prompt_too_long(&draft)
             && !state.approval_busy
             && !state.confirming()
             && !state.steering
-            && !state.attachment_loader.busy();
-        let stop = running && empty;
-        let diameter = 32.0;
-        let glyph = 16.0;
-        let send = enz_button(
+            && !state.attachment_loader.busy()
+    }
+
+    /// Send, or stop while a reply runs and nothing is written.
+    fn assistant_send_button(&self, diameter: f32) -> Element<'_, ShellMessage> {
+        let state = &self.assistant;
+        let stop = state.running.is_some() && state.composer.text().trim().is_empty();
+        let glyph = ui_px(16.0);
+        enz_button(
             "",
             message(if stop { Message::Stop } else { Message::Send }),
         )
         .kind(ButtonKind::Primary)
-        .icon(if stop { "square" } else { "send" })
+        .icon(if stop { "square" } else { "arrow-up" })
         .icon_position(ButtonIconPosition::Only)
         .size_tokens(ButtonSizeTokens {
             height: diameter,
@@ -923,56 +851,21 @@ impl Shell {
         ))
         .aria_label(tr(if stop { "shell-stop" } else { "shell-send" }))
         .tooltip("")
-        .enabled(stop || can_send)
-        .into_element();
+        .enabled(stop || self.assistant_can_send())
+        .into_element()
+    }
 
-        let approval = self.permission_trigger(palette);
-        let (approval_row, approval) = if self.assistant_approval_needs_row(running && !stop) {
-            (Some(approval), None)
-        } else {
-            (None, Some(approval))
-        };
-        let mut options = row![]
-            .push(approval)
-            .push(
-                enz_toolbar_icon(
-                    "paperclip",
-                    message(Message::Attachments(attachments::Message::Pick)),
-                )
-                .tokens(self.icon_tokens())
-                .id("assistant-attach".into())
-                .aria_label(tr("shell-assistant-attach-files"))
-                .tooltip(tr("shell-assistant-attachment-limits"))
-                .enabled(state.attachments_available())
-                .into_element(),
-            )
-            .spacing(3)
-            .align_y(Alignment::Center);
-        if state.screenshots != Screenshots::Off {
-            options = options.push(enz_icon("camera").size(13.0).tint(muted).into_element());
-        }
-        options = options
-            .push(space().width(Length::Fill))
-            .push(self.assistant_model_picker());
-        if running && !stop {
-            options = options.push(
-                enz_toolbar_icon("square", message(Message::Stop))
-                    .tokens(self.icon_tokens())
-                    .id("assistant-stop".into())
-                    .aria_label(tr("shell-stop"))
-                    .tooltip("")
-                    .into_element(),
-            );
-        }
+    fn assistant_input(&self, hint: &'static str) -> Element<'_, ShellMessage> {
+        let state = &self.assistant;
+        let waiting = state.composer_waiting();
+        let can_send = self.assistant_can_send();
         let choices = &self.desired_settings.assistant_shortcuts;
-        let input = enz_text_area(&state.composer, |action| message(Message::Edit(action)))
-            .placeholder(tr(if waiting {
-                "shell-assistant-getting-ready-placeholder"
-            } else if running {
-                "shell-steer-the-reply"
+        enz_text_area(&state.composer, |action| message(Message::Edit(action)))
+            .placeholder(if waiting {
+                tr("shell-assistant-getting-ready-placeholder")
             } else {
-                "shell-ask-anything"
-            }))
+                hint
+            })
             .enabled(!waiting)
             .read_only(state.model_picker.open || state.choosing_approval)
             .variant(TextAreaVariant::Plain)
@@ -1011,28 +904,94 @@ impl Shell {
                 matches!(chord.as_str(), "Return" | "SHIFT + Return")
                     .then(|| Binding::Sequence(Vec::new()))
             })
-            .into_element();
-        let radius = (f32::from(self.metrics.radius) - PANEL_INSET).max(0.0);
-        let card = container(
+            .into_element()
+    }
+
+    fn assistant_composer(&self, palette: &Palette) -> Element<'_, ShellMessage> {
+        let state = &self.assistant;
+        let running = state.running.is_some();
+        let draft = state.composer.text();
+        let bytes = draft.trim().len();
+        let too_long = super::prompt_too_long(&draft);
+        let muted = palette.text_muted;
+        let stop = running && bytes == 0;
+        let in_bar = self.assistant_in_bar();
+        let attach = enz_toolbar_icon(
+            "paperclip",
+            message(Message::Attachments(attachments::Message::Pick)),
+        )
+        .tokens(self.icon_tokens())
+        .size(ICON, 16.0)
+        .id("assistant-attach".into())
+        .aria_label(tr("shell-assistant-attach-files"))
+        .tooltip(tr("shell-assistant-attachment-limits"))
+        .enabled(state.attachments_available())
+        .into_element();
+        let approval = self.permission_trigger(palette);
+        let (approval_row, approval) = if self.assistant_approval_needs_row(running && !stop) {
+            (Some(approval), None)
+        } else {
+            (None, Some(approval))
+        };
+        let camera = (state.screenshots != Screenshots::Off)
+            .then(|| enz_icon("camera").size(13.0).tint(muted).into_element());
+        let second_stop = (running && !stop).then(|| {
+            enz_toolbar_icon("square", message(Message::Stop))
+                .tokens(self.icon_tokens())
+                .size(ICON, 16.0)
+                .id("assistant-stop".into())
+                .aria_label(tr("shell-stop"))
+                .tooltip("")
+                .into_element()
+        });
+        let speak = self.system.dictation.then(|| {
+            enz_toolbar_icon("mic", message(Message::Speak))
+                .tokens(self.icon_tokens())
+                .size(ICON, 16.0)
+                .id("assistant-speak".into())
+                .aria_label(tr("shell-assistant-speak"))
+                .tooltip(tr("shell-assistant-speak"))
+                .enabled(!state.composer_waiting())
+                .into_element()
+        });
+        let input = self.assistant_input(tr(if running {
+            "shell-steer-the-reply"
+        } else {
+            "shell-assistant-ask-next"
+        }));
+        let send = self.assistant_send_button(ui_px(32.0));
+        let card: Element<'_, ShellMessage> = if in_bar {
+            row![attach, container(input).width(Length::Fill)]
+                .push(approval)
+                .push(camera)
+                .push(self.assistant_model_picker())
+                .push(second_stop)
+                .push(speak)
+                .push(send)
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            let options = row![attach]
+                .push(approval)
+                .push(camera)
+                .push(space().width(Length::Fill))
+                .push(self.assistant_model_picker())
+                .push(second_stop)
+                .push(speak)
+                .push(send)
+                .spacing(3)
+                .align_y(Alignment::Center);
             column![input]
                 .push(approval_row)
-                .push(options.push(send))
-                .spacing(2),
-        )
-        .padding([5, 7])
-        .width(Length::Fill)
-        .style(move |theme| {
-            let palette = enzui_widgets::theme_lookup::palette(theme);
-            container::Style {
-                background: Some(palette.field.into()),
-                border: iced::Border {
-                    color: palette.field_border,
-                    width: 1.0,
-                    radius: radius.into(),
-                },
-                ..Default::default()
-            }
-        });
+                .push(options)
+                .spacing(2)
+                .into()
+        };
+        let card = container(card)
+            .padding(if in_bar { [5, 6] } else { [6, 8] })
+            .width(Length::Fill)
+            .style(field_style(if in_bar { 22.0 } else { 16.0 }));
         let mut content = column![].spacing(6);
         if let Some(readiness) = state.waiting_for_ai() {
             content = content.push(assistant_readiness(readiness, palette));
@@ -1279,8 +1238,18 @@ fn call_details<'a>(call: &Call, inset: Color, muted: Color) -> Element<'a, Shel
         .into()
 }
 
-// Consecutive calls fold into one line; expanding it lists each call, and each
-// call opens its arguments and output.
+/// Where a call's subject is, or the app or time when it has none.
+fn call_place(call: &Call) -> String {
+    match (&call.subject, &call.app) {
+        (Some((_, place)), _) if !place.is_empty() => place.clone(),
+        (_, Some(app)) => app.clone(),
+        _ if call.millis > 0 => seconds(call.millis),
+        _ => String::new(),
+    }
+}
+
+// Consecutive calls fold into one line; expanding it lists what each worked
+// on, and each opens its arguments and output.
 fn tool_group<'a>(
     key: &str,
     calls: &[Call],
@@ -1289,56 +1258,38 @@ fn tool_group<'a>(
     running: bool,
 ) -> Element<'a, ShellMessage> {
     let muted = palette.text_muted;
-    let inset = mix(palette.surface, palette.text, 0.06);
+    let inset = mix(palette.surface, palette.text, 0.05);
     let summary = summarize(calls, running);
-    let icon = match calls.first().map(|call| call.tool.as_str()) {
-        Some(first) if calls.iter().all(|call| call.tool == first) => tool_icon(first),
-        _ => "wrench",
+    let failed = (summary.failed > 0)
+        .then(|| tr!("shell-assistant-tools-failed", "count" => summary.failed));
+    let lead = if running && summary.status == ToolStatus::Running {
+        enz_spinner().size(13.0).into_element()
+    } else {
+        enz_icon(summary.icon).size(15.0).tint(muted).into_element()
     };
-    let mut line = row![
-        enz_icon(icon)
-            .size(14.0)
-            .tint(if summary.failed > 0 {
-                palette.danger
-            } else {
-                muted
-            })
-            .into_element(),
+    let line = row![
+        lead,
         enz_text(summary.text.clone())
-            .size_px(SMALL)
+            .size_px(ITEM)
             .color(muted)
             .ellipsis(iced::widget::text::Ellipsis::End)
             .into_element(),
     ]
-    .spacing(6)
+    .push(failed.clone().map(|failed| {
+        enz_text(failed)
+            .size_px(ITEM)
+            .color(palette.danger)
+            .into_element()
+    }))
+    .push(disclosure(open, muted))
+    .spacing(7)
     .align_y(Alignment::Center);
-    let failed = (summary.failed > 0)
-        .then(|| tr!("shell-assistant-tools-failed", "count" => summary.failed));
-    if let Some(failed) = &failed {
-        line = line.push(
-            enz_text(failed.clone())
-                .size_px(SMALL)
-                .color(palette.danger)
-                .into_element(),
-        );
-    }
-    line = line
-        .push(space().width(Length::Fill))
-        .push(status_icon(summary.status, running, palette))
-        .push(disclosure(open, muted));
     let name = match &failed {
         Some(failed) => format!("{}, {failed}", summary.text),
         None => format!("{}, {}", summary.text, status_name(summary.status)),
     };
     let heading = enz_pressable(
-        container(line)
-            .padding(Padding {
-                top: 3.0,
-                right: 4.0,
-                bottom: 3.0,
-                left: 2.0,
-            })
-            .into(),
+        container(line).width(Length::Fill).padding([4, 2]).into(),
         message(Message::Toggled(key.to_owned())),
     )
     .id(format!("assistant-expand-{key}").into())
@@ -1350,7 +1301,7 @@ fn tool_group<'a>(
     )
     .width(Length::Fill)
     .into_element();
-    let mut column = column![heading].spacing(2);
+    let mut body = column![heading].spacing(6);
     if !open {
         // A failure stays readable without opening the group.
         for call in calls
@@ -1358,52 +1309,41 @@ fn tool_group<'a>(
             .filter(|call| call.status == ToolStatus::Failed)
         {
             if !call.output.trim().is_empty() {
-                column = column.push(failure(&call.output, palette));
+                body = body.push(failure(&call.output, palette));
             }
         }
     } else {
         let mut list = column![].spacing(2);
         for (index, call) in calls.iter().enumerate() {
-            let mut text = row![].spacing(4).align_y(Alignment::Center);
-            if let Some(app) = &call.app {
-                text = text.push(
-                    enz_text(app.clone())
-                        .size_px(SMALL)
-                        .color(muted)
-                        .weight(Weight::Semibold)
-                        .into_element(),
-                );
-            }
-            text = text.push(
-                enz_text(call.label.clone())
-                    .size_px(SMALL)
-                    .color(muted)
-                    .ellipsis(iced::widget::text::Ellipsis::End)
-                    .into_element(),
-            );
+            let failed = call.status == ToolStatus::Failed;
+            let title = call
+                .subject
+                .as_ref()
+                .map_or_else(|| call.label.clone(), |(name, _)| name.clone());
+            let place = call_place(call);
+            let mark = match call.status {
+                ToolStatus::Done => None,
+                status => Some(status_icon(status, running, palette)),
+            };
             let entry = row![
                 enz_icon(tool_icon(&call.tool))
-                    .size(13.0)
-                    .tint(if call.status == ToolStatus::Failed {
-                        palette.danger
-                    } else {
-                        muted
-                    })
+                    .size(15.0)
+                    .tint(if failed { palette.danger } else { muted })
                     .into_element(),
-                text,
-                space().width(Length::Fill),
-                if call.millis > 0 {
-                    enz_text(seconds(call.millis))
-                        .size_px(TINY)
-                        .color(muted)
-                        .into_element()
-                } else {
-                    space().into()
-                },
-                status_icon(call.status, running, palette),
-                disclosure(call.open, muted),
+                enz_text(title)
+                    .size_px(ITEM)
+                    .single_line_elided()
+                    .width(Length::Fill)
+                    .into_element(),
+                enz_text(place)
+                    .size_px(SMALL)
+                    .color(muted)
+                    .single_line_elided()
+                    .text_max_width(150.0)
+                    .into_element(),
             ]
-            .spacing(6)
+            .push(mark)
+            .spacing(9)
             .align_y(Alignment::Center);
             let label = match &call.app {
                 Some(app) => format!("{app} {}, {}", call.label, status_name(call.status)),
@@ -1411,14 +1351,7 @@ fn tool_group<'a>(
             };
             list = list.push(
                 enz_pressable(
-                    container(entry)
-                        .padding(Padding {
-                            top: 3.0,
-                            right: 4.0,
-                            bottom: 3.0,
-                            left: 2.0,
-                        })
-                        .into(),
+                    container(entry).padding([5, 0]).into(),
                     message(Message::ToggledCall(key.to_owned(), index)),
                 )
                 .id(format!("assistant-expand-{key}-{index}").into())
@@ -1431,30 +1364,193 @@ fn tool_group<'a>(
                 .width(Length::Fill)
                 .into_element(),
             );
-            if call.status == ToolStatus::Failed && !call.output.trim().is_empty() {
+            if failed && !call.output.trim().is_empty() {
                 list = list.push(failure(&call.output, palette));
             }
             if call.open {
-                list = list.push(call_details(call, inset, muted));
+                list = list.push(call_details(call, palette.surface, muted));
             }
         }
-        column = column.push(container(list).padding(Padding {
-            left: 20.0,
-            ..Padding::ZERO
-        }));
+        body = body.push(well(list, inset));
     }
-    container(column)
+    container(body)
         .padding(Padding {
-            bottom: 2.0,
+            bottom: 6.0,
             ..Padding::ZERO
         })
         .into()
+}
+
+/// What the request would change, line by line. Long values scroll and none
+/// are left out: the last line says how many more there are.
+/// An argument's own name, written as words: `due_date` reads "Due date".
+fn argument_name(name: &str) -> String {
+    let words = name.replace('_', " ");
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+fn change_list<'a>(
+    key: &str,
+    changes: &[Change],
+    open: bool,
+    palette: &Palette,
+) -> Element<'a, ShellMessage> {
+    let muted = palette.text_muted;
+    let value = |text: &str| {
+        enz_text(text.to_owned())
+            .size_px(ITEM)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+    };
+    let shown = if open {
+        changes.len()
+    } else {
+        changes.len().min(CHANGES)
+    };
+    let mut list = column![].spacing(8);
+    for change in &changes[..shown] {
+        list = list.push(match change {
+            Change::Moved { from, to } => row![
+                value(from)
+                    .color(muted)
+                    .width(Length::FillPortion(2))
+                    .into_element(),
+                enz_icon("arrow-right")
+                    .size(13.0)
+                    .tint(muted)
+                    .into_element(),
+                value(to).width(Length::FillPortion(3)).into_element(),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            Change::Field { name, value: text } if name.is_empty() => {
+                row![
+                    value(text)
+                        .font_role(enzui_theme::FontRole::Monospace)
+                        .width(Length::Fill)
+                        .into_element()
+                ]
+            }
+            Change::Field { name, value: text } => row![
+                value(&argument_name(name))
+                    .color(muted)
+                    .width(Length::FillPortion(1))
+                    .into_element(),
+                value(text).width(Length::FillPortion(3)).into_element(),
+            ]
+            .spacing(8),
+        });
+    }
+    let list = enzui_widgets::max_height::MaxHeight::new(
+        enzui_widgets::scrollable(list).height(Length::Shrink),
+        if open { 260.0 } else { 140.0 },
+    );
+    let more = (changes.len() > CHANGES).then(|| {
+        let label = if open {
+            tr("shell-assistant-changes-fewer").to_owned()
+        } else {
+            tr!("shell-assistant-changes-more", "count" => changes.len() - shown)
+        };
+        enz_pressable(
+            row![
+                enz_text(label.clone())
+                    .size_px(SMALL)
+                    .color(muted)
+                    .into_element(),
+                disclosure(open, muted)
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center)
+            .into(),
+            message(Message::Toggled(key.to_owned())),
+        )
+        .id(format!("assistant-expand-{key}").into())
+        .style(PressableStyle::Plain)
+        .semantics(
+            enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button)
+                .label(label)
+                .expanded(open),
+        )
+        .width(Length::Shrink)
+        .into_element()
+    });
+    column![Element::from(list)].push(more).spacing(8).into()
+}
+
+fn next_icon(kind: &str) -> &'static str {
+    match kind {
+        "calendar" => "calendar-plus",
+        "mail" => "mail",
+        "message" => "message-circle",
+        "file" => "file-text",
+        "folder" => "folder-open",
+        "photo" => "image",
+        "search" => "search",
+        "web" => "globe",
+        "map" => "map",
+        "settings" => "sliders-horizontal",
+        "edit" => "pen-line",
+        "undo" => "undo-2",
+        _ => "corner-down-right",
+    }
+}
+
+/// The model's ideas for the next request.
+fn next_prompts<'a>(prompts: &[(String, String)], palette: &Palette) -> Element<'a, ShellMessage> {
+    let fill = mix(palette.surface, palette.text, 0.06);
+    let chips = prompts.iter().enumerate().map(|(index, (kind, text))| {
+        let label = row![
+            enz_icon(next_icon(kind))
+                .size(14.0)
+                .tint(palette.text_muted)
+                .into_element(),
+            enz_text(text.clone())
+                .size_px(ITEM)
+                .weight(Weight::Medium)
+                .into_element(),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center);
+        let chip = enz_pressable(
+            container(label).padding([7, 12]).into(),
+            message(Message::Suggestion(text.clone())),
+        )
+        .id(format!("assistant-next-{index}").into())
+        .aria_label(text.clone())
+        .style(PressableStyle::Plain)
+        .radius(16.0)
+        .padding(0)
+        .width(Length::Shrink)
+        .into_element();
+        container(chip)
+            .style(move |_| container::Style {
+                background: Some(fill.into()),
+                border: iced::Border::default().rounded(16.0),
+                ..Default::default()
+            })
+            .into()
+    });
+    container(
+        iced::widget::Row::with_children(chips)
+            .spacing(8)
+            .wrap()
+            .vertical_spacing(8),
+    )
+    .padding(Padding {
+        top: 2.0,
+        bottom: 12.0,
+        ..Padding::ZERO
+    })
+    .into()
 }
 
 fn assistant_row<'a>(
     row: &Row,
     palette: &Palette,
     running: bool,
+    index: u64,
     last: bool,
     can_revise: bool,
     can_switch_default: bool,
@@ -1468,79 +1564,87 @@ fn assistant_row<'a>(
             steering,
             attachments,
         } => {
-            let bubble = enzui_widgets::max_width::max_width(
-                container(
-                    column![
-                        enz_text(text.clone())
-                            .size_px(BODY)
-                            .wrap(true)
-                            .into_element(),
-                        if attachments.is_empty() {
-                            space().height(0).into()
-                        } else {
-                            enz_text(attachments.join(" · "))
-                                .size_px(TINY)
-                                .color(muted)
-                                .wrap(true)
-                                .into_element()
-                        },
-                    ]
-                    .spacing(3),
-                )
-                .padding(Padding {
-                    top: 7.0,
-                    right: 11.0,
-                    bottom: 7.0,
-                    left: 11.0,
-                })
-                .style(move |_| container::Style {
-                    background: Some(inset.into()),
-                    border: iced::Border {
-                        radius: 14.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }),
-                300.0,
-            );
-            let mut column = column![].spacing(3).align_x(Alignment::End);
+            let files = (!attachments.is_empty()).then(|| {
+                enz_text(attachments.join(" · "))
+                    .size_px(SMALL)
+                    .color(muted)
+                    .wrap(true)
+                    .into_element()
+            });
             if *steering {
-                column = column.push(
+                // Said while the answer was running: part of the turn, not a new one.
+                container(
                     row![
                         enz_icon("corner-down-right")
-                            .size(11.0)
+                            .size(13.0)
                             .tint(muted)
                             .into_element(),
-                        enz_text(enzimos_shell::i18n::tr("shell-steering"))
-                            .size_px(TINY)
-                            .color(muted)
-                            .into_element()
+                        column![
+                            enz_text(text.clone())
+                                .size_px(ITEM)
+                                .weight(Weight::Medium)
+                                .wrap(true)
+                                .into_element()
+                        ]
+                        .push(files)
+                        .spacing(3),
                     ]
-                    .spacing(3)
-                    .align_y(Alignment::Center),
-                );
-            }
-            container(column.push(bubble))
-                .align_right(Length::Fill)
-                .padding(Padding {
-                    top: 6.0,
-                    bottom: 8.0,
-                    ..Padding::ZERO
-                })
+                    .spacing(7),
+                )
+                .padding([6, 0])
                 .into()
+            } else {
+                let long = text.chars().count() > HEADING;
+                let heading = column![
+                    enz_text(text.clone())
+                        .size_px(if long { BODY } else { 16.0 })
+                        .weight(if long {
+                            Weight::Medium
+                        } else {
+                            Weight::Semibold
+                        })
+                        .wrap(true)
+                        .into_element(),
+                ]
+                .push(files)
+                .spacing(4);
+                let divider =
+                    (index > 0).then(|| {
+                        let line = mix(palette.surface, palette.text, 0.1);
+                        container(container(space().width(Length::Fill).height(1)).style(
+                            move |_| container::Style {
+                                background: Some(line.into()),
+                                ..Default::default()
+                            },
+                        ))
+                        .padding(Padding {
+                            top: 4.0,
+                            bottom: 16.0,
+                            ..Padding::ZERO
+                        })
+                    });
+                container(column![].push(divider).push(heading))
+                    .padding(Padding {
+                        top: 4.0,
+                        bottom: 10.0,
+                        ..Padding::ZERO
+                    })
+                    .width(Length::Fill)
+                    .into()
+            }
         }
         Body::Markdown { text, blocks, .. } => container(
             enz_markdown_blocks(blocks.get_or_init(|| markdown::parse(text)).clone())
                 .body_size(BODY)
                 .heading_scale(1.0)
-                .line_height_multiple(1.45)
-                .block_spacing(7.0)
+                .line_height_multiple(1.5)
+                .block_spacing(10.0)
                 .on_link_clicked(|url| message(Message::Link(url)))
                 .into_element(),
         )
         .padding(Padding {
             top: 2.0,
-            bottom: 6.0,
+            bottom: 8.0,
             right: 2.0,
             ..Padding::ZERO
         })
@@ -1641,7 +1745,7 @@ fn assistant_row<'a>(
         Body::Approval {
             tool,
             title,
-            arguments,
+            changes,
             decision,
             once_only,
             reason,
@@ -1653,18 +1757,20 @@ fn assistant_row<'a>(
             let mut card = column![
                 row![
                     enz_icon("shield-alert")
-                        .size(16.0)
-                        .tint(palette.warning)
+                        .size(18.0)
+                        .tint(palette.tone_warning_fg)
                         .into_element(),
-                    enz_text(tool_title(tool, title))
-                        .size_px(BODY)
+                    enz_text(title.clone())
+                        .size_px(15.0)
                         .weight(Weight::Semibold)
+                        .wrap(true)
+                        .width(Length::Fill)
                         .into_element(),
                 ]
-                .spacing(8)
+                .spacing(9)
                 .align_y(Alignment::Center),
             ]
-            .spacing(6);
+            .spacing(10);
             if !reason.is_empty() {
                 // The harness explains its approval policy in English; show its known
                 // reasons in the selected language.
@@ -1691,27 +1797,15 @@ fn assistant_row<'a>(
             // The whole destination stays visible: the harness caps its length, and a
             // clipped tail could hide where the data goes.
             if !target.is_empty() {
-                let well = palette.surface;
-                card = card.push(
-                    container(
-                        enz_text(target.clone())
-                            .size_px(SMALL)
-                            .font_role(enzui_theme::FontRole::Monospace)
-                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
-                            .width(Length::Fill)
-                            .into_element(),
-                    )
-                    .padding([6, 8])
-                    .width(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(well.into()),
-                        border: iced::Border {
-                            radius: 8.0.into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    }),
-                );
+                card = card.push(well(
+                    enz_text(target.clone())
+                        .size_px(SMALL)
+                        .font_role(enzui_theme::FontRole::Monospace)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                        .width(Length::Fill)
+                        .into_element(),
+                    palette.surface,
+                ));
             }
             if tool == "screenshot" {
                 card = card.push(
@@ -1721,17 +1815,11 @@ fn assistant_row<'a>(
                         .wrap(true)
                         .into_element(),
                 );
-            } else if !arguments.is_empty() {
-                card = card.push(
-                    enz_code_block(arguments.clone())
-                        .show_header(false)
-                        .show_copy(false)
-                        .body_size(TINY)
-                        .code_padding_x(0.0)
-                        .code_padding_y(0.0)
-                        .code_max_height(90.0)
-                        .into_element(),
-                );
+            } else if !changes.is_empty() {
+                card = card.push(well(
+                    change_list(&key, changes, row.open, palette),
+                    palette.surface,
+                ));
             }
             // A flagged command is refused when nobody answers; the card says when.
             if let Some(deadline) = deadline
@@ -1765,30 +1853,18 @@ fn assistant_row<'a>(
                     // Like the system consent dialogs, a card that has just appeared ignores
                     // a click or key meant for whatever was under the pointer or focus.
                     let armed = idle && shown.elapsed() >= enzimos_shell::arm_delay::ARM_DELAY;
-                    row![
-                        space().width(Length::Fill),
+                    let session = (!*once_only && tool != "screenshot").then(|| {
                         enz_button(
-                            tr("shell-deny"),
-                            message(Message::Decide(key.clone(), false, false))
+                            tr("shell-agent-allow-for-session"),
+                            message(Message::Decide(key.clone(), true, true)),
                         )
-                        .id(format!("assistant-deny-{key}").into())
-                        .kind(ButtonKind::Quiet)
+                        .id(format!("assistant-allow-session-{key}").into())
+                        .kind(ButtonKind::Secondary)
                         .size(ButtonSize::Sm)
-                        .enabled(idle)
-                        .into_element(),
-                        if *once_only || tool == "screenshot" {
-                            space().width(Length::Shrink).into()
-                        } else {
-                            enz_button(
-                                tr("shell-agent-allow-for-session"),
-                                message(Message::Decide(key.clone(), true, true)),
-                            )
-                            .id(format!("assistant-allow-session-{key}").into())
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .enabled(armed)
-                            .into_element()
-                        },
+                        .enabled(armed)
+                        .into_element()
+                    });
+                    row![
                         enz_button(
                             tr(if tool == "screenshot" {
                                 "shell-agent-allow-screenshots"
@@ -1803,7 +1879,20 @@ fn assistant_row<'a>(
                         .enabled(armed)
                         .into_element(),
                     ]
-                    .spacing(6)
+                    .push(session)
+                    .push(space().width(Length::Fill))
+                    .push(
+                        enz_button(
+                            tr("shell-deny"),
+                            message(Message::Decide(key.clone(), false, false)),
+                        )
+                        .id(format!("assistant-deny-{key}").into())
+                        .kind(ButtonKind::Quiet)
+                        .size(ButtonSize::Sm)
+                        .enabled(idle)
+                        .into_element(),
+                    )
+                    .spacing(8)
                     .into()
                 }
                 Decision::Allowed => row![
@@ -1847,12 +1936,12 @@ fn assistant_row<'a>(
             card = card.push(footer);
             container(
                 container(card)
-                    .padding(12)
+                    .padding(14)
                     .width(Length::Fill)
                     .style(move |_| container::Style {
                         background: Some(inset.into()),
                         border: iced::Border {
-                            radius: 12.0.into(),
+                            radius: 14.0.into(),
                             ..Default::default()
                         },
                         ..Default::default()
@@ -1860,7 +1949,7 @@ fn assistant_row<'a>(
             )
             .padding(Padding {
                 top: 4.0,
-                bottom: 8.0,
+                bottom: 12.0,
                 ..Padding::ZERO
             })
             .into()
@@ -1980,6 +2069,7 @@ fn assistant_row<'a>(
                 })
                 .into()
         }
+        Body::Next { prompts } => next_prompts(prompts, palette),
     };
     container(element).width(Length::Fill).into()
 }

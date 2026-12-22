@@ -529,6 +529,20 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Shell,
+        "shell/assistant_place",
+        "shell-assistant-place",
+        "shell-ai-assistant",
+        "shell-assistant-place-keywords"
+    ),
+    entry!(
+        Shell,
+        "shell/assistant_full_height",
+        "shell-assistant-full-height",
+        "shell-ai-assistant",
+        "shell-assistant-full-height-keywords"
+    ),
+    entry!(
+        Shell,
         "bar-layout/items",
         "shell-bar-arrangement",
         "shell-bar-contents",

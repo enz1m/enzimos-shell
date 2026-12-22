@@ -547,6 +547,29 @@ impl SettingsApp {
                         .collect(),
                 )
             ),
+            self.dependent(self.settings.assistant_enabled, || self.choice_setting(
+                "shell/assistant_place",
+                self.settings.assistant_place.label(),
+                enzimos_shell::settings::AssistantPlace::ALL
+                    .into_iter()
+                    .map(|place| (
+                        place.label().into(),
+                        Message::Change(Change::AssistantPlace(place))
+                    ))
+                    .collect(),
+            )),
+            // Islands have no frame edge for a full-height panel to meet.
+            self.dependent(
+                self.settings.assistant_enabled
+                    && self.settings.assistant_place
+                        == enzimos_shell::settings::AssistantPlace::Corner
+                    && self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Frame,
+                || self.switch_setting(
+                    "shell/assistant_full_height",
+                    self.settings.assistant_full_height,
+                    |full| Message::Change(Change::AssistantFullHeight(full))
+                )
+            ),
         ]
         .spacing(2);
         let mut content = column![

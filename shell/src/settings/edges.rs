@@ -88,6 +88,34 @@ impl AssistantEntry {
     }
 }
 
+/// Where the Assistant's chat opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssistantPlace {
+    #[default]
+    Corner,
+    Bar,
+}
+
+impl AssistantPlace {
+    pub const ALL: [Self; 2] = [Self::Corner, Self::Bar];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Corner => tr("shell-assistant-place-corner"),
+            Self::Bar => tr("shell-assistant-place-bar"),
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Corner => "corner",
+            Self::Bar => "ask_bar",
+        }
+    }
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|place| place.key() == key)
+    }
+}
+
 impl SidebarEdge {
     pub const ALL: [Self; 2] = [Self::Left, Self::Right];
     pub fn label(self) -> &'static str {

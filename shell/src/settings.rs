@@ -9,7 +9,7 @@ mod store;
 mod tests;
 
 pub use actions::QuickAction;
-pub use edges::{AssistantCorner, AssistantEntry, BarEdge, SidebarEdge};
+pub use edges::{AssistantCorner, AssistantEntry, AssistantPlace, BarEdge, SidebarEdge};
 pub use login_appearance::{
     PUBLIC_DIRECTORY as LOGIN_APPEARANCE_DIRECTORY, PublishedBackground, PublishedLoginAppearance,
     login_sharing, publish_login_appearance, read_published as read_published_login_appearance,

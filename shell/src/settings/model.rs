@@ -38,6 +38,11 @@ pub struct Settings {
     pub controller_notifications: bool,
     pub assistant_corner: super::AssistantCorner,
     pub assistant_width: u16,
+    /// Whether the chat opens in its corner or as a bar at the bottom.
+    pub assistant_place: super::AssistantPlace,
+    /// Frame style only: the corner panel fills the screen's height and the
+    /// windows make room for it.
+    pub assistant_full_height: bool,
     pub assistant_shortcuts:
         std::collections::BTreeMap<crate::shortcut_map::AssistantShortcut, String>,
     /// The shadow of the bar, islands and frame, 0 (off, the default) to 4.
@@ -122,6 +127,8 @@ impl Default for Settings {
             controller_notifications: true,
             assistant_corner: super::AssistantCorner::BottomRight,
             assistant_width: DEFAULT_ASSISTANT_WIDTH,
+            assistant_place: Default::default(),
+            assistant_full_height: false,
             assistant_shortcuts: Default::default(),
             bar_shadow: 0,
             panel_shadow: 2,
@@ -235,6 +242,8 @@ impl Settings {
             Change::AssistantWidth(value) => {
                 self.assistant_width = clamp_assistant_width(value.into());
             }
+            Change::AssistantPlace(value) => self.assistant_place = value,
+            Change::AssistantFullHeight(value) => self.assistant_full_height = value,
             Change::AssistantShortcut(action, ref chord) => {
                 crate::shortcut_map::set_assistant_shortcut(
                     &mut self.assistant_shortcuts,
@@ -370,6 +379,8 @@ pub enum Change {
     ControllerNotifications(bool),
     AssistantCorner(super::AssistantCorner),
     AssistantWidth(u16),
+    AssistantPlace(super::AssistantPlace),
+    AssistantFullHeight(bool),
     AssistantShortcut(crate::shortcut_map::AssistantShortcut, Option<String>),
     BarShadow(u8),
     PanelGlass(u8),
@@ -602,6 +613,11 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         assistant_width: value["assistant_width"]
             .as_u64()
             .map_or(DEFAULT_ASSISTANT_WIDTH, clamp_assistant_width),
+        assistant_place: value["assistant_place"]
+            .as_str()
+            .and_then(super::AssistantPlace::from_key)
+            .unwrap_or_default(),
+        assistant_full_height: value["assistant_full_height"] == true,
         assistant_shortcuts: value
             .get("assistant_shortcuts")
             .and_then(|shortcuts| serde_json::from_value(shortcuts.clone()).ok())

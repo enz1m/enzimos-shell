@@ -111,6 +111,8 @@ pub struct Preferences {
     pub width: u16,
     pub maximum_toasts: u8,
     pub images: bool,
+    /// Whether unseen senders wait beside the bell.
+    pub bar_senders: bool,
     pub silence_game_mode: bool,
     pub applications: BTreeMap<String, Application>,
 }
@@ -136,6 +138,7 @@ impl Default for Preferences {
             width: 416,
             maximum_toasts: 3,
             images: true,
+            bar_senders: false,
             silence_game_mode: false,
             applications: BTreeMap::new(),
         }
@@ -156,6 +159,7 @@ pub enum Change {
     Width(u16),
     MaximumToasts(u8),
     Images(bool),
+    BarSenders(bool),
     History(bool),
     HistoryMinutes(u32),
     HistoryMiB(u32),
@@ -255,6 +259,7 @@ impl Preferences {
             u8::try_from(number("maximum_toasts", preferences.maximum_toasts.into())?)
                 .map_err(|_| tr("shell-invalid-toast-count"))?;
         preferences.images = boolean("images", true)?;
+        preferences.bar_senders = boolean("bar_senders", false)?;
         if let Some(position) = value.get("position") {
             preferences.position = Position::ALL
                 .into_iter()
@@ -348,6 +353,7 @@ impl Preferences {
             Change::Width(value) => self.width = *value,
             Change::MaximumToasts(value) => self.maximum_toasts = *value,
             Change::Images(value) => self.images = *value,
+            Change::BarSenders(value) => self.bar_senders = *value,
             Change::History(value) => {
                 if self.policy.history != *value {
                     self.policy.history_generation = self
@@ -445,6 +451,7 @@ impl Preferences {
             Change::Width(value) => document["width"] = (*value).into(),
             Change::MaximumToasts(value) => document["maximum_toasts"] = (*value).into(),
             Change::Images(value) => document["images"] = (*value).into(),
+            Change::BarSenders(value) => document["bar_senders"] = (*value).into(),
             Change::History(value) => {
                 document["history"] = (*value).into();
                 document["history_generation"] = after.policy.history_generation.into();

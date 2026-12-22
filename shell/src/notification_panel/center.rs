@@ -144,14 +144,15 @@ impl Shell {
                     .into_element(),
             );
         }
-        enzimos_shell::bar_item::trigger(
+        let bell = enzimos_shell::bar_item::trigger(
             enzui_widgets::clickable::enz_clickable(content, message(Message::Toggle)),
             self.metrics,
         )
         .align_y(iced::Alignment::Center)
         .aria_label(tr!("shell-notifications-unread", "arg0" => format!("{:}", count)))
         .id("notifications-trigger".into())
-        .into_element()
+        .into_element();
+        self.with_senders(bell)
     }
     pub(crate) fn notification_geometry_changed(&mut self) -> Task<ShellMessage> {
         self.notification.toast_dirty = true;
@@ -302,6 +303,7 @@ impl Shell {
             self.notification.page = 0;
             self.notification.expanded = None;
             self.notification.postponing = None;
+            self.notification.opened = None;
             self.notification.unfolded.clear();
             self.notification_prepare_center()
         };
@@ -1355,6 +1357,19 @@ impl Shell {
                 self.notification.actions.cancel();
                 self.notification.page = page.min(32);
                 Task::none()
+            }
+            Message::OpenAt(key) => {
+                let open = if self.notification.center.is_some()
+                    && self.notification.content == Content::Notifications
+                {
+                    Task::none()
+                } else {
+                    self.notification_message(Message::Toggle)
+                };
+                self.notification.history = false;
+                self.notification.opened = Some(key);
+                self.notification.expanded = Some(key);
+                open
             }
             Message::Postpone(key) => {
                 let asked = self.notification.postponing == Some(key);

@@ -7,6 +7,7 @@ mod list;
 mod model;
 mod motion;
 mod rows;
+mod senders;
 mod state;
 mod view;
 

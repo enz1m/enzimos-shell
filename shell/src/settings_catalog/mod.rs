@@ -212,6 +212,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "notifications/width" => "move-horizontal",
         "notifications/count" => "layers",
         "notifications/images" => "image",
+        "notifications/senders" => "users",
         "notifications/history" | "quick-search/recent" => "history",
         "notifications/retention" => "calendar-clock",
         "notifications/budget" => "hard-drive",

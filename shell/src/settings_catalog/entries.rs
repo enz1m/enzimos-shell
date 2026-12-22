@@ -977,6 +977,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Notifications,
+        "notifications/senders",
+        "shell-notifications-senders",
+        "shell-toast-appearance",
+        "shell-notifications-senders-words"
+    ),
+    entry!(
+        Notifications,
         "notifications/history",
         "shell-keep-notification-history",
         "shell-history-privacy",

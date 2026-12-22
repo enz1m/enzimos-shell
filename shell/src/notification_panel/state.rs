@@ -141,7 +141,13 @@ impl State {
             return Vec::new();
         };
         let mut entries: Vec<_> = snapshot.active.iter().collect();
-        entries.sort_by_key(|entry| (!entry.is_ringing(), std::cmp::Reverse(entry.key.revision)));
+        entries.sort_by_key(|entry| {
+            (
+                !entry.is_ringing(),
+                self.opened != Some(entry.key),
+                std::cmp::Reverse(entry.key.revision),
+            )
+        });
         enzimos_shell::notifications::presentation::grouped_order(
             entries.iter().map(|entry| entry.origin.group()),
         )

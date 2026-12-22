@@ -83,12 +83,14 @@ impl Shell {
         f32::from(self.metrics.text)
     }
 
-    fn row_picture(
+    pub(super) fn row_picture(
         &self,
         name: &str,
         image: Option<&Image>,
         app_icon: Option<&std::path::Path>,
         icon: &str,
+        size: f32,
+        badged: bool,
     ) -> Element<'static, ShellMessage> {
         let app = |size: f32| -> Element<'static, ShellMessage> {
             app_icon.map_or_else(
@@ -103,19 +105,19 @@ impl Shell {
         let face =
             image.filter(|image| self.desired_settings.notifications.images && !image.preview());
         let Some(face) = face else {
-            return app(PICTURE);
+            return app(size);
         };
         let mut layers = stack![
             enz_avatar(name)
-                .avatar_size(PICTURE)
+                .avatar_size(size)
                 .image(face.handle())
                 .into_element()
         ];
-        if app_icon.is_some() {
+        if badged && app_icon.is_some() {
             layers = layers.push(
                 container(app(BADGE))
-                    .width(PICTURE)
-                    .height(PICTURE)
+                    .width(size)
+                    .height(size)
                     .align_x(Alignment::End)
                     .align_y(Alignment::End),
             );
@@ -220,7 +222,7 @@ impl Shell {
         .into_element()
     }
 
-    fn entry_name(entry: &Notification) -> String {
+    pub(super) fn entry_name(entry: &Notification) -> String {
         if entry.draft.summary.is_empty() {
             entry.origin.label.clone()
         } else {
@@ -295,6 +297,8 @@ impl Shell {
                             entry.draft.image.as_ref(),
                             entry.origin.app_icon.as_deref(),
                             &entry.origin.icon,
+                            PICTURE,
+                            true,
                         ),
                         self.row_words(&words, &palette),
                         container(end).width(END).align_x(Alignment::End),
@@ -614,6 +618,8 @@ impl Shell {
                             entry.draft.image.as_ref(),
                             entry.origin.app_icon.as_deref(),
                             &entry.origin.icon,
+                            PICTURE,
+                            true,
                         ),
                         words,
                     ]
@@ -711,7 +717,7 @@ impl Shell {
                 );
             }
             let content = row![
-                self.row_picture(title, entry.image.as_ref(), None, "bell"),
+                self.row_picture(title, entry.image.as_ref(), None, "bell", PICTURE, true),
                 lines,
                 self.row_time(words.time.clone(), palette),
             ]

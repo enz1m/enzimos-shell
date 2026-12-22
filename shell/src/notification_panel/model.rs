@@ -90,6 +90,8 @@ pub(crate) struct State {
     pub(super) history_query: String,
     pub(super) page: usize,
     pub(super) expanded: Option<Key>,
+    // The message the list was opened for, whose sender comes first.
+    pub(super) opened: Option<Key>,
     // The message whose buttons ask when it should come back.
     pub(super) postponing: Option<Key>,
     // Senders whose folded messages the open list shows.
@@ -172,6 +174,8 @@ pub(crate) enum Message {
     HistoricalDetails(u64),
     Page(usize),
     Expand(Key),
+    /// Open the list at a message, from its sender in the bar.
+    OpenAt(Key),
     /// Ask when a message should come back, or stop asking.
     Postpone(Key),
     Later(Key, super::later::When),

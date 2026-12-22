@@ -69,9 +69,15 @@ pub(super) async fn prepare(
             let root = root.clone();
             jobs.push(async move {
                 let picture = if capture {
-                    enzimos_shell::previews::capture_window(root, window.address.clone(), w, h)
-                        .await
-                        .ok()
+                    enzimos_shell::previews::capture_window(
+                        root,
+                        window.address.clone(),
+                        window.title_bar,
+                        w,
+                        h,
+                    )
+                    .await
+                    .ok()
                 } else {
                     None
                 };

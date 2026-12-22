@@ -130,6 +130,8 @@ fn retained_search_focus(value: &serde_json::Value, pid: u32) -> bool {
 /// A window of the window spread, in global logical pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpreadWindow {
+    /// The compositor draws a title bar for this window; `at` and `size` include it.
+    pub title_bar: bool,
     pub address: String,
     /// Monotonic identity assigned when the compositor creates the window.
     pub stable_id: u64,
@@ -191,8 +193,9 @@ fn spread_window(
             .filter(|n| n.is_finite() && n.abs() < 1e6)
             .map(|n| n as f32)
     };
-    let at = [number(&value["at"][0])?, number(&value["at"][1])?];
-    let size = [number(&value["size"][0])?, number(&value["size"][1])?];
+    let bar = number(&value["titleBar"]).unwrap_or(0.0).max(0.0);
+    let at = [number(&value["at"][0])?, number(&value["at"][1])? - bar];
+    let size = [number(&value["size"][0])?, number(&value["size"][1])? + bar];
     if size[0] < 1.0 || size[1] < 1.0 {
         return None;
     }
@@ -200,6 +203,7 @@ fn spread_window(
     Some((
         value["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
         SpreadWindow {
+            title_bar: bar > 0.0,
             address: target.address,
             stable_id: u64::from_str_radix(&target.stable_id, 16).ok()?,
             floating: value["floating"].as_bool().unwrap_or(true),
@@ -1233,6 +1237,7 @@ mod spread_tests {
             "class": "dev.enzim.Calendar",
             "at": [100, 120],
             "size": [800, 600],
+            "titleBar": 36,
             "workspace": {
                 "address": "special:enzui-dock-minimized",
                 "type": "special",
@@ -1247,5 +1252,7 @@ mod spread_tests {
         assert_eq!(window.address, "0x1234");
         assert_eq!(window.stable_id, 0x1800_0003);
         assert_eq!(window.class, "dev.enzim.Calendar");
+        assert!(window.title_bar);
+        assert_eq!((window.at, window.size), ([100.0, 84.0], [800.0, 636.0]));
     }
 }

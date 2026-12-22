@@ -175,10 +175,12 @@ fn snapshot_helper(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.join(".build/window-snapshot/window-snapshot"))
 }
 
-/// One window's picture, scaled to fit `width` × `height` pixels.
+/// One window's picture, scaled to fit `width` × `height` pixels, with the title bar the
+/// compositor draws for it when `title_bar` is set.
 pub async fn capture_window(
     root: PathBuf,
     address: String,
+    title_bar: bool,
     width: u32,
     height: u32,
 ) -> Result<Handle, String> {
@@ -213,6 +215,7 @@ pub async fn capture_window(
             ])
             .env(SNAPSHOT_FIT, format!("{width}x{height}"))
             .env("ENZUI_SNAPSHOT_RGBA", "1")
+            .envs(title_bar.then_some(("ENZUI_SNAPSHOT_TITLE_BAR", "1")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

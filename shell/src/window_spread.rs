@@ -542,7 +542,13 @@ async fn load(
     let capture = iced::futures::future::join_all(desktop.windows.iter().zip(&places).map(
         |(window, (_, to))| {
             let (w, h) = picture_pixels(*to, desktop.scale);
-            enzimos_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
+            enzimos_shell::previews::capture_window(
+                root.clone(),
+                window.address.clone(),
+                window.title_bar,
+                w,
+                h,
+            )
         },
     ));
     let (placed, (rounding, _), pictures, pages) = iced::futures::join!(
@@ -1830,6 +1836,7 @@ mod tests {
         shell.spread.phase = Phase::Open;
         shell.spread.entries.push(Entry {
             window: SpreadWindow {
+                title_bar: false,
                 address: "0xa".into(),
                 stable_id: 10,
                 floating: true,

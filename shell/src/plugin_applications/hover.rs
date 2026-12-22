@@ -687,6 +687,7 @@ impl Shell {
                         enzimos_shell::previews::capture_window(
                             root,
                             target.address.clone(),
+                            false,
                             pixels[0],
                             pixels[1],
                         ),

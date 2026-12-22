@@ -17,6 +17,8 @@ pub(crate) struct Look {
     pub clock: LockClock,
     pub clock_24h: bool,
     pub reduced_motion: bool,
+    /// The desktop's light mode, where it is known.
+    pub light: Option<bool>,
     /// The wallpaper to animate over the still one.
     pub live: Option<Wallpaper>,
     still: Still,
@@ -35,6 +37,7 @@ impl Look {
             live: (!greeter || settings.wallpaper.kind != WallpaperKind::Default)
                 .then(|| settings.wallpaper.clone()),
             clock,
+            light: (!greeter).then_some(settings.light),
             clock_24h: settings.session.clock_24h,
             reduced_motion: reduced_motion || !settings.compositor.animations,
         }
@@ -48,6 +51,7 @@ impl Look {
         };
         look.clock = published.clock;
         look.clock_24h = published.clock_24h;
+        look.light = published.light;
         look.reduced_motion |= published.reduced_motion;
         let wallpaper = match published.background {
             PublishedBackground::Default => return look,

@@ -316,8 +316,12 @@ fn update_surface_input(
     pointer: iced::mouse::Cursor,
     renderer: &mut IcedRenderer,
     messages: &mut iced_wgpu::core::shell::Bus<ui::Message>,
-) {
-    for event in events {
+    now: Instant,
+) -> bool {
+    // The frame event advances the controls' hover and press fades.
+    let frame = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+    let mut moving = false;
+    for event in events.iter().chain([&frame]) {
         let cursor = match event {
             iced::Event::Touch(
                 iced::touch::Event::FingerPressed { position, .. }
@@ -327,7 +331,7 @@ fn update_surface_input(
             ) => iced::mouse::Cursor::Available(*position),
             _ => pointer,
         };
-        let _ = interface.update(
+        let (state, _) = interface.update(
             &iced::window::Headless,
             &iced_wgpu::core::shell::Waker::noop(),
             std::slice::from_ref(event),
@@ -335,7 +339,15 @@ fn update_surface_input(
             renderer,
             messages,
         );
+        moving = matches!(
+            state,
+            user_interface::State::Updated {
+                redraw_request: iced::window::RedrawRequest::NextFrame,
+                ..
+            }
+        );
     }
+    moving
 }
 
 fn say(line: &str) {
@@ -806,15 +818,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
         None
     };
     let mut ui = ui::Ui::new(auth::display_name(), settings.session.clock_24h);
-    let (theme, light_theme, reduced) = appearance::theme();
-    ui.light_theme = light_theme;
+    let (theme, palettes, reduced) = appearance::theme();
+    ui.palettes = palettes;
     let look = look::Look::new(&settings, reduced, mode == Mode::Greeter);
     ui.clock = look.clock.clone();
     ui.reduced_motion = look.reduced_motion;
+    ui.light = look.light;
     ui.high_contrast = appearance::high_contrast(&settings);
-    ui.wake_glass = early_clock
-        && !ui.high_contrast
-        && !enzui_widgets::theme_lookup::material_policy(&theme).forbids_material();
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
@@ -834,6 +844,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
         receive
     });
     let mut launching = false;
+    // A control's hover or press fade asked for another frame.
+    let mut controls_moving = false;
     // Until then the loop keeps polling for answers that arrive without a
     // wake of their own (a user switch's failure).
     let mut busy_until = Instant::now();
@@ -1110,6 +1122,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 ui.clock = prepared.look.clock;
                 ui.clock_24h = prepared.look.clock_24h;
                 ui.reduced_motion = prepared.look.reduced_motion;
+                ui.light = prepared.look.light;
                 live_wallpaper = prepared.look.live;
                 last_frame = live
                     .take()
@@ -1510,6 +1523,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         last = now;
         dirty |= answered.is_ok() || changed;
         let animating = ui.tick(now, dt)
+            || std::mem::take(&mut controls_moving)
             || !revealed
             || dirty
             || state
@@ -1636,12 +1650,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 &mut target.renderer,
             );
             if is_primary {
-                update_surface_input(
+                controls_moving = update_surface_input(
                     &mut interface,
                     &events,
                     surface.cursor,
                     &mut target.renderer,
                     &mut messages,
+                    now,
                 );
             }
             interface.draw(
@@ -1888,6 +1903,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let frame = if redraw || state.held.is_some() {
             Duration::from_millis(8)
         } else if animating
+            || controls_moving
             || state
                 .surfaces
                 .iter()
@@ -2079,6 +2095,7 @@ mod touch_tests {
                 iced::mouse::Cursor::Unavailable,
                 &mut renderer,
                 &mut messages,
+                Instant::now(),
             );
             assert_eq!(messages.drain_messages().count(), 0);
         }
@@ -2088,6 +2105,7 @@ mod touch_tests {
             iced::mouse::Cursor::Unavailable,
             &mut renderer,
             &mut messages,
+            Instant::now(),
         );
         assert!(matches!(
             messages.drain_messages().collect::<Vec<_>>().as_slice(),

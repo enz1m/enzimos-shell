@@ -4,9 +4,13 @@ Settings → Appearance → Login screen keeps material, typeface, layout, size,
 visibility and background independent. Settings draws a small layout illustration,
 not a second greeter or an authentication surface.
 
-- **Glass** uses the approved clear adaptive lens; **Frosted glass** uses the same
-  lens with diffusion. **Simple** uses flat numerals and opaque, dark accent-tinted
-  controls. White control ink remains readable even with a light desktop theme.
+- **Glass** uses a clear adaptive lens; **Frosted glass** uses the same lens with
+  diffusion. **Simple** uses flat numerals and opaque, accent-tinted controls.
+- The account's light or dark mode decides the controls. Dark mode uses dark glass with
+  pale ink. Light mode uses pale glass with slate ink over a bright background and clear
+  glass with pale ink over a dark one, where slate ink would need a fogged grey. Text that sits straight on the background takes whichever of
+  the two reads better there, over a soft shade when the picture needs one.
+  `lock/src/legibility.rs` measures the picture and picks both.
 - **Centered** is the large horizontal clock; **Duet** places stacked hours and
   minutes on the right and sign-in on the left; **Portrait** uses a centered
   stacked clock; **Horizon** balances a left clock and right sign-in. Narrow

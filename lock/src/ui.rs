@@ -184,7 +184,6 @@ pub(crate) struct Ui {
     prompt_dismissed: bool,
     pub name: String,
     pub clock_24h: bool,
-    pub wake_glass: bool,
     pub reduced_motion: bool,
     /// The desktop's high-contrast palette is on: backdrop text is solid.
     pub high_contrast: bool,
@@ -199,6 +198,8 @@ pub(crate) struct Ui {
     pub power_menu: bool,
     power_reveal: f32,
     keyboard_reveal: f32,
+    /// How far the field shows that it holds an answer.
+    filled: f32,
     motion_targets: (f32, f32, f32),
     pub clock: enzimos_shell::session_preferences::LockClock,
     pub shift: bool,
@@ -209,8 +210,11 @@ pub(crate) struct Ui {
     pub letters: Option<std::sync::Arc<enzimos_shell::osk_letters::OskLetters>>,
     /// The OS can open a greeter for another user (lock screen only).
     pub can_switch: bool,
-    /// The theme the glass takes over a light backdrop.
-    pub light_theme: iced::Theme,
+    /// Light glass, as in the desktop's light mode; a published look without
+    /// one follows the backdrop.
+    pub light: Option<bool>,
+    /// The dark and the light palette, whose accent and status colours the glass takes.
+    pub palettes: [enzui_theme::Palette; 2],
     /// What plays in the session, while the lock screen may show it.
     pub media: Option<crate::media::NowPlaying>,
 }
@@ -221,6 +225,10 @@ pub(crate) const FOCUS_PULL: Duration = Duration::from_millis(1100);
 const OUTRO: Duration = Duration::from_millis(520);
 const SHAKE: Duration = Duration::from_millis(420);
 const STATUS_HEIGHT: f32 = 27.0;
+const NAME_LINE: f32 = 22.0;
+/// From the top of the name to the bottom of the prompt: the name, the field, the status line
+/// and the gaps between them.
+const NAME_FOOT: f32 = NAME_LINE + 14.0 + 42.0 + 10.0 + STATUS_HEIGHT;
 /// Room for the prompt column beside the clock, wide enough that the line under the field
 /// stays on one line in every language.
 const PROMPT_WIDTH: f32 = 440.0;
@@ -241,6 +249,21 @@ fn fraction(since: Instant, length: Duration, now: Instant) -> f32 {
     (now.saturating_duration_since(since).as_secs_f32() / length.as_secs_f32()).clamp(0.0, 1.0)
 }
 
+/// The room under the prompt, which a side layout lifts as it opens.
+fn bottom_gap(
+    clock: &enzimos_shell::session_preferences::LockClock,
+    size: iced::Size,
+    bottom: f32,
+    side: bool,
+    focus: f32,
+) -> f32 {
+    if side && matches!(clock.layout, LockLayout::Split | LockLayout::Corner) {
+        bottom + (size.height * 0.26 - bottom) * focus
+    } else {
+        bottom
+    }
+}
+
 /// Per-output images, uploaded once.
 #[derive(Clone, Debug)]
 pub(crate) struct Images {
@@ -254,19 +277,20 @@ pub(crate) struct Images {
     pub tone: std::sync::Arc<crate::legibility::Tone>,
 }
 
-/// The dim, black or for a light backdrop white: opaque, and as an alpha
+/// The dim, dark or for a light backdrop white: opaque, and as an alpha
 /// ramp from top to bottom.
 fn shade(white: bool) -> &'static (image::Handle, image::Handle) {
     static SHADE: [std::sync::OnceLock<(image::Handle, image::Handle)>; 2] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
     SHADE[usize::from(white)].get_or_init(|| {
         const STEPS: u32 = 256;
-        let c = if white { 255 } else { 0 };
+        // Night blue rather than black, which turns a bright sky to plain grey.
+        let [r, g, b] = if white { [255; 3] } else { [10, 18, 48] };
         let ramp = (0..STEPS)
-            .flat_map(|row| [c, c, c, (((row * 2 + 1) * 255 + STEPS) / (STEPS * 2)) as u8])
+            .flat_map(|row| [r, g, b, (((row * 2 + 1) * 255 + STEPS) / (STEPS * 2)) as u8])
             .collect::<Vec<_>>();
         (
-            image::Handle::from_rgba(1, 1, vec![c, c, c, 255]),
+            image::Handle::from_rgba(1, 1, vec![r, g, b, 255]),
             image::Handle::from_rgba(1, STEPS, ramp),
         )
     })
@@ -297,7 +321,6 @@ impl Ui {
             clock_24h,
             reduced_motion: false,
             high_contrast: false,
-            wake_glass: false,
             greeter: None,
             xray: false,
             target: Target::Field,
@@ -306,6 +329,7 @@ impl Ui {
             power_menu: false,
             power_reveal: 0.0,
             keyboard_reveal: 0.0,
+            filled: 0.0,
             motion_targets: (0.0, 0.0, 0.0),
             clock: Default::default(),
             shift: false,
@@ -314,7 +338,8 @@ impl Ui {
             layout_badge: None,
             letters: None,
             can_switch: false,
-            light_theme: enzui_theme::EnzTheme::light().iced_theme(),
+            light: None,
+            palettes: [enzui_theme::Palette::dark(), enzui_theme::Palette::light()],
             media: None,
         }
     }
@@ -656,7 +681,12 @@ impl Ui {
         if mask {
             self.visible_until = None;
         }
-        let before = (self.focus, self.power_reveal, self.keyboard_reveal);
+        let before = (
+            self.focus,
+            self.power_reveal,
+            self.keyboard_reveal,
+            self.filled,
+        );
         let target = if self.prompt_wanted(now) { 1.0 } else { 0.0 };
         let step = if target != self.motion_targets.0 {
             dt.min(1.0 / 60.0)
@@ -684,20 +714,31 @@ impl Ui {
             (power_target - self.power_reveal).clamp(-power_dt / 0.22, power_dt / 0.22);
         self.keyboard_reveal +=
             (keyboard_target - self.keyboard_reveal).clamp(-keyboard_dt / 0.35, keyboard_dt / 0.35);
+        let filled = if self.password.is_empty() { 0.0 } else { 1.0 };
+        let step = dt.min(1.0 / 60.0) / 0.16;
+        self.filled += (filled - self.filled).clamp(-step, step);
         if self.reduced_motion {
+            self.filled = filled;
             self.focus = target;
             self.power_reveal = power_target;
             self.keyboard_reveal = keyboard_target;
         }
         self.motion_targets = (target, power_target, keyboard_target);
         let controls_moving = (power_target - self.power_reveal).abs() > f32::EPSILON
-            || (keyboard_target - self.keyboard_reveal).abs() > f32::EPSILON;
+            || (keyboard_target - self.keyboard_reveal).abs() > f32::EPSILON
+            || (filled - self.filled).abs() > f32::EPSILON;
         let intro = now.saturating_duration_since(self.started) < FOCUS_PULL;
         let shaking = self
             .shake_started()
             .is_some_and(|at| now.saturating_duration_since(at) < SHAKE);
         let leaving = matches!(self.phase, Phase::Leaving(_));
-        mask || before != (self.focus, self.power_reveal, self.keyboard_reveal)
+        mask || before
+            != (
+                self.focus,
+                self.power_reveal,
+                self.keyboard_reveal,
+                self.filled,
+            )
             || intro
             || controls_moving
             || shaking
@@ -756,16 +797,31 @@ impl Ui {
 
         let cover = (1.0 - intro).max(((outro - 0.35) / 0.65).clamp(0.0, 1.0));
         let presence = if self.xray { 1.0 - cover } else { 1.0 };
-        // A light backdrop takes a white veil under slate ink: a black dim
-        // would only muddy it and take contrast from the ink.
-        let veil = |light: bool| {
-            let (dim, bottom) = if light {
-                (0.07 * content + 0.09 * focus, 0.12)
-            } else {
-                (0.12 * content + 0.18 * focus, 0.22)
+        // The big glass clock is clear and needs no help from the backdrop. Solid digits do.
+        let lens = !self.high_contrast
+            && self.clock.material().style()
+                == enzimos_shell::session_preferences::ClockStyle::Glass
+            && !enzui_core::material::policy_with_theme_motion(self.reduced_motion)
+                .forbids_material();
+        let help = |focus: f32| if lens { focus } else { 1.0 };
+        // Light glass takes a white veil over a bright backdrop, which a black one would only
+        // muddy. Dark glass brings a bright backdrop down to its own tone.
+        let veil = |images: &Images, content: f32, focus: f32| {
+            let help = help(focus);
+            let light = self.light.unwrap_or(images.light);
+            let white = light && images.light;
+            let glare = ((images.tone.brightness() - 0.40) / 0.40).clamp(0.0, 1.0);
+            let (rest, awake, bottom) = match (white, light) {
+                (true, _) => (0.05, 0.07, 0.10),
+                (false, true) => (0.05 + 0.05 * glare * help, 0.07, 0.12),
+                (false, false) => (0.06 + 0.24 * glare * help, 0.10, 0.16),
             };
             let content = content * if self.xray { presence } else { 1.0 };
-            (dim * presence, bottom * content)
+            (
+                white,
+                (rest * content + awake * focus) * presence,
+                bottom * content,
+            )
         };
         let mut layers = stack![];
         let progress = previous.map_or(1.0, |(_, t)| ease_in_out(t));
@@ -792,10 +848,10 @@ impl Ui {
                         .opacity(alpha),
                 );
             }
-            let (dim, bottom) = veil(images.light);
+            let (white, dim, bottom) = veil(images, content, focus);
             let (dim, bottom) = (dim * weight, bottom * weight);
             // Use stretched textures to reduce compositing work during the animation.
-            let (solid, ramp) = shade(images.light);
+            let (solid, ramp) = shade(white);
             // Over the uniform dim, the ramp composes to `dim + bottom * y`.
             let ramp_alpha = (bottom / (1.0 - dim).max(0.01)).min(1.0);
             for (handle, alpha) in [(solid, dim), (ramp, ramp_alpha)] {
@@ -810,9 +866,52 @@ impl Ui {
                 }
             }
         }
-        let light = images.light;
-        let glass = Glass::new(self.clock.material(), light.then_some(&self.light_theme));
-        let (dim, bottom) = veil(light);
+        let light = self.light.unwrap_or(images.light);
+        // Dark ink needs a pale backdrop: over a dark picture it would fog the glass to grey,
+        // so there light glass is clear and carries pale ink, like the name above it.
+        let slate = light && (images.light || self.clock.material() == LockMaterial::Simple);
+        let mut ink = Ink::new(
+            &self.palettes[usize::from(slate)],
+            slate,
+            self.high_contrast,
+        );
+        ink.still = self.reduced_motion;
+        let glass = Glass {
+            material: self.clock.material(),
+            ink,
+            light,
+            bright: ((images.tone.brightness() - 0.50) / 0.35).clamp(0.0, 1.0),
+        };
+        let over =
+            |area: Rectangle, target, lean, softness, (white, dim, bottom): (bool, f32, f32)| {
+                let fraction = Rectangle::new(
+                    iced::Point::new(area.x / size.width, area.y / size.height),
+                    iced::Size::new(area.width / size.width, area.height / size.height),
+                );
+                crate::legibility::Etch::over(
+                    &images.tone,
+                    fraction,
+                    softness,
+                    crate::legibility::Veil {
+                        white,
+                        opacity: dim + bottom * fraction.center_y().clamp(0.0, 1.0),
+                    },
+                    lean,
+                    target,
+                    self.high_contrast,
+                )
+            };
+        let now_veil = veil(images, content, focus);
+        let bare = |area, target, pale: Option<bool>| {
+            // Pale ink suits every picture that is not bright; a white veil asks for slate.
+            let lean = match pale {
+                Some(true) => f32::INFINITY,
+                Some(false) => f32::NEG_INFINITY,
+                None if now_veil.0 => -0.15,
+                None => 0.40,
+            };
+            over(area, target, lean, softness, now_veil)
+        };
         let content = content * if self.xray { presence } else { 1.0 };
 
         let keyboard = ease_in_out(self.keyboard_reveal);
@@ -830,27 +929,74 @@ impl Ui {
                     content
                 };
             let stacked = self.clock.stacked(size.width);
-            // Use the full clock face to choose the date and digit ink so their tone stays
-            // consistent.
-            let face = width
-                / enzimos_shell::lock_fonts::aspect(
-                    self.clock.font_family(),
-                    self.clock.weight,
-                    stacked,
-                )
-                + crate::clock_widgets::date_size(width, focus, stacked) * 1.2
-                + 24.0;
-            let etch = crate::legibility::Etch::over(
-                &images.tone,
-                Rectangle::new(
-                    iced::Point::new(left / size.width, top / size.height),
-                    iced::Size::new(width / size.width, face / size.height),
-                ),
-                dim + bottom * ((top + face * 0.5) / size.height).min(1.0),
-                light,
-                self.high_contrast,
-                1.0,
+            let digits = if clock_prefs.show_time {
+                width
+                    / enzimos_shell::lock_fonts::aspect(
+                        self.clock.font_family(),
+                        self.clock.weight,
+                        stacked,
+                    )
+            } else {
+                0.0
+            };
+            let line = if clock_prefs.show_date {
+                crate::clock_widgets::date_size(width, focus, stacked) * 1.1
+            } else {
+                0.0
+            };
+            let rise = if clock_prefs.show_date {
+                line - crate::clock_widgets::date_box(width, focus, stacked) * 1.1
+            } else {
+                0.0
+            };
+            let top = top - rise + 18.0 * (1.0 - intro);
+            // One ink for the whole face, chosen where the digits are.
+            let face = Rectangle::new(
+                iced::Point::new(left, top + line),
+                iced::Size::new(width, digits.max(1.0)),
             );
+            let etch = bare(face, crate::legibility::LARGE, None);
+            let words = Rectangle::new(
+                iced::Point::new(left + (width - line * 9.0).max(0.0) * 0.5, top),
+                iced::Size::new((line * 9.0).min(width), line),
+            );
+            let date = bare(words, crate::legibility::TEXT, Some(etch.pale));
+            for (etch, area, shown) in [
+                (etch, face, clock_prefs.show_time),
+                (date, words, clock_prefs.show_date),
+            ] {
+                if shown
+                    && let Some(scrim) =
+                        crate::legibility::scrim(etch.faded(alpha * help(focus)), area, size)
+                {
+                    layers = layers.push(scrim);
+                }
+            }
+            // Beside clear digits each line of text suits its own piece of the picture.
+            let caption = Rectangle::new(
+                iced::Point::new(left + width * 0.5 - 20.0, top + line + digits),
+                iced::Size::new(40.0, 26.0),
+            );
+            let help = help(focus);
+            let line_of = |area: Rectangle, awake: crate::legibility::Etch, shown: bool| {
+                if help >= 1.0 {
+                    return (awake.faded(alpha), None);
+                }
+                // Chosen for the resting screen, so that a fade never changes the ink.
+                let settled = veil(images, 1.0, 0.0);
+                let lean = if settled.0 { -0.15 } else { 0.20 };
+                let rest = over(area, crate::legibility::TEXT, lean, 0.0, settled);
+                let shadow = shown
+                    .then(|| crate::legibility::shadow(rest.faded(alpha * (1.0 - help)), area))
+                    .flatten();
+                (rest.toward(awake, help).faded(alpha), shadow)
+            };
+            let (date, under_date) = line_of(words, etch, clock_prefs.show_date);
+            let (caption, under_caption) =
+                line_of(caption, etch, clock_prefs.show_time && !self.clock_24h);
+            for shadow in [under_date, under_caption].into_iter().flatten() {
+                layers = layers.push(shadow);
+            }
             let clock = crate::clock_widgets::view(
                 &clock_prefs,
                 self,
@@ -858,19 +1004,16 @@ impl Ui {
                 focus,
                 alpha,
                 stacked,
-                crate::legibility::Etch {
-                    fill: etch.fill.scale_alpha(alpha),
-                    bevel: etch.bevel.scale_alpha(alpha),
-                    ..etch
+                crate::clock_widgets::Inks {
+                    digits: etch.faded(alpha),
+                    clear: 1.0 - help,
+                    date,
+                    caption,
                 },
             );
             layers = layers.push(
                 container(clock)
-                    .padding(
-                        iced::Padding::ZERO
-                            .left(left)
-                            .top(top + 18.0 * (1.0 - intro)),
-                    )
+                    .padding(iced::Padding::ZERO.left(left).top(top.max(0.0)))
                     .width(Length::Fill)
                     .height(Length::Fill),
             );
@@ -900,23 +1043,38 @@ impl Ui {
             } else {
                 size.width
             };
-            let prompt = container(self.prompt(&glass, reveal, content, now, compact, keys))
-                .center_x(column);
+            let lift = bottom_gap(&self.clock, size, bottom, side, focus) + 24.0 * (1.0 - reveal);
+            let keyboard_height = if self.keyboard_reveal > 0.001 {
+                keys.panel() * keyboard + 8.0 * keyboard
+            } else {
+                0.0
+            };
+            let name_width = (self.display_name().chars().count() as f32 * 10.5).clamp(80.0, 320.0);
+            let name = Rectangle::new(
+                iced::Point::new(
+                    center - name_width * 0.5,
+                    size.height - lift - keyboard_height - NAME_FOOT,
+                ),
+                iced::Size::new(name_width, 22.0),
+            );
+            let etch = bare(name, crate::legibility::TEXT, None);
+            if reveal > 0.001
+                && !self.choosing()
+                && let Some(scrim) = crate::legibility::scrim(etch.faded(reveal), name, size)
+            {
+                layers = layers.push(scrim);
+            }
+            let prompt =
+                container(self.prompt(&glass, etch, reveal, now, compact, keys)).center_x(column);
             let prompt = container(prompt).padding(iced::Padding::ZERO.left(if side {
                 (center - column * 0.5).max(0.0)
             } else {
                 0.0
             }));
-            let bottom =
-                if side && matches!(self.clock.layout, LockLayout::Split | LockLayout::Corner) {
-                    bottom + (size.height * 0.26 - bottom) * focus
-                } else {
-                    bottom
-                };
             let ui = column![
                 Space::new().height(Length::Fill),
                 prompt,
-                Space::new().height(bottom + 24.0 * (1.0 - reveal))
+                Space::new().height(lift)
             ]
             .height(Length::Fill);
             if reveal > 0.001 {
@@ -950,8 +1108,8 @@ impl Ui {
     fn prompt<'a>(
         &'a self,
         glass: &Glass,
+        etch: crate::legibility::Etch,
         focus: f32,
-        _content: f32,
         now: Instant,
         compact: bool,
         keys: OskSize,
@@ -988,26 +1146,17 @@ impl Ui {
                     user.display.clone()
                 };
                 let item = row![
-                    crate::avatars::view(Some(&user.name), &user.display, ink.light, 40.0, alpha),
+                    crate::avatars::view(Some(&user.name), &user.display, glass.light, 40.0, alpha),
                     text(label)
                         .size(16)
+                        .font(face(iced::font::Weight::Medium))
                         .color(white(alpha))
                         .wrapping(iced::widget::text::Wrapping::None)
                         .ellipsis(iced::widget::text::Ellipsis::End)
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center);
-                let pick = button(item)
-                    .width(300)
-                    .padding([8, 14])
-                    .on_press(Message::Account(index))
-                    .style(move |_, status| button::Style {
-                        border: controls::ring(ink, active, 20.0, alpha),
-                        background: (active
-                            || matches!(status, button::Status::Hovered | button::Status::Pressed))
-                        .then(|| ink.wash(0.18 * alpha).into()),
-                        ..Default::default()
-                    });
+                let pick = account_button(ink, item.into(), Message::Account(index), active, alpha);
                 list = list.push(frosted(glass, pick, 20.0, alpha));
             }
             if g.users.len() > 3 {
@@ -1032,7 +1181,12 @@ impl Ui {
                 );
             }
             if let Some((message, _)) = &self.error {
-                list = list.push(chip(glass, message.clone(), None, alpha, false));
+                list = list.push(status_chip(
+                    glass,
+                    message.clone(),
+                    ink.danger(alpha),
+                    alpha,
+                ));
             }
             return list.into();
         }
@@ -1043,32 +1197,34 @@ impl Ui {
             .as_ref()
             .and_then(|g| g.users.get(g.user))
             .map(|u| u.name.as_str());
-        let picture = crate::avatars::view(username, name, ink.light, avatar_side, alpha);
-        // A pale rim parts the picture from a light backdrop.
-        let avatar: Element<'a, Message> = if ink.light {
-            stack![
-                picture,
-                container(Space::new())
-                    .width(avatar_side)
-                    .height(avatar_side)
-                    .style(move |_| container::Style {
-                        border: Border {
-                            radius: (avatar_side * 0.5).into(),
-                            width: if compact { 1.5 } else { 2.0 },
-                            color: Color::from_rgba(1.0, 1.0, 1.0, 0.85 * alpha),
-                        },
-                        ..Default::default()
-                    })
-            ]
-            .into()
-        } else {
-            picture
-        };
+        let picture = crate::avatars::view(username, name, glass.light, avatar_side, alpha);
+        // A pale rim parts the picture from any backdrop.
+        let rim = if glass.light { 0.80 } else { 0.34 } * alpha;
+        let avatar: Element<'a, Message> = stack![
+            picture,
+            container(Space::new())
+                .width(avatar_side)
+                .height(avatar_side)
+                .style(move |_| container::Style {
+                    border: Border {
+                        radius: (avatar_side * 0.5).into(),
+                        width: if compact { 1.0 } else { 1.5 },
+                        color: Color::from_rgba(1.0, 1.0, 1.0, rim,),
+                    },
+                    shadow: Shadow {
+                        color: Color::from_rgba(0.02, 0.03, 0.07, 0.22 * alpha),
+                        offset: Vector::new(0.0, 4.0),
+                        blur_radius: 16.0,
+                    },
+                    ..Default::default()
+                })
+        ]
+        .into();
         let checking = self.phase == Phase::Checking;
         let (question, secret) = self.question();
         let ring = |target: Target| self.focus_visible && self.target == target;
         let field_text = if self.password.is_empty() {
-            text(question).size(15).color(white(0.72 * alpha))
+            text(question).size(15).color(ink.quiet(alpha))
         } else if secret && self.visible_until.is_none() {
             let dots = "●".repeat(self.password.chars().count().min(32));
             text(dots).size(11).color(white(alpha))
@@ -1082,45 +1238,75 @@ impl Ui {
             } else {
                 iced::widget::text::Ellipsis::Start
             });
-        let arrow = button(
-            container(
-                text(if checking { "…" } else { "→" })
-                    .size(17)
-                    .color(white(alpha)),
+        let sendable = !checking && self.answer_ready();
+        let filled = if checking {
+            0.0
+        } else {
+            ease_in_out(self.filled)
+        };
+        let glyph_ink = {
+            let (rest, lit) = (white(if checking { 1.0 } else { 0.70 }), ink.on_accent);
+            let mix = |a: f32, b: f32| a + (b - a) * filled;
+            Color::from_rgba(
+                mix(rest.r, lit.r),
+                mix(rest.g, lit.g),
+                mix(rest.b, lit.b),
+                mix(rest.a, lit.a) * alpha,
             )
-            .center_x(30)
-            .center_y(30),
+        };
+        let arrow = container(
+            text(if checking { "…" } else { "→" })
+                .size(17)
+                .color(glyph_ink),
         )
-        .padding(0)
-        .on_press_maybe((!checking && self.answer_ready()).then_some(Message::Submit))
-        .style(move |_, status| button::Style {
-            background: Some(
-                ink.wash(
-                    match status {
-                        button::Status::Hovered | button::Status::Pressed => 0.34,
-                        _ => 0.22,
-                    } * alpha,
-                )
-                .into(),
-            ),
-            border: Border {
-                radius: 15.0.into(),
+        .center_x(30)
+        .center_y(30);
+        let arrow = control(
+            ink,
+            arrow,
+            sendable.then_some(Message::Submit),
+            15.0,
+            0.12,
+            false,
+            alpha,
+        )
+        .style_focus(move |_, status| {
+            use enzui_widgets::focus_button::FocusStatus;
+            // The button lights up once there is an answer to send.
+            let extra = match status {
+                FocusStatus::Hovered => 0.12,
+                FocusStatus::Pressed => 0.24,
+                _ => 0.0,
+            };
+            let (rest, lit) = (ink.wash(0.12 + extra), ink.fill);
+            let toward = if ink.light { 0.0 } else { 1.0 };
+            let shift = |c: f32| c + (toward - c) * extra * 0.8;
+            let mix = |a: f32, b: f32| a + (shift(b) - a) * filled;
+            button::Style {
+                background: Some(
+                    Color::from_rgba(
+                        mix(rest.r, lit.r),
+                        mix(rest.g, lit.g),
+                        mix(rest.b, lit.b),
+                        (rest.a + (1.0 - rest.a) * filled) * alpha,
+                    )
+                    .into(),
+                ),
+                border: Border {
+                    radius: 15.0.into(),
+                    ..Default::default()
+                },
                 ..Default::default()
-            },
-            text_color: white(alpha),
-            ..Default::default()
+            }
         });
         let field_ring = ring(Target::Field);
         let glyph = self.reader_glyph().map(|(reader, active)| {
             let tint = match reader {
                 Reader::Ready => white(if active { 1.0 } else { 0.78 } * alpha),
-                Reader::Retry if ink.light => Color::from_rgba(0.62, 0.38, 0.0, alpha),
-                Reader::Retry => Color::from_rgba(1.0, 0.80, 0.40, alpha),
-                Reader::Mismatch if ink.light => Color::from_rgba(0.70, 0.13, 0.12, alpha),
-                Reader::Mismatch => Color::from_rgba(1.0, 0.58, 0.55, alpha),
+                Reader::Retry => ink.warning(alpha),
+                Reader::Mismatch => ink.danger(alpha),
                 Reader::Off => white(if ink.light { 0.40 } else { 0.32 } * alpha),
-                Reader::Matched if ink.light => Color::from_rgba(0.08, 0.46, 0.22, alpha),
-                Reader::Matched => Color::from_rgba(0.50, 0.88, 0.60, alpha),
+                Reader::Matched => ink.success(alpha),
             };
             let mark = container(
                 enzui_widgets::icon::enz_icon(if active {
@@ -1143,28 +1329,17 @@ impl Ui {
             } else {
                 (!checking).then_some(Message::Fingerprint)
             };
-            button(mark)
-                .padding(0)
-                .on_press_maybe(message)
-                .style(move |_, status| button::Style {
-                    background: (active
-                        || matches!(status, button::Status::Hovered | button::Status::Pressed))
-                    .then(|| ink.wash(0.18 * alpha).into()),
-                    border: controls::ring(ink, focused, 15.0, alpha),
-                    ..Default::default()
-                })
-                .into()
+            let rest = if active { 0.18 } else { 0.0 };
+            control(ink, mark, message, 15.0, rest, focused, alpha).into()
         });
-        let face = self.face_glyph().map(|state| {
+        let camera = self.face_glyph().map(|state| {
             let waiting = self.greeter.as_ref().is_some_and(|g| g.face_waiting);
             let tint = match state {
                 FaceGlyph::Ready => white(0.78 * alpha),
                 FaceGlyph::Looking => white(alpha),
-                FaceGlyph::Retry if ink.light => Color::from_rgba(0.62, 0.38, 0.0, alpha),
-                FaceGlyph::Retry => Color::from_rgba(1.0, 0.80, 0.40, alpha),
+                FaceGlyph::Retry => ink.warning(alpha),
                 FaceGlyph::Off => white(if ink.light { 0.40 } else { 0.32 } * alpha),
-                FaceGlyph::Matched if ink.light => Color::from_rgba(0.08, 0.46, 0.22, alpha),
-                FaceGlyph::Matched => Color::from_rgba(0.50, 0.88, 0.60, alpha),
+                FaceGlyph::Matched => ink.success(alpha),
             };
             let mark = container(
                 enzui_widgets::icon::enz_icon(if waiting { "key-round" } else { "scan-face" })
@@ -1183,25 +1358,16 @@ impl Ui {
                 matches!(state, FaceGlyph::Ready | FaceGlyph::Retry).then_some(Message::Face)
             };
             let active = state == FaceGlyph::Looking;
-            Element::from(button(mark).padding(0).on_press_maybe(message).style(
-                move |_, status| {
-                    button::Style {
-                        background: (active
-                            || matches!(status, button::Status::Hovered | button::Status::Pressed))
-                        .then(|| ink.wash(0.18 * alpha).into()),
-                        border: controls::ring(ink, focused, 15.0, alpha),
-                        ..Default::default()
-                    }
-                },
-            ))
+            let rest = if active { 0.18 } else { 0.0 };
+            Element::from(control(ink, mark, message, 15.0, rest, focused, alpha))
         });
-        let has_glyph = glyph.is_some() || face.is_some();
+        let has_glyph = glyph.is_some() || camera.is_some();
         let mut field_row = row![].align_y(Alignment::Center).spacing(6);
         if let Some(glyph) = glyph {
             field_row = field_row.push(glyph);
         }
-        if let Some(face) = face {
-            field_row = field_row.push(face);
+        if let Some(camera) = camera {
+            field_row = field_row.push(camera);
         }
         field_row = field_row.push(
             container(field_text)
@@ -1214,10 +1380,15 @@ impl Ui {
             field_row = field_row.push(if self.can_switch_layout {
                 layout_badge(ink, code.clone(), ring(Target::Layout), alpha)
             } else {
-                container(text(code.clone()).size(13).color(white(0.82 * alpha)))
-                    .center_y(30)
-                    .padding([0, 5])
-                    .into()
+                container(
+                    text(code.clone())
+                        .size(13)
+                        .font(face(iced::font::Weight::Medium))
+                        .color(ink.quiet(alpha)),
+                )
+                .center_y(30)
+                .padding([0, 5])
+                .into()
             });
         }
         if secret {
@@ -1227,87 +1398,90 @@ impl Ui {
             } else {
                 "eye"
             };
-            field_row = field_row.push(
-                button(
-                    container(icon(ink, name, 17.0, alpha))
-                        .center_x(30)
-                        .center_y(30),
-                )
-                .padding(0)
-                .on_press_maybe((!checking).then_some(Message::Visibility))
-                .style(move |_, status| button::Style {
-                    border: controls::ring(ink, focused, 15.0, alpha),
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then(|| ink.wash(0.18 * alpha).into()),
-                    ..Default::default()
-                }),
-            );
+            field_row = field_row.push(control(
+                ink,
+                container(icon(ink, name, 17.0, 0.85 * alpha))
+                    .center_x(30)
+                    .center_y(30),
+                (!checking).then_some(Message::Visibility),
+                15.0,
+                0.0,
+                focused,
+                alpha,
+            ));
         }
         field_row = field_row.push(arrow);
-        let pill = frosted(
+        let failed = self.error.is_some()
+            || self
+                .fingerprint_mismatch
+                .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(2));
+        // The field is lit while it holds an answer, and in the error colour after a refusal.
+        let (halo, lit) = if failed && self.password.is_empty() {
+            (ink.alert, 1.0)
+        } else {
+            (
+                ink.accent,
+                if field_ring {
+                    1.0
+                } else {
+                    ease_in_out(self.filled)
+                },
+            )
+        };
+        let pill = raised(
             glass,
             container(field_row)
                 .padding(iced::Padding::from([5, 5]).left(if has_glyph { 6.0 } else { 14.0 }))
                 .width(350)
                 .height(42)
                 .style(move |_| container::Style {
-                    background: None,
-                    border: if field_ring {
-                        Border {
-                            radius: 21.0.into(),
-                            width: 2.0,
-                            color: white(0.95 * alpha),
-                        }
-                    } else {
-                        Border {
-                            radius: 21.0.into(),
-                            width: 1.0,
-                            color: if ink.light {
-                                ink.text(0.14 * alpha)
-                            } else {
-                                Color::from_rgba(1.0, 1.0, 1.0, 0.28 * alpha)
-                            },
-                        }
-                    },
-                    shadow: Shadow {
-                        color: Color::from_rgba(
-                            0.0,
-                            0.0,
-                            0.0,
-                            if ink.light { 0.10 } else { 0.18 } * alpha,
-                        ),
-                        offset: Vector::new(0.0, 6.0),
-                        blur_radius: 24.0,
+                    border: Border {
+                        radius: 21.0.into(),
+                        width: if field_ring { 2.0 } else { 1.5 },
+                        color: halo.scale_alpha(lit * alpha),
                     },
                     ..Default::default()
                 }),
             21.0,
             alpha,
+            {
+                let base = if ink.light { 0.16 } else { 0.30 };
+                let mix = |a: f32, b: f32| a + (b - a) * lit;
+                Shadow {
+                    color: Color::from_rgba(
+                        mix(0.02, halo.r),
+                        mix(0.03, halo.g),
+                        mix(0.07, halo.b),
+                        mix(base, 0.42) * alpha,
+                    ),
+                    offset: Vector::new(0.0, mix(4.0, 0.0)),
+                    blur_radius: mix(18.0, 14.0),
+                }
+            },
         );
         let status = self.status_line();
         // A frosted backing keeps the line legible over any wallpaper tone.
         let status: Element<'a, Message> = if status.is_empty() {
             Space::new().height(STATUS_HEIGHT).into()
         } else {
-            let content = text(status)
-                .size(13)
-                .color(white(0.92 * alpha))
-                .align_x(iced::alignment::Horizontal::Center);
-            frosted(
-                glass,
-                container(content).padding([5, 12]).center_y(Length::Shrink),
-                STATUS_HEIGHT * 0.5,
-                alpha,
-            )
+            let tint = if self.error.is_some() || failed {
+                ink.danger(alpha)
+            } else if self.greeter.as_ref().is_none_or(|g| g.notice.is_none()) && self.caps_lock {
+                ink.warning(alpha)
+            } else {
+                white(0.95 * alpha)
+            };
+            status_chip(glass, status, tint, alpha)
         };
         let many = self.greeter.as_ref().is_some_and(|g| g.users.len() > 1);
         let name_text = text(name.to_owned())
-            .size(17)
-            .color(white(alpha))
-            .font(iced::Font {
-                weight: iced::font::Weight::Semibold,
-                ..Default::default()
-            });
+            .size(19)
+            .line_height(iced::Pixels(NAME_LINE))
+            .color(Color {
+                a: alpha,
+                ..etch.fill
+            })
+            .font(face(iced::font::Weight::Semibold));
         let name_row: Element<'a, Message> = if many {
             row![
                 chevron(
@@ -1355,7 +1529,7 @@ impl Ui {
             .align_x(Alignment::Center);
         if self.keyboard_reveal > 0.001 {
             let reveal = ease_in_out(self.keyboard_reveal);
-            let height = (5.0 * keys.height + 44.0 * keys.width) * reveal;
+            let height = keys.panel() * reveal;
             prompt = prompt.push(Space::new().height(8.0 * reveal)).push(
                 container(self.on_screen_keyboard(glass, alpha * reveal, keys))
                     .height(height)
@@ -1374,16 +1548,19 @@ impl Ui {
         let ring = |target: Target| self.focus_visible && self.target == target;
         let keyboard = icon_chip(
             glass,
-            "keyboard",
-            if self.keyboard {
-                tr("shell-hide-keyboard")
-            } else {
-                tr("shell-keyboard")
+            &Caption {
+                icon: "keyboard",
+                label: if self.keyboard {
+                    tr("shell-hide-keyboard")
+                } else {
+                    tr("shell-keyboard")
+                },
+                trailing: false,
+                open: self.keyboard,
             },
             Message::ToggleKeyboard,
             alpha,
             ring(Target::Keyboard),
-            false,
         );
         let mut left = row![].spacing(8).align_y(Alignment::Center);
         let mut power = row![].spacing(8);
@@ -1391,12 +1568,15 @@ impl Ui {
             left = left.push(match greeter.sessions.get(greeter.session) {
                 Some(session) if greeter.sessions.len() > 1 => icon_chip(
                     glass,
-                    "chevron-down",
-                    &session.name,
+                    &Caption {
+                        icon: "chevron-down",
+                        label: &session.name,
+                        trailing: true,
+                        open: false,
+                    },
                     Message::NextSession,
                     alpha,
                     ring(Target::Session),
-                    true,
                 ),
                 Some(session) => chip(glass, session.name.clone(), None, alpha, false),
                 None => chip(
@@ -1414,6 +1594,7 @@ impl Ui {
                     Message::TogglePower,
                     alpha,
                     ring(Target::PowerMenu),
+                    self.power_menu,
                 ));
             }
         }
@@ -1476,7 +1657,7 @@ impl Ui {
             0.0
         };
         let date = if self.clock.show_date {
-            crate::clock_widgets::date_size(width, focus, stacked) * 1.2
+            crate::clock_widgets::date_box(width, focus, stacked) * 1.2
         } else {
             0.0
         };
@@ -1508,10 +1689,7 @@ impl Ui {
             text(words.to_owned())
                 .size(size)
                 .color(ink.text(strength * alpha))
-                .font(iced::Font {
-                    weight,
-                    ..Default::default()
-                })
+                .font(face(weight))
                 .wrapping(iced::widget::text::Wrapping::None)
                 .ellipsis(iced::widget::text::Ellipsis::End)
                 .width(Length::Fill)
@@ -1521,20 +1699,11 @@ impl Ui {
         let control = |name: &'static str, target: Target, enabled: bool| -> Element<'a, Message> {
             let focused = self.focus_visible && self.target == target;
             let shown = if enabled { alpha } else { 0.35 * alpha };
-            button(
-                container(icon(ink, name, 20.0, shown))
-                    .center_x(36)
-                    .center_y(36),
-            )
-            .padding(0)
-            .on_press_maybe(enabled.then(|| target.message()))
-            .style(move |_, status| button::Style {
-                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    .then(|| ink.wash(0.10 * alpha).into()),
-                border: ring(ink, focused, 18.0, alpha),
-                ..Default::default()
-            })
-            .into()
+            let glyph = container(icon(ink, name, 20.0, shown))
+                .center_x(36)
+                .center_y(36);
+            let message = enabled.then(|| target.message());
+            control(ink, glyph, message, 18.0, 0.0, focused, alpha).into()
         };
         let card = frosted(
             glass,

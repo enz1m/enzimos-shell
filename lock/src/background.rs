@@ -83,7 +83,16 @@ pub(crate) fn soften(image: &RgbaImage) -> Picture {
         (image.height() / 16).max(8),
         imageops::FilterType::Triangle,
     );
-    Picture::from(imageops::fast_blur(&small, 2.5))
+    let mut soft = imageops::fast_blur(&small, 2.5);
+    // Blurring averages colours towards grey; give the picture its warmth back.
+    for pixel in soft.pixels_mut() {
+        let [r, g, b, _] = pixel.0.map(f32::from);
+        let grey = 0.299 * r + 0.587 * g + 0.114 * b;
+        for channel in &mut pixel.0[..3] {
+            *channel = (grey + (f32::from(*channel) - grey) * 1.3).clamp(0.0, 255.0) as u8;
+        }
+    }
+    Picture::from(soft)
 }
 
 fn flatten(image: &mut RgbaImage, color: [u8; 3]) {

@@ -41,6 +41,8 @@ pub struct PublishedLoginAppearance {
     pub clock: LockClock,
     pub clock_24h: bool,
     pub reduced_motion: bool,
+    /// The desktop's light mode; absent from documents that predate it.
+    pub light: Option<bool>,
     pub background: PublishedBackground,
 }
 
@@ -194,6 +196,7 @@ fn build_request(settings: &Settings) -> (Value, Vec<u8>) {
             "show_date": clock.show_date,
             "clock_24h": settings.session.clock_24h,
             "reduced_motion": !settings.compositor.animations,
+            "light": settings.light,
             "material": material_wire(clock.material()),
             "layout": layout_wire(clock.layout),
             "size": size_wire(clock.size),
@@ -441,6 +444,7 @@ fn read_published_in(
         clock,
         clock_24h: app["clock_24h"].as_bool()?,
         reduced_motion: app["reduced_motion"].as_bool()?,
+        light: app["light"].as_bool(),
         background,
     })
 }
@@ -463,6 +467,7 @@ mod tests {
                 "show_date": false,
                 "clock_24h": true,
                 "reduced_motion": false,
+                "light": true,
                 "material": "frosted_glass",
                 "layout": "split",
                 "size": "large",
@@ -483,6 +488,7 @@ mod tests {
         assert_eq!(parsed.clock.layout, LockLayout::Split);
         assert_eq!(parsed.clock.material(), LockMaterial::FrostedGlass);
         assert!(!parsed.clock.show_date);
+        assert_eq!(parsed.light, Some(true));
 
         assert!(read_published_in(dir.path(), 1000, "bob", false).is_none());
         assert!(read_published_in(dir.path(), 1001, "alice", false).is_none());

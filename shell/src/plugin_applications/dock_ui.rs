@@ -2670,12 +2670,10 @@ impl Shell {
             let button: Element<'_, Message> = if running && p.hover_previews {
                 button
             } else {
-                enzui_widgets::tooltip::enz_tooltip_with_tokens(
-                    button,
-                    group.title.clone(),
-                    tooltip,
-                    tip,
-                )
+                enzui_widgets::tooltip::FadeTooltip::new(button, group.title.clone(), tooltip)
+                    .tokens(tip)
+                    .delay(crate::dock_hover::DWELL)
+                    .into()
             };
             let menu_id = id.clone();
             let button = enz_context_menu_host(button, model, &self.dock.closed, move |event| {

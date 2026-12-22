@@ -182,7 +182,11 @@ impl SettingsApp {
                     fields.revealed[0],
                     reveal(false)
                 )
-                .label(enzimos_shell::i18n::current().text("shell-password"))
+                .label(enzimos_shell::i18n::current().text(if creating {
+                    "shell-password"
+                } else {
+                    "shell-new-password"
+                }))
                 .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
                 .id(format!("{prefix}-secret").into())
                 .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
@@ -788,19 +792,18 @@ impl SettingsApp {
                 .as_ref()
                 .filter(|(uid, _)| *uid == account.uid)
                 .map(|(_, fields)| fields);
-            let mut password = column![
-                super::settings_row(tr("shell-password"))
-                    .icon("key-round")
-                    .action(
-                        tr("shell-change-own-password"),
-                        msg(Message::PasswordDialog(Some(account.uid)))
-                    )
-                    .enabled(writable && fields.is_none())
-                    .into_element()
-            ]
-            .spacing(8);
+            let password = super::settings_row(tr("shell-password"))
+                .icon("key-round")
+                .action(
+                    tr("shell-change-own-password"),
+                    msg(Message::PasswordDialog(Some(account.uid))),
+                )
+                .enabled(writable && fields.is_none())
+                .into_element();
+            controls = controls.push(self.mark_setting("users/password", password));
             if let Some(fields) = fields {
-                password = password
+                let form = column![]
+                    .spacing(8)
                     .push(
                         enz_secure_field(
                             fields.current.expose_secret(),
@@ -832,8 +835,8 @@ impl SettingsApp {
                         ]
                         .spacing(8),
                     );
+                controls = controls.push(container(form).padding([0.0, super::settings_row_tokens().padding_x]));
             }
-            controls = controls.push(self.mark_setting("users/password", password));
         }
         // An unlocked administrator may still hand the role on.
         if data.administrator && self.users.unlocked && account.local {
@@ -1021,23 +1024,28 @@ impl SettingsApp {
     pub(super) fn users_page(&self) -> Element<'_, Parent> {
         let u = &self.users;
         let mut body = column![].spacing(32);
-        // Once the accounts are shown, a save's outcome appears in the notice overlay instead,
-        // where it stays visible when the save was made further down the page.
-        if u.data.is_none()
-            && let Some(error) = &u.error
-        {
-            body = body.push(enz_banner(error).tone(BannerTone::Danger).into_element());
-        }
         let Some(data) = &u.data else {
-            let notice = if u.busy {
-                tr("shell-reading-local-accounts")
-            } else {
-                tr("shell-your-os-needs-accountsservice-to-manage-local-users")
+            let row = match &u.error {
+                Some(error) if !u.busy => super::settings_row(tr("shell-accounts-cannot-be-managed"))
+                    .icon("circle-alert")
+                    .subtitle(error)
+                    .subtitle_wrap(true)
+                    .control(
+                        enz_button(tr("shell-retry"), msg(Message::Refresh))
+                            .id("users-retry".into())
+                            .kind(ButtonKind::Secondary)
+                            .size(enzui_widgets::button::ButtonSize::Sm)
+                            .into_element(),
+                    ),
+                _ => super::settings_row(tr("shell-reading-local-accounts")).icon("users"),
             };
             return body
-                .push(self.user_section("users/profile",enz_text(tr("shell-select-an-available-account-to-edit-its-profile")).into_element()).title(tr("shell-profile")).into_element())
-                .push(self.user_section("users/accounts",column![enz_text(notice).into_element(),enz_button(enzimos_shell::i18n::tr("shell-retry"),msg(Message::Refresh)).id("users-retry".into()).enabled(!u.busy).into_element()].spacing(10)).title(tr("shell-accounts")).into_element())
-                .push(self.user_section("users/new",enz_text(tr("shell-account-creation-needs-the-system-account-service-and-administrator-authoriz")).into_element()).title(tr("shell-add-user")).into_element()).into();
+                .push(
+                    self.user_section("users/accounts", row.into_element())
+                        .title(tr("shell-accounts"))
+                        .into_element(),
+                )
+                .into();
         };
         let writable =
             self.system_writes_allowed() && !u.busy && !self.wallpaper.busy && !self.closing;

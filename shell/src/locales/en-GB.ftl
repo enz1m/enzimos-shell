@@ -80,7 +80,6 @@ shell-settings-notifications-and-the-control-center = Settings, Notifications an
 shell-arrange-the-controls-shown-in-control-center = Arrange the controls shown in Control Centre.
 shell-behavior = Behaviour
 shell-the-layout-of-every-desktop-a-desktop-switched-in-the-control-center-keeps-i = The layout of every desktop. A desktop switched in the Control Centre keeps its own.
-shell-account-creation-needs-the-system-account-service-and-administrator-authoriz = Account creation needs the system account service and administrator authorisation.
 shell-this-account-is-managed-by-your-organization = This account is managed by your organisation.
 shell-the-control-center-trigger-is-unavailable = The Control Centre trigger is unavailable
 shell-noto-color-emoji = Noto Colour Emoji

@@ -83,15 +83,14 @@ impl SettingsApp {
                 || entry.id.to_lowercase().contains(&query)
         }) {
             rows = rows.push(
-                enz_button(
-                    entry.name.clone(),
-                    Parent::Startup(Message::Pick(entry.id.clone())),
-                )
-                .icon("app-window")
-                .kind(ButtonKind::Quiet)
-                .width(Length::Fill)
-                .id(format!("startup-choice-{}", entry.id).into())
-                .into_element(),
+                super::settings_row(entry.name.clone())
+                    .icon("app-window")
+                    .action(
+                        tr("shell-add-2"),
+                        Parent::Startup(Message::Pick(entry.id.clone())),
+                    )
+                    .id(format!("startup-choice-{}", entry.id).into())
+                    .into_element(),
             );
         }
         let search = enzui_widgets::search_field::enz_search_field(&self.startup.query, |query| {
@@ -101,15 +100,24 @@ impl SettingsApp {
         .id("startup-search")
         .into_element();
         let content = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
-            vec![enz_text(tr("shell-add-startup-app")).into_element(), search],
+            vec![
+                enz_text(tr("shell-add-startup-app"))
+                    .size(enzui_widgets::text::TextSize::Title3)
+                    .into_element(),
+                search,
+            ],
             enzui_widgets::scrollable(rows)
                 .height(Length::Shrink)
                 .id("startup-choices"),
             vec![
-                enz_button(tr("shell-cancel"), Parent::Startup(Message::Close))
-                    .id("startup-cancel".into())
-                    .kind(ButtonKind::Secondary)
-                    .into_element(),
+                iced::widget::row![
+                    iced::widget::Space::new().width(Length::Fill),
+                    enz_button(tr("shell-cancel"), Parent::Startup(Message::Close))
+                        .id("startup-cancel".into())
+                        .kind(ButtonKind::Secondary)
+                        .into_element(),
+                ]
+                .into(),
             ],
             12.0,
             520.0,

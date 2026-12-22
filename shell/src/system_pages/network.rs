@@ -1346,8 +1346,6 @@ impl SettingsApp {
             });
             if open {
                 rows = rows.push(self.connection_panel(interface, false));
-            } else if let Some(details) = interface.details.as_ref() {
-                rows = rows.push(self.details_rows(details));
             }
             // A network that requires 802.1X never connects without it, so
             // the sign-in is offered on a plugged-in link as well.

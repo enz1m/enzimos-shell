@@ -896,23 +896,22 @@ impl SettingsApp {
             .collect();
         let can_add = self.controls_live()
             && self.settings.world_clocks.len() < enzimos_shell::world_clocks::MAX;
-        let field = if clock {
-            let unique = match matches.as_slice() {
-                [zone] if !self.settings.world_clocks.contains(zone) => Some((*zone).clone()),
-                _ => None,
-            };
-            enzui_widgets::enz_text_field("", tr("shell-search-by-city-or-region"), query, move |q| set_query(Some(q)))
-                .id("datetime-clock-search".into())
-                .submit_action_enabled(can_add && unique.is_some())
-                .submit_action(tr("shell-add-2"), Parent::System(Message::ChooseWorldClock(unique.unwrap_or_default())))
-                .submit_action_id("datetime-clock-add".into())
-                .into_element()
-        } else {
+        let mut field =
             enzui_widgets::search_field::enz_search_field(query, move |q| set_query(Some(q)))
                 .placeholder(tr("shell-search-by-city-or-region"))
-                .id("datetime-zone-search")
-                .into_element()
-        };
+                .id(if clock {
+                    "datetime-clock-search"
+                } else {
+                    "datetime-zone-search"
+                });
+        if clock
+            && can_add
+            && let [zone] = matches.as_slice()
+            && !self.settings.world_clocks.contains(zone)
+        {
+            field = field.on_submit(Parent::System(Message::ChooseWorldClock((*zone).clone())));
+        }
+        let field = field.into_element();
         let mut picker = column![
             iced::widget::row![
                 field,

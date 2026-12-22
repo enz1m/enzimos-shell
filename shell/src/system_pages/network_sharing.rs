@@ -53,7 +53,9 @@ impl SettingsApp {
         if let Some(edit) = &self.system.forms.proxy {
             rows = rows.push(self.proxy_form(edit, writes));
         }
-        self.section_card_for(route, rows).into_element()
+        self.section_card_for(route, rows)
+            .title(tr("shell-network-proxy"))
+            .into_element()
     }
 
     fn proxy_form<'a>(
@@ -290,6 +292,8 @@ impl SettingsApp {
                 .padding([8, 12]),
             );
         }
-        self.section_card_for(route, rows).into_element()
+        self.section_card_for(route, rows)
+            .title(title)
+            .into_element()
     }
 }

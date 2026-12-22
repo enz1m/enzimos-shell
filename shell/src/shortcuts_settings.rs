@@ -445,6 +445,7 @@ impl SettingsApp {
         fields
             .push(
                 row![
+                    iced::widget::Space::new().width(Length::Fill),
                     button(
                         "shell-cancel",
                         "shortcut-editor-cancel",
@@ -562,6 +563,7 @@ impl SettingsApp {
                         column![
                             enz_text(tr("shell-shortcuts-reset-confirm")).into_element(),
                             row![
+                                iced::widget::Space::new().width(Length::Fill),
                                 button(
                                     "shell-cancel",
                                     "shortcut-reset-cancel",

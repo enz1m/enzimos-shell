@@ -135,6 +135,8 @@ pub struct Draft {
     /// The `value` hint: progress or a level, 0 to 100.
     pub value: Option<u8>,
     pub(crate) saved_file: Option<super::capture::SavedFile>,
+    /// A ringing alarm. It shows until it is answered, whatever else is going on.
+    pub(crate) ringing: bool,
 }
 pub fn text(value: &str, max: usize, multiline: bool) -> Result<String, String> {
     if value.len() > max * 4 || value.chars().count() > max {
@@ -290,6 +292,7 @@ impl Draft {
             timeout_ms,
             value,
             saved_file: None,
+            ringing: false,
         })
     }
     pub fn permits_action(&self, key: &str) -> bool {

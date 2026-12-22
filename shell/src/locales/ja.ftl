@@ -7085,3 +7085,13 @@ shell-agent-config-changed = アシスタントの設定が変更されました
 shell-consent-document = 書類
 shell-consent-open-document-only = 保存した選択は、この書類を開いている間だけ、この書類に適用されます。
 shell-consent-same-target = 保存した選択は、上に示した対象にのみ適用されます。
+
+shell-alarm-clock = 時計
+shell-alarm = アラーム
+shell-alarm-timer = タイマー終了
+shell-alarm-missed = 鳴らせなかったアラーム
+shell-alarm-timer-missed = 鳴らせなかったタイマー
+shell-alarm-muted = 音声はミュートされています
+shell-alarm-snooze = 10分後に再通知
+shell-alarm-dismiss = 停止
+shell-alarm-off = アラームをオフ

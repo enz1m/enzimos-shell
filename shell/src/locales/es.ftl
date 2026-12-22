@@ -7035,3 +7035,13 @@ shell-agent-config-changed = Han cambiado los ajustes del Asistente. Revísalos 
 shell-consent-document = Documento
 shell-consent-open-document-only = La elección guardada solo se aplica a este documento mientras siga abierto.
 shell-consent-same-target = La elección guardada solo se aplica al destino indicado arriba.
+
+shell-alarm-clock = Reloj
+shell-alarm = Alarma
+shell-alarm-timer = Temporizador terminado
+shell-alarm-missed = Alarma perdida
+shell-alarm-timer-missed = Temporizador perdido
+shell-alarm-muted = El sonido está silenciado
+shell-alarm-snooze = Posponer 10 min
+shell-alarm-dismiss = Descartar
+shell-alarm-off = Desactivar alarma

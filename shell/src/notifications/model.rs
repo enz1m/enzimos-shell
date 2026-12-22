@@ -97,6 +97,11 @@ pub struct Notification {
     pub expires: Option<Instant>,
     pub toast: Toast,
 }
+impl Notification {
+    pub fn is_ringing(&self) -> bool {
+        self.draft.ringing
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseReason {
     Expired = 1,
@@ -305,7 +310,7 @@ impl Model {
         if previous.is_none() {
             self.next_id = id;
         }
-        if self.policy.rule(&origin.principal) == Rule::Block {
+        if self.policy.rule(&origin.principal) == Rule::Block && !draft.ringing {
             self.dirty |= self.active.remove(&id).is_some();
             closed.push(Closed {
                 origin,
@@ -330,7 +335,7 @@ impl Model {
                 let oldest = self
                     .active
                     .values()
-                    .filter(|n| n.origin.principal == origin.principal)
+                    .filter(|n| n.origin.principal == origin.principal && !n.draft.ringing)
                     .min_by_key(|n| n.key.revision)
                     .expect("the active set exceeds its nonzero capacity")
                     .key
@@ -341,6 +346,7 @@ impl Model {
                 let oldest = self
                     .active
                     .values()
+                    .filter(|n| !n.draft.ringing)
                     .min_by_key(|n| n.key.revision)
                     .expect("the active set exceeds its nonzero capacity")
                     .key
@@ -368,11 +374,16 @@ impl Model {
                     && entry.toast.visible(now)
             });
         let held = (!banner || grouped) && draft.urgency != Urgency::Critical;
-        let toast = !held && self.policy.toast(&origin.principal, draft.urgency);
+        let toast = draft.ringing || !held && self.policy.toast(&origin.principal, draft.urgency);
         self.revision = revision;
         self.dirty = true;
         let expires = timeout_ms.map(|ms| now + Duration::from_millis(ms.into()));
-        let toast_deadline = now + Duration::from_millis(self.policy.toast_ms.into());
+        let toast_deadline = now
+            + if draft.ringing {
+                Duration::from_secs(24 * 60 * 60)
+            } else {
+                Duration::from_millis(self.policy.toast_ms.into())
+            };
         let toast_until =
             toast.then(|| expires.map_or(toast_deadline, |at| at.min(toast_deadline)));
         let notification = Arc::new(Notification {
@@ -406,7 +417,9 @@ impl Model {
             .get(key)
             .filter(|notification| notification.expires.is_none_or(|at| at > now))
             .ok_or_else(|| tr("shell-notification-changed-expired-or-closed"))?;
-        if self.policy.rule(&notification.origin.principal) == Rule::Block {
+        if self.policy.rule(&notification.origin.principal) == Rule::Block
+            && !notification.draft.ringing
+        {
             return Err(tr("shell-notification-app-is-blocked").into());
         }
         match &action {
@@ -439,7 +452,7 @@ impl Model {
     pub fn mark_read(&mut self, key: Key) {
         if self
             .get(key)
-            .is_some_and(|notification| notification.unread)
+            .is_some_and(|notification| notification.unread && !notification.draft.ringing)
             && let Some(notification) = self.active.get_mut(&key.id)
         {
             self.dirty = true;
@@ -522,7 +535,10 @@ impl Model {
         let blocked: Vec<_> = self
             .active
             .values()
-            .filter(|notification| self.policy.rule(&notification.origin.principal) == Rule::Block)
+            .filter(|notification| {
+                self.policy.rule(&notification.origin.principal) == Rule::Block
+                    && !notification.draft.ringing
+            })
             .map(|notification| notification.key.id)
             .collect();
         let closed = blocked
@@ -530,9 +546,10 @@ impl Model {
             .filter_map(|id| self.remove(id, CloseReason::Dismissed, wall_ms, false))
             .collect();
         for notification in self.active.values_mut() {
-            if !self
-                .policy
-                .toast(&notification.origin.principal, notification.draft.urgency)
+            if !notification.draft.ringing
+                && !self
+                    .policy
+                    .toast(&notification.origin.principal, notification.draft.urgency)
             {
                 Arc::make_mut(notification).toast.clear();
             }

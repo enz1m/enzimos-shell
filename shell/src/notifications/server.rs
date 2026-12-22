@@ -33,6 +33,9 @@ const UPDATE_RESTART: &str = "update-restart";
 const REVIEW_REPAIR: &str = "review-runtime-repair";
 const UPDATE_ATTENTION: &str = "update-attention";
 const LATER: &str = "later";
+const ALARM_SNOOZE: &str = "alarm-snooze";
+const ALARM_DISMISS: &str = "alarm-dismiss";
+const ALARM_OFF: &str = "alarm-off";
 const RESTART: &str = "restart";
 const BACKUPS: &str = "open-backups";
 const STORAGE: &str = "open-storage";
@@ -87,6 +90,8 @@ pub enum Command {
     PostAiComponent(crate::ai_components::Component),
     PostDrivers(crate::hardware_drivers::Notice),
     PostMesh(crate::mesh::Notice),
+    /// With `clock_24h`.
+    Alarm(crate::alarms::Notice, bool),
     /// Shows the setup work still running, or resolves the notice with `None`.
     SetupWork(Option<crate::system_settings::SetupWork>),
     /// `token` is an XDG activation token from the click, handed to the app
@@ -219,6 +224,7 @@ struct Service {
     update_status: Option<super::maintenance::Update>,
     setup_notice: Option<u32>,
     setup_recovery: bool,
+    alarms: BTreeMap<crate::alarms::Source, u32>,
 }
 impl Service {
     fn active_notice(&self, action: &str) -> Option<u32> {
@@ -608,6 +614,49 @@ impl Service {
         }
         Ok(())
     }
+    async fn alarm(
+        &mut self,
+        notice: crate::alarms::Notice,
+        clock_24h: bool,
+    ) -> Result<(), String> {
+        use crate::alarms::Notice;
+        let (card, ringing) = match notice {
+            Notice::Stop(source) => {
+                let closed = self
+                    .alarms
+                    .remove(&source)
+                    .and_then(|id| self.model.withdraw(id, wall_ms()));
+                return close_signals(&self.connection, closed.into_iter().collect()).await;
+            }
+            Notice::Ring(card) => (card, true),
+            Notice::Missed(card) => (card, false),
+        };
+        let mut origin = Origin::internal("alarm-clock")?;
+        origin.label = tr("shell-alarm-clock").into();
+        origin.app_icon = crate::icon_theme::lookup(crate::alarms::CLIENT, 48);
+        let mut draft = alarm_draft(&card, ringing, clock_24h);
+        if ringing {
+            draft.replaces = self.alarms.get(&card.source).copied().unwrap_or_default();
+        }
+        let posted = self.post(origin, draft).await?;
+        if ringing {
+            self.alarms.insert(card.source, posted.id);
+        }
+        close_signals(&self.connection, posted.closed).await
+    }
+
+    /// Closing the card of a ringing alarm in any way dismisses it.
+    fn dismiss_closed_alarms(&mut self) {
+        let model = &self.model;
+        self.alarms.retain(|source, id| {
+            let open = model.is_active(*id);
+            if !open {
+                crate::alarms::answer(*source, crate::alarms::Answer::Dismiss);
+            }
+            open
+        });
+    }
+
     async fn post_memory(&mut self, notice: super::memory::Notice) -> Result<(), String> {
         let active = self.active_notice(MANAGER);
         if !notice.quiet || active.is_some() {
@@ -786,6 +835,7 @@ impl Service {
                     .try_send(Event::PostedAiComponent(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
+            Command::Alarm(notice, clock_24h) => self.alarm(notice, clock_24h).await?,
             Command::PostMesh(notice) => {
                 let posted = match Origin::internal("preferences-system") {
                     Ok(origin) => self.post(origin, mesh_draft(&notice)).await,
@@ -858,6 +908,16 @@ impl Service {
                     Ok(dispatch) if dispatch.origin.is_internal() => {
                         let result = if matches!(&dispatch.action, Action::Invoke(action) if action == LATER)
                         {
+                            Ok(())
+                        } else if let Action::Invoke(action) = &dispatch.action
+                            && let Some(answer) = alarm_answer(action)
+                            && let Some(source) = self
+                                .alarms
+                                .iter()
+                                .find_map(|(source, id)| (*id == key.id).then_some(*source))
+                        {
+                            self.alarms.remove(&source);
+                            crate::alarms::answer(source, answer);
                             Ok(())
                         } else if let Action::Invoke(action) = &dispatch.action
                             && action == REOPEN
@@ -1145,6 +1205,7 @@ pub async fn run_initialized(
         update_status: None,
         setup_notice: None,
         setup_recovery: false,
+        alarms: BTreeMap::new(),
     };
     events
         .try_send(Event::Ready(epoch))
@@ -1182,6 +1243,7 @@ pub async fn run_initialized(
         if let Err(error) = result {
             break Err(error);
         }
+        service.dismiss_closed_alarms();
         service.publish(&snapshots, dropped.load(Ordering::Relaxed));
         let soon = tokio::time::Instant::now() + period(&service);
         next = if std::mem::take(&mut ticked) {
@@ -1320,7 +1382,71 @@ fn system_draft() -> Draft {
         timeout_ms: -1,
         value: None,
         saved_file: None,
+        ringing: false,
     }
+}
+
+fn alarm_answer(key: &str) -> Option<crate::alarms::Answer> {
+    use crate::alarms::Answer;
+    match key {
+        ALARM_SNOOZE => Some(Answer::Snooze),
+        ALARM_DISMISS => Some(Answer::Dismiss),
+        ALARM_OFF => Some(Answer::TurnOff),
+        _ => None,
+    }
+}
+
+fn alarm_draft(card: &crate::alarms::Card, ringing: bool, clock_24h: bool) -> Draft {
+    use chrono::TimeZone;
+    let timer = card.source == crate::alarms::Source::Timer;
+    let mut draft = system_draft();
+    draft.suppress_sound = true;
+    let time = chrono::Local
+        .timestamp_millis_opt(card.at)
+        .single()
+        .map(|at| {
+            if ringing {
+                crate::i18n::time(&at, clock_24h)
+            } else {
+                crate::i18n::local_timestamp(at, clock_24h)
+            }
+        })
+        .unwrap_or_default();
+    let label = card.title();
+    if !ringing {
+        draft.summary = tr(if timer {
+            "shell-alarm-timer-missed"
+        } else {
+            "shell-alarm-missed"
+        })
+        .into();
+        draft.body = if timer || card.label.is_empty() {
+            time
+        } else {
+            format!("{label}\n{time}")
+        };
+        return draft;
+    }
+    draft.summary = label;
+    draft.body = time;
+    if card.muted {
+        draft.body = format!("{}\n{}", draft.body, tr("shell-alarm-muted"));
+    }
+    draft.ringing = true;
+    draft.transient = true;
+    draft.timeout_ms = 0;
+    if !timer {
+        draft
+            .actions
+            .push(button(ALARM_SNOOZE, "shell-alarm-snooze"));
+    }
+    draft
+        .actions
+        .push(button(ALARM_DISMISS, "shell-alarm-dismiss"));
+    if card.repeats {
+        draft.actions.push(button(ALARM_OFF, "shell-alarm-off"));
+    }
+    draft
 }
 
 // `recovery` says whether a recovery step was shown, which the finished notice confirms.

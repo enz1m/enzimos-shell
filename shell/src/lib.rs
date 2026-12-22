@@ -14,6 +14,7 @@ pub mod agent_harness;
 pub mod ai_components;
 pub mod ai_recommended;
 pub mod ai_services;
+pub mod alarms;
 pub mod agent_mock;
 pub mod app_icons;
 pub mod app_permissions;

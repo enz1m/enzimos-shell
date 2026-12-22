@@ -43,6 +43,7 @@ impl Dialog {
             timeout_ms: 0,
             value: None,
             saved_file: None,
+            ringing: false,
         }
     }
 }

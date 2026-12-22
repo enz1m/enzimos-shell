@@ -7036,3 +7036,13 @@ shell-agent-config-changed = De instellingen van de Assistent zijn gewijzigd. Co
 shell-consent-document = Document
 shell-consent-open-document-only = De opgeslagen keuze geldt alleen voor dit document zolang het open blijft.
 shell-consent-same-target = De opgeslagen keuze geldt alleen voor het hierboven getoonde doel.
+
+shell-alarm-clock = Klok
+shell-alarm = Wekker
+shell-alarm-timer = Timer afgelopen
+shell-alarm-missed = Gemiste wekker
+shell-alarm-timer-missed = Gemiste timer
+shell-alarm-muted = Geluid is gedempt
+shell-alarm-snooze = 10 min sluimeren
+shell-alarm-dismiss = Stoppen
+shell-alarm-off = Wekker uitzetten

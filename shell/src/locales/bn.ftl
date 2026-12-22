@@ -7085,3 +7085,13 @@ shell-agent-config-changed = সহকারীর সেটিংস বদল�
 shell-consent-document = নথি
 shell-consent-open-document-only = সংরক্ষিত সিদ্ধান্ত শুধু এই নথির জন্য প্রযোজ্য, যতক্ষণ এটি খোলা থাকে।
 shell-consent-same-target = সংরক্ষিত সিদ্ধান্ত শুধু উপরে দেখানো লক্ষ্যের ক্ষেত্রে প্রযোজ্য।
+
+shell-alarm-clock = ঘড়ি
+shell-alarm = অ্যালার্ম
+shell-alarm-timer = টাইমার শেষ
+shell-alarm-missed = মিস হওয়া অ্যালার্ম
+shell-alarm-timer-missed = মিস হওয়া টাইমার
+shell-alarm-muted = শব্দ মিউট করা আছে
+shell-alarm-snooze = ১০ মিনিট স্নুজ
+shell-alarm-dismiss = খারিজ করুন
+shell-alarm-off = অ্যালার্ম বন্ধ করুন

@@ -7085,3 +7085,13 @@ shell-agent-config-changed = Настройки Ассистента измен�
 shell-consent-document = Документ
 shell-consent-open-document-only = Сохранённый выбор действует только для этого документа, пока он открыт.
 shell-consent-same-target = Сохранённый выбор действует только для указанного выше объекта.
+
+shell-alarm-clock = Часы
+shell-alarm = Будильник
+shell-alarm-timer = Таймер завершён
+shell-alarm-missed = Пропущенный будильник
+shell-alarm-timer-missed = Пропущенный таймер
+shell-alarm-muted = Звук отключён
+shell-alarm-snooze = Отложить на 10 мин
+shell-alarm-dismiss = Остановить
+shell-alarm-off = Выключить будильник

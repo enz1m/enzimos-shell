@@ -7085,3 +7085,13 @@ shell-agent-config-changed = सहायक की सेटिंग्स ब
 shell-consent-document = दस्तावेज़
 shell-consent-open-document-only = सहेजा गया विकल्प सिर्फ़ इस दस्तावेज़ पर तब तक लागू होगा जब तक यह खुला है।
 shell-consent-same-target = सहेजा गया विकल्प सिर्फ़ ऊपर दिखाए गए लक्ष्य पर लागू होगा।
+
+shell-alarm-clock = घड़ी
+shell-alarm = अलार्म
+shell-alarm-timer = टाइमर समाप्त
+shell-alarm-missed = छूटा हुआ अलार्म
+shell-alarm-timer-missed = छूटा हुआ टाइमर
+shell-alarm-muted = आवाज़ म्यूट है
+shell-alarm-snooze = 10 मिनट स्नूज़
+shell-alarm-dismiss = खारिज करें
+shell-alarm-off = अलार्म बंद करें

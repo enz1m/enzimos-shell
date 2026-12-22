@@ -9,6 +9,7 @@ use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 mod access;
 mod accounts;
+mod alarms;
 mod appearance;
 mod auth;
 mod avatars;
@@ -984,6 +985,24 @@ pub fn run(mode: Mode) -> Result<(), String> {
             });
             read
         });
+    let (alarm_tx, alarm_rx) = mpsc::channel();
+    let mut alarm_wake = (mode == Mode::Lock)
+        .then(|| {
+            rustix::pipe::pipe_with(
+                rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+            )
+            .ok()
+        })
+        .flatten()
+        .map(|(read, write)| {
+            std::thread::spawn(move || {
+                alarms::run(&|ringing| {
+                    let _ = alarm_tx.send(ringing);
+                    let _ = rustix::io::write(&write, &[1]);
+                });
+            });
+            read
+        });
     let mut revealed = sleeping;
     let mut reported = false;
     let mut last = Instant::now();
@@ -1242,6 +1261,16 @@ pub fn run(mode: Mode) -> Result<(), String> {
         }
         if media_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
             media_wake = None;
+        }
+        if alarm_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
+            alarm_wake = None;
+        }
+        while let Ok(ringing) = alarm_rx.try_recv() {
+            ui.alarm = ringing;
+            if !ui.targets().contains(&ui.target) {
+                ui.target = ui::Target::Field;
+            }
+            redraw = true;
         }
         while let Ok(playing) = media_rx.try_recv() {
             ui.media = playing;
@@ -1767,6 +1796,26 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
         }
         forwarded.retain(|action| {
+            let ui::Message::Alarm { snooze } = *action else {
+                return true;
+            };
+            if let Some(id) = ui.alarm.take().map(|ringing| ringing.id) {
+                std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    if let Ok(runtime) = runtime
+                        && let Err(error) =
+                            runtime.block_on(enzimos_shell::alarms::reply(id, snooze))
+                    {
+                        eprintln!("enzimos-lock: {error}");
+                    }
+                });
+                ui.target = ui::Target::Field;
+            }
+            false
+        });
+        forwarded.retain(|action| {
             let ui::Message::Media(control) = action else {
                 return true;
             };
@@ -1942,6 +1991,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
             .chain(face_wake.as_ref().map(AsFd::as_fd))
             .chain(media_wake.as_ref().map(AsFd::as_fd))
+            .chain(alarm_wake.as_ref().map(AsFd::as_fd))
             .chain(backdrop_wake.as_ref().map(AsFd::as_fd))
             .chain(
                 display_preference

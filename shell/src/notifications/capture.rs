@@ -159,6 +159,7 @@ impl CaptureNotice {
             timeout_ms: -1,
             value: None,
             saved_file: self.file,
+            ringing: false,
         }
     }
 }

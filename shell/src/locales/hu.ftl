@@ -7036,3 +7036,13 @@ shell-agent-config-changed = Megváltoztak az Asszisztens beállításai. Ellen�
 shell-consent-document = Dokumentum
 shell-consent-open-document-only = A mentett döntés csak erre a dokumentumra érvényes, amíg az nyitva van.
 shell-consent-same-target = A mentett döntés csak a fent jelzett célra vonatkozik.
+
+shell-alarm-clock = Óra
+shell-alarm = Ébresztő
+shell-alarm-timer = Az időzítő lejárt
+shell-alarm-missed = Elmulasztott ébresztő
+shell-alarm-timer-missed = Elmulasztott időzítő
+shell-alarm-muted = A hang el van némítva
+shell-alarm-snooze = Szundi 10 percig
+shell-alarm-dismiss = Leállítás
+shell-alarm-off = Ébresztő kikapcsolása

@@ -305,7 +305,7 @@ impl State {
         self.snapshot
             .as_ref()
             .map(|snapshot| {
-                snapshot
+                let mut entries: Vec<_> = snapshot
                     .active
                     .iter()
                     .filter(|entry| {
@@ -314,7 +314,9 @@ impl State {
                             && entry.expires.is_none_or(|until| until > now)
                             && entry.toast.visible(now)
                     })
-                    .collect()
+                    .collect();
+                entries.sort_by_key(|entry| !entry.is_ringing());
+                entries
             })
             .unwrap_or_default()
     }

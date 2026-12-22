@@ -128,6 +128,7 @@ mod tests {
                         suppress_sound: false,
                         timeout_ms: 0,
                         saved_file: None,
+                        ringing: false,
                     },
                     received_ms: 1,
                     received_at: std::time::Instant::now(),

@@ -7085,3 +7085,13 @@ shell-agent-config-changed = Pengaturan Asisten berubah. Periksa kembali dan cob
 shell-consent-document = Dokumen
 shell-consent-open-document-only = Pilihan yang disimpan hanya berlaku untuk dokumen ini selama tetap terbuka.
 shell-consent-same-target = Pilihan yang disimpan hanya berlaku untuk sasaran yang ditampilkan di atas.
+
+shell-alarm-clock = Jam
+shell-alarm = Alarm
+shell-alarm-timer = Timer selesai
+shell-alarm-missed = Alarm terlewat
+shell-alarm-timer-missed = Timer terlewat
+shell-alarm-muted = Suara dibisukan
+shell-alarm-snooze = Tunda 10 mnt
+shell-alarm-dismiss = Tutup
+shell-alarm-off = Matikan alarm

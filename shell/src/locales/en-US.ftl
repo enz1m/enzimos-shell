@@ -7146,3 +7146,13 @@ shell-public-appearance-note = Everyone can see your clock and wallpaper, includ
 shell-public-appearance-unavailable = This choice can’t be read right now.
 shell-public-appearance-on-failed = Your wallpaper could not be shared with the login screen. Try again.
 shell-public-appearance-off-failed = Sharing could not be turned off, so your wallpaper may still be visible on the login screen. Try again.
+
+shell-alarm-clock = Clock
+shell-alarm = Alarm
+shell-alarm-timer = Timer finished
+shell-alarm-missed = Missed alarm
+shell-alarm-timer-missed = Missed timer
+shell-alarm-muted = Sound is muted
+shell-alarm-snooze = Snooze 10 min
+shell-alarm-dismiss = Dismiss
+shell-alarm-off = Turn off alarm

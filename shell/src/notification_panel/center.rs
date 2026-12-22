@@ -815,6 +815,15 @@ impl Shell {
         }
     }
 
+    fn post_alarms(&mut self) {
+        if self.notification.ready() {
+            let clock_24h = self.desired_settings.session.clock_24h;
+            for notice in std::mem::take(&mut self.notification.waiting_alarms) {
+                self.notification.send(Command::Alarm(notice, clock_24h));
+            }
+        }
+    }
+
     pub(crate) fn notification_message(&mut self, event: Message) -> Task<ShellMessage> {
         let task = self.notification_event(event);
         Task::batch([task, self.refit_notification_center()])
@@ -858,6 +867,11 @@ impl Shell {
                     message(Message::Mesh(notice))
                 })
             }
+            Message::Alarm(notice) => {
+                self.notification.waiting_alarms.push(notice);
+                self.post_alarms();
+                Task::none()
+            }
             Message::SetupWork(work) => {
                 self.notification.send(Command::SetupWork(work));
                 Task::none()
@@ -878,6 +892,8 @@ impl Shell {
                         self.notification.send(Command::Policy(policy.clone()));
                     }
                     self.post_desktop_update();
+                    self.post_alarms();
+                    enzimos_shell::alarms::repeat();
                     let setup = if std::mem::replace(&mut self.notification.setup_watched, true) {
                         Task::none()
                     } else {
@@ -1636,6 +1652,7 @@ impl Shell {
                     .notification
                     .toast_entries()
                     .into_iter()
+                    .filter(|entry| !entry.is_ringing())
                     .map(|entry| entry.key)
                     .collect();
                 if !keys.is_empty() && self.notification.send(Command::Read(keys.clone())) {

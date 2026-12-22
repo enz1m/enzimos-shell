@@ -7085,3 +7085,13 @@ shell-agent-config-changed = 助手设置已更改。请检查设置后重试。
 shell-consent-document = 文档
 shell-consent-open-document-only = 保存的选择仅在此文档保持打开时对此文档有效。
 shell-consent-same-target = 保存的选择仅适用于上方显示的目标。
+
+shell-alarm-clock = 时钟
+shell-alarm = 闹钟
+shell-alarm-timer = 计时器已结束
+shell-alarm-missed = 错过的闹钟
+shell-alarm-timer-missed = 错过的计时器
+shell-alarm-muted = 声音已静音
+shell-alarm-snooze = 稍后提醒（10 分钟）
+shell-alarm-dismiss = 关闭
+shell-alarm-off = 停用闹钟

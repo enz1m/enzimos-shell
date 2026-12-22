@@ -32,6 +32,9 @@ pub(crate) enum Message {
     SwitchUser,
     NextLayout,
     Media(enzimos_shell::media::Control),
+    Alarm {
+        snooze: bool,
+    },
 }
 
 /// A key of the on-screen keyboard.
@@ -63,6 +66,8 @@ pub(crate) enum Target {
     MediaPrevious,
     MediaPlayPause,
     MediaNext,
+    AlarmSnooze,
+    AlarmDismiss,
 }
 
 impl Target {
@@ -85,6 +90,8 @@ impl Target {
             Self::MediaPrevious => Message::Media(enzimos_shell::media::Control::Previous),
             Self::MediaPlayPause => Message::Media(enzimos_shell::media::Control::PlayPause),
             Self::MediaNext => Message::Media(enzimos_shell::media::Control::Next),
+            Self::AlarmSnooze => Message::Alarm { snooze: true },
+            Self::AlarmDismiss => Message::Alarm { snooze: false },
         }
     }
 }
@@ -217,6 +224,8 @@ pub(crate) struct Ui {
     pub palettes: [enzui_theme::Palette; 2],
     /// What plays in the session, while the lock screen may show it.
     pub media: Option<crate::media::NowPlaying>,
+    /// What rings. Its card takes the place of the media card.
+    pub alarm: Option<enzimos_shell::alarms::Ringing>,
 }
 
 const INTRO: Duration = Duration::from_millis(520);
@@ -341,6 +350,7 @@ impl Ui {
             light: None,
             palettes: [enzui_theme::Palette::dark(), enzui_theme::Palette::light()],
             media: None,
+            alarm: None,
         }
     }
     pub(crate) fn targets(&self) -> Vec<Target> {
@@ -379,7 +389,12 @@ impl Ui {
         if self.can_switch_layout && self.layout_badge.is_some() {
             targets.push(Target::Layout);
         }
-        if let Some(now) = self.media.as_ref().filter(|_| self.greeter.is_none()) {
+        if let Some(alarm) = &self.alarm {
+            if alarm.id != 0 {
+                targets.push(Target::AlarmSnooze);
+            }
+            targets.push(Target::AlarmDismiss);
+        } else if let Some(now) = self.media.as_ref().filter(|_| self.greeter.is_none()) {
             let player = &now.player;
             for (target, enabled) in [
                 (Target::MediaPrevious, player.can_previous),
@@ -1020,7 +1035,9 @@ impl Ui {
         }
         if primary
             && !compact
-            && let Some(card) = self.media_card(&glass, size, focus, keyboard, content)
+            && let Some(card) = self
+                .alarm_card(&glass, size, focus, keyboard, content)
+                .or_else(|| self.media_card(&glass, size, focus, keyboard, content))
         {
             layers = layers.push(card);
         }
@@ -1623,27 +1640,7 @@ impl Ui {
     }
 
     // Under the clock face, so it moves with the clock as the prompt opens.
-    fn media_card<'a>(
-        &'a self,
-        glass: &Glass,
-        size: iced::Size,
-        focus: f32,
-        keyboard: f32,
-        alpha: f32,
-    ) -> Option<Element<'a, Message>> {
-        use enzimos_shell::media::Status;
-        const ART: f32 = 56.0;
-        const HEIGHT: f32 = ART + 20.0;
-        const RADIUS: f32 = 18.0;
-        const INSET: f32 = 10.0;
-        // Concentric with the card's corner.
-        const ART_RADIUS: f32 = RADIUS - INSET;
-        let now = self.media.as_ref()?;
-        if self.greeter.is_some() || !self.clock.show_media || alpha <= 0.001 {
-            return None;
-        }
-        let player = &now.player;
-        let ink = glass.ink;
+    fn card_place(&self, size: iced::Size, focus: f32, keyboard: f32, height: f32) -> (f32, f32) {
         let stacked = self.clock.stacked(size.width);
         let (left, top, width) = crate::clock_widgets::geometry(size, &self.clock, focus, keyboard);
         let digits = if self.clock.show_time {
@@ -1661,38 +1658,144 @@ impl Ui {
         } else {
             0.0
         };
-        let card_width = 360f32.min(size.width - 32.0);
+        let card_width = card_width(size);
         let card_left = (left + width * 0.5 - card_width * 0.5)
             .clamp(16.0, (size.width - card_width - 16.0).max(16.0));
-        let card_top = (top + digits + date + 24.0).min(size.height - HEIGHT - 24.0);
+        let card_top = (top + digits + date + 24.0).min(size.height - height - 24.0);
+        (card_left, card_top.max(0.0))
+    }
+
+    /// The title and second line of what rings.
+    pub(crate) fn alarm_lines(&self) -> Option<(&str, String)> {
+        use chrono::TimeZone;
+        let alarm = self.alarm.as_ref()?;
+        let time = chrono::Local
+            .timestamp_millis_opt(alarm.at)
+            .single()
+            .map(|at| enzimos_shell::i18n::time(&at, self.clock_24h))
+            .unwrap_or_default();
+        let detail = if alarm.muted {
+            format!("{time}  ·  {}", tr("shell-alarm-muted"))
+        } else {
+            time
+        };
+        Some((&alarm.label, detail))
+    }
+
+    fn alarm_card<'a>(
+        &'a self,
+        glass: &Glass,
+        size: iced::Size,
+        focus: f32,
+        keyboard: f32,
+        alpha: f32,
+    ) -> Option<Element<'a, Message>> {
+        const BUTTON: f32 = 40.0;
+        const INSET: f32 = 10.0;
+        const RADIUS: f32 = 18.0;
+        const HEIGHT: f32 = CARD_ART + BUTTON + 3.0 * INSET;
+        let alarm = self.alarm.as_ref()?;
+        let (title, detail) = self.alarm_lines()?;
+        if alpha <= 0.001 {
+            return None;
+        }
+        let ink = glass.ink;
+        let button = |label: &'static str, target: Target| -> Element<'a, Message> {
+            let focused = self.focus_visible && self.target == target;
+            let label = container(
+                text(tr(label))
+                    .size(14)
+                    .font(face(iced::font::Weight::Medium))
+                    .color(ink.text(0.95 * alpha)),
+            )
+            .center_x(Length::Fill)
+            .center_y(BUTTON);
+            control(
+                ink,
+                label,
+                Some(target.message()),
+                RADIUS - INSET,
+                0.12,
+                focused,
+                alpha,
+            )
+            .width(Length::Fill)
+            .into()
+        };
+        let snooze = (alarm.id != 0).then(|| button("shell-alarm-snooze", Target::AlarmSnooze));
+        let glyph = if alarm.id == 0 {
+            "hourglass"
+        } else {
+            "alarm-clock"
+        };
+        let card = frosted(
+            glass,
+            container(
+                column![
+                    row![
+                        card_glyph(ink, glyph, RADIUS - INSET, alpha),
+                        column![
+                            card_line(ink, title, 15.0, 0.95 * alpha, iced::font::Weight::Semibold),
+                            card_line(ink, &detail, 13.0, 0.72 * alpha, iced::font::Weight::Normal),
+                        ]
+                        .spacing(2),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                    row![]
+                        .push(snooze)
+                        .push(button("shell-alarm-dismiss", Target::AlarmDismiss))
+                        .spacing(8),
+                ]
+                .spacing(INSET),
+            )
+            .padding(INSET)
+            .width(card_width(size)),
+            RADIUS,
+            alpha,
+        );
+        let (left, top) = self.card_place(size, focus, keyboard, HEIGHT);
+        Some(
+            container(card)
+                .padding(iced::Padding::ZERO.left(left).top(top))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        )
+    }
+
+    fn media_card<'a>(
+        &'a self,
+        glass: &Glass,
+        size: iced::Size,
+        focus: f32,
+        keyboard: f32,
+        alpha: f32,
+    ) -> Option<Element<'a, Message>> {
+        use enzimos_shell::media::Status;
+        const HEIGHT: f32 = CARD_ART + 20.0;
+        const RADIUS: f32 = 18.0;
+        const INSET: f32 = 10.0;
+        // Concentric with the card's corner.
+        const ART_RADIUS: f32 = RADIUS - INSET;
+        let now = self.media.as_ref()?;
+        if self.greeter.is_some() || !self.clock.show_media || alpha <= 0.001 {
+            return None;
+        }
+        let player = &now.player;
+        let ink = glass.ink;
+        let (card_left, card_top) = self.card_place(size, focus, keyboard, HEIGHT);
         let art: Element<'a, Message> = match &now.art {
             Some(handle) => image(handle.clone())
-                .width(ART)
-                .height(ART)
+                .width(CARD_ART)
+                .height(CARD_ART)
                 .border_radius(ART_RADIUS)
                 .opacity(alpha)
                 .into(),
-            None => container(icon(ink, "music", 24.0, 0.8 * alpha))
-                .center_x(ART)
-                .center_y(ART)
-                .style(move |_| container::Style {
-                    background: Some(ink.wash(0.12 * alpha).into()),
-                    border: Border {
-                        radius: ART_RADIUS.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .into(),
+            None => card_glyph(ink, "music", ART_RADIUS, alpha),
         };
         let line = |words: &str, size: f32, strength: f32, weight| {
-            text(words.to_owned())
-                .size(size)
-                .color(ink.text(strength * alpha))
-                .font(face(weight))
-                .wrapping(iced::widget::text::Wrapping::None)
-                .ellipsis(iced::widget::text::Ellipsis::End)
-                .width(Length::Fill)
+            card_line(ink, words, size, strength * alpha, weight)
         };
         let (title, subtitle) = now.lines();
         let playing = player.status == Status::Playing;
@@ -1732,18 +1835,56 @@ impl Ui {
             )
             // The last control's own inset makes up the rest of the right edge.
             .padding(iced::Padding::new(INSET).right(INSET - 4.0))
-            .width(card_width),
+            .width(card_width(size)),
             RADIUS,
             alpha,
         );
         Some(
             container(card)
-                .padding(iced::Padding::ZERO.left(card_left).top(card_top.max(0.0)))
+                .padding(iced::Padding::ZERO.left(card_left).top(card_top))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into(),
         )
     }
+}
+
+const CARD_ART: f32 = 56.0;
+
+fn card_width(size: iced::Size) -> f32 {
+    360f32.min(size.width - 32.0)
+}
+
+fn card_glyph<'a>(ink: Ink, name: &str, radius: f32, alpha: f32) -> Element<'a, Message> {
+    container(icon(ink, name, 24.0, 0.8 * alpha))
+        .center_x(CARD_ART)
+        .center_y(CARD_ART)
+        .style(move |_| container::Style {
+            background: Some(ink.wash(0.12 * alpha).into()),
+            border: Border {
+                radius: radius.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn card_line<'a>(
+    ink: Ink,
+    words: &str,
+    size: f32,
+    strength: f32,
+    weight: iced::font::Weight,
+) -> Element<'a, Message> {
+    text(words.to_owned())
+        .size(size)
+        .color(ink.text(strength))
+        .font(face(weight))
+        .wrapping(iced::widget::text::Wrapping::None)
+        .ellipsis(iced::widget::text::Ellipsis::End)
+        .width(Length::Fill)
+        .into()
 }
 
 #[cfg(test)]

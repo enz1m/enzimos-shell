@@ -7036,3 +7036,13 @@ shell-agent-config-changed = Assistentens inställningar har ändrats. Granska d
 shell-consent-document = Dokument
 shell-consent-open-document-only = Det sparade valet gäller bara det här dokumentet så länge det är öppet.
 shell-consent-same-target = Det sparade valet gäller bara målet som visas ovan.
+
+shell-alarm-clock = Klocka
+shell-alarm = Alarm
+shell-alarm-timer = Timern är klar
+shell-alarm-missed = Missat alarm
+shell-alarm-timer-missed = Missad timer
+shell-alarm-muted = Ljudet är avstängt
+shell-alarm-snooze = Snooza 10 min
+shell-alarm-dismiss = Stoppa
+shell-alarm-off = Stäng av alarmet

@@ -89,6 +89,8 @@ pub(crate) struct State {
     pub(super) activity: ActivityPreview,
     pub(super) setup_watched: bool,
     pub(super) drivers_watched: bool,
+    /// Alarms that came before the notification service was ready.
+    pub(super) waiting_alarms: Vec<enzimos_shell::alarms::Notice>,
 }
 #[derive(Default)]
 pub(super) struct ActivityPreview {
@@ -122,6 +124,7 @@ pub(crate) enum Message {
     Maintenance(enzimos_shell::notifications::maintenance::Change),
     Drivers(Option<enzimos_shell::hardware_drivers::Notice>),
     Mesh(Option<enzimos_shell::mesh::Notice>),
+    Alarm(enzimos_shell::alarms::Notice),
     SetupWork(Option<enzimos_shell::system_settings::SetupWork>),
     Shortcut(enzimos_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),

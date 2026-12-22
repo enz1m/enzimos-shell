@@ -108,6 +108,9 @@ impl Shell {
             ),
             self.plugin_subscription(),
             self.notification_subscription(),
+            enzimos_shell::alarms::subscription().map(|notice| {
+                Message::Notification(crate::notification_panel::Message::Alarm(notice))
+            }),
             self.dictation_subscription(),
             crate::desktop_update::subscription(),
             self.assistant_subscription(),

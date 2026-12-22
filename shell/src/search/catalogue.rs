@@ -799,10 +799,10 @@ fn exec_program(path: &Path) -> Option<String> {
 
 /// Resolves a running app ID through its desktop entry, then the icon theme.
 pub fn icon_for_app_id(id: &str) -> Option<PathBuf> {
-    icon_for_app_id_at(id, 48, 48)
+    crate::app_icons::for_app(id, 48, 48)
 }
 
-pub(crate) fn icon_for_app_id_at(id: &str, size: u32, pixels: u32) -> Option<PathBuf> {
+pub(crate) fn find_icon_for_app_id(id: &str, size: u32, pixels: u32) -> Option<PathBuf> {
     let id = id.trim();
     if id.is_empty() || id.len() > 200 || id.contains(['/', '\0']) || id.starts_with('.') {
         return None;
@@ -850,30 +850,9 @@ pub fn name_for_app_id(id: &str) -> Option<String> {
         })
         .filter(|name| !name.trim().is_empty())
 }
-/// A running app's name and icon for shell views that redraw every frame:
-/// resolved from its desktop entry once per app ID, then cached. Refreshed
-/// with [`crate::icon_theme::generation`] so a theme change re-resolves.
+/// A running app's name and icon for shell views that redraw every frame.
 pub fn app_identity(id: &str) -> (Option<String>, Option<PathBuf>) {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    type Cache = (u64, HashMap<String, (Option<String>, Option<PathBuf>)>);
-    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    let generation = crate::icon_theme::generation();
-    let mut cache = CACHE
-        .get_or_init(|| Mutex::new((generation, HashMap::new())))
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if cache.0 != generation {
-        *cache = (generation, HashMap::new());
-    }
-    if cache.1.len() > 256 {
-        cache.1.clear();
-    }
-    cache
-        .1
-        .entry(id.to_owned())
-        .or_insert_with(|| (name_for_app_id(id), icon_for_app_id(id)))
-        .clone()
+    crate::app_icons::identity(id)
 }
 /// Returns true when the desktop entry declares `SingleMainWindow=true`.
 pub fn single_main_window(path: &Path) -> bool {

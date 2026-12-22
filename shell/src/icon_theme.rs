@@ -431,6 +431,7 @@ pub fn select(theme: Option<&str>) -> bool {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Listings::default();
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::app_icons::refresh();
     true
 }
 
@@ -464,6 +465,7 @@ pub fn refresh() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::app_icons::refresh();
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

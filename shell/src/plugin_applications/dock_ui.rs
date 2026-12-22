@@ -480,7 +480,7 @@ fn group_icon<'a>(
     let glyph = if matches!(group.builtin, Some(Builtin::Action(Action::Applications))) {
         enzimos_shell::brand::mark(size).into_element()
     } else if let Some(image) = &group.image {
-        enzimos_shell::icon_theme::source(image).into_element(size)
+        enzimos_shell::app_icons::icon(image, size).into_element(size)
     } else {
         enzui_widgets::icon::enz_icon(&group.icon)
             .size(size)
@@ -894,8 +894,35 @@ impl Shell {
         let generation = self.dock.generation;
         let compositor = self.compositor.clone();
         let apps = std::sync::Arc::clone(&self.dock.apps);
+        let preferences = self.dock.preferences.clone();
+        let icon = dock::Slots::new(&preferences, self.metrics, self.dock_shares_sidebar()).icon;
         Task::perform(
-            async move { compositor.dock_snapshot(&apps).await },
+            async move {
+                let snapshot = compositor.dock_snapshot(&apps).await?;
+                tokio::task::spawn_blocking(move || {
+                    use enzimos_shell::app_icons;
+                    app_icons::set_scale(&snapshot.output, snapshot.scale);
+                    // Finds the icons here, so that drawing the dock doesn't.
+                    let groups = dock::groups(
+                        &preferences,
+                        &apps,
+                        &snapshot.windows,
+                        snapshot.desktop,
+                        icon,
+                        snapshot.scale,
+                    );
+                    app_icons::read_files(
+                        groups.iter().filter_map(|group| group.image.as_ref()),
+                        icon,
+                    );
+                    app_icons::read_windows(
+                        snapshot.windows.iter().map(|window| window.class.as_str()),
+                    );
+                    snapshot
+                })
+                .await
+                .map_err(|error| error.to_string())
+            },
             move |result| message(Event::Loaded(generation, result)),
         )
     }

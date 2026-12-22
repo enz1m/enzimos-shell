@@ -564,6 +564,19 @@ async fn load(
     } = placed;
     let area = desktop.output;
     let places = arrange(&desktop.windows, area, insets);
+    let icons = tokio::task::spawn_blocking({
+        let (output, scale) = (desktop.output_name.clone(), desktop.scale);
+        let classes: Vec<_> = desktop
+            .windows
+            .iter()
+            .chain(desktop.pages.values().flatten())
+            .map(|window| window.class.clone())
+            .collect();
+        move || {
+            enzimos_shell::app_icons::set_scale(&output, scale);
+            enzimos_shell::app_icons::read_windows(classes.iter().map(String::as_str));
+        }
+    });
     let pages = pages::prepare(
         root.clone(),
         std::mem::take(&mut desktop.pages),
@@ -583,8 +596,8 @@ async fn load(
             )
         },
     ));
-    let ((rounding, _), pictures, pages) =
-        iced::futures::join!(compositor.window_rounding(), capture, pages);
+    let ((rounding, _), pictures, pages, _) =
+        iced::futures::join!(compositor.window_rounding(), capture, pages, icons);
     let mut entries: Vec<_> = desktop
         .windows
         .into_iter()
@@ -644,7 +657,8 @@ fn tile_picture<'a>(
             container(
                 column![
                     match icon {
-                        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(48.0),
+                        Some(path) =>
+                            enzimos_shell::app_icons::icon(&path, 48.0).into_element(48.0),
                         None => enz_icon("app-window").size(32.0).into_element(),
                     },
                     enz_text(name.unwrap_or_else(|| entry.window.class.clone()))
@@ -741,7 +755,7 @@ fn tile_caption<'a>(
     palette: &enzui_theme::Palette,
 ) -> Element<'a, Message> {
     let icon = match enzimos_shell::search::catalogue::app_identity(&entry.window.class).1 {
-        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(18.0),
+        Some(path) => enzimos_shell::app_icons::icon(&path, 18.0).into_element(18.0),
         None => enz_icon("app-window").size(16.0).into_element(),
     };
     let chip_fill = if selected {

@@ -147,8 +147,7 @@ impl Shell {
         let tiles: Vec<Element<'_, Message>> = self.switcher.entries.iter().enumerate().skip(visible.start).take(visible.len()).map(|(index, entry)| {
             let selected = index == self.switcher.selected;
             let icon: Element<'_, Message> = match &entry.image {
-                Some(path) if path.extension().is_some_and(|e| e == "svg") => iced::widget::svg(iced::widget::svg::Handle::from_path(path)).width(48.0).height(48.0).into(),
-                Some(path) => iced::widget::image(path.clone()).width(48.0).height(48.0).into(),
+                Some(path) => enzimos_shell::app_icons::icon(path, 48.0).into_element(48.0),
                 None => enz_icon("app-window").size(40.0).into_element(),
             };
             // Tiles name the app; the selected window's own title is the caption below the row.

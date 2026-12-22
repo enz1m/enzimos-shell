@@ -433,7 +433,7 @@ impl App {
     }
 
     fn image(&self, size: u32, pixels: u32) -> Option<std::path::PathBuf> {
-        let themed = |name| crate::icon_theme::lookup_for_output(name, size, pixels);
+        let themed = |name| crate::app_icons::themed(name, size, pixels);
         if let Some(name) = &self.item.theme_icon {
             return themed(name);
         }
@@ -455,7 +455,7 @@ impl App {
             };
             self.classes
                 .iter()
-                .find_map(|class| crate::search::catalogue::icon_for_app_id_at(class, size, pixels))
+                .find_map(|class| crate::app_icons::for_app(class, size, pixels))
                 .or_else(|| names.iter().find_map(|name| themed(name)))
         })
     }
@@ -731,11 +731,11 @@ pub fn groups(
                 .and_then(|a| a.image(size, pixels))
                 .or_else(|| {
                     own.first().and_then(|w| {
-                        crate::search::catalogue::icon_for_app_id_at(&w.class, size, pixels)
+                        crate::app_icons::for_app(&w.class, size, pixels)
                     })
                 })
                 .or_else(|| {
-                    crate::icon_theme::lookup_for_output("application-x-executable", size, pixels)
+                    crate::app_icons::themed("application-x-executable", size, pixels)
                 }),
             app: target,
             file_target: app.and_then(|app| app.item.file_target.clone()),
@@ -771,7 +771,7 @@ pub fn groups(
             icon: builtin.icon().into(),
             image: match &builtin {
                 Builtin::Folder(uri) => folder_path(uri).and_then(|path| {
-                    let themed = |name| crate::icon_theme::lookup_for_output(name, size, pixels);
+                    let themed = |name| crate::app_icons::themed(name, size, pixels);
                     crate::chooser_places::user_folder_icon(&path)
                         .and_then(themed)
                         .or_else(|| themed("folder"))

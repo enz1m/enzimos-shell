@@ -93,7 +93,7 @@ pub(crate) enum Message {
     Suggestion(String),
     Speak,
     Pick(String),
-    Previewed(String, Result<Value, String>),
+    Previewed(String, Result<(String, String), String>),
     Hidden(window::Id),
     BlurTarget(u64, Option<String>),
     Close,
@@ -180,6 +180,8 @@ struct Preview {
     id: String,
     /// `None` while the chat is read.
     text: Option<Result<(String, String), String>>,
+    /// Stops the reading when another chat is picked or the preview closes.
+    _reading: iced::task::Handle,
 }
 
 pub(crate) struct Trigger {
@@ -681,7 +683,8 @@ fn preview(id: String) -> Task<ShellMessage> {
             "session.export",
             json!({"session_id": id, "items_only": true}),
         )
-        .await;
+        .await
+        .map(|chat| transcript::last_exchange(chat["items"].as_array().map_or(&[], Vec::as_slice)));
         Message::Previewed(id, result)
     })
 }
@@ -1485,11 +1488,13 @@ impl Shell {
                     return self.assistant_message(Message::Open(id));
                 }
                 self.assistant.history_action = None;
+                let (task, reading) = preview(id.clone()).abortable();
                 self.assistant.preview = Some(Preview {
-                    id: id.clone(),
+                    id,
                     text: None,
+                    _reading: reading.abort_on_drop(),
                 });
-                preview(id)
+                task
             }
             Message::Previewed(id, result) => {
                 if let Some(preview) = self
@@ -1498,11 +1503,7 @@ impl Shell {
                     .as_mut()
                     .filter(|preview| preview.id == id)
                 {
-                    preview.text = Some(result.map(|value| {
-                        let mut chat = Transcript::default();
-                        chat.load(value["items"].as_array().map_or(&[][..], Vec::as_slice));
-                        chat.ending()
-                    }));
+                    preview.text = Some(result);
                 }
                 Task::none()
             }

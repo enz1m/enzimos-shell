@@ -348,6 +348,35 @@ fn image(line: &str) -> Option<(String, String)> {
     (!path.is_empty() && !path.contains(' ')).then(|| (alt.to_owned(), path.to_owned()))
 }
 
+/// The last question of a saved chat and the text of its answer. Reads back only
+/// as far as that question and opens no pictures.
+pub(super) fn last_exchange(items: &[Value]) -> (String, String) {
+    let mut answers = Vec::new();
+    let mut question = "";
+    for item in items.iter().rev() {
+        let text = item["text"].as_str().unwrap_or_default();
+        match item["kind"].as_str() {
+            Some("user") => {
+                question = text;
+                break;
+            }
+            Some("assistant") => answers.push(text),
+            _ => {}
+        }
+    }
+    let answer = answers
+        .into_iter()
+        .rev()
+        .flat_map(segments)
+        .filter_map(|segment| match segment {
+            Segment::Text(text) => Some(text),
+            Segment::Image { .. } => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    (question.to_owned(), answer)
+}
+
 /// How many lines of a request an approval card shows before its "more" button.
 pub(super) const CHANGES: usize = 3;
 
@@ -1391,6 +1420,24 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_preview_reads_what_the_open_chat_ends_with() {
+        let items = [
+            json!({"kind": "user", "text": "An earlier question"}),
+            json!({"kind": "assistant", "text": "An earlier answer"}),
+            json!({"kind": "user", "text": "What is on the wall?"}),
+            json!({"kind": "assistant", "text": "I will look."}),
+            json!({"kind": "tool", "tool": "file_read", "text": "Not an answer"}),
+            json!({"kind": "assistant", "text": "# Two things\n![Wall](/missing.png)\nA map."}),
+        ];
+        let mut opened = Transcript::default();
+        opened.load(&items);
+        let (question, answer) = last_exchange(&items);
+        assert_eq!(question, "What is on the wall?");
+        assert!(answer.starts_with("I will look.") && answer.ends_with("A map."));
+        assert_eq!((question, answer), opened.ending());
     }
 
     #[test]

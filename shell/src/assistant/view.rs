@@ -444,12 +444,14 @@ impl Shell {
                 .tokens(self.icon_tokens())
                 .id("assistant-shortcuts-back".into())
                 .aria_label(tr("shell-back-to-the-chat"))
+                .tooltip("")
                 .into_element()
         } else if state.history {
             enz_toolbar_icon("arrow-left", message(Message::History(false)))
                 .tokens(self.icon_tokens())
                 .id("assistant-back".into())
                 .aria_label(tr("shell-back-to-the-chat"))
+                .tooltip("")
                 .into_element()
         } else {
             enz_toolbar_icon("history", message(Message::History(true)))
@@ -500,7 +502,7 @@ impl Shell {
                 .tokens(self.icon_tokens())
                 .id("assistant-model-settings".into())
                 .aria_label(tr("shell-assistant-settings-open"))
-                .tooltip(tr("shell-assistant-settings-open"))
+                .tooltip("")
                 .into_element(),
             enz_toolbar_icon("keyboard", message(Message::Shortcuts(!state.shortcuts)))
                 .tokens(self.icon_tokens())
@@ -526,6 +528,7 @@ impl Shell {
                 .tokens(self.icon_tokens())
                 .id("assistant-close".into())
                 .aria_label(tr("shell-close-the-assistant"))
+                .tooltip("")
                 .into_element(),
         ]
         .spacing(4)
@@ -637,7 +640,7 @@ impl Shell {
             .aria_label(
                 enzimos_shell::tr!("shell-assistant-rename-chat", "title" => session.title.clone()),
             )
-            .tooltip(tr("shell-rename"))
+            .tooltip("")
             .id(format!("assistant-rename-{}", session.id).into())
             .enabled(!state.approval_busy && state.running.is_none())
             .into_element();
@@ -652,7 +655,7 @@ impl Shell {
             .aria_label(
                 enzimos_shell::tr!("shell-assistant-delete-chat", "title" => session.title.clone()),
             )
-            .tooltip(tr("shell-assistant-delete"))
+            .tooltip("")
             .id(format!("assistant-delete-{}", session.id).into())
             .enabled(!state.approval_busy && state.running.is_none())
             .into_element();
@@ -919,6 +922,7 @@ impl Shell {
             "send-stop",
         ))
         .aria_label(tr(if stop { "shell-stop" } else { "shell-send" }))
+        .tooltip("")
         .enabled(stop || can_send)
         .into_element();
 
@@ -956,7 +960,7 @@ impl Shell {
                     .tokens(self.icon_tokens())
                     .id("assistant-stop".into())
                     .aria_label(tr("shell-stop"))
-                    .tooltip(tr("shell-stop"))
+                    .tooltip("")
                     .into_element(),
             );
         }
@@ -1075,7 +1079,7 @@ impl Shell {
                             tr("shell-assistant-remove-attachment"),
                             file.name
                         ))
-                        .tooltip(tr("shell-assistant-remove-attachment"))
+                        .tooltip("")
                         .id(format!("assistant-remove-attachment-{index}").into())
                         .enabled(!state.attachment_loader.busy() && !state.approval_busy)
                         .into_element(),
@@ -1939,7 +1943,7 @@ fn assistant_row<'a>(
                     enz_toolbar_icon("copy", message(Message::Copy(reply.clone())))
                         .size(22.0, 13.0)
                         .aria_label(tr("shell-copy-the-reply"))
-                        .tooltip(tr("shell-copy"))
+                        .tooltip("")
                         .id(format!("assistant-copy-{key}").into())
                         .into_element(),
                 );

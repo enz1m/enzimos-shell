@@ -916,7 +916,7 @@ impl SettingsApp {
                 )
                 .id(format!("assistant-server-remove-{name}").into())
                 .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(name))))
-                .tooltip(enzimos_shell::i18n::tr("shell-remove"))
+                .tooltip("")
                 .enabled(live)
                 .into_element(),
             ]

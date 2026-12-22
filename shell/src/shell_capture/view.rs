@@ -406,11 +406,11 @@ impl Shell {
         };
         let settings = enz_toolbar_icon("settings", action(CaptureAction::Settings))
             .aria_label(tr("shell-screenshot-and-recording-settings"))
-            .tooltip(tr("shell-settings"))
+            .tooltip("")
             .into_element();
         let close = enz_toolbar_icon("x", action(CaptureAction::Close))
             .aria_label(tr("shell-close"))
-            .tooltip(tr("shell-close"))
+            .tooltip("")
             .into_element();
         let toolbar = container(
             row![modes, kinds, pointer, shutter, settings, close]

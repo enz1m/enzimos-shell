@@ -366,7 +366,8 @@ impl SettingsApp {
                             "navigation.back",
                             Message::HistoryButton(false),
                         )
-                        .label(tr("shell-navigation-back"))
+                        .aria_label(tr("shell-navigation-back"))
+                        .tooltip("")
                         .id(navigation::BACK_BUTTON.into())
                         .enabled(self.navigation.can_go_back() && !self.closing)
                         .into_element(),
@@ -376,7 +377,8 @@ impl SettingsApp {
                             "navigation.forward",
                             Message::HistoryButton(true),
                         )
-                        .label(tr("shell-forward"))
+                        .aria_label(tr("shell-forward"))
+                        .tooltip("")
                         .id(navigation::FORWARD_BUTTON.into())
                         .enabled(self.navigation.can_go_forward() && !self.closing)
                         .into_element(),

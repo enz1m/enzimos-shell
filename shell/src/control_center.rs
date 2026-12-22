@@ -900,7 +900,7 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                                 Message::Drive(enzimos_shell::drives::Event::Open(mount.clone())),
                             )
                             .aria_label(tr!("shell-open-3", "arg0" => drive.label.clone()))
-                            .tooltip(tr("shell-open"))
+                            .tooltip("")
                             .id(format!("drive-open-{index}").into())
                             .into_element(),
                             None => enz_button(
@@ -1142,7 +1142,7 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
                 .tokens(shell.window_icon_tokens(shell.control_center))
                 .size(26.0, 14.0)
                 .aria_label(tr("shell-refresh"))
-                .tooltip(tr("shell-refresh"))
+                .tooltip("")
                 .id("audio-devices-refresh".into())
                 .into_element()
         });
@@ -1241,6 +1241,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .tokens(shell.window_icon_tokens(shell.control_center))
                     .size(header_control, header_glyph)
                     .aria_label(tr("shell-back-to-controls"))
+                    .tooltip("")
                     .id("control-back".into())
                     .into_element()
             ),
@@ -1260,6 +1261,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                 .tokens(shell.window_icon_tokens(shell.control_center))
                 .size(header_control, header_glyph)
                 .aria_label(tr("shell-open-settings"))
+                .tooltip("")
                 .id("control-settings".into())
                 .into_element(),
         )
@@ -1283,6 +1285,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .tokens(shell.window_icon_tokens(shell.control_center))
                     .size(header_control, header_glyph)
                     .aria_label(tr("shell-lock-screen"))
+                    .tooltip("")
                     .id("control-lock".into())
                     .enabled(lock_ready)
                     .into_element(),
@@ -1292,6 +1295,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .tokens(shell.window_icon_tokens(shell.control_center))
                     .size(header_control, header_glyph)
                     .aria_label(tr("shell-power-menu"))
+                    .tooltip("")
                     .id("control-power".into())
                     .active(shell.power_menu)
                     .into_element(),

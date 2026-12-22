@@ -784,6 +784,7 @@ impl Shell {
                 row![
                     enz_toolbar_icon("arrow-left", event(Message::Provider(None)))
                         .aria_label(tr("shell-assistant-model-providers"))
+                        .tooltip("")
                         .id("assistant-model-providers".into())
                         .into_element(),
                     s.mark(&v.id, 16., p.text),

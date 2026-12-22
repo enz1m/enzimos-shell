@@ -2597,7 +2597,7 @@ impl App {
                         .id(NEW_FOLDER.into())
                         .into_element(),
                     enz_button(enzimos_shell::i18n::tr("shell-create"), Message::CreateFolder(window)).id("chooser-create-folder".into()).enabled(places::folder_name_problem(name, &dialog.folder).is_none()).into_element(),
-                    enz_toolbar_icon("x", Message::NewFolder(window, None)).aria_label(tr("shell-don-t-make-a-folder")).tooltip(tr("shell-don-t-make-a-folder")).into_element(),
+                    enz_toolbar_icon("x", Message::NewFolder(window, None)).aria_label(tr("shell-don-t-make-a-folder")).tooltip("").into_element(),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),

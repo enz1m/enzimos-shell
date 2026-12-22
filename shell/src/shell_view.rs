@@ -1560,6 +1560,7 @@ impl Shell {
             enz_toolbar_icon("x", Message::HideLauncher)
                 .tokens(self.window_icon_tokens(self.launcher))
                 .aria_label(tr("shell-close-launcher"))
+                .tooltip("")
                 .id("close-launcher".into())
                 .into_element(),
         ]

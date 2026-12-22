@@ -107,7 +107,7 @@ impl SettingsApp {
                         }),
                     )
                     .aria_label(enzimos_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzimos_shell::i18n::argument(&function_label(&permission.function_id))))
-                    .tooltip(enzimos_shell::i18n::tr("shell-forget"))
+                    .tooltip("")
                     .id(format!("agent-permission-forget-{index}").into())
                     .enabled(live)
                     .into_element(),

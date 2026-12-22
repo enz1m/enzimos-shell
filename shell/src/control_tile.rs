@@ -994,6 +994,7 @@ pub fn view<'a, Message: Clone + 'a>(
     {
         let icon = enzui_widgets::enz_toolbar_icon(info.icon, primary)
             .aria_label(info.title)
+            .tooltip("")
             .id(format!("control-{}-primary", info.action.key()).into())
             .enabled(enabled)
             .into_element();
@@ -1229,11 +1230,7 @@ fn volume_row<'a, Message: Clone + 'a>(
     };
     let mute = enzui_widgets::enz_toolbar_icon(info.icon, primary)
         .aria_label(action)
-        .tooltip(if info.tip.is_empty() {
-            action.to_owned()
-        } else {
-            format!("{action} · {}", info.tip)
-        })
+        .tooltip("")
         .id("control-volume-primary".into())
         .enabled(enabled)
         .into_element();
@@ -1264,6 +1261,7 @@ fn volume_row<'a, Message: Clone + 'a>(
         } else {
             tr("shell-show-audio-devices")
         })
+        .tooltip("")
         .id("control-volume-details".into())
         .enabled(info.enabled || preview)
         .into_element()

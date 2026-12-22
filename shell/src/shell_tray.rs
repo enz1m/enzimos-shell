@@ -350,6 +350,7 @@ impl Shell {
                     .tokens(self.window_icon_tokens(self.control_center))
                     .size(side, glyph)
                     .aria_label(tr("shell-back"))
+                    .tooltip("")
                     .id("control-apps-back".into())
                     .into_element()
             )

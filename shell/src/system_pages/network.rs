@@ -672,7 +672,7 @@ impl SettingsApp {
                         enz_toolbar_icon("folder-open", form(Form::ChooseCertificate(CertificateFor::Wired(field))))
                             .id(format!("{id}-choose").into())
                             .aria_label(tr("shell-choose-file"))
-                            .tooltip(tr("shell-choose-file"))
+                            .tooltip("")
                             .enabled(active)
                             .into_element(),
                     )
@@ -722,6 +722,7 @@ impl SettingsApp {
                             } else {
                                 tr("shell-show-password")
                             })
+                            .tooltip("")
                             .into_element(),
                     )
                     .id("network-wired-password".into())
@@ -896,7 +897,7 @@ impl SettingsApp {
                         )
                         .id(format!("{id}-choose").into())
                         .aria_label(tr("shell-choose-file"))
-                        .tooltip(tr("shell-choose-file"))
+                        .tooltip("")
                         .enabled(!joining)
                         .into_element(),
                     )
@@ -933,6 +934,7 @@ impl SettingsApp {
             } else {
                 enzimos_shell::i18n::current().text("shell-show-password")
             })
+            .tooltip("")
             .into_element(),
         )
         .on_submit(form(Form::JoinSubmit))
@@ -1024,7 +1026,7 @@ impl SettingsApp {
             enz_toolbar_icon("folder-open", form(Form::ChooseCertificate(target)))
                 .id(format!("{prefix}-authority-choose").into())
                 .aria_label(tr("shell-choose-certificate-authority"))
-                .tooltip(tr("shell-choose-file"))
+                .tooltip("")
                 .enabled(checked)
                 .into_element(),
         )
@@ -1101,7 +1103,7 @@ impl SettingsApp {
                 } else {
                     tr("shell-show-network-details")
                 })
-                .tooltip(enzimos_shell::i18n::tr("shell-details"))
+                .tooltip("")
                 .id(format!("wifi-details-{}", point.ssid).into())
                 .into_element(),
             ]
@@ -1153,7 +1155,7 @@ impl SettingsApp {
                     )
                     .id(format!("wifi-forget-{}", point.ssid).into())
                     .aria_label(tr!("shell-forget-2", "arg0" => point.ssid.clone()))
-                    .tooltip(tr("shell-forget"))
+                    .tooltip("")
                     .enabled(self.system_writes())
                     .into_element(),
                 );
@@ -1363,7 +1365,7 @@ impl SettingsApp {
                     } else {
                         tr("shell-show-connection-details")
                     })
-                    .tooltip(tr("shell-details"))
+                    .tooltip("")
                     .id(format!("wired-details-{index}").into())
                     .into_element(),
                 );
@@ -1478,7 +1480,7 @@ impl SettingsApp {
                                 )
                                 .id(format!("vpn-settings-{}", vpn.uuid).into())
                                 .aria_label(enzimos_shell::tr!("shell-a11y-options-for", "arg0" => enzimos_shell::i18n::argument(&(vpn.name))))
-                                .tooltip(enzimos_shell::i18n::tr("shell-options"))
+                                .tooltip("")
                                 .into_element(),
                                 {
                                     let toggle =
@@ -1781,6 +1783,7 @@ impl SettingsApp {
                     } else {
                         tr("shell-show-password")
                     })
+                    .tooltip("")
                     .into_element(),
                 )
                 .into_element(),

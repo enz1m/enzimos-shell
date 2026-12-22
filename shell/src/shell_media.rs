@@ -97,6 +97,7 @@ impl Shell {
             enz_toolbar_icon(icon, Message::Media(MediaMessage::Control(control)))
                 .tokens(self.icon_tokens())
                 .aria_label(label)
+                .tooltip("")
                 .id(id.into())
                 .enabled(enabled)
                 .into_element()

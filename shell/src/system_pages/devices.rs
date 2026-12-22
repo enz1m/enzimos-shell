@@ -246,7 +246,7 @@ impl SettingsApp {
                                     )
                                 )
                                 .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => enzimos_shell::i18n::argument(&(device.name))))
-                                .tooltip(tr("shell-forget-device"))
+                                .tooltip("")
                                 .id(format!("bluetooth-remove-{index}").into())
                                 .enabled(self.system_writes())
                                 .into_element(),
@@ -411,11 +411,7 @@ impl SettingsApp {
                             if paused { enzimos_shell::i18n::tr("shell-resume") } else { enzimos_shell::i18n::tr("shell-a11y-pause") },
                             printer.name
                         ))
-                        .tooltip(if paused {
-                            tr("shell-resume-printing")
-                        } else {
-                            tr("shell-pause-printing")
-                        })
+                        .tooltip("")
                         .id(format!("printer-pause-{index}").into())
                         .enabled(self.system_writes() && enzimos_shell::cups_admin::pause_available())
                         .into_element(),
@@ -429,7 +425,7 @@ impl SettingsApp {
                             )
                         )
                         .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
-                        .tooltip(tr("shell-remove-printer"))
+                        .tooltip("")
                         .id(format!("printer-remove-{index}").into())
                         .enabled(self.system_writes() && p.admin)
                         .into_element(),

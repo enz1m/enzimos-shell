@@ -258,6 +258,7 @@ impl Shell {
                 enz_toolbar_icon("chevron-left", message(Message::History(false)))
                     .size(28.0, 16.0)
                     .aria_label(tr("shell-back"))
+                    .tooltip("")
                     .id("notification-history-back".into())
                     .into_element(),
                 title(tr("shell-history-2")),

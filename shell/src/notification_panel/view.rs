@@ -277,6 +277,7 @@ impl Shell {
                 || enzimos_shell::i18n::tr("shell-send"),
                 |o| o.submit.as_str(),
             ))
+            .tooltip("")
             .id(format!("{id}-send").into())
             .enabled(
                 !pending && entry.is_some() && !text.trim().is_empty() && self.notification.ready(),

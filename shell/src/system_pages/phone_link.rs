@@ -823,7 +823,7 @@ impl SettingsApp {
         )
         .id(format!("phone-forget-{}", device.device_id).into())
         .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => device.name.clone()))
-        .tooltip(tr("shell-phone-forget"))
+        .tooltip("")
         .enabled(!busy)
         .into_element();
         let mut rows = column![

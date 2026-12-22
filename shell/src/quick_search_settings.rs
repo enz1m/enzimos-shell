@@ -436,7 +436,7 @@ impl SettingsApp {
                                 enzui_widgets::toolbar_icon::enz_toolbar_icon("x", change(removal))
                                     .id(format!("quick-search-root-remove-{path}").into())
                                     .aria_label(tr!("shell-remove-3", "arg0" => path.clone()))
-                                    .tooltip(tr("shell-remove"))
+                                    .tooltip("")
                                     .enabled(self.controls_live())
                                     .into_element(),
                             )
@@ -533,7 +533,7 @@ impl SettingsApp {
                         )
                         .id(format!("quick-search-alias-remove-{key}").into())
                         .aria_label(tr!("shell-remove-3", "arg0" => target.clone()))
-                        .tooltip(tr("shell-remove"))
+                        .tooltip("")
                         .enabled(enabled)
                         .into_element(),
                     )
@@ -553,7 +553,7 @@ impl SettingsApp {
                         )
                         .id(format!("quick-search-favorite-remove-{target}").into())
                         .aria_label(tr!("shell-remove-3", "arg0" => target.clone()))
-                        .tooltip(tr("shell-remove"))
+                        .tooltip("")
                         .enabled(enabled)
                         .into_element(),
                     )

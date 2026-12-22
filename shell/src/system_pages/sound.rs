@@ -17,7 +17,7 @@ impl SettingsApp {
         let change = |value| Parent::Change(enzimos_shell::settings::Change::Notification(value));
         let preview = enz_toolbar_icon("play", Parent::PreviewAlertSound)
             .aria_label(tr("shell-test"))
-            .tooltip(tr("shell-test"))
+            .tooltip("")
             .enabled(!alerts.muted && alerts.volume > 0 && self.controls_live())
             .into_element();
         let volume = enz_slider(0.0..=100.0, f32::from(alerts.volume), move |value| {
@@ -140,11 +140,7 @@ impl SettingsApp {
         } else {
             tr("shell-mute")
         })
-        .tooltip(if level.muted {
-            tr("shell-unmute")
-        } else {
-            tr("shell-mute")
-        })
+        .tooltip("")
         .id(format!("control-{route}-mute").into())
         .enabled(live)
         .into_element();

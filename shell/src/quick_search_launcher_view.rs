@@ -67,7 +67,7 @@ impl Shell {
             row![
                 enz_toolbar_icon("chevron-left", event(Event::Everything(false)))
                     .aria_label(tr("shell-back"))
-                    .tooltip(tr("shell-back"))
+                    .tooltip("")
                     .id("quick-search-back".into())
                     .into_element(),
                 self.launcher_heading(tr("shell-all-apps")),
@@ -470,13 +470,13 @@ impl Shell {
                     Space::new().width(Length::Fill),
                     enz_toolbar_icon("plus", event(Event::AddPlace))
                         .aria_label(tr("shell-add-a-folder"))
-                        .tooltip(tr("shell-add-a-folder"))
+                        .tooltip("")
                         .id("quick-search-add-place".into())
                         .into_element(),
                     // Not "Settings": the Settings app is among the apps.
                     enz_toolbar_icon("settings", message(Message::Settings))
                         .aria_label(tr("shell-quick-search-settings"))
-                        .tooltip(tr("shell-quick-search-settings"))
+                        .tooltip("")
                         .enabled(state.preedit.is_none())
                         .id("quick-search-settings".into())
                         .into_element(),

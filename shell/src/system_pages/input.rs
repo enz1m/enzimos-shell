@@ -109,7 +109,7 @@ impl SettingsApp {
                 controls = controls.push(
                     enz_toolbar_icon("x", Parent::Change(Change::KeyboardLayouts(remaining)))
                         .aria_label(tr!("shell-remove-3", "arg0" => name(code).clone()))
-                        .tooltip(tr("shell-remove"))
+                        .tooltip("")
                         .id(format!("layout-remove-{code}").into())
                         .enabled(self.controls_live())
                         .into_element(),

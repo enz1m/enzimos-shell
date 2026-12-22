@@ -271,6 +271,7 @@ impl Shell {
                 let more = enz_toolbar_icon("chevron-down", message(Message::Expand(entry.key)))
                     .size(24.0, 14.0)
                     .aria_label(tr("shell-show-more"))
+                    .tooltip("")
                     .id(format!("{id}:details").into())
                     .into_element();
                 let end = if hovered {
@@ -581,6 +582,7 @@ impl Shell {
                         enz_toolbar_icon("chevron-up", message(Message::Expand(entry.key)))
                             .size(20.0, 14.0)
                             .aria_label(tr("shell-show-less"))
+                            .tooltip("")
                             .id(format!("{id}:details").into())
                             .into_element(),
                     );

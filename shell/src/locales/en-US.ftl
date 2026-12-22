@@ -1238,6 +1238,7 @@ shell-notifications-senders-note = Faces and app icons stay in the bar until you
 shell-notifications-senders-words = bar icons faces senders unread
 shell-notifications-sender = Notification from { $name }
 shell-notifications-senders-more = { $count } more senders
+shell-notifications-suggesting = Suggesting replies…
 shell-notifications-later-hour = In 1 hour
 shell-notifications-later-evening = This evening
 shell-notifications-later-change = Change when it comes back

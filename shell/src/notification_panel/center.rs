@@ -1438,6 +1438,7 @@ impl Shell {
                     );
                     return Task::none();
                 }
+                let mut suggest = Task::none();
                 if self
                     .notification
                     .reply
@@ -1447,7 +1448,9 @@ impl Shell {
                     self.notification.reply = Some(Reply {
                         key,
                         text: String::new(),
+                        suggested: super::suggest::Suggested::None,
                     });
+                    suggest = self.suggest_replies(key);
                 }
                 // A shown toast takes the reply itself; the centre is only
                 // for messages that are no longer on screen.
@@ -1463,6 +1466,7 @@ impl Shell {
                     let window = self.notification.toast.as_ref().map(|pane| pane.window);
                     let refresh = self.notification_refresh_toasts();
                     return Task::batch([
+                        suggest,
                         refresh,
                         window.map_or_else(Task::none, |id| {
                             window::gain_focus(id).chain(iced_runtime::widget::operation::focus(
@@ -1478,10 +1482,14 @@ impl Shell {
                 if let Some(pane) = &self.notification.center {
                     let id = pane.window;
                     self.notification.focus_reply = false;
-                    window::gain_focus(id)
-                        .chain(iced_runtime::widget::operation::focus("notification-reply"))
+                    Task::batch([
+                        suggest,
+                        window::gain_focus(id)
+                            .chain(iced_runtime::widget::operation::focus("notification-reply")),
+                    ])
                 } else {
                     Task::batch([
+                        suggest,
                         self.force_close_plugin(),
                         self.close_controls_for_panel(),
                         self.force_close_overview(),
@@ -1490,6 +1498,17 @@ impl Shell {
                         self.notification_refresh_toasts(),
                     ])
                 }
+            }
+            Message::Suggested(key, replies) => self.replies_suggested(key, replies),
+            Message::Suggest(key, words) => {
+                let field = if self.notification.toast.is_some() {
+                    "notification-toast-reply"
+                } else {
+                    "notification-reply"
+                };
+                Task::done(message(Message::EditReply(key, words)))
+                    .chain(iced_runtime::widget::operation::focus(field))
+                    .chain(iced_runtime::widget::operation::move_cursor_to_end(field))
             }
             Message::EditReply(key, text) => {
                 if text.len() > 16384 || text.chars().count() > 4096 || text.contains('\0') {

@@ -188,15 +188,8 @@ impl Shell {
                 let models = if state.selection.is_some() {
                     Task::perform(
                         async {
-                            tokio::task::spawn_blocking(|| {
-                                let (default, models) = writing_tools::models()?;
-                                match Preferences::load().model {
-                                    Some(model) if models.contains(&model) => Ok(model),
-                                    Some(_) => Err(tr("writing-model-missing").into()),
-                                    None => Ok(default),
-                                }
-                            })
-                            .await
+                            tokio::task::spawn_blocking(writing_tools::chosen_model)
+                                .await
                             .map_err(|_| tr("writing-local-unavailable"))?
                         },
                         move |result| Message::Writing(WritingMessage::Model(cycle, result)),

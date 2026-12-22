@@ -20,6 +20,7 @@ use std::{
 pub(super) struct Reply {
     pub(super) key: Key,
     pub(super) text: String,
+    pub(super) suggested: super::suggest::Suggested,
 }
 pub(super) struct Pane {
     pub(super) window: window::Id,
@@ -178,6 +179,8 @@ pub(crate) enum Message {
     OpenAt(Key),
     /// Ask when a message should come back, or stop asking.
     Postpone(Key),
+    Suggested(Key, Vec<String>),
+    Suggest(Key, String),
     Later(Key, super::later::When),
     Unfold((String, String)),
     Reply(Key),

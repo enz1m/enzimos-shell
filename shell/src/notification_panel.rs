@@ -9,6 +9,7 @@ mod motion;
 mod rows;
 mod senders;
 mod state;
+mod suggest;
 mod view;
 
 pub(crate) use model::{Message, State};

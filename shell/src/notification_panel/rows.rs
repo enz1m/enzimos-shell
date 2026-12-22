@@ -40,8 +40,8 @@ const PICTURE: f32 = 32.0;
 const BADGE: f32 = 16.0;
 const RADIUS: f32 = 10.0;
 const LINE: f32 = 1.35;
-const BUTTON: f32 = 26.0;
-const BUTTON_GAP: f32 = 6.0;
+pub(super) const BUTTON: f32 = 26.0;
+pub(super) const BUTTON_GAP: f32 = 6.0;
 const BLOCK_GAP: f32 = 10.0;
 const PROGRESS: f32 = 4.0;
 const PREVIEW: f32 = 128.0;
@@ -498,6 +498,10 @@ impl Shell {
         }
         if self.replying(entry) {
             height += BLOCK_GAP + card::REPLY_ROW;
+            let suggested = self.suggestions_height(entry, width);
+            if suggested > 0.0 {
+                height += BLOCK_GAP + suggested;
+            }
         } else {
             let rows = card::action_rows(
                 self.desired_settings.notifications.style,
@@ -638,7 +642,11 @@ impl Shell {
                 }
                 blocks = blocks.push(iced::widget::space().height(Length::Fill));
                 blocks = blocks.push(if self.replying(entry) {
-                    self.toast_reply_row(entry, popup)
+                    let mut answer = column![self.toast_reply_row(entry, popup)];
+                    if let Some(suggested) = self.suggestions(entry, width, palette.text_muted) {
+                        answer = answer.push(suggested);
+                    }
+                    Element::from(answer.spacing(BLOCK_GAP))
                 } else {
                     column(
                         card::action_rows(

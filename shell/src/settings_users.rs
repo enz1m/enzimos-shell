@@ -17,6 +17,9 @@ use iced::{
     widget::{column, container, row},
 };
 
+/// How long a success notice stays before it goes away by itself.
+const NOTICE_TIME: std::time::Duration = std::time::Duration::from_secs(6);
+
 #[derive(Default)]
 pub(super) struct Users {
     pub unlocked: bool,
@@ -31,6 +34,8 @@ pub(super) struct Users {
     notice_detail: Option<String>,
     /// The notice reports a partial success.
     notice_warning: bool,
+    /// Counts notices, so an earlier one's timer leaves a later one alone.
+    notice_epoch: u64,
     pending: Option<Pending>,
     selected: Option<u32>,
     name: Option<String>,
@@ -114,6 +119,7 @@ pub(super) enum Message {
     CurrentReveal,
     OwnPasswordChanged(Result<user_accounts::PasswordChange, String>),
     DismissNotice,
+    NoticeExpired(u64),
     Create,
     Remove(Option<u32>),
     ConfirmRemove,
@@ -127,6 +133,23 @@ impl SettingsApp {
         self.users.new = None;
         self.users.password = None;
         self.users.last_read = None;
+        self.users.error = None;
+        self.clear_users_notice();
+    }
+    fn clear_users_notice(&mut self) {
+        self.users.notice = None;
+        self.users.notice_detail = None;
+        self.users.notice_warning = false;
+    }
+    /// Reports a success for long enough to read it.
+    fn show_users_success(&mut self, text: &str) -> Task<Parent> {
+        self.clear_users_notice();
+        self.users.notice = Some(text.into());
+        self.users.notice_epoch = self.users.notice_epoch.wrapping_add(1);
+        let epoch = self.users.notice_epoch;
+        Task::perform(async { tokio::time::sleep(NOTICE_TIME).await }, move |()| {
+            msg(Message::NoticeExpired(epoch))
+        })
     }
     fn password_fields<'a>(
         &'a self,
@@ -260,12 +283,16 @@ impl SettingsApp {
             self.highlighted = None;
             self.reveal_pending = false;
         }
+        let mut expiry = Task::none();
         match event {
             Message::DismissNotice => {
                 self.users.error = None;
-                self.users.notice = None;
-                self.users.notice_detail = None;
-                self.users.notice_warning = false;
+                self.clear_users_notice();
+            }
+            Message::NoticeExpired(epoch) => {
+                if epoch == self.users.notice_epoch && !self.users.notice_warning {
+                    self.clear_users_notice();
+                }
             }
             Message::AutomaticLoginRead(state) => {
                 if !self.users.automatic_login_busy {
@@ -345,9 +372,7 @@ impl SettingsApp {
                                 }
                                 Pending::Profile => tr("shell-profile-updated"),
                             };
-                            self.users.notice = Some(notice.into());
-                            self.users.notice_detail = None;
-                            self.users.notice_warning = false;
+                            expiry = self.show_users_success(notice);
                         }
                         self.users.data = Some(data);
                         self.users.error = None;
@@ -581,19 +606,16 @@ impl SettingsApp {
                 self.users.busy = false;
                 match result {
                     Ok(change) => {
-                        let keyring = change == user_accounts::PasswordChange::KeyringNotUpdated;
-                        self.users.notice = Some(
-                            tr(if keyring {
-                                "shell-own-password-changed-keyring-title"
-                            } else {
-                                "shell-own-password-changed"
-                            })
-                            .into(),
-                        );
-                        self.users.notice_detail =
-                            keyring.then(|| tr("shell-own-password-changed-keyring-detail").into());
-                        self.users.notice_warning = keyring;
                         self.fingerprint_password_changed();
+                        if change == user_accounts::PasswordChange::KeyringNotUpdated {
+                            self.users.notice =
+                                Some(tr("shell-own-password-changed-keyring-title").into());
+                            self.users.notice_detail =
+                                Some(tr("shell-own-password-changed-keyring-detail").into());
+                            self.users.notice_warning = true;
+                        } else {
+                            expiry = self.show_users_success(tr("shell-own-password-changed"));
+                        }
                     }
                     Err(error) => {
                         self.users.error = Some(error.clone());
@@ -651,7 +673,7 @@ impl SettingsApp {
         {
             return iced::exit();
         }
-        Task::none()
+        expiry
     }
     fn avatar<'a>(&self, account: &Account) -> Element<'a, Parent> {
         let picture = account
@@ -1473,5 +1495,10 @@ mod tests {
             app.users.notice.as_deref(),
             Some(tr("shell-account-removed-home-files-were-kept"))
         );
+        let shown = app.users.notice_epoch;
+        let _ = app.users_message(Message::NoticeExpired(shown - 1));
+        assert!(app.users.notice.is_some());
+        let _ = app.users_message(Message::NoticeExpired(shown));
+        assert!(app.users.notice.is_none());
     }
 }

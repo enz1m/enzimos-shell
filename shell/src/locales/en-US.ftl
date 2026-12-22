@@ -790,6 +790,7 @@ shell-not-active-or-unavailable = Not active or unavailable
 shell-gamemode-service-unavailable = The GameMode service is unavailable
 shell-desktop-request-click-to-release = Desktop request · click to release
 shell-off-click-to-request = Off · click to request
+shell-on-click-to-release = On · click to release
 shell-not-available = Not available
 shell-default-layout = Default layout
 shell-no-drives = No drives

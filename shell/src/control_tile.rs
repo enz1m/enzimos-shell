@@ -311,11 +311,11 @@ impl Info {
                         || tr("shell-gamemode-service-unavailable").into(),
                         |mode| {
                             if mode.requested {
-                                tr("shell-desktop-request-click-to-release").into()
+                                tr("shell-on").into()
                             } else if mode.active() {
                                 enzimos_shell::i18n::count("amount-game-clients", mode.clients)
                             } else {
-                                tr("shell-off-click-to-request").into()
+                                tr("shell-off").into()
                             }
                         },
                     ),
@@ -386,6 +386,11 @@ impl Info {
                     tr("shell-waiting-2").into()
                 }
             }
+            GameMode => match &system.game_mode {
+                Some(mode) if mode.requested => tr("shell-on-click-to-release").into(),
+                Some(mode) if !mode.active() => tr("shell-off-click-to-request").into(),
+                _ => String::new(),
+            },
             _ => String::new(),
         };
         let extra = match action {
@@ -394,6 +399,9 @@ impl Info {
             }
             Bluetooth if system.bluetooth_service_unavailable => {
                 tr("shell-bluetooth-service-not-running").into()
+            }
+            GameMode if system.game_mode.as_ref().is_some_and(|mode| mode.requested) => {
+                tr("shell-desktop-request-click-to-release").into()
             }
             StayAwake if stay_awake => tr("shell-screen-stays-on").into(),
             NightLight => night_light_extra(settings.night_light),
@@ -819,6 +827,13 @@ pub fn view<'a, Message: Clone + 'a>(
         return value_row(icon, level, None, &p, height);
     }
     let icon = enz_icon(info.icon).size(18.0).tint(ink).into_element();
+    let detail = info.detail_for(shape).to_owned();
+    // A two-cell tile fits about ten characters at the usual size.
+    let detail_size = if narrow && detail.chars().count() > 10 {
+        font - 4.0
+    } else {
+        font - 2.5
+    };
     let content: Element<'a, Message> = if compact {
         icon
     } else {
@@ -839,8 +854,8 @@ pub fn view<'a, Message: Clone + 'a>(
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .color(ink)
                 .into_element(),
-                enz_text(info.detail_for(shape).to_owned())
-                    .size_px((font - 2.5).max(10.0))
+                enz_text(detail)
+                    .size_px(detail_size.max(10.0))
                     .single_line_elided()
                     .color(if info.active {
                         ink

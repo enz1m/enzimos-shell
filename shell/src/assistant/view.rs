@@ -863,7 +863,7 @@ impl Shell {
         let (label, room) = self.assistant_toolbar_room(stop_shown);
         let picker = self
             .assistant_split_picker()
-            .map_or(ui_px(170.0), |rest| rest + ui_px(SHORT_NAME));
+            .map_or_else(|| ui_px(170.0), |rest| rest + ui_px(SHORT_NAME));
         label > room - picker
     }
 

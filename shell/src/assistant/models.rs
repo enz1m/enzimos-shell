@@ -516,7 +516,7 @@ impl Shell {
                 .single_line_elided()
                 .text_max_width(
                     self.assistant_split_picker()
-                        .map_or(ui_px(118.), |rest| self.assistant_model_name_width(rest))
+                        .map_or_else(|| ui_px(118.), |rest| self.assistant_model_name_width(rest))
                 )
                 .into_element(),
             enz_icon(if s.open { "chevron-up" } else { "chevron-down" })

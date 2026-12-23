@@ -19,6 +19,7 @@ const AUTOMATIC_ROW: &str = "disk-unlock-automatic";
 const PIN_ROW: &str = "disk-unlock-pin";
 const REPAIR: &str = "disk-unlock-repair";
 const PASSPHRASE: &str = "disk-unlock-passphrase";
+const CHANGE: &str = "disk-unlock-change-passphrase";
 
 fn focus(id: &'static str) -> Task<Parent> {
     iced::widget::operation::focus(iced::widget::Id::new(id))
@@ -29,6 +30,8 @@ pub(in crate::settings_app) enum Mode {
     Passphrase,
     Tpm,
     Pin,
+    /// Not a way to unlock: the form that replaces the passphrase.
+    NewPassphrase,
 }
 
 impl Mode {
@@ -37,6 +40,7 @@ impl Mode {
             Self::Passphrase => "passphrase",
             Self::Tpm => "tpm",
             Self::Pin => "pin",
+            Self::NewPassphrase => "set-passphrase",
         }
     }
 
@@ -55,7 +59,9 @@ pub(super) struct DiskUnlock {
     status: Option<Value>,
     chosen: Option<Mode>,
     password: Option<SecretText>,
+    /// The new PIN, or the new passphrase.
     pin: Option<SecretText>,
+    again: Option<SecretText>,
     reveal: bool,
     busy: bool,
     error: Option<String>,
@@ -68,6 +74,7 @@ impl DiskUnlock {
         self.error = None;
         self.password = None;
         self.pin = None;
+        self.again = None;
         self.reveal = false;
     }
 
@@ -79,11 +86,30 @@ impl DiskUnlock {
         };
         !self.busy
             && text(&self.password, valid_passphrase)
-            && (self.chosen != Some(Mode::Pin) || text(&self.pin, valid_pin))
+            && match self.chosen {
+                Some(Mode::Pin) => text(&self.pin, valid_pin),
+                Some(Mode::NewPassphrase) => {
+                    text(&self.pin, valid_passphrase) && self.again == self.pin
+                }
+                _ => true,
+            }
+    }
+
+    /// The repeated passphrase is as long as the new one and still differs.
+    fn mistyped(&self) -> bool {
+        let text = |secret: &Option<SecretText>| {
+            secret
+                .as_ref()
+                .map_or(0, |secret| secret.expose_secret().chars().count())
+        };
+        text(&self.again) > 0 && text(&self.again) >= text(&self.pin) && self.again != self.pin
     }
 
     /// The control that opened the form, by its id.
     fn opener(&self) -> Option<&'static str> {
+        if self.chosen == Some(Mode::NewPassphrase) {
+            return Some(CHANGE);
+        }
         let current = self.status.as_ref().and_then(Mode::from_status)?;
         Some(match self.chosen? {
             chosen if chosen == current => REPAIR,
@@ -125,6 +151,7 @@ pub(in crate::settings_app) enum Message {
     Choose(Mode),
     Password(SecretText),
     Pin(SecretText),
+    Again(SecretText),
     Reveal,
     Cancel,
     Apply,
@@ -211,6 +238,11 @@ impl SettingsApp {
                 }
             }
             Message::Retry => return self.read_disk_unlock(false),
+            Message::Applied(Ok(_)) if state.chosen == Some(Mode::NewPassphrase) => {
+                state.busy = false;
+                state.close();
+                return self.read_disk_unlock(true);
+            }
             Message::Applied(Ok(status)) => {
                 state.busy = false;
                 state.status = Some(status);
@@ -222,12 +254,18 @@ impl SettingsApp {
             }
             Message::Password(text) => state.password = Some(text),
             Message::Pin(text) => state.pin = Some(text),
+            Message::Again(text) => state.again = Some(text),
             Message::Reveal => state.reveal = !state.reveal,
             // The change can't be taken back once it was sent, so its form stays.
             Message::Cancel if !state.busy => state.close(),
             Message::Apply if writable && state.ready() => {
                 if let (Some(mode), Some(password)) = (state.chosen, state.password.take()) {
-                    let pin = state.pin.take();
+                    // A wrong current secret must not cost the new passphrase typed twice.
+                    let pin = if mode == Mode::NewPassphrase {
+                        state.pin.clone()
+                    } else {
+                        state.pin.take()
+                    };
                     state.reveal = false;
                     state.error = None;
                     state.busy = true;
@@ -278,7 +316,7 @@ impl SettingsApp {
                 _ if state.fell_back() => tr("shell-disk-unlock-automatic-failed"),
                 Mode::Tpm => tr("shell-disk-unlock-automatic-on"),
                 Mode::Pin => tr("shell-disk-unlock-automatic-pin"),
-                Mode::Passphrase => tr("shell-disk-unlock-automatic-off"),
+                Mode::Passphrase | Mode::NewPassphrase => tr("shell-disk-unlock-automatic-off"),
             })
             .subtitle_wrap(true);
         let opener = state.opener();
@@ -345,19 +383,35 @@ impl SettingsApp {
             } else {
                 "shell-disk-unlock-passphrase-used"
             }))
-            .subtitle_wrap(true)
-            .control(
+            .subtitle_wrap(true);
+        let passphrase = if state.has_recovery_key().is_some() {
+            passphrase
+                .id(CHANGE.into())
+                .action(
+                    tr("shell-change-2"),
+                    send(if opener == Some(CHANGE) {
+                        Message::Cancel
+                    } else {
+                        Message::Choose(Mode::NewPassphrase)
+                    }),
+                )
+                .enabled(self.system_writes_allowed() && !state.busy && self.controls_live())
+        } else {
+            passphrase.control(
                 enz_text(tr("shell-disk-unlock-always-on"))
                     .size(TextSize::Footnote)
                     .tone(TextTone::Muted),
-            );
+            )
+        };
         let (mut unlock, mut pin) = (unlock.into_element(), pin.into_element());
+        let mut passphrase = passphrase.into_element();
         match opener {
+            Some(CHANGE) => passphrase = self.disk_unlock_row_form(passphrase),
             Some(PIN_ROW) => pin = self.disk_unlock_row_form(pin),
             Some(_) => unlock = self.disk_unlock_row_form(unlock),
             None => {}
         }
-        column![unlock, pin, passphrase.into_element()]
+        column![unlock, pin, passphrase]
             .push(self.recovery_key_row())
             .into()
     }
@@ -382,6 +436,7 @@ impl SettingsApp {
         };
         let (detail, confirm) = match chosen {
             Mode::Passphrase => ("shell-disk-unlock-off-detail", "shell-disk-unlock-turn-off"),
+            Mode::NewPassphrase => ("shell-disk-unlock-change-detail", "shell-change"),
             Mode::Pin => (
                 "shell-disk-unlock-confirm-detail",
                 "shell-disk-unlock-set-pin",
@@ -408,7 +463,11 @@ impl SettingsApp {
             state.reveal,
             send(Message::Reveal),
         )
-        .label(tr("shell-disk-unlock-current-passphrase"))
+        .label(tr(if chosen == Mode::NewPassphrase {
+            "shell-disk-unlock-current-secret"
+        } else {
+            "shell-disk-unlock-current-passphrase"
+        }))
         .id(PASSPHRASE.into())
         .enabled(!state.busy)
         .on_submit(send(Message::Apply));
@@ -416,20 +475,47 @@ impl SettingsApp {
             password = password.error(error.as_str());
         }
         let mut fields = column![password.into_element()];
+        let new_secret = |secret: &'a Option<SecretText>,
+                          label,
+                          id: &'static str,
+                          message: fn(SecretText) -> Message| {
+            enz_secure_field(
+                secret.as_ref().map_or("", SecretText::expose_secret),
+                move |text| send(message(SecretText::new(text))),
+                state.reveal,
+                send(Message::Reveal),
+            )
+            .label(tr(label))
+            .id(id.into())
+            .enabled(!state.busy)
+            .on_submit(send(Message::Apply))
+        };
         if chosen == Mode::Pin {
-            fields = fields.push(
-                enz_secure_field(
-                    state.pin.as_ref().map_or("", SecretText::expose_secret),
-                    |text| send(Message::Pin(SecretText::new(text))),
-                    state.reveal,
-                    send(Message::Reveal),
-                )
-                .label(tr("shell-disk-unlock-new-pin"))
-                .id("disk-unlock-new-pin".into())
-                .enabled(!state.busy)
-                .on_submit(send(Message::Apply))
-                .into_element(),
+            let pin = new_secret(
+                &state.pin,
+                "shell-disk-unlock-new-pin",
+                "disk-unlock-new-pin",
+                Message::Pin,
             );
+            fields = fields.push(pin.into_element());
+        }
+        if chosen == Mode::NewPassphrase {
+            let new = new_secret(
+                &state.pin,
+                "shell-disk-unlock-new-passphrase",
+                "disk-unlock-new-passphrase",
+                Message::Pin,
+            );
+            let mut again = new_secret(
+                &state.again,
+                "shell-disk-unlock-new-passphrase-again",
+                "disk-unlock-new-passphrase-again",
+                Message::Again,
+            );
+            if state.mistyped() {
+                again = again.error(tr("shell-disk-unlock-new-passphrase-differs"));
+            }
+            fields = fields.push(new.into_element()).push(again.into_element());
         }
         if state.busy {
             fields = fields.push(

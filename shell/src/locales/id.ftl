@@ -6230,15 +6230,6 @@ ai-page-title = AI
 ai-page-summary = Layanan AI di perangkat, modelnya, dan penyedia cloud
 ai-assistant-page-title = Asisten
 ai-assistant-page-summary = Apa yang bisa dilakukan Asisten, keahliannya, alatnya, dan izinnya
-ai-services-title = AI layanan
-ai-services-description = Setiap fitur yang menggunakan AI, model yang digunakan, dan apakah berfungsi. Pilih salah satu untuk mengubahnya.
-ai-recommended-title = Model yang direkomendasikan
-ai-recommended-detail = { $count ->
-    [one]Satu fitur belum memiliki model · { $size }
-   *[other]{ $count } fitur belum memiliki model · { $size }
-    }
-ai-recommended-download = Unduh semuanya
-ai-recommended-downloading = Mengunduh model yang direkomendasikan
 ai-recommended-progress = { $done } dari { $total }
 ai-service-busy = Layanan AI sedang sibuk. Coba lagi sebentar lagi.
 ai-recommended-failed = Pengunduhan terhenti. { $reason }

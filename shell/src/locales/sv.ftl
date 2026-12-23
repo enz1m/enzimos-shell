@@ -6180,15 +6180,6 @@ ai-page-title = AI
 ai-page-summary = AI-tjänster på enheten, deras modeller och molnleverantörer
 ai-assistant-page-title = Assistent
 ai-assistant-page-summary = Vad Assistenten kan göra, dess färdigheter, verktyg och behörigheter
-ai-services-title = AI-tjänster
-ai-services-description = Varje funktion som använder AI, vilken modell den använder och om den fungerar. Välj en för att ändra den.
-ai-recommended-title = Rekommenderade modeller
-ai-recommended-detail = { $count ->
-    [one] En funktion saknar modell · { $size }
-   *[other] { $count } funktioner saknar modell · { $size }
-    }
-ai-recommended-download = Hämta alla
-ai-recommended-downloading = Hämtar rekommenderade modeller
 ai-recommended-progress = { $done } av { $total }
 ai-recommended-failed = Nedladdningen stoppades. { $reason }
 ai-search-services = ai tjänster modeller körmiljö runtime lokal på enheten ladda ner lägg till modell modellfil benchmark prestandatest status

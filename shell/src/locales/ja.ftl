@@ -6230,15 +6230,6 @@ ai-page-title = AI
 ai-page-summary = オンデバイス AI サービス、そのモデル、クラウド プロバイダー
 ai-assistant-page-title = アシスタント
 ai-assistant-page-summary = アシスタントができること、そのスキル、ツール、権限
-ai-services-title = AI サービス
-ai-services-description = AI を使用する各機能、使用するモデル、および機能するかどうか。変更するには 1 つを選択します。
-ai-recommended-title = 推奨機種
-ai-recommended-detail = { $count ->
-    [one]1 つの機能にはまだモデルがありません · { $size }
-   *[other]{ $count } 機能にはまだモデルがありません · { $size }
-    }
-ai-recommended-download = すべてダウンロード
-ai-recommended-downloading = 推奨モデルのダウンロード
 ai-recommended-progress = { $done }/{ $total }
 ai-service-busy = AI サービスはビジー状態です。しばらくしてからもう一度試してください。
 ai-recommended-failed = ダウンロードが停止されました。 { $reason }

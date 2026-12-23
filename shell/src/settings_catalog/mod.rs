@@ -335,6 +335,17 @@ fn moved_route(route: &str) -> Option<&'static str> {
         "agents/runtime-engine" => "ai/gpu",
         "agents/streaming-speech" => "ai/streaming-speech",
         "agents/default-speech-model" | "agents/speech-models" => "ai/speech-model",
+        "ai/service-chat" => "ai/chat",
+        "ai/service-writing-tools" => "ai/writing-tools",
+        "ai/service-transcription" => "ai/voice-typing",
+        "ai/service-text-to-speech" => "ai/text-to-speech",
+        "ai/service-ocr" => "ai/ocr",
+        "ai/service-translation" => "ai/translation",
+        "ai/service-object-detection" => "ai/object-detection",
+        "ai/service-object-selection" => "ai/object-selection",
+        "ai/service-image-labels" => "ai/image-labels",
+        "ai/service-background-removal" => "ai/background-removal",
+        "ai/service-embeddings" => "ai/embeddings",
         "agents/online-providers" | "ai/cloud" | "ai/agents" => "ai/accounts",
         "agents/default-ai-provider" => "ai/default-provider",
         "agents/add-ai-provider" => "ai/add-provider",
@@ -347,7 +358,13 @@ fn moved_route(route: &str) -> Option<&'static str> {
     })
 }
 pub fn valid_route(route: &str) -> bool {
-    SearchDestination::from_id(route).is_some() || find(route).is_some()
+    SearchDestination::from_id(route).is_some()
+        || former_section(route).is_some()
+        || find(route).is_some()
+}
+/// The setting behind a link to a section of its own that it no longer has.
+pub fn former_section(id: &str) -> Option<Entry> {
+    find(id.strip_prefix("section/")?)
 }
 pub fn search(query: &str) -> Vec<Entry> {
     let query = enzui_core::palette::normalize(query);

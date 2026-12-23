@@ -6230,15 +6230,6 @@ ai-page-title = AI
 ai-page-summary = Сервисы AI на устройстве, их модели и поставщики облачных услуг
 ai-assistant-page-title = Ассистент
 ai-assistant-page-summary = Что умеет Ассистент, его навыки, инструменты и разрешения
-ai-services-title = AI услуги
-ai-services-description = Каждая функция, использующая AI, модель, которую она использует, и работает ли она. Выберите один, чтобы изменить его.
-ai-recommended-title = Рекомендуемые модели
-ai-recommended-detail = { $count ->
-    [one]У одной функции еще нет модели · { $size }
-   *[other]У функций { $count } пока нет модели · { $size }
-    }
-ai-recommended-download = Скачать все
-ai-recommended-downloading = Загрузка рекомендуемых моделей
 ai-recommended-progress = { $done } из { $total }
 ai-service-busy = Служба AI занята. Повторите попытку через минуту.
 ai-recommended-failed = Загрузка остановлена. { $reason }

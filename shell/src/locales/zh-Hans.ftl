@@ -6230,15 +6230,6 @@ ai-page-title = AI
 ai-page-summary = 设备上 AI 服务、其模型和云提供商
 ai-assistant-page-title = 助手
 ai-assistant-page-summary = 助手可以做什么、它的技能、工具和权限
-ai-services-title = AI 服务
-ai-services-description = 使用 AI 的每个功能、它使用的模型以及是否有效。选择一项进行更改。
-ai-recommended-title = 推荐型号
-ai-recommended-detail = { $count ->
-    [one]一项功能尚无模型 · { $size }
-   *[other]{ $count } 功能还没有模型 · { $size }
-    }
-ai-recommended-download = 下载全部
-ai-recommended-downloading = 下载推荐模型
 ai-recommended-progress = { $total } 的 { $done }
 ai-service-busy = AI 服务正忙。稍后再试一次。
 ai-recommended-failed = 下载停止了。 { $reason }

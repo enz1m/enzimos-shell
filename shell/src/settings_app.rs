@@ -339,7 +339,16 @@ impl SettingsApp {
         restored: Option<(&'static str, f32)>,
     ) -> Self {
         let plugins = plugins_settings::State::new(&store);
-        let requested = requested.or_else(|| restored.map(|(route, _)| route.to_owned()));
+        let requested = requested
+            .map(|route| {
+                enzimos_shell::settings_catalog::former_section(&route)
+                    .filter(|_| {
+                        enzimos_shell::settings_catalog::SearchDestination::section(&route)
+                            .is_none()
+                    })
+                    .map_or(route, |entry| entry.route.to_owned())
+            })
+            .or_else(|| restored.map(|(route, _)| route.to_owned()));
         let section = requested
             .as_deref()
             .and_then(enzimos_shell::settings_catalog::SearchDestination::section)

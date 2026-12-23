@@ -109,6 +109,14 @@ impl State {
 }
 
 impl SettingsApp {
+    /// Whether an online account or a program is set up.
+    pub(super) fn any_account(&self) -> bool {
+        let state = &self.local_ai;
+        state.chatgpt_signed_in()
+            || state.online().next().is_some()
+            || state.agents.signed_in().next().is_some()
+    }
+
     /// The accounts and programs that are set up, by name.
     pub(super) fn accounts_summary(&self) -> String {
         let state = &self.local_ai;

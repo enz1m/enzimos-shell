@@ -6180,15 +6180,6 @@ ai-page-title = MI
 ai-page-summary = Eszközön futó MI-szolgáltatások, modelljeik és a felhőszolgáltatók
 ai-assistant-page-title = Asszisztens
 ai-assistant-page-summary = Mire képes az Asszisztens, a képességei, eszközei és engedélyei
-ai-services-title = MI-szolgáltatások
-ai-services-description = Minden MI-t használó funkció, az általa használt modell és hogy működik-e. Válasszon ki egyet a módosításához.
-ai-recommended-title = Ajánlott modellek
-ai-recommended-detail = { $count ->
-    [one] Egy funkciónak még nincs modellje · { $size }
-   *[other] { $count } funkciónak még nincs modellje · { $size }
-    }
-ai-recommended-download = Összes letöltése
-ai-recommended-downloading = Ajánlott modellek letöltése
 ai-recommended-progress = { $done } / { $total }
 ai-recommended-failed = A letöltés leállt. { $reason }
 ai-search-services = mi ai szolgáltatások modellek futtatókörnyezet runtime helyi eszközön letöltés modell hozzáadása modellfájl benchmark teljesítményteszt állapot

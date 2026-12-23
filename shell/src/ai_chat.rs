@@ -98,6 +98,15 @@ impl SettingsApp {
         start.map_or_else(Task::none, |message| self.local_ai_message(message))
     }
 
+    /// Why the AI `id` can't answer Chat, for example "Signed out".
+    pub(super) fn chat_problem(&self, id: &str) -> Option<&'static str> {
+        self.answers()
+            .into_iter()
+            .find(|answer| answer.id == id)?
+            .missing
+            .map(|missing| missing.state.unwrap_or_else(|| tr("shell-not-set-up")))
+    }
+
     fn answers(&self) -> Vec<Answer> {
         let state = &self.local_ai;
         let live = self.controls_live() && state.busy.is_none() && !state.agents.working();

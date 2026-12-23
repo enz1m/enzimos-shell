@@ -6230,15 +6230,6 @@ ai-page-title = AI
 ai-page-summary = অন-ডিভাইস AI পরিষেবা, তাদের মডেল এবং ক্লাউড প্রদানকারী
 ai-assistant-page-title = সহকারী
 ai-assistant-page-summary = অ্যাসিস্ট্যান্ট কী করতে পারে, তার দক্ষতা, টুল এবং অনুমতি
-ai-services-title = AI পরিষেবা
-ai-services-description = প্রতিটি বৈশিষ্ট্য যা AI ব্যবহার করে, এটি যে মডেলটি ব্যবহার করে এবং এটি কাজ করে কিনা। এটি পরিবর্তন করতে একটি নির্বাচন করুন.
-ai-recommended-title = প্রস্তাবিত মডেল
-ai-recommended-detail = { $count ->
-    [one]একটি বৈশিষ্ট্যের এখনও একটি মডেল নেই · { $size }
-   *[other]{ $count } বৈশিষ্ট্যের এখনো কোনো মডেল নেই · { $size }
-    }
-ai-recommended-download = সব ডাউনলোড করুন
-ai-recommended-downloading = প্রস্তাবিত মডেলগুলি ডাউনলোড করা হচ্ছে
 ai-recommended-progress = { $total } এর { $done }
 ai-service-busy = AI পরিষেবাটি ব্যস্ত৷ কিছুক্ষণের মধ্যে আবার চেষ্টা করুন।
 ai-recommended-failed = ডাউনলোড বন্ধ। { $reason }

@@ -6219,15 +6219,6 @@ ai-page-title = AI
 ai-page-summary = Usługi AI na urządzeniu, ich modele i dostawcy chmurowi
 ai-assistant-page-title = Asystent
 ai-assistant-page-summary = Co potrafi Asystent, jego umiejętności, narzędzia i uprawnienia
-ai-services-title = Usługi AI
-ai-services-description = Każda funkcja korzystająca z AI, używany przez nią model i informacja, czy działa. Wybierz jedną, aby ją zmienić.
-ai-recommended-title = Zalecane modele
-ai-recommended-detail = { $count ->
-    [one] Jedna funkcja nie ma jeszcze modelu · { $size }
-   *[other] Funkcje bez modelu: { $count } · { $size }
-    }
-ai-recommended-download = Pobierz wszystkie
-ai-recommended-downloading = Pobieranie zalecanych modeli
 ai-recommended-progress = { $done } z { $total }
 ai-recommended-failed = Pobieranie zatrzymane. { $reason }
 ai-search-services = ai si usługi modele środowisko runtime lokalnie na urządzeniu pobierz dodaj model plik modelu benchmark test wydajności stan

@@ -94,24 +94,6 @@ impl ServiceId {
         }
     }
 
-    /// The row in the "AI services" list.
-    #[must_use]
-    pub fn row_route(self) -> &'static str {
-        match self {
-            Self::Chat => "ai/service-chat",
-            Self::Writing => "ai/service-writing-tools",
-            Self::Transcription => "ai/service-transcription",
-            Self::Speech => "ai/service-text-to-speech",
-            Self::Ocr => "ai/service-ocr",
-            Self::Translation => "ai/service-translation",
-            Self::Detection => "ai/service-object-detection",
-            Self::ObjectSelection => "ai/service-object-selection",
-            Self::Labels => "ai/service-image-labels",
-            Self::BackgroundRemoval => "ai/service-background-removal",
-            Self::Embeddings => "ai/service-embeddings",
-        }
-    }
-
     #[must_use]
     pub fn title_key(self) -> &'static str {
         match self {

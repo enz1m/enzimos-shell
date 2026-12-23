@@ -6180,15 +6180,6 @@ ai-page-title = AI
 ai-page-summary = AI-diensten op het apparaat, hun modellen en cloudproviders
 ai-assistant-page-title = Assistent
 ai-assistant-page-summary = Wat de Assistent kan, zijn vaardigheden, tools en machtigingen
-ai-services-title = AI-diensten
-ai-services-description = Elke functie die AI gebruikt, het model dat ze gebruikt en of ze werkt. Selecteer er een om die te wijzigen.
-ai-recommended-title = Aanbevolen modellen
-ai-recommended-detail = { $count ->
-    [one] Eén functie heeft nog geen model · { $size }
-   *[other] { $count } functies hebben nog geen model · { $size }
-    }
-ai-recommended-download = Alles downloaden
-ai-recommended-downloading = Aanbevolen modellen downloaden
 ai-recommended-progress = { $done } van { $total }
 ai-recommended-failed = Downloaden gestopt. { $reason }
 ai-search-services = ai diensten modellen runtime lokaal op het apparaat downloaden model toevoegen modelbestand benchmark status

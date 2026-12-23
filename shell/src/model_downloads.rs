@@ -1,5 +1,6 @@
 use enzui_activity::{Job, Outcome, Progress, Publisher, Request, Status, Unit, Visibility};
 use enzimos_shell::ai_recommended::{self, BATCH};
+use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::{i18n::tr, local_ai};
 pub(super) use local_ai::download::{Phase, Reading, reading};
 use local_ai::download::{runtime_path, started};
@@ -56,9 +57,14 @@ pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
     start(&args, ids)
 }
 
-/// Fetches every missing suggested model in one job.
-pub(super) fn queue_recommended() -> Result<(), String> {
-    start(&["--recommended".to_owned()], &[BATCH.to_owned()])
+/// Fetches the missing suggested models in one job: those of `services`, or
+/// all of them when it is empty.
+pub(super) fn queue_recommended(services: &[ServiceId]) -> Result<(), String> {
+    let args: Vec<_> = std::iter::once("--recommended")
+        .chain(services.iter().map(|service| service.key()))
+        .map(str::to_owned)
+        .collect();
+    start(&args, &[BATCH.to_owned()])
 }
 
 /// Runs this program with `args` as the transient user unit `unit`.
@@ -495,7 +501,7 @@ fn install_service_model(
 /// Fetches every suggested model the account is missing, catalog models
 /// first, as one job whose progress covers them all. A failed model does
 /// not stop the others.
-fn recommended_worker() -> Result<(), String> {
+fn recommended_worker(only: &[&str]) -> Result<(), String> {
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
     let runtime = runtime_path().ok_or_else(unavailable)?;
     let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
@@ -517,13 +523,15 @@ fn recommended_worker() -> Result<(), String> {
     let stop = Stop::default();
     let job = activity.start(Status::running(tr("shell-model-preparing-downloads")));
     stop.offer(job.as_ref());
-    let Some(plan) = ai_recommended::read() else {
+    let Some(mut plan) = ai_recommended::read() else {
         let error = tr("shell-model-catalog-network").to_owned();
         batch.phase = Phase::Failed(error.clone());
         let _ = batch.persist();
         activity.finish(job, Outcome::Failed);
         return Err(error);
     };
+    plan.items
+        .retain(|item| only.is_empty() || only.contains(&item.service.key()));
     let mut total = plan.bytes().max(1);
     batch.phase = Phase::Downloading { done: 0, total };
     let _ = batch.persist();
@@ -800,9 +808,10 @@ pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
     let command = args.first()?.to_str()?;
     let rest = args.get(1..)?;
     match (command, rest) {
-        ("--queue-recommended", []) => return Some(report_exit(queue_recommended())),
-        ("--model-download-worker", [flag]) if flag == "--recommended" => {
-            return Some(report_exit(recommended_worker()));
+        ("--queue-recommended", []) => return Some(report_exit(queue_recommended(&[]))),
+        ("--model-download-worker", [flag, services @ ..]) if flag == "--recommended" => {
+            let only: Vec<_> = services.iter().filter_map(|key| key.to_str()).collect();
+            return Some(report_exit(recommended_worker(&only)));
         }
         ("--model-download-worker", [flag]) if flag == "--accelerate" => {
             return Some(report_exit(acceleration_worker()));

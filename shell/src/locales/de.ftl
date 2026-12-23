@@ -6180,15 +6180,6 @@ ai-page-title = KI
 ai-page-summary = KI-Dienste auf dem Gerät, ihre Modelle und Cloud-Anbieter
 ai-assistant-page-title = Assistent
 ai-assistant-page-summary = Was der Assistent kann, seine Skills, Tools und Berechtigungen
-ai-services-title = KI-Dienste
-ai-services-description = Jede Funktion, die KI nutzt, das verwendete Modell und ob sie funktioniert. Wählen Sie eine aus, um sie zu ändern.
-ai-recommended-title = Empfohlene Modelle
-ai-recommended-detail = { $count ->
-    [one] Eine Funktion hat noch kein Modell · { $size }
-   *[other] { $count } Funktionen haben noch kein Modell · { $size }
-    }
-ai-recommended-download = Alle herunterladen
-ai-recommended-downloading = Empfohlene Modelle werden heruntergeladen
 ai-recommended-progress = { $done } von { $total }
 ai-recommended-failed = Download angehalten. { $reason }
 ai-search-services = ki ai dienste modelle laufzeit runtime lokal auf dem gerät herunterladen download modell hinzufügen modelldatei benchmark status

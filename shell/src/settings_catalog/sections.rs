@@ -504,7 +504,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
-        label: "ai-services-title",
+        label: "ai-does-title",
         route: "ai/services",
     },
     Section {
@@ -519,22 +519,22 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
-        label: "writing-tools",
+        label: "ai-writing-title",
         route: "ai/writing-tools",
     },
     Section {
         category: Category::Ai,
-        label: "shell-voice-typing",
+        label: "ai-dictation-title",
         route: "ai/voice-typing",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-speech",
+        label: "ai-read-aloud-title",
         route: "ai/text-to-speech",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-ocr",
+        label: "ai-text-in-pictures-title",
         route: "ai/ocr",
     },
     Section {
@@ -544,32 +544,17 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-detection",
-        route: "ai/object-detection",
+        label: "ai-photos-title",
+        route: "ai/photos",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-object-selection",
-        route: "ai/object-selection",
+        label: "ai-advanced-title",
+        route: "ai/advanced",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-labels",
-        route: "ai/image-labels",
-    },
-    Section {
-        category: Category::Ai,
-        label: "ai-service-background-removal",
-        route: "ai/background-removal",
-    },
-    Section {
-        category: Category::Ai,
-        label: "ai-service-embeddings",
-        route: "ai/embeddings",
-    },
-    Section {
-        category: Category::Ai,
-        label: "ai-apps-title",
+        label: "ai-apps-here-title",
         route: "ai/apps",
     },
     Section {

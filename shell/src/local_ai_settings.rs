@@ -18,6 +18,8 @@ pub(super) mod accounts;
 mod chat;
 #[path = "ai_control.rs"]
 pub(super) mod control;
+#[path = "ai_main.rs"]
+mod main;
 #[path = "ai_page.rs"]
 mod page;
 
@@ -142,7 +144,8 @@ pub(super) enum Message {
     StreamingSpeechSet(Result<(), String>),
     Fetch(String),
     /// Fetch every missing suggested model in one job.
-    FetchRecommended,
+    /// Fetch the suggested models of these services, or of all when empty.
+    FetchRecommended(Vec<ServiceId>),
     CancelDownload(String),
     RemoveModel(String),
     Queued(Result<(), String>),
@@ -238,18 +241,25 @@ fn read(serial: u64, channel: control::Channel) -> Task<ParentMessage> {
                     .then(|| local_ai::chatgpt().ok())
                     .flatten();
                 let catalog = local_ai::read_model_catalog();
-                let downloads = catalog
-                    .iter()
-                    .map(|offer| offer.id.as_str())
-                    .chain([enzimos_shell::ai_recommended::BATCH])
-                    .filter_map(model_downloads::reading)
-                    .collect();
                 let enabled = local_ai::enabled();
                 let recommended = if enabled && !catalog.is_empty() {
                     enzimos_shell::ai_recommended::read_with(&catalog)
                 } else {
                     enzimos_shell::ai_recommended::Plan::default()
                 };
+                let downloads = catalog
+                    .iter()
+                    .map(|offer| offer.id.as_str())
+                    .chain(
+                        recommended
+                            .items
+                            .iter()
+                            .map(|item| item.id.as_str())
+                            .filter(|id| !catalog.iter().any(|offer| offer.id == *id)),
+                    )
+                    .chain([enzimos_shell::ai_recommended::BATCH])
+                    .filter_map(model_downloads::reading)
+                    .collect();
                 (
                     local_ai::read_inference(),
                     gateway,
@@ -1250,13 +1260,16 @@ impl SettingsApp {
                     Message::Queued,
                 );
             }
-            Message::FetchRecommended => {
+            Message::FetchRecommended(services) => {
                 if state.model_busy() || !live {
                     return Task::none();
                 }
                 state.busy = Some(Service::Inference);
                 state.notice = None;
-                return blocking(model_downloads::queue_recommended, Message::Queued);
+                return blocking(
+                    move || model_downloads::queue_recommended(&services),
+                    Message::Queued,
+                );
             }
             Message::CancelDownload(id) => {
                 if !live {

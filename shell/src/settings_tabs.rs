@@ -147,7 +147,18 @@ fn tab_of(page: Category, route: &str) -> Option<&'static str> {
 
 /// Sections that open as a page of their own, with a way back to the page they
 /// belong to.
-const SUBPAGES: &[&str] = &["ai/accounts", "ai/chat"];
+const SUBPAGES: &[&str] = &[
+    "ai/accounts",
+    "ai/chat",
+    "ai/writing-tools",
+    "ai/voice-typing",
+    "ai/translation",
+    "ai/photos",
+    "ai/ocr",
+    "ai/text-to-speech",
+    "ai/apps",
+    "ai/advanced",
+];
 
 /// The subpage that holds `route`.
 pub(super) fn subpage_of(route: &str) -> Option<&'static str> {

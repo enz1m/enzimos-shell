@@ -6180,15 +6180,6 @@ ai-page-title = IA
 ai-page-summary = Services d’IA sur l’appareil, leurs modèles et les fournisseurs cloud
 ai-assistant-page-title = Assistant
 ai-assistant-page-summary = Ce que l’Assistant peut faire, ses compétences, outils et autorisations
-ai-services-title = Services d’IA
-ai-services-description = Chaque fonctionnalité qui utilise l’IA, le modèle qu’elle utilise et si elle fonctionne. Sélectionnez-en une pour la modifier.
-ai-recommended-title = Modèles recommandés
-ai-recommended-detail = { $count ->
-    [one] Une fonctionnalité n’a pas encore de modèle · { $size }
-   *[other] { $count } fonctionnalités n’ont pas encore de modèle · { $size }
-    }
-ai-recommended-download = Tout télécharger
-ai-recommended-downloading = Téléchargement des modèles recommandés
 ai-recommended-progress = { $done } sur { $total }
 ai-recommended-failed = Téléchargement interrompu. { $reason }
 ai-search-services = ia ai services modèles environnement runtime local sur l’appareil télécharger ajouter modèle fichier benchmark état

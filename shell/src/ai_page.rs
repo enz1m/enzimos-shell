@@ -16,7 +16,7 @@ use iced::{Element, widget::column};
 
 type Rows<'a> = iced::widget::Column<'a, ParentMessage>;
 
-fn availability_text(availability: &Availability) -> String {
+pub(super) fn availability_text(availability: &Availability) -> String {
     match availability {
         Availability::Ready => tr("ai-status-ready").to_owned(),
         Availability::Downloading(Some(percent)) => {
@@ -173,56 +173,6 @@ impl SettingsApp {
         )
         .padding([10, 10])
         .into()
-    }
-
-    fn service_row<'a>(&self, service: &AiService) -> Element<'a, ParentMessage> {
-        let id = service.id;
-        let cloud = (id == ServiceId::Chat)
-            .then(|| self.assistant_provider())
-            .flatten()
-            .filter(|provider| provider != "local");
-        let (subtitle, status) = if let Some(provider) = &cloud {
-            (
-                tr(id.summary_key()).to_owned(),
-                self.provider_title(provider).to_owned(),
-            )
-        } else if id == ServiceId::Transcription
-            && self.local_ai.enabled
-            && self.local_ai.streaming_enabled
-            && local_ai::streaming_speech_installed()
-            && local_ai::streaming_speech_ready()
-        {
-            let mut parts = vec![tr("shell-dictation-streaming-english").to_owned()];
-            if !service.runtime.is_empty() {
-                parts.push(runtime_title(&service.runtime));
-            }
-            (parts.join(" · "), availability_text(&Availability::Ready))
-        } else if let Some(model) = &service.model {
-            let title = service
-                .models
-                .iter()
-                .find(|entry| entry.id == *model)
-                .map_or_else(|| self.model_title(model), |entry| entry.title.as_str());
-            let mut parts = vec![title.to_owned()];
-            if !service.runtime.is_empty() {
-                parts.push(runtime_title(&service.runtime));
-            }
-            (parts.join(" · "), availability_text(&service.availability))
-        } else {
-            (
-                tr(id.summary_key()).to_owned(),
-                availability_text(&service.availability),
-            )
-        };
-        self.mark_setting(
-            id.row_route(),
-            settings_row(tr(id.title_key()))
-                .subtitle(subtitle)
-                .icon(id.icon())
-                .action(status, ParentMessage::Section(id.section_route()))
-                .id(format!("ai-service-{}", id.key()).into())
-                .into_element(),
-        )
     }
 
     #[expect(
@@ -720,58 +670,48 @@ impl SettingsApp {
         rows
     }
 
-    fn services_card<'a>(&'a self, services: &[AiService]) -> Element<'a, ParentMessage> {
+    /// Turns on-device AI on or off.
+    pub(super) fn local_ai_switch(&self) -> Element<'_, ParentMessage> {
+        let state = &self.local_ai;
+        self.mark_setting(
+            "ai/local-ai-enable",
+            settings_row(tr("shell-model-enable-local"))
+                .icon("cpu")
+                .subtitle(tr("ai-enable-local-detail"))
+                .subtitle_wrap(true)
+                .switch(state.enabled, |enabled| send(Message::SetEnabled(enabled)))
+                .enabled(!state.model_busy() && self.controls_live())
+                .into_element(),
+        )
+    }
+
+    pub(super) fn inference_problem_row(&self, failure: &Failure) -> Element<'_, ParentMessage> {
+        let (title, subtitle) = match failure {
+            Failure::Unavailable => (
+                tr("shell-not-running"),
+                tr("shell-the-on-device-ai-service-runs-for-this-login-once-enzimos-provides-a-model").to_owned(),
+            ),
+            other => (tr("shell-not-available"), other.message(Service::Inference)),
+        };
+        settings_row(title)
+            .subtitle(subtitle)
+            .subtitle_wrap(true)
+            .icon("triangle-alert")
+            .into_element()
+    }
+
+    /// How AI runs on this computer, for people who want to change it.
+    fn advanced_page<'a>(&'a self, body: Rows<'a>, services: &[AiService]) -> Rows<'a> {
         let state = &self.local_ai;
         let mut rows = column![].spacing(2);
         if self.model_import_offered() {
-            rows = rows.push(
-                self.mark_setting(
-                    "ai/local-ai-enable",
-                    settings_row(tr("shell-model-enable-local"))
-                        .icon("cpu")
-                        .subtitle(tr("ai-enable-local-detail"))
-                        .subtitle_wrap(true)
-                        .switch(state.enabled, |enabled| send(Message::SetEnabled(enabled)))
-                        .enabled(!state.model_busy() && self.controls_live())
-                        .into_element(),
-                ),
-            );
+            rows = rows.push(self.local_ai_switch()).push(self.add_model_row());
         }
-        if let Some(row) = self.recommended_row() {
-            rows = rows.push(row);
-        }
-        match &state.inference {
-            None => {
-                rows = rows.push(
-                    settings_row(tr("shell-checking"))
-                        .enabled(false)
-                        .into_element(),
-                );
-            }
-            Some(Err(failure)) if state.enabled && state.control.is_none() => {
-                let (title, subtitle) = match failure {
-                    Failure::Unavailable => (
-                        tr("shell-not-running"),
-                        tr("shell-the-on-device-ai-service-runs-for-this-login-once-enzimos-provides-a-model").to_owned(),
-                    ),
-                    other => (tr("shell-not-available"), other.message(Service::Inference)),
-                };
-                rows = rows.push(
-                    settings_row(title)
-                        .subtitle(subtitle)
-                        .subtitle_wrap(true)
-                        .icon("triangle-alert")
-                        .into_element(),
-                );
-            }
-            _ => {}
-        }
-        rows = rows.push(self.mark_setting("ai/services", column![].spacing(0)));
-        for service in services {
-            rows = rows.push(self.service_row(service));
-        }
-        if self.model_import_offered() {
-            rows = rows.push(self.add_model_row());
+        if let Some(Err(failure)) = &state.inference
+            && state.enabled
+            && state.control.is_none()
+        {
+            rows = rows.push(self.inference_problem_row(failure));
         }
         if state.enabled
             && let Some(inference) = state.inference()
@@ -791,98 +731,23 @@ impl SettingsApp {
                 rows = self.runtime_rows(rows, inference);
             }
         }
-        if let Some(notice) = self.local_ai_notice(Service::Inference) {
-            rows = rows.push(notice);
-        }
-        self.section_card_for("ai/services", rows)
-            .title(tr("ai-services-title"))
-            .description(tr("ai-services-description"))
-            .into_element()
-    }
-
-    /// One download for every feature without a model. It appears when more
-    /// than a few features need one, and stays while that download runs or
-    /// after it stopped short.
-    fn recommended_row<'a>(&self) -> Option<Element<'a, ParentMessage>> {
-        use super::model_downloads::Phase;
-        use enzimos_shell::ai_recommended::{self, BATCH};
-        let state = &self.local_ai;
-        if !state.enabled {
-            return None;
-        }
-        let plan = &state.recommended;
-        let batch = state
-            .downloads
-            .iter()
-            .find(|reading| reading.model == BATCH);
-        if let Some(reading) = batch.filter(|reading| reading.pending()) {
-            let (done, total) = match reading.phase {
-                Phase::Downloading { done, total } => (done, total),
-                _ => (0, plan.bytes()),
-            };
-            let progress = iced::widget::row![
-                iced::widget::container(
-                    enzui_widgets::progress_bar::enz_progress_bar(reading.fraction())
-                        .bar_height(4.0)
-                        .into_element(),
-                )
-                .width(140),
-                enz_button(
-                    tr("shell-cancel"),
-                    send(Message::CancelDownload(BATCH.to_owned())),
-                )
-                .id("ai-download-recommended".into())
-                .kind(ButtonKind::Secondary)
-                .enabled(self.controls_live())
+        let mut body = body.push(
+            self.section_card_for("ai/advanced", rows)
+                .title(tr("ai-this-computer"))
                 .into_element(),
-            ]
-            .spacing(12)
-            .align_y(iced::Alignment::Center);
-            return Some(
-                settings_row(tr("ai-recommended-downloading"))
-                    .icon("download")
-                    .subtitle(tr!("ai-recommended-progress",
-                        "done" => ai_recommended::size(done),
-                        "total" => ai_recommended::size(total)))
-                    .control(progress)
+        );
+        if let Some(Ok(gateway)) = &state.gateway {
+            body = body.push(
+                self.section_card(self.default_provider_row(gateway))
+                    .title(tr("ai-other-apps-title"))
                     .into_element(),
             );
         }
-        let stopped =
-            batch.filter(|reading| matches!(reading.phase, Phase::Failed(_) | Phase::Cancelled));
-        let retry = stopped.is_some() || (plan.retry_welcome && batch.is_none());
-        if plan.items.is_empty() || (!plan.worth_offering() && !retry) {
-            return None;
-        }
-        let detail = tr!("ai-recommended-detail",
-            "count" => plan.features().len(),
-            "size" => ai_recommended::size(plan.bytes()));
-        let subtitle = match stopped.map(|reading| &reading.phase) {
-            Some(Phase::Failed(reason)) => {
-                tr!("ai-recommended-failed", "reason" => reason.clone()) + "\n" + &detail
-            }
-            _ => detail,
-        };
-        Some(
-            settings_row(tr("ai-recommended-title"))
-                .icon("download")
-                .subtitle(subtitle)
-                .subtitle_wrap(true)
-                .control(
-                    enz_button(
-                        tr(if retry {
-                            "shell-retry"
-                        } else {
-                            "ai-recommended-download"
-                        }),
-                        send(Message::FetchRecommended),
-                    )
-                    .id("ai-download-recommended".into())
-                    .kind(ButtonKind::Accent)
-                    .enabled(!state.model_busy() && self.controls_live())
-                    .into_element(),
-                )
-                .into_element(),
+        body.push(
+            services
+                .iter()
+                .find(|service| service.id == ServiceId::Embeddings)
+                .map(|service| self.other_service_section(service)),
         )
     }
 
@@ -1325,6 +1190,24 @@ impl SettingsApp {
             .into_element()
     }
 
+    /// Whether the models that write as the person speaks are here.
+    fn streaming_ready(&self) -> bool {
+        let offers = &self.local_ai.offers;
+        local_ai::streaming_speech_installed()
+            && (offers
+                .iter()
+                .filter(|offer| offer.streaming && offer.added)
+                .count()
+                == 2
+                || (offers.iter().all(|offer| !offer.streaming)
+                    && local_ai::streaming_speech_ready()))
+    }
+
+    /// Whether dictation writes as the person speaks.
+    pub(super) fn streaming_dictation(&self) -> bool {
+        self.local_ai.enabled && self.local_ai.streaming_enabled && self.streaming_ready()
+    }
+
     fn voice_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
         let state = &self.local_ai;
         let live = state.enabled && !state.model_busy() && self.controls_live();
@@ -1354,16 +1237,8 @@ impl SettingsApp {
             rows = rows.push(self.local_only_row());
         }
         let streaming_installed = local_ai::streaming_speech_installed();
-        let streaming_ready = streaming_installed
-            && (state
-                .offers
-                .iter()
-                .filter(|offer| offer.streaming && offer.added)
-                .count()
-                == 2
-                || (state.offers.iter().all(|offer| !offer.streaming)
-                    && local_ai::streaming_speech_ready()));
-        let streaming_active = streaming_ready && state.streaming_enabled;
+        let streaming_ready = self.streaming_ready();
+        let streaming_active = self.streaming_dictation();
         if let Some(inference) = state.inference()
             && state.enabled
         {
@@ -1666,25 +1541,6 @@ impl SettingsApp {
             .into_element()
     }
 
-    /// The way to the accounts, with what is set up.
-    fn accounts_card(&self) -> Element<'_, ParentMessage> {
-        let mut rows = column![
-            settings_row(tr("ai-accounts-title"))
-                .icon("user-round")
-                .action(
-                    self.accounts_summary(),
-                    ParentMessage::Section("ai/accounts"),
-                )
-                .id("ai-accounts-open".into())
-                .into_element()
-        ]
-        .spacing(2);
-        if let Some(Ok(gateway)) = &self.local_ai.gateway {
-            rows = rows.push(self.default_provider_row(gateway));
-        }
-        self.section_card(rows).into_element()
-    }
-
     /// Apps the person chose to always allow, each with a way to make it ask again.
     fn apps_card<'a>(&'a self) -> Element<'a, ParentMessage> {
         let grants = self
@@ -1734,30 +1590,40 @@ impl SettingsApp {
     }
 
     pub(crate) fn ai_page<'a>(&'a self, mut body: Rows<'a>) -> Rows<'a> {
-        if self.subpage() == Some("ai/accounts") {
-            return self.accounts_page(body);
-        }
         let services = self.ai_services();
-        if self.subpage() == Some("ai/chat")
-            && let Some(chat) = services
-                .iter()
-                .find(|service| service.id == ServiceId::Chat)
+        let service = |id: ServiceId| services.iter().find(move |service| service.id == id);
+        let Some(subpage) = self.subpage() else {
+            return self.ai_main_page(body, &services);
+        };
+        if subpage != "ai/accounts"
+            && let Some(notice) = self.local_ai_notice(Service::Inference)
         {
-            return self.chat_page(body, chat);
+            body = body.push(self.section_card(notice).into_element());
         }
-        body = body
-            .push(self.accounts_card())
-            .push(self.services_card(&services));
-        let services = services
-            .iter()
-            .filter(|service| service.id != ServiceId::Chat);
-        for service in services {
-            body = body.push(match service.id {
-                ServiceId::Writing => self.writing_section(service),
-                ServiceId::Transcription => self.voice_section(service),
-                _ => self.other_service_section(service),
-            });
+        match subpage {
+            "ai/accounts" => self.accounts_page(body),
+            "ai/apps" => body.push(self.apps_card()),
+            "ai/advanced" => self.advanced_page(body, &services),
+            "ai/photos" => super::main::PHOTOS
+                .into_iter()
+                .filter_map(service)
+                .fold(body, |body, it| body.push(self.other_service_section(it))),
+            "ai/chat" => match service(ServiceId::Chat) {
+                Some(chat) => self.chat_page(body, chat),
+                None => body,
+            },
+            "ai/writing-tools" => {
+                body.push(service(ServiceId::Writing).map(|it| self.writing_section(it)))
+            }
+            "ai/voice-typing" => {
+                body.push(service(ServiceId::Transcription).map(|it| self.voice_section(it)))
+            }
+            route => body.push(
+                services
+                    .iter()
+                    .find(|service| service.id.section_route() == route)
+                    .map(|it| self.other_service_section(it)),
+            ),
         }
-        body.push(self.apps_card())
     }
 }

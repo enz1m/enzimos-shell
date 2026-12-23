@@ -2211,133 +2211,126 @@ pub static ENTRIES: &[Entry] = &[
         Ai,
         "ai/local-ai-enable",
         "shell-model-enable-local",
-        "ai-services-title",
+        "ai-advanced-title",
         "ai-search-services"
     ),
     entry!(
         Ai,
         "ai/services",
-        "ai-services-title",
-        "ai-services-title",
+        "ai-does-title",
+        "ai-does-title",
         "ai-search-services"
     ),
     entry!(
         Ai,
-        "ai/service-chat",
-        "ai-chat-title",
-        "ai-services-title",
-        "ai-search-chat"
+        "ai/advanced",
+        "ai-advanced-title",
+        "ai-advanced-title",
+        "ai-search-advanced"
     ),
     entry!(
         Ai,
-        "ai/service-writing-tools",
-        "ai-service-writing",
-        "ai-services-title",
-        "writing-search-keywords"
-    ),
-    entry!(
-        Ai,
-        "ai/service-transcription",
-        "ai-service-transcription",
-        "ai-services-title",
-        "shell-dictation-voice-typing-speech-quick-action"
-    ),
-    entry!(
-        Ai,
-        "ai/service-text-to-speech",
-        "ai-service-speech",
-        "ai-services-title",
+        "ai/text-to-speech",
+        "ai-read-aloud-title",
+        "ai-read-aloud-title",
         "ai-search-speech"
     ),
     entry!(
         Ai,
-        "ai/service-ocr",
-        "ai-service-ocr",
-        "ai-services-title",
+        "ai/ocr",
+        "ai-text-in-pictures-title",
+        "ai-text-in-pictures-title",
         "ai-search-ocr"
     ),
     entry!(
         Ai,
-        "ai/service-translation",
+        "ai/translation",
         "ai-service-translation",
-        "ai-services-title",
+        "ai-service-translation",
         "ai-search-translation"
     ),
     entry!(
         Ai,
-        "ai/service-object-detection",
+        "ai/photos",
+        "ai-photos-title",
+        "ai-photos-title",
+        "ai-search-photos"
+    ),
+    entry!(
+        Ai,
+        "ai/object-detection",
         "ai-service-detection",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-detection"
     ),
     entry!(
         Ai,
-        "ai/service-object-selection",
+        "ai/object-selection",
         "ai-service-object-selection",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-object-selection"
     ),
     entry!(
         Ai,
-        "ai/service-image-labels",
+        "ai/image-labels",
         "ai-service-labels",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-labels"
     ),
     entry!(
         Ai,
-        "ai/service-background-removal",
+        "ai/background-removal",
         "ai-service-background-removal",
-        "ai-services-title",
+        "ai-photos-title",
         "ai-search-background-removal"
     ),
     entry!(
         Ai,
-        "ai/service-embeddings",
+        "ai/embeddings",
         "ai-service-embeddings",
-        "ai-services-title",
+        "ai-advanced-title",
         "ai-search-embeddings"
     ),
     entry!(
         Ai,
         "ai/add-model",
         "ai-add-model-file",
-        "ai-services-title",
+        "ai-advanced-title",
         "ai-search-services"
     ),
     entry!(
         Ai,
         "ai/memory-limit",
         "ai-memory-limit",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-memory"
     ),
     entry!(
         Ai,
         "ai/idle-unload",
         "ai-idle-unload",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-idle"
     ),
     entry!(
         Ai,
         "ai/gpu",
         "ai-processing-unit",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-engine"
     ),
     entry!(
         Ai,
         "ai/threads",
         "shell-processor-threads",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-search-runtime-threads"
     ),
     entry!(
         Ai,
         "ai/apps",
         "ai-apps-title",
-        "ai-apps-title",
+        "ai-apps-here-title",
         "shell-ai-apps-keywords"
     ),
     entry!(
@@ -2386,7 +2379,7 @@ pub static ENTRIES: &[Entry] = &[
         Ai,
         "ai/default-provider",
         "ai-other-apps-provider",
-        "ai-services-title",
+        "ai-advanced-title",
         "shell-ai-provider-cloud-default-openai-gateway-online"
     ),
     entry!(
@@ -2428,42 +2421,42 @@ pub static ENTRIES: &[Entry] = &[
         Ai,
         "ai/writing-tools",
         "writing-enabled",
-        "writing-tools",
+        "ai-writing-title",
         "writing-search-keywords"
     ),
     entry!(
         Ai,
         "ai/writing-shortcut",
         "writing-shortcut",
-        "writing-tools",
+        "ai-writing-title",
         "writing-search-keywords"
     ),
     entry!(
         Ai,
         "ai/writing-model",
         "writing-model",
-        "writing-tools",
+        "ai-writing-title",
         "writing-model-keywords"
     ),
     entry!(
         Ai,
         "ai/voice-typing",
         "shell-ai-dictation-shortcut",
-        "shell-voice-typing",
+        "ai-dictation-title",
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(
         Ai,
         "ai/streaming-speech",
         "shell-dictation-streaming-english",
-        "shell-voice-typing",
+        "ai-dictation-title",
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(
         Ai,
         "ai/speech-model",
         "shell-model-default-speech",
-        "shell-voice-typing",
+        "ai-dictation-title",
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(

@@ -170,6 +170,12 @@ hl.window_rule({
     decorate = false, stay_focused = true, dim_around = true,
 })
 
+-- Apps of the system restore their own sizes.
+hl.window_rule({
+    name = "desktop-remember-size", match = { class = "negative:^dev[.]enzim[.].*$" },
+    persistent_size = true,
+})
+
 local search_press = hl.dsp.event("enzui-command:pointer-press")
 hl.bind("mouse:272", function()
     if enzui_search_presented then hl.dispatch(search_press) end

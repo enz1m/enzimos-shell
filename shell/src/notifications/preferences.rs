@@ -117,6 +117,18 @@ pub struct Preferences {
     pub applications: BTreeMap<String, Application>,
 }
 impl Preferences {
+    /// The width notifications are shown at with shell text of `text` pixels.
+    /// Text above the usual size widens them, by less than it grows, so their
+    /// lines hold about as many words, up to the widest allowed.
+    pub fn shown_width(&self, text: f32) -> f32 {
+        const USUAL_TEXT: f32 = 13.0;
+        const SHARE: f32 = 0.6;
+        let growth = (text / USUAL_TEXT - 1.0).max(0.0);
+        (f32::from(self.width) * (1.0 + growth * SHARE))
+            .round()
+            .min(640.0)
+    }
+
     pub fn game_mode_active(&self, observed: Option<bool>, previous: Option<&Policy>) -> bool {
         observed.unwrap_or_else(|| {
             previous.is_some_and(|policy| policy.dnd && self.silence_game_mode && !self.policy.dnd)

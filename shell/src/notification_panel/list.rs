@@ -64,10 +64,16 @@ impl Shell {
         padding
     }
 
+    /// The width of the panel and of a pop-up at the current text size.
+    pub(super) fn notification_width(&self) -> f32 {
+        self.desired_settings
+            .notifications
+            .shown_width(f32::from(self.metrics.text))
+    }
+
     /// The width of a row inside the panel.
     pub(super) fn notification_row_width(&self) -> f32 {
-        f32::from(self.desired_settings.notifications.width)
-            - 2.0 * (enzimos_shell::panel_style::INSET - PAD)
+        self.notification_width() - 2.0 * (enzimos_shell::panel_style::INSET - PAD)
     }
 
     fn list_lines(&self) -> Vec<Line<'_>> {

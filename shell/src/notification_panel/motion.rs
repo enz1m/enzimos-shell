@@ -95,7 +95,7 @@ impl crate::Shell {
             .with_style(self.desired_settings.compositor.animation_style, rate)
     }
     pub(super) fn toast_overshoot(&self) -> f32 {
-        let travel = f32::from(self.desired_settings.notifications.width)
+        let travel = self.notification_width()
             + 2.0 * enzimos_shell::notifications::card::SHADOW_MARGIN;
         (travel * self.toast_timing().overshoot())
             .ceil()

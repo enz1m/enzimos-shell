@@ -212,7 +212,7 @@ impl Shell {
             self.desired_settings.notifications.position,
             Position::TopLeft | Position::BottomLeft
         );
-        let travel = f32::from(self.desired_settings.notifications.width)
+        let travel = self.notification_width()
             + 2.0 * enzimos_shell::notifications::card::SHADOW_MARGIN;
         let timing = self.toast_timing();
         let (open, progress) = match self
@@ -390,7 +390,7 @@ impl Shell {
     }
     pub(super) fn notification_card_height(&self, entry: &Notification) -> f32 {
         let style = self.desired_settings.notifications.style;
-        let width = f32::from(self.desired_settings.notifications.width);
+        let width = self.notification_width();
         let labels = visible_actions(entry, true)
             .map(|action| (action.label.as_str(), ()))
             .chain(entry.draft.reply.as_ref().map(|_| (tr("shell-reply"), ())));
@@ -458,7 +458,7 @@ impl Shell {
         }
         let text = f32::from(self.metrics.text);
         let style = self.desired_settings.notifications.style;
-        let mut width = f32::from(self.desired_settings.notifications.width);
+        let mut width = self.notification_width();
         if !toast && let Some(center) = &self.notification.center {
             let padding =
                 center_padding(&center.geometry, self.bar, f32::from(self.metrics.radius));

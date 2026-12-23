@@ -200,7 +200,7 @@ impl Shell {
             metrics: self.metrics,
             anchor: Some(anchor),
             body: iced::Size::new(
-                f32::from(self.desired_settings.notifications.width),
+                self.notification_width(),
                 self.notification.popup_requested,
             ),
         };

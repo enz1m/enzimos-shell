@@ -703,7 +703,7 @@ impl Shell {
             left,
             right,
             position: self.desired_settings.notifications.position,
-            width: f32::from(self.desired_settings.notifications.width),
+            width: self.notification_width(),
             heights: stack,
             count,
             overshoot,
@@ -1152,7 +1152,7 @@ impl Shell {
                     } else {
                         self.notification.center_requested = self.notification_center_height();
                         iced::Size::new(
-                            f32::from(self.desired_settings.notifications.width),
+                            self.notification_width(),
                             self.notification.center_requested,
                         )
                     },

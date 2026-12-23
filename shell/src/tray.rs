@@ -150,10 +150,11 @@ struct Watcher(UnboundedSender<Inner>, Names);
 
 #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
 impl Watcher {
-    fn register_status_notifier_item(
+    async fn register_status_notifier_item(
         &self,
         service: &str,
         #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
     ) -> zbus::fdo::Result<()> {
         let sender = header
             .sender()
@@ -161,12 +162,14 @@ impl Watcher {
         if service.len() > 512 {
             return Err(zbus::fdo::Error::InvalidArgs("too long".into()));
         }
-        // Apps send a path, a bus name or both joined. The caller owns the item either way.
-        let path = service.split_once('/').map_or_else(
-            || "/StatusNotifierItem".to_owned(),
-            |(_, path)| format!("/{path}"),
-        );
-        let _ = self.0.send(Inner::Register(sender.to_string(), path));
+        let (name, path) = address(service);
+        // KDE apps give each icon a connection of its own and register it from another one.
+        let owner = match name {
+            Some(name) => owner_of(bus, name).await,
+            None => None,
+        };
+        let owner = owner.unwrap_or_else(|| sender.to_string());
+        let _ = self.0.send(Inner::Register(owner, path));
         Ok(())
     }
 
@@ -201,6 +204,22 @@ impl Watcher {
         emitter: &zbus::object_server::SignalEmitter<'_>,
         service: &str,
     ) -> zbus::Result<()>;
+}
+
+/// Apps register a path, a bus name or both joined.
+fn address(service: &str) -> (Option<&str>, String) {
+    let (name, path) = service.split_once('/').map_or_else(
+        || (service, "/StatusNotifierItem".to_owned()),
+        |(name, path)| (name, format!("/{path}")),
+    );
+    (Some(name).filter(|name| !name.is_empty()), path)
+}
+
+/// The connection that holds `name` now.
+async fn owner_of(bus: &zbus::Connection, name: &str) -> Option<String> {
+    let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+    let owner = dbus.get_name_owner(name.try_into().ok()?).await.ok()?;
+    Some(owner.to_string())
 }
 
 type Output = iced::futures::channel::mpsc::Sender<Event>;
@@ -1049,6 +1068,17 @@ mod tests {
             ("Tom &amp; Ann", "2 < 3\nunread", "Tom & Ann · 2 < 3 unread"),
         ] {
             assert_eq!(detail(&tip(title, body), "Sync"), shown);
+        }
+    }
+
+    #[test]
+    fn icons_register_by_path_name_or_both() {
+        for (service, name, path) in [
+            ("/org/ayatana/Item/a", None, "/org/ayatana/Item/a"),
+            (":1.73", Some(":1.73"), "/StatusNotifierItem"),
+            ("org.app.Tray/Icon", Some("org.app.Tray"), "/Icon"),
+        ] {
+            assert_eq!(address(service), (name, path.to_owned()));
         }
     }
 

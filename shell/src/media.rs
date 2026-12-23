@@ -1,8 +1,12 @@
-//! Event-driven MPRIS player controls; album art accepts local files only.
+//! Event-driven MPRIS player controls. Album art is a local file or comes with
+//! the player's own data; nothing is loaded from the web for it.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
+use std::io::{BufRead, Seek};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zbus::zvariant::OwnedValue;
 
@@ -10,6 +14,8 @@ const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const MAX_PLAYERS: usize = 16;
 const MAX_TEXT: usize = 256;
+const MAX_ART_FILE: u64 = 16 << 20;
+const MAX_ART_DATA: usize = 2 << 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Status {
@@ -33,6 +39,23 @@ pub struct Position {
     pub read: Instant,
 }
 
+/// Where a track's picture is.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Art {
+    File(PathBuf),
+    /// The encoded picture itself.
+    Data(Arc<[u8]>),
+}
+
+impl std::fmt::Debug for Art {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(path) => f.debug_tuple("File").field(path).finish(),
+            Self::Data(bytes) => write!(f, "Data({} bytes)", bytes.len()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Player {
     /// The player's bus name.
@@ -42,7 +65,7 @@ pub struct Player {
     pub title: String,
     pub artist: String,
     pub album: String,
-    pub art: Option<PathBuf>,
+    pub art: Option<Art>,
     /// The track's identifier, without which a player seeks only by an offset.
     pub track: Option<String>,
     /// The track's length in microseconds.
@@ -108,9 +131,16 @@ fn bounded(text: &str) -> String {
     clean.get(..end).unwrap_or_default().to_owned()
 }
 
-/// A local album-art file from an `mpris:artUrl`; anything else is dropped.
+/// The picture an `mpris:artUrl` names or carries. Web addresses are dropped.
 #[must_use]
-pub fn local_art(url: &str) -> Option<PathBuf> {
+pub fn art(url: &str) -> Option<Art> {
+    if let Some(data) = url.strip_prefix("data:image/") {
+        let (_, data) = data.split_once(";base64,")?;
+        return (data.len() <= MAX_ART_DATA)
+            .then(|| STANDARD.decode(data).ok())
+            .flatten()
+            .map(|bytes| Art::Data(bytes.into()));
+    }
     let path = url.strip_prefix("file://")?;
     let mut bytes = Vec::new();
     let raw = path.as_bytes();
@@ -127,28 +157,64 @@ pub fn local_art(url: &str) -> Option<PathBuf> {
     }
     let path = PathBuf::from(String::from_utf8(bytes).ok()?);
     (path.is_absolute()
-        && std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 16 << 20))
-    .then_some(path)
+        && std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_ART_FILE))
+    .then_some(Art::File(path))
 }
 
-/// Album art cut to a square and made small enough to keep in memory.
-#[must_use]
-pub fn cover(path: &std::path::Path) -> Option<raster::RgbaImage> {
-    const SIDE: u32 = 256;
-    let mut reader = raster::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
+fn picture<R: BufRead + Seek>(reader: raster::ImageReader<R>) -> Option<raster::DynamicImage> {
+    let mut reader = reader.with_guessed_format().ok()?;
     let mut limits = raster::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(80 << 20);
     reader.limits(limits);
+    reader.decode().ok()
+}
+
+/// The part of `image` between dark bars, which a video's still often carries
+/// above and below or at its sides: left, top, width and height.
+fn inside_bars(image: &raster::DynamicImage) -> (u32, u32, u32, u32) {
+    const DARK: u8 = 24;
+    let (width, height) = (image.width(), image.height());
+    let small = image.thumbnail(180, 180).to_luma8();
+    let (columns, rows) = small.dimensions();
+    let bars = |count: u32, dark: &dyn Fn(u32) -> bool| {
+        let first = (0..count).take_while(|at| dark(*at)).count() as u32;
+        let last = (0..count).rev().take_while(|at| dark(*at)).count() as u32;
+        // Bars come in pairs and leave most of the picture.
+        if first.abs_diff(last) <= 2 && first + last < count / 2 && first > 0 {
+            first.max(last)
+        } else {
+            0
+        }
+    };
+    let above = bars(rows, &|y| {
+        (0..columns).all(|x| small.get_pixel(x, y).0[0] <= DARK)
+    });
+    let beside = bars(columns, &|x| {
+        (0..rows).all(|y| small.get_pixel(x, y).0[0] <= DARK)
+    });
+    let left = (beside * width).div_ceil(columns);
+    let top = (above * height).div_ceil(rows);
+    (left, top, width - 2 * left, height - 2 * top)
+}
+
+/// Album art cut to a square of `side` pixels.
+#[must_use]
+pub fn cover(art: &Art, side: u32) -> Option<raster::RgbaImage> {
+    let image = match art {
+        Art::File(path) => picture(raster::ImageReader::open(path).ok()?),
+        Art::Data(bytes) => picture(raster::ImageReader::new(std::io::Cursor::new(&bytes[..]))),
+    }?;
+    let (left, top, width, height) = if image.width() == image.height() {
+        (0, 0, image.width(), image.height())
+    } else {
+        inside_bars(&image)
+    };
     Some(
-        reader
-            .decode()
-            .ok()?
-            .resize_to_fill(SIDE, SIDE, raster::imageops::FilterType::Triangle)
+        image
+            .crop_imm(left, top, width, height)
+            .resize_to_fill(side, side, raster::imageops::FilterType::Triangle)
             .to_rgba8(),
     )
 }
@@ -247,7 +313,7 @@ async fn read(connection: &zbus::Connection, bus: &str) -> Option<Player> {
         art: metadata
             .get("mpris:artUrl")
             .and_then(|value| String::try_from(value.clone()).ok())
-            .and_then(|url| local_art(&url)),
+            .and_then(|url| art(&url)),
         can_play_pause: can_play || can_pause,
         can_next: flag(player.get_property("CanGoNext").await),
         can_previous: flag(player.get_property("CanGoPrevious").await),
@@ -397,4 +463,34 @@ pub fn changes() -> impl iced::futures::Stream<Item = Vec<Player>> {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_come_with_the_player_and_lose_a_videos_bars() {
+        assert_eq!(art("https://example.org/cover.jpg"), None);
+
+        let still = raster::RgbImage::from_fn(160, 120, |x, y| {
+            if !(15..105).contains(&y) {
+                raster::Rgb([0, 0, 0])
+            } else if (35..125).contains(&x) {
+                raster::Rgb([200, 30, 30])
+            } else {
+                raster::Rgb([30, 30, 200])
+            }
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        still.write_to(&mut png, raster::ImageFormat::Png).unwrap();
+        let url = format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(png.into_inner())
+        );
+        let cover = cover(&art(&url).unwrap(), 45).unwrap();
+        for (x, y) in [(2, 2), (42, 2), (22, 22), (2, 42), (42, 42)] {
+            assert_eq!(cover.get_pixel(x, y).0, [200, 30, 30, 255]);
+        }
+    }
 }

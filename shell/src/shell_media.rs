@@ -1,7 +1,8 @@
 use super::{Message, Shell};
 use enzimos_shell::commands::Command;
 use enzimos_shell::i18n::tr;
-use enzimos_shell::media::{self, Control, Player, Repeat, Status};
+use enzimos_shell::media::{self, Art, Control, Player, Repeat, Status};
+use enzimos_shell::record::record;
 use enzimos_shell::recording::elapsed_text;
 use enzimos_shell::tr;
 use enzui_theme::text_scale::ui_px;
@@ -17,7 +18,6 @@ use enzui_widgets::{
 use iced::widget::{column, container, image::Handle, row, space};
 use iced::{Alignment, Element, Length, Task};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// How long paused music stays beside the clock.
@@ -27,6 +27,7 @@ const STOPPED: Duration = Duration::from_secs(3);
 /// A moved seek bar is applied when it has rested this long.
 const SEEK_REST: Duration = Duration::from_millis(200);
 const COVER: f32 = 84.0;
+const COVER_PIXELS: u32 = 256;
 const CONTROLS: f32 = 40.0;
 const SMALL: f32 = 32.0;
 const GAP: f32 = 12.0;
@@ -41,7 +42,8 @@ pub(crate) struct Media {
     chosen: Option<String>,
     // When each player was last heard, by its bus name.
     heard: HashMap<String, Instant>,
-    covers: HashMap<PathBuf, Handle>,
+    // The pictures read so far; `None` for one that cannot be shown.
+    covers: Vec<(Art, Option<Handle>)>,
     // Where the seek bar is held, in seconds.
     seeking: Option<f32>,
     seek_serial: u64,
@@ -50,7 +52,7 @@ pub(crate) struct Media {
 #[derive(Clone, Debug)]
 pub(crate) enum MediaMessage {
     Players(Vec<Player>),
-    Cover(PathBuf, Option<Handle>),
+    Cover(Art, Option<Handle>),
     /// Paused music has been beside the clock for long enough.
     Expired,
     Control(Control),
@@ -130,10 +132,8 @@ impl Shell {
     pub(crate) fn media_message(&mut self, message: MediaMessage) -> Task<Message> {
         match message {
             MediaMessage::Players(players) => self.players_changed(players),
-            MediaMessage::Cover(path, cover) => {
-                if let Some(cover) = cover {
-                    self.media.covers.insert(path, cover);
-                }
+            MediaMessage::Cover(art, cover) => {
+                self.media.covers.push((art, cover));
                 Task::none()
             }
             MediaMessage::Expired => self.sync_activity_panel(),
@@ -186,15 +186,15 @@ impl Shell {
             .retain(|bus, _| players.iter().any(|player| player.bus == *bus));
         let present = |bus: &String| players.iter().any(|player| player.bus == *bus);
         media.chosen = media.chosen.take().filter(present);
-        media.covers.retain(|path, _| {
+        media.covers.retain(|(art, _)| {
             players
                 .iter()
-                .any(|player| player.art.as_ref() == Some(path))
+                .any(|player| player.art.as_ref() == Some(art))
         });
         let covers: Vec<_> = players
             .iter()
             .filter_map(|player| player.art.clone())
-            .filter(|path| !media.covers.contains_key(path))
+            .filter(|art| media.covers.iter().all(|(known, _)| known != art))
             .collect();
         let expiry = players
             .iter()
@@ -206,21 +206,19 @@ impl Shell {
             })
             .min();
         media.players = players;
-        let covers = covers.into_iter().map(|path| {
+        let covers = covers.into_iter().map(|art| {
+            let source = art.clone();
+            let read = move || {
+                let image = media::cover(&source, COVER_PIXELS)?;
+                Some(Handle::from_rgba(
+                    image.width(),
+                    image.height(),
+                    image.into_raw(),
+                ))
+            };
             Task::perform(
-                async move {
-                    tokio::task::spawn_blocking(move || {
-                        let cover = media::cover(&path).map(|image| {
-                            Handle::from_rgba(image.width(), image.height(), image.into_raw())
-                        });
-                        (path, cover)
-                    })
-                    .await
-                },
-                |read| {
-                    let (path, cover) = read.unwrap_or_default();
-                    Message::Media(MediaMessage::Cover(path, cover))
-                },
+                async move { tokio::task::spawn_blocking(read).await },
+                move |cover| Message::Media(MediaMessage::Cover(art, cover.unwrap_or_default())),
             )
         });
         let expiry = expiry.map_or_else(Task::none, |wait| {
@@ -287,33 +285,26 @@ impl Shell {
         size: f32,
         radius: f32,
     ) -> Element<'static, Message> {
-        let palette = self.tokens().palette;
-        match player
-            .art
-            .as_ref()
-            .and_then(|path| self.media.covers.get(path))
-        {
-            Some(cover) => enz_image_handle(cover.clone())
+        let tokens = self.tokens();
+        let cover = player.art.as_ref().map(|art| {
+            self.media
+                .covers
+                .iter()
+                .find(|(known, _)| known == art)
+                .map(|(_, cover)| cover)
+        });
+        match cover {
+            Some(Some(Some(cover))) => enz_image_handle(cover.clone())
                 .width(size.into())
                 .height(size.into())
                 .radius(radius)
                 .into_element(),
-            None => container(
-                enz_icon("music")
-                    .size((size * 0.5).round())
-                    .tint(palette.text_muted)
-                    .into_element(),
-            )
-            .center(size)
-            .style(move |_| container::Style {
-                background: Some(palette.surface_alt.into()),
-                border: iced::Border {
-                    radius: radius.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .into(),
+            // Being read.
+            Some(None) => space().width(size).height(size).into(),
+            Some(Some(None)) | None => record(
+                size,
+                player.status == Status::Playing && !tokens.motion.reduced_motion,
+            ),
         }
     }
 

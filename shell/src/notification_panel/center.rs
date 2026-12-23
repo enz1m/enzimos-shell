@@ -19,7 +19,10 @@ use enzimos_shell::{
 };
 use enzui_widgets::{icon::enz_icon, text::enz_text};
 use iced::{Element, Task, widget::row, window};
-use std::sync::atomic::Ordering;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 const ACTIVITY_FOCUS_RETRIES: u8 = 8;
 
@@ -947,6 +950,34 @@ impl Shell {
                     }
                     Task::none()
                 }
+                Update::Operation(server::Event::Reopen {
+                    key,
+                    origin,
+                    target,
+                    token,
+                }) => {
+                    let Some(authority) = self.notification.authority.clone() else {
+                        self.notification.pending.remove(&key);
+                        return Task::none();
+                    };
+                    let compositor = self.compositor.clone();
+                    let root = self.root.clone();
+                    Task::perform(
+                        async move {
+                            enzimos_shell::notifications::activation::activate(
+                                &compositor,
+                                &root,
+                                *origin,
+                                Some(target),
+                                token,
+                                Arc::new(AtomicBool::new(true)),
+                                authority,
+                            )
+                            .await
+                        },
+                        move |result| message(Message::Reopened(key, result)),
+                    )
+                }
                 Update::Operation(server::Event::OpenedCapture) => self.close_notifications(),
                 Update::Operation(server::Event::Launch(app)) => {
                     let compositor = self.compositor.clone();
@@ -1680,6 +1711,24 @@ impl Shell {
                         }
                         Err(error) => self.notification.error = Some(error),
                     }
+                }
+                Task::none()
+            }
+            Message::Reopened(key, result) => {
+                self.notification.pending.remove(&key);
+                match result {
+                    Ok(()) => {
+                        let resident = self
+                            .notification
+                            .current(key)
+                            .is_some_and(|entry| entry.draft.resident);
+                        self.notification.send(if resident {
+                            Command::Read(vec![key])
+                        } else {
+                            Command::Dismiss(key)
+                        });
+                    }
+                    Err(error) => self.notification.error = Some(error),
                 }
                 Task::none()
             }

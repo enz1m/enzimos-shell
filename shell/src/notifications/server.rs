@@ -1,6 +1,7 @@
 use super::{
+    activation,
     capture::{self, CaptureNotice},
-    model::{Action, Archived, Closed, Key, Model, Notification, Policy, Posted},
+    model::{Action, Archived, Closed, Dispatch, Key, Model, Notification, Policy, Posted},
     origin::Origin,
     payload::{Arguments, Draft, Urgency},
     prompts::{self, Prompts},
@@ -15,7 +16,7 @@ use iced::futures::StreamExt;
 use std::{
     collections::BTreeMap,
     future::Future,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -131,6 +132,13 @@ pub enum Event {
     Action {
         key: Key,
         result: Result<(), String>,
+    },
+    /// The sender of a clicked notification has gone; its app is to be started instead.
+    Reopen {
+        key: Key,
+        origin: Box<Origin>,
+        target: activation::Target,
+        token: Option<String>,
     },
     /// A saved capture or its folder was opened in an app.
     OpenedCapture,
@@ -1075,7 +1083,24 @@ impl Service {
                         .verify(&self.identity, self.target.unit())
                         .await
                     {
-                        Err(error) => Err(error),
+                        Err(error) => {
+                            match reopening(&self.identity, &self.root, &dispatch).await {
+                                Some((origin, target)) => {
+                                    events
+                                        .try_send(Event::Reopen {
+                                            key,
+                                            origin: Box::new(origin),
+                                            target,
+                                            token,
+                                        })
+                                        .map_err(
+                                            |_| "Notification consumer is unavailable or busy",
+                                        )?;
+                                    return Ok(());
+                                }
+                                None => Err(error),
+                            }
+                        }
                         Ok(()) => match self.model.authorize(key, dispatch.action.clone()) {
                             Err(error) => Err(error),
                             Ok(dispatch) => {
@@ -1133,14 +1158,10 @@ impl Service {
             }
             Command::Later(key, until_ms) => {
                 let desktop = self.model.get(key).and_then(|entry| {
-                    let app = match self.portal_notifications.get(&key.id) {
-                        Some(delivery) => delivery.app_id.as_str(),
-                        None => crate::catalog::APPS
-                            .iter()
-                            .find(|app| app.name == entry.origin.label)
-                            .and_then(|app| crate::catalog::desktop_id(app.id))?,
-                    };
-                    crate::default_apps::entry_path(app)
+                    match self.portal_notifications.get(&key.id) {
+                        Some(delivery) => crate::default_apps::entry_path(&delivery.app_id),
+                        None => own_app_entry(&entry.origin.label),
+                    }
                 });
                 self.model.postpone(key, until_ms, wall_ms(), desktop);
             }
@@ -1338,6 +1359,36 @@ async fn notification_owner(connection: &zbus::Connection) -> Option<String> {
 /// What the notification center says when `program` holds notifications.
 fn held_by(program: &str) -> String {
     enzimos_shell::tr!("shell-notifications-are-handled-by-another-program", "arg0" => program.to_owned())
+}
+
+/// The desktop entry of one of the desktop's own apps, by its name.
+fn own_app_entry(label: &str) -> Option<PathBuf> {
+    crate::catalog::APPS
+        .iter()
+        .find(|app| app.name == label)
+        .and_then(|app| crate::catalog::desktop_id(app.id))
+        .and_then(crate::default_apps::entry_path)
+}
+
+/// The app to start for a click on a notification whose sender has left the bus. Other
+/// buttons only mean something to the sender.
+async fn reopening(
+    connection: &Connection,
+    root: &Path,
+    dispatch: &Dispatch,
+) -> Option<(Origin, activation::Target)> {
+    if !matches!(&dispatch.action, Action::Invoke(action) if action == "default")
+        || !dispatch.origin.has_left(connection).await
+    {
+        return None;
+    }
+    let mut origin = dispatch.origin.clone();
+    origin.leave();
+    if origin.desktop.is_none() {
+        origin.desktop = own_app_entry(&origin.label);
+    }
+    let target = activation::target(root, &origin).ok().flatten()?;
+    Some((origin, target))
 }
 
 const MANAGER: &str = "open-task-manager";
@@ -1665,5 +1716,33 @@ mod tests {
         assert!(quiet.body.is_empty());
         let recovered = setup_work_draft(None, true);
         assert_eq!(recovered.body, tr("shell-setup-finished-detail"));
+    }
+
+    #[tokio::test]
+    async fn only_a_click_starts_the_app_of_a_sender_that_left() {
+        let bus = crate::test_bus::Bus::start();
+        let connection = bus.client().await;
+        let root = tempfile::tempdir().unwrap();
+        let entry = root.path().join("fixture.desktop");
+        std::fs::write(&entry, "[Desktop Entry]\n").unwrap();
+        let here = connection.unique_name().unwrap().to_string();
+        for (sender, action, desktop, starts) in [
+            (":1.999", "default", Some(&entry), true),
+            (":1.999", "archive", Some(&entry), false),
+            (":1.999", "default", None, false),
+            (here.as_str(), "default", Some(&entry), false),
+        ] {
+            let mut origin = Origin::fixture("Fixture", 1);
+            origin.sender = sender.into();
+            origin.desktop = desktop.cloned();
+            let dispatch = Dispatch {
+                origin,
+                id: 1,
+                action: Action::Invoke(action.into()),
+            };
+            let found = reopening(&connection, root.path(), &dispatch).await;
+            assert_eq!(found.is_some(), starts, "{sender} {action}");
+            assert!(found.is_none_or(|(origin, _)| origin.is_gone()));
+        }
     }
 }

@@ -197,6 +197,7 @@ pub(crate) enum Message {
     /// A click on a message: its default action, or the app that sent it.
     Activate(Key),
     Activated(super::actions::Ticket, Result<(), String>),
+    Reopened(Key, Result<(), String>),
     ClearHistory,
 }
 impl std::fmt::Debug for Message {

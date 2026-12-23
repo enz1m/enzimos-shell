@@ -286,6 +286,18 @@ impl Origin {
     pub fn is_gone(&self) -> bool {
         self.sender == GONE
     }
+    /// Whether the bus confirms that the sender's connection has ended.
+    pub(super) async fn has_left(&self, connection: &zbus::Connection) -> bool {
+        let Ok(name) = zbus::names::BusName::try_from(self.sender.as_str()) else {
+            return false;
+        };
+        tokio::time::timeout(Duration::from_secs(1), async {
+            let bus = zbus::fdo::DBusProxy::new(connection).await?;
+            bus.name_has_owner(name).await
+        })
+        .await
+        .is_ok_and(|owned| matches!(owned, Ok(false)))
+    }
     pub(super) fn leave(&mut self) {
         GONE.clone_into(&mut self.sender);
     }

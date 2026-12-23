@@ -274,9 +274,10 @@ impl Shell {
                     .tooltip("")
                     .id(format!("{id}:details").into())
                     .into_element();
-                let end = if hovered {
+                // Only what is before the arrow changes, so a press that brings the pointer
+                // still ends on the arrow.
+                let before = if hovered {
                     row![
-                        more,
                         self.later_icon(entry, &id),
                         enz_toolbar_icon("x", message(Message::Dismiss(entry.key)))
                             .size(24.0, 14.0)
@@ -287,10 +288,11 @@ impl Shell {
                             .into_element(),
                     ]
                 } else {
-                    row![self.row_time(words.time.clone(), &palette), more]
-                }
-                .spacing(if hovered { 0 } else { 4 })
-                .align_y(Alignment::Center);
+                    row![self.row_time(words.time.clone(), &palette)]
+                };
+                let end = row![before.align_y(Alignment::Center), more]
+                    .spacing(if hovered { 0 } else { 4 })
+                    .align_y(Alignment::Center);
                 container(
                     row![
                         self.row_picture(
@@ -579,16 +581,6 @@ impl Shell {
                 .spacing(6)
                 .height((text * LINE).ceil())
                 .align_y(Alignment::Center);
-                if expanded {
-                    top = top.push(
-                        enz_toolbar_icon("chevron-up", message(Message::Expand(entry.key)))
-                            .size(20.0, 14.0)
-                            .aria_label(tr("shell-show-less"))
-                            .tooltip("")
-                            .id(format!("{id}:details").into())
-                            .into_element(),
-                    );
-                }
                 if !entry.is_ringing() {
                     top = top.push(
                         enz_toolbar_icon("x", message(Message::Dismiss(entry.key)))
@@ -597,6 +589,16 @@ impl Shell {
                             .tooltip("")
                             .id(format!("{id}:dismiss").into())
                             .enabled(!self.entry_busy(entry))
+                            .into_element(),
+                    );
+                }
+                if expanded {
+                    top = top.push(
+                        enz_toolbar_icon("chevron-up", message(Message::Expand(entry.key)))
+                            .size(20.0, 14.0)
+                            .aria_label(tr("shell-show-less"))
+                            .tooltip("")
+                            .id(format!("{id}:details").into())
                             .into_element(),
                     );
                 }
@@ -799,3 +801,85 @@ impl Shell {
 
 /// The height of the line that counts what pop-ups leave out.
 pub(super) const MORE: f32 = 32.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzimos_shell::notifications::{
+        model::{Model, Policy},
+        origin::Origin,
+        payload::Draft,
+    };
+    use iced::{
+        Event, Point, Size,
+        advanced::{renderer::Headless, shell},
+        mouse, touch,
+    };
+    use iced_runtime::{
+        core::window,
+        user_interface::{Cache, UserInterface},
+    };
+
+    #[test]
+    fn a_press_on_the_arrow_never_dismisses_the_message() {
+        let mut messages = Model::new(1, Policy::default()).unwrap();
+        let draft = Draft::parse((
+            "Mail".into(),
+            0,
+            String::new(),
+            "Anna".into(),
+            "Lunch?".into(),
+            Vec::new(),
+            std::collections::HashMap::new(),
+            -1,
+        ))
+        .unwrap();
+        let now = std::time::Instant::now();
+        let posted = messages.post(Origin::fixture("Mail", 7), draft, now, 0, false);
+        let entry = posted.unwrap().notification.unwrap();
+        assert!(entry.can_wait());
+        let app = crate::shell_tests::controls_shell();
+        let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::advanced::renderer::Settings::default(),
+            Some("tiny-skia"),
+        ))
+        .unwrap();
+        let size = Size::new(400.0, 50.0);
+        let arrow = Point::new(size.width - PAD - 12.0, size.height / 2.0);
+        let finger = touch::Finger(1);
+        for (press, release) in [
+            (
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ),
+            (
+                Event::Touch(touch::Event::FingerPressed {
+                    id: finger,
+                    position: arrow,
+                }),
+                Event::Touch(touch::Event::FingerLifted {
+                    id: finger,
+                    position: arrow,
+                }),
+            ),
+        ] {
+            let row = app.note_row(&entry, true, &Palette::dark());
+            let mut screen = UserInterface::build(row, size, Cache::default(), &mut renderer);
+            let mut bus = shell::Bus::new();
+            for event in [press, release] {
+                let _ = screen.update(
+                    &window::Headless,
+                    &shell::Waker::noop(),
+                    &[event],
+                    mouse::Cursor::Available(arrow),
+                    &mut renderer,
+                    &mut bus,
+                );
+            }
+            assert!(matches!(
+                bus.messages(),
+                [ShellMessage::Notification(Message::Expand(key))] if *key == entry.key
+            ));
+        }
+    }
+}

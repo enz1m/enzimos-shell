@@ -79,6 +79,8 @@ pub fn code_message(code: &str) -> &'static str {
         "not-authorized" => tr("shell-the-change-was-not-authorized-2"),
         "authorization-expired" => tr("shell-authorization-expired"),
         "disk-passphrase-refused" => tr("shell-disk-unlock-passphrase-refused"),
+        "recovery-key-refused" => tr("shell-recovery-key-refused"),
+        "recovery-key-incomplete" => tr("shell-recovery-key-incomplete"),
         "disk-unlock-unavailable" => tr("shell-disk-unlock-unavailable"),
         "disk-unlock-other-version" => tr("shell-disk-unlock-other-version"),
         "disk-tpm-key-unsupported" => tr("shell-disk-unlock-tpm-key-unsupported"),

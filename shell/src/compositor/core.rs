@@ -67,6 +67,20 @@ impl Compositor {
             _ => Err(tr("shell-shortcuts-could-not-be-paused").into()),
         }
     }
+    /// Leaves this process's windows out of screenshots, screen sharing and remote views while `on`.
+    pub async fn hide_from_captures(&self, on: bool) -> Result<(), String> {
+        let lua = format!(
+            "local done='none' for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} then \
+             local set=hl.dispatch(hl.dsp.window.set_prop({{prop='no_screen_share',value='{}',window=w}})) \
+             if not (set and set.ok) then return 'failed' end done='ok' end end return done",
+            std::process::id(),
+            if on { "1" } else { "unset" },
+        );
+        match self.request(&["eval", &lua]).await?.trim() {
+            "ok" => Ok(()),
+            other => Err(other.to_owned()),
+        }
+    }
     /// Captures the current appearance before the caller writes a new theme.
     ///
     /// Call with `ready` after writing to start the dissolve. Capture can time out.

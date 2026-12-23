@@ -222,6 +222,62 @@ async fn owner_of(bus: &zbus::Connection, name: &str) -> Option<String> {
     Some(owner.to_string())
 }
 
+/// Whether the sandboxed app `id` shows an icon here now.
+pub async fn shows_icon_of(bus: &zbus::Connection, id: &str) -> bool {
+    let items = async {
+        let watcher = zbus::Proxy::new(bus, WATCHER, WATCHER_PATH, WATCHER)
+            .await
+            .ok()?;
+        let items: Vec<String> = watcher
+            .get_property("RegisteredStatusNotifierItems")
+            .await
+            .ok()?;
+        Some(items)
+    };
+    for item in items.await.unwrap_or_default() {
+        let (Some(owner), path) = address(&item) else {
+            continue;
+        };
+        if !of_sandbox(bus, owner, id).await {
+            continue;
+        }
+        let status = bus.call_method(
+            Some(owner),
+            path,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(ITEM, "Status"),
+        );
+        match tokio::time::timeout(ANSWER, status).await {
+            Ok(Ok(reply)) => {
+                let status = reply.body().deserialize::<OwnedValue>();
+                if status.is_ok_and(|status| *status != Value::from("Passive")) {
+                    return true;
+                }
+            }
+            Ok(Err(_)) => {}
+            // An app that is busy keeps its icon.
+            Err(_) => return true,
+        }
+    }
+    false
+}
+
+/// Whether the connection `owner` belongs to the sandbox of `id`.
+async fn of_sandbox(bus: &zbus::Connection, owner: &str, id: &str) -> bool {
+    let pid = async {
+        let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+        let owner = owner.try_into().ok()?;
+        dbus.get_connection_unix_process_id(owner).await.ok()
+    };
+    let Some(pid) = pid.await else {
+        return false;
+    };
+    let cgroup = tokio::fs::read_to_string(format!("/proc/{pid}/cgroup")).await;
+    crate::window_feed::unit_of(&cgroup.unwrap_or_default())
+        .is_some_and(|(unit, app)| unit.starts_with("app-flatpak-") && app == id)
+}
+
 type Output = iced::futures::channel::mpsc::Sender<Event>;
 
 pub fn subscription() -> iced::Subscription<Event> {

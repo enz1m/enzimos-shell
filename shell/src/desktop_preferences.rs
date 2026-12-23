@@ -972,9 +972,12 @@ pub fn bundled_counterpart(path: &std::path::Path) -> Option<std::path::PathBuf>
     };
     let parent = path.parent()?;
     parent
-        .ends_with("assets/wallpapers")
+        .ends_with(BUNDLED_PICTURES)
         .then(|| parent.join(other))
 }
+
+/// The folder of the bundled stills, under the desktop root.
+pub const BUNDLED_PICTURES: &str = "assets/wallpapers";
 
 /// The picture a new profile starts with, under the desktop root; it follows
 /// the light or dark appearance like any bundled still.
@@ -1008,7 +1011,7 @@ pub fn bundled_for_shape(path: &std::path::Path, width: u32, height: u32) -> std
     else {
         return fallback;
     };
-    let Some(parent) = path.parent().filter(|p| p.ends_with("assets/wallpapers")) else {
+    let Some(parent) = path.parent().filter(|p| p.ends_with(BUNDLED_PICTURES)) else {
         return fallback;
     };
     if width == 0 || height == 0 {

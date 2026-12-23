@@ -1,7 +1,7 @@
 //! Publish and read bounded public login screen appearance via `dev.enzim.System1`.
 
 use super::{Settings, Store};
-use crate::desktop_preferences::{Wallpaper, WallpaperKind};
+use crate::desktop_preferences::{BUNDLED_PICTURES, Wallpaper, WallpaperKind};
 use crate::session_preferences::{ClockSize, LockClock, LockLayout, LockMaterial};
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -19,10 +19,13 @@ pub const PUBLIC_DIRECTORY: &str = "/var/lib/enzimos-login-appearance";
 
 const SYSTEM1_NAME: &str = "dev.enzim.System1";
 const SYSTEM1_PATH: &str = "/dev/enzim/System1";
-const MAX_WIDTH: u32 = 2560;
-const MAX_HEIGHT: u32 = 1440;
-const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
-const MAX_PUBLIC_JSON_BYTES: u64 = 12 * 1024 * 1024;
+/// The largest screen on which a personal picture stays sharp.
+const SCREEN: (u32, u32) = (3840, 2400);
+/// Room for a picture of another shape that fills such a screen.
+const MAX_WIDTH: u32 = 4320;
+const MAX_HEIGHT: u32 = 2880;
+const MAX_PNG_BYTES: usize = 24 * 1024 * 1024;
+const MAX_PUBLIC_JSON_BYTES: u64 = 33 * 1024 * 1024;
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 const LAST_RETRY: Duration = Duration::from_secs(640);
 
@@ -32,6 +35,8 @@ pub enum PublishedBackground {
     Default,
     Color(String),
     Scene(String),
+    /// The name of a picture installed with the desktop.
+    Bundled(String),
     Image(Vec<u8>),
 }
 
@@ -77,12 +82,25 @@ fn encode_rgb_png(image: &raster::RgbImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The size at which a picture still fills [`SCREEN`], within the public limits.
+fn public_size(width: u32, height: u32) -> (u32, u32) {
+    let (w, h) = (f64::from(width), f64::from(height));
+    let scale = (f64::from(SCREEN.0) / w)
+        .max(f64::from(SCREEN.1) / h)
+        .min(f64::from(MAX_WIDTH) / w)
+        .min(f64::from(MAX_HEIGHT) / h);
+    if scale >= 1.0 {
+        return (width, height);
+    }
+    (
+        ((w * scale).round() as u32).clamp(1, MAX_WIDTH),
+        ((h * scale).round() as u32).clamp(1, MAX_HEIGHT),
+    )
+}
+
 fn encode_bounded_image(mut image: raster::RgbaImage, max_bytes: usize) -> Result<Vec<u8>, String> {
-    if image.width() > MAX_WIDTH || image.height() > MAX_HEIGHT {
-        let scale = (f64::from(MAX_WIDTH) / f64::from(image.width()))
-            .min(f64::from(MAX_HEIGHT) / f64::from(image.height()));
-        let w = ((f64::from(image.width()) * scale).round() as u32).clamp(1, MAX_WIDTH);
-        let h = ((f64::from(image.height()) * scale).round() as u32).clamp(1, MAX_HEIGHT);
+    let (w, h) = public_size(image.width(), image.height());
+    if (w, h) != image.dimensions() {
         image = raster::imageops::resize(&image, w, h, raster::imageops::FilterType::Triangle);
     }
     let base_rgb = raster::DynamicImage::ImageRgba8(image).to_rgb8();
@@ -90,7 +108,7 @@ fn encode_bounded_image(mut image: raster::RgbaImage, max_bytes: usize) -> Resul
     if out.len() <= max_bytes {
         return Ok(out);
     }
-    for factor in [0.8_f64, 0.65, 0.5, 0.4, 0.3, 0.25, 0.18, 0.12] {
+    for factor in [0.9_f64, 0.8, 0.65, 0.5, 0.4, 0.3, 0.25, 0.18, 0.12] {
         let w = ((f64::from(base_rgb.width()) * factor).round() as u32).max(1);
         let h = ((f64::from(base_rgb.height()) * factor).round() as u32).max(1);
         let scaled =
@@ -112,6 +130,21 @@ fn valid_hex_color(color: &str) -> bool {
     color.len() == 7
         && color.as_bytes()[0] == b'#'
         && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+fn valid_bundled_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The name of a picture in the desktop's own folder, which every account can read.
+fn bundled_name(path: &Path, root: &Path) -> Option<String> {
+    let folder = root.join(BUNDLED_PICTURES).canonicalize().ok()?;
+    let name = path.file_name()?.to_str()?.strip_suffix(".webp")?;
+    (path.parent()?.canonicalize().ok()? == folder && valid_bundled_name(name))
+        .then(|| name.to_owned())
 }
 
 fn valid_scene_id(id: &str) -> bool {
@@ -166,7 +199,13 @@ fn build_request(settings: &Settings) -> (Value, Vec<u8>) {
 
     let (background, png_bytes) = match resolved.kind {
         WallpaperKind::Image => {
-            if let Some(path) = resolved.image.as_deref() {
+            let bundled = resolved.image.as_deref().and_then(|path| {
+                let root = std::env::var_os("ENZUI_DESKTOP_ROOT")?;
+                bundled_name(Path::new(path), Path::new(&root))
+            });
+            if let Some(name) = bundled {
+                (json!({"kind": "bundled", "name": name}), Vec::new())
+            } else if let Some(path) = resolved.image.as_deref() {
                 match encode_bounded_png(Path::new(path)) {
                     Ok(bytes) => (json!({"kind": "image"}), bytes),
                     Err(error) => {
@@ -414,6 +453,13 @@ fn read_published_in(
             }
             PublishedBackground::Scene(id.to_owned())
         }
+        "bundled" => {
+            let name = bg["name"].as_str()?;
+            if !valid_bundled_name(name) {
+                return None;
+            }
+            PublishedBackground::Bundled(name.to_owned())
+        }
         "image" => {
             let encoded = doc["image_png_base64"].as_str()?;
             let bytes = base64::engine::general_purpose::STANDARD
@@ -492,5 +538,35 @@ mod tests {
 
         assert!(read_published_in(dir.path(), 1000, "bob", false).is_none());
         assert!(read_published_in(dir.path(), 1001, "alice", false).is_none());
+    }
+
+    #[test]
+    fn personal_pictures_fill_a_large_screen_within_the_public_limits() {
+        for (from, to) in [
+            ((7680, 4320), (4267, 2400)),
+            ((6000, 4000), (3840, 2560)),
+            ((1080, 8000), (389, 2880)),
+            ((1920, 1080), (1920, 1080)),
+        ] {
+            assert_eq!(public_size(from.0, from.1), to);
+        }
+    }
+
+    #[test]
+    fn only_pictures_in_the_desktop_folder_are_shared_by_name() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join(BUNDLED_PICTURES);
+        std::fs::create_dir_all(&folder).unwrap();
+        let name = bundled_name(&folder.join("enzimos-veil.webp"), root.path());
+        assert_eq!(name.as_deref(), Some("enzimos-veil"));
+        for other in [
+            "aspects/enzimos-veil.webp",
+            "../enzimos-veil.webp",
+            "My.webp",
+        ] {
+            std::fs::create_dir_all(folder.join(other).parent().unwrap()).unwrap();
+            assert_eq!(bundled_name(&folder.join(other), root.path()), None);
+        }
+        assert!(!valid_bundled_name("../enzimos-veil"));
     }
 }

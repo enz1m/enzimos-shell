@@ -83,8 +83,10 @@ sends `on`. Closing Settings waits at most two seconds for a pending `off`;
 after that the Shell repeats it until the service confirms.
 
 The Shell is the only publisher. At start, after a relevant change and when the
-switch is turned on, it sends the resolved appearance and a bounded PNG copy (up to
-2560×1440, 8 MiB) through `dev.enzim.System1.LoginAppearance`. A failure would
+switch is turned on, it sends the resolved appearance through `dev.enzim.System1.LoginAppearance`. A picture
+that came with the desktop is sent by name, and the greeter draws the installed file
+for the screen's shape. Any other picture is sent as a bounded PNG copy, large
+enough to stay sharp on screens up to 3840×2400 (24 MiB at most). A failure would
 leave the previous picture public, so it retries with the latest settings. The
 [service contract](https://github.com/enz1m/enzimos-packages/blob/main/desktop-integration/LOGIN_APPEARANCE.md)
 covers storage, ordering and account removal.

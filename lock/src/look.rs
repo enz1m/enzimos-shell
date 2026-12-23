@@ -60,6 +60,16 @@ impl Look {
                 look.still = Still::Published(bytes.into());
                 return look;
             }
+            PublishedBackground::Bundled(name) => {
+                let Some(picture) = background::bundled(&name) else {
+                    return look;
+                };
+                Wallpaper {
+                    kind: WallpaperKind::Image,
+                    image: Some(picture),
+                    ..Wallpaper::default()
+                }
+            }
             PublishedBackground::Color(color) => Wallpaper {
                 kind: WallpaperKind::Color,
                 color,

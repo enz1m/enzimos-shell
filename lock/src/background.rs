@@ -170,6 +170,14 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
     }
 }
 
+/// The installed picture of this name.
+pub(crate) fn bundled(name: &str) -> Option<String> {
+    let path = Path::new(&std::env::var_os("ENZUI_DESKTOP_ROOT")?)
+        .join(enzimos_shell::desktop_preferences::BUNDLED_PICTURES)
+        .join(format!("{name}.webp"));
+    path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
 /// A picture an account shares with the login screen.
 pub(crate) fn published(png: &[u8], width: u32, height: u32) -> Option<Backdrop> {
     let image = raster::load_from_memory_with_format(png, raster::ImageFormat::Png).ok()?;

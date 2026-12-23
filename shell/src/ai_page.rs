@@ -710,6 +710,7 @@ impl SettingsApp {
     /// How AI runs on this computer, for people who want to change it.
     fn advanced_page<'a>(&'a self, body: Rows<'a>, services: &[AiService]) -> Rows<'a> {
         let state = &self.local_ai;
+        let body = body.push(self.section_card(self.local_ai_switch()).into_element());
         let mut rows = column![].spacing(2);
         if let Some(Err(failure)) = &state.inference
             && state.enabled
@@ -751,6 +752,25 @@ impl SettingsApp {
                 rows = self.runs_on_rows(rows, service, tr("ai-processing-unit"));
             }
         }
+        rows = rows.push(self.mark_setting("ai/assistant-service", self.assistant_service_row()));
+        let line = |icon, title, route| {
+            settings_row(tr(title))
+                .icon(icon)
+                .action(String::new(), ParentMessage::Section(route))
+                .id(format!("{route}-open").into())
+                .into_element()
+        };
+        body = body.push(
+            self.section_card(
+                column![
+                    line("plug", "ai-tools-title", "ai/tools"),
+                    line("key-round", "ai-connected-title", "ai/connected"),
+                ]
+                .spacing(2),
+            )
+            .title(tr("ai-extra-tools-title"))
+            .into_element(),
+        );
         body = body.push(
             self.section_card(rows)
                 .title(tr("ai-other-apps-title"))
@@ -964,13 +984,26 @@ impl SettingsApp {
                     .into_element(),
             );
         }
+        if service.availability == Availability::Off {
+            return Some(
+                settings_row(tr("ai-local-off-title"))
+                    .icon("power")
+                    .control(
+                        enz_button(tr("shell-turn-on"), send(Message::SetEnabled(true)))
+                            .id("local-ai-turn-on".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(!self.local_ai.model_busy() && self.controls_live())
+                            .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
         let (title, detail, icon) = match service.availability {
             Availability::NeedsUpdate => (
                 "ai-needs-update-title",
                 "ai-needs-update-detail",
                 "download",
             ),
-            Availability::Off => ("ai-local-off-title", "ai-local-off-detail", "power"),
             Availability::Unsupported => (
                 "ai-status-unsupported",
                 "ai-unsupported-detail",
@@ -1176,6 +1209,7 @@ impl SettingsApp {
         let streaming_installed = local_ai::streaming_speech_installed();
         let streaming_ready = self.streaming_ready();
         let streaming_active = self.streaming_dictation();
+        let mut chosen = false;
         if let Some(inference) = state.inference()
             && state.enabled
         {
@@ -1195,6 +1229,7 @@ impl SettingsApp {
                     },
                 ));
             }
+            chosen = !choices.is_empty();
             let selected = if streaming_active {
                 Some(0)
             } else {
@@ -1204,31 +1239,27 @@ impl SettingsApp {
                         .position(|(id, _)| id.as_deref() == Some(active))
                 })
             };
-            let mut row = settings_row(tr("ai-dictation-when")).icon("text-cursor-input");
-            if choices.is_empty() {
-                row = row
-                    .subtitle(tr("shell-model-voice-choose"))
-                    .subtitle_wrap(true);
-            }
-            if !choices.is_empty() {
+            if chosen {
                 let ids: Vec<Option<String>> = choices.iter().map(|(id, _)| id.clone()).collect();
                 let labels: Vec<String> = choices.into_iter().map(|(_, label)| label).collect();
-                row = row.control(
-                    enz_combo_box("", labels, None, |_| ParentMessage::Noop)
-                        .id("local-ai-speech-model".into())
-                        .aria_label(tr("ai-dictation-when"))
-                        .on_select_index(move |index| match ids.get(index) {
-                            Some(None) => send(Message::StreamingSpeech(true)),
-                            Some(Some(id)) => send(Message::SelectVoiceModel(id.clone())),
-                            None => ParentMessage::Noop,
-                        })
-                        .selected_index(selected)
-                        .enabled(live)
-                        .width(260)
-                        .into_element(),
-                );
+                let row = settings_row(tr("ai-dictation-when"))
+                    .icon("text-cursor-input")
+                    .control(
+                        enz_combo_box("", labels, None, |_| ParentMessage::Noop)
+                            .id("local-ai-speech-model".into())
+                            .aria_label(tr("ai-dictation-when"))
+                            .on_select_index(move |index| match ids.get(index) {
+                                Some(None) => send(Message::StreamingSpeech(true)),
+                                Some(Some(id)) => send(Message::SelectVoiceModel(id.clone())),
+                                None => ParentMessage::Noop,
+                            })
+                            .selected_index(selected)
+                            .enabled(live)
+                            .width(260)
+                            .into_element(),
+                    );
+                rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
             }
-            rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
             if streaming_installed {
                 let kroko_offer = state
                     .offers
@@ -1299,7 +1330,13 @@ impl SettingsApp {
             rows = self.installed_model_rows(rows, &inference.speech_models, true);
         }
         if state.enabled {
-            rows = self.available_model_rows(rows, true, "local-ai-model-fetch");
+            let more = |rows| self.available_model_rows(rows, true, "local-ai-model-fetch");
+            // Without a model, choosing one means downloading it.
+            rows = if chosen {
+                more(rows)
+            } else {
+                rows.push(self.mark_setting("ai/speech-model", more(column![].spacing(2))))
+            };
         }
         self.section_card_for("ai/voice-typing", rows)
             .description(tr("ai-local-only"))
@@ -1401,6 +1438,11 @@ impl SettingsApp {
             "ai/accounts" => self.accounts_page(body),
             "ai/apps" => body.push(self.apps_card()),
             "ai/advanced" => self.advanced_page(body, &services),
+            "ai/permissions" => self.permissions_page(body),
+            "ai/activity" => self.activity_page(body),
+            "ai/assistant-window" => self.assistant_window_page(body),
+            "ai/tools" => self.tools_page(body),
+            "ai/connected" => self.connected_page(body),
             "ai/space" => self.space_page(body, &services),
             "ai/photos" => {
                 let features: Vec<_> = super::main::PHOTOS

@@ -160,12 +160,19 @@ const SUBPAGES: &[&str] = &[
     "ai/space",
     "ai/apps",
     "ai/advanced",
+    "ai/permissions",
+    "ai/activity",
+    "ai/assistant-window",
+    "ai/tools",
+    "ai/connected",
 ];
 
 /// The subpage that `route` was opened from, for one below another.
 fn parent_of(route: &str) -> Option<&'static str> {
     match route {
-        "ai/models" => Some("ai/chat"),
+        "ai/models" | "ai/permissions" | "ai/assistant-window" => Some("ai/chat"),
+        "ai/activity" => Some("ai/permissions"),
+        "ai/tools" | "ai/connected" => Some("ai/advanced"),
         _ => None,
     }
 }

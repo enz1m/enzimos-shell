@@ -17,6 +17,9 @@ impl SettingsApp {
         if ["ai/context", "ai/add-model", "ai/speed"].contains(&route) {
             self.local_ai.open_advanced("ai/models");
         }
+        if route == "ai/commands" {
+            self.local_ai.open_advanced("ai/permissions");
+        }
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }

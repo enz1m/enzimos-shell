@@ -315,6 +315,9 @@ pub(super) enum Pairing {
     Done(Result<(), String>),
 }
 
+/// Subpages of AI that show what the MCP Center keeps.
+const AGENT_PAGES: [&str; 3] = ["ai/permissions", "ai/activity", "ai/connected"];
+
 pub(super) fn panel(category: Category) -> Option<Panel> {
     Some(match category {
         Category::Display => Panel::Display,
@@ -327,7 +330,6 @@ pub(super) fn panel(category: Category) -> Option<Panel> {
         Category::About => Panel::About,
         Category::Updates => Panel::Updates,
         Category::Backups => Panel::Safety,
-        Category::Agents => Panel::Agents,
         Category::Apps | Category::PrivacySecurity | Category::Users => Panel::Apps,
         _ => return None,
     })
@@ -411,7 +413,9 @@ impl SettingsApp {
         }
         if route.starts_with("ai/") {
             // The first inventory can change the height of every card above the target.
-            return self.local_ai_ready();
+            let agents = AGENT_PAGES.contains(&self.subpage().unwrap_or_default());
+            return self.local_ai_ready()
+                && (!agents || self.system.readings.contains_key(&Panel::Agents));
         }
         if route.starts_with("updates/") && !self.updates_layout_ready(route) {
             return false;
@@ -502,7 +506,7 @@ impl SettingsApp {
     /// static pages only need the 30 s platform availability check.
     pub(super) fn tick_period(&self) -> Duration {
         if self.display_confirm_pending()
-            || panel(self.page) == Some(Panel::Sound)
+            || self.shown_panel() == Some(Panel::Sound)
             || self.backup_setup_waiting()
         {
             Duration::from_secs(1)
@@ -548,10 +552,20 @@ impl SettingsApp {
         self.system.reread |= self.system.in_flight.is_some();
         self.read_system(true)
     }
+    /// The system reading the open page shows.
+    fn shown_panel(&self) -> Option<Panel> {
+        if self
+            .subpage()
+            .is_some_and(|route| AGENT_PAGES.contains(&route))
+        {
+            return Some(Panel::Agents);
+        }
+        panel(self.page)
+    }
     // A read of another page held the reader while this one waited; it
     // starts now instead of at the next tick.
     fn read_page_left_waiting(&mut self, finished: Panel) -> Task<Parent> {
-        if panel(self.page).is_some_and(|shown| shown != finished) {
+        if self.shown_panel().is_some_and(|shown| shown != finished) {
             self.read_system(true)
         } else {
             Task::none()
@@ -595,6 +609,13 @@ impl SettingsApp {
         if self.page == Category::Disks {
             return Task::batch([self.disks_read(force), self.read_panel(force)]);
         }
+        if self.page == Category::Ai {
+            return Task::batch([
+                self.assistant_read(),
+                self.local_ai_read(),
+                self.read_panel(force),
+            ]);
+        }
         if self.page == Category::PrivacySecurity {
             return Task::batch([self.read_disk_unlock(force), self.read_panel(force)]);
         }
@@ -619,26 +640,13 @@ impl SettingsApp {
             let mesh = self.mesh_read(force);
             return Task::batch([remote, mesh]);
         }
-        if self.page == Category::Ai {
-            let assistant = self.assistant_read();
-            let local_ai = self.local_ai_read();
-            if assistant.units() + local_ai.units() > 0 {
-                return Task::batch([assistant, local_ai]);
-            }
-        }
-        if self.page == Category::Agents {
-            let assistant = self.assistant_read();
-            if assistant.units() > 0 {
-                return assistant;
-            }
-        }
         if self.page == Category::Keyboard {
             let layouts = self.read_layouts();
             if layouts.units() > 0 {
                 return layouts;
             }
         }
-        let Some(panel) = panel(self.page) else {
+        let Some(panel) = self.shown_panel() else {
             return Task::none();
         };
         if panel == Panel::Safety
@@ -1634,7 +1642,7 @@ impl SettingsApp {
         {
             body = body.push(notice);
         }
-        if let Some(panel) = panel(self.page) {
+        if let Some(panel) = self.shown_panel() {
             if let Some(notice) = self.demo_notice() {
                 body = body.push(notice);
             } else if !matches!(
@@ -1661,7 +1669,6 @@ impl SettingsApp {
             Category::Updates => self.updates_page(body),
             Category::Backups => self.safety_page(body),
             Category::Ai => self.ai_page(body),
-            Category::Agents => self.agents_page(body),
             Category::Input => self.pointer_page(body),
             Category::Keyboard => self.keyboard_page(body),
             Category::Controllers => self.controllers_page(body),

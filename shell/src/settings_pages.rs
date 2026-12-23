@@ -514,7 +514,74 @@ impl SettingsApp {
         } else {
             sidebar
         };
-        let assistant = column![
+        let mut content = column![
+            self.section_card_for("shell/bar", placement)
+                .title(tr("shell-placement"))
+                .into_element()
+        ]
+        .spacing(32);
+        if self.layout_preview {
+            content = content.push(
+                self.section_card_for(
+                    "bar-layout/items",
+                    // No highlight: it shows through the editor only in patches.
+                    self.anchor_setting(
+                        "bar-layout/items",
+                        enzimos_shell::settings_layout::view(
+                            &self.settings.layout,
+                            self.settings.assistant_bar_button(),
+                            &self.plugins.names(),
+                            self.tokens(),
+                            enabled && !self.resetting_layout,
+                            !self.busy && !self.plugins.busy(),
+                            &self.layout_drag,
+                            Message::Layout,
+                        ),
+                    ),
+                )
+                .title(tr("shell-bar-contents"))
+                .description(tr(
+                    "shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them",
+                ))
+                .into_element(),
+            );
+        }
+        content
+            .push(
+                self.section_card_for("shell/sidebar_enabled", sidebar)
+                    .title(tr("shell-sidebar"))
+                    .description(tr("shell-sidebar-description"))
+                    .into_element(),
+            )
+            .push(
+                self.section_card(self.assistant_window_line())
+                    .title(tr("shell-ai-assistant"))
+                    .into_element(),
+            )
+            .into()
+    }
+    /// The line that leads to the settings of the Assistant window.
+    pub(super) fn assistant_window_line(&self) -> Element<'_, Message> {
+        super::settings_row(tr("ai-window-title"))
+            .icon("panel-right")
+            .action(
+                tr(if self.settings.assistant_enabled {
+                    "shell-on"
+                } else {
+                    "shell-off"
+                }),
+                Message::Section("ai/assistant-window"),
+            )
+            .id("ai-assistant-window-open".into())
+            .into_element()
+    }
+
+    /// Settings › AI › Chat › Assistant window.
+    pub(super) fn assistant_window_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Message>,
+    ) -> iced::widget::Column<'a, Message> {
+        let rows = column![
             self.switch_setting(
                 "shell/assistant_enabled",
                 self.settings.assistant_enabled,
@@ -570,57 +637,24 @@ impl SettingsApp {
                     |full| Message::Change(Change::AssistantFullHeight(full))
                 )
             ),
+            self.dependent(self.settings.assistant_enabled, || self
+                .switch_setting_noted(
+                    "ai/assistant-close",
+                    self.settings.assistant_close_on_blur,
+                    tr("shell-assistant-pinned-exception"),
+                    |enabled| Message::Change(Change::AssistantCloseOnBlur(enabled)),
+                )),
         ]
         .spacing(2);
-        let mut content = column![
-            self.section_card_for("shell/bar", placement)
-                .title(tr("shell-placement"))
-                .into_element()
-        ]
-        .spacing(32);
-        if self.layout_preview {
-            content = content.push(
-                self.section_card_for(
-                    "bar-layout/items",
-                    // No highlight: it shows through the editor only in patches.
-                    self.anchor_setting(
-                        "bar-layout/items",
-                        enzimos_shell::settings_layout::view(
-                            &self.settings.layout,
-                            self.settings.assistant_bar_button(),
-                            &self.plugins.names(),
-                            self.tokens(),
-                            enabled && !self.resetting_layout,
-                            !self.busy && !self.plugins.busy(),
-                            &self.layout_drag,
-                            Message::Layout,
-                        ),
-                    ),
-                )
-                .title(tr("shell-bar-contents"))
+        body.push(
+            self.section_card_for("ai/assistant-window", rows)
                 .description(tr(
-                    "shell-drag-items-to-arrange-the-bar-or-into-the-tray-below-it-to-hide-them",
+                    "shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner",
                 ))
                 .into_element(),
-            );
-        }
-        content
-            .push(
-                self.section_card_for("shell/sidebar_enabled", sidebar)
-                    .title(tr("shell-sidebar"))
-                    .description(tr("shell-sidebar-description"))
-                    .into_element(),
-            )
-            .push(
-                self.section_card_for("shell/assistant_enabled", assistant)
-                    .title(tr("shell-ai-assistant"))
-                    .description(tr(
-                        "shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner",
-                    ))
-                    .into_element(),
-            )
-            .into()
+        )
     }
+
     fn dock_card(&self) -> Option<Element<'_, Message>> {
         let card = self
             .section_card_for("dock/enabled", self.dock_settings()?)

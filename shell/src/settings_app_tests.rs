@@ -132,7 +132,7 @@ fn repeated_reveal_restarts_the_highlight_and_reduced_motion_skips_the_fade() {
     let store = Store::at(directory.path().join("settings.json")).unwrap();
     let mut app = SettingsApp::model(store);
     let at = std::time::Instant::now();
-    let _ = app.update(Message::Reveal("agents/assistant"));
+    let _ = app.update(Message::Reveal("ai/chat-provider"));
     app.highlight.start(at, false);
     app.highlight
         .advance(at + Duration::from_millis(999), false);
@@ -144,9 +144,9 @@ fn repeated_reveal_restarts_the_highlight_and_reduced_motion_skips_the_fade() {
         .advance(at + Duration::from_millis(1400), false);
     assert_eq!(app.highlight.opacity(), 0.0);
     assert_eq!(app.highlight.subscription().units(), 0);
-    assert_eq!(app.highlighted, Some("agents/assistant"));
+    assert_eq!(app.highlighted, Some("ai/chat-provider"));
 
-    let _ = app.update(Message::Reveal("agents/assistant"));
+    let _ = app.update(Message::Reveal("ai/chat-provider"));
     let again = at + Duration::from_secs(2);
     app.highlight.start(again, true);
     app.highlight

@@ -508,41 +508,6 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Shell,
-        "shell/assistant_enabled",
-        "shell-ai-assistant",
-        "shell-ai-assistant",
-        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_entry",
-        "shell-assistant-button",
-        "shell-ai-assistant",
-        "shell-ai-assistant-button-floating-corner-hover-bar-top-bar"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_corner",
-        "shell-assistant-button-corner",
-        "shell-ai-assistant",
-        "shell-ai-assistant-button-position-corner-bottom-right-left-top"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_place",
-        "shell-assistant-place",
-        "shell-ai-assistant",
-        "shell-assistant-place-keywords"
-    ),
-    entry!(
-        Shell,
-        "shell/assistant_full_height",
-        "shell-assistant-full-height",
-        "shell-ai-assistant",
-        "shell-assistant-full-height-keywords"
-    ),
-    entry!(
-        Shell,
         "bar-layout/items",
         "shell-bar-arrangement",
         "shell-bar-contents",
@@ -2232,7 +2197,7 @@ pub static ENTRIES: &[Entry] = &[
         Ai,
         "ai/local-ai-enable",
         "shell-model-enable-local",
-        "ai-space-title",
+        "ai-advanced-title",
         "ai-search-services"
     ),
     entry!(
@@ -2481,46 +2446,130 @@ pub static ENTRIES: &[Entry] = &[
         "shell-dictation-voice-typing-speech-quick-action"
     ),
     entry!(
-        Agents,
-        "agents/assistant",
-        "shell-assistant",
-        "shell-assistant",
-        "shell-assistant-agent-harness-ai-model-provider-workspace-skills-mcp-tools-session"
-    ),
-    entry!(
-        Agents,
-        "agents/assistant-close-on-blur",
-        "shell-assistant-close-on-blur",
-        "shell-assistant",
-        "shell-assistant-agent-harness-ai-model-provider-workspace-skills-mcp-tools-session"
-    ),
-    entry!(
-        Agents,
-        "agents/skills",
-        "ai-assistant-extensions-title",
-        "ai-assistant-extensions-title",
-        "ai-search-skills"
-    ),
-    entry!(
-        Agents,
-        "agents/permissions",
-        "shell-agent-permissions",
-        "shell-permissions",
+        Ai,
+        "ai/permissions",
+        "ai-may-title",
+        "ai-may-title",
         "shell-ai-agent-mcp-allow-deny-always-never-revoke-tools-apps"
     ),
     entry!(
-        Agents,
-        "agents/identities",
-        "shell-enrolled-agents-and-apps",
-        "shell-identities",
+        Ai,
+        "ai/app-permissions",
+        "shell-agent-permissions",
+        "ai-may-title",
+        "shell-ai-agent-mcp-allow-deny-always-never-revoke-tools-apps"
+    ),
+    entry!(
+        Ai,
+        "ai/approval",
+        "shell-agent-approval-default",
+        "ai-may-title",
+        "shell-ai-agent-mcp-allow-deny-always-never-revoke-tools-apps"
+    ),
+    entry!(
+        Ai,
+        "ai/commands",
+        "shell-agent-terminal",
+        "ai-may-title",
+        "ai-search-commands"
+    ),
+    entry!(
+        Ai,
+        "ai/folders",
+        "ai-may-folders-title",
+        "ai-may-title",
+        "ai-search-folders"
+    ),
+    entry!(
+        Ai,
+        "ai/activity",
+        "ai-activity-title",
+        "ai-activity-title",
+        "shell-ai-agent-mcp-history-log-audit-activity-clear"
+    ),
+    entry!(
+        Ai,
+        "ai/assistant-window",
+        "ai-window-title",
+        "ai-window-title",
+        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_enabled",
+        "shell-ai-assistant",
+        "ai-window-title",
+        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_entry",
+        "shell-assistant-button",
+        "ai-window-title",
+        "shell-ai-assistant-button-floating-corner-hover-bar-top-bar"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_corner",
+        "shell-assistant-button-corner",
+        "ai-window-title",
+        "shell-ai-assistant-button-position-corner-bottom-right-left-top"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_place",
+        "shell-assistant-place",
+        "ai-window-title",
+        "shell-assistant-place-keywords"
+    ),
+    entry!(
+        Ai,
+        "shell/assistant_full_height",
+        "shell-assistant-full-height",
+        "ai-window-title",
+        "shell-assistant-full-height-keywords"
+    ),
+    entry!(
+        Ai,
+        "ai/assistant-close",
+        "shell-assistant-close-on-blur",
+        "ai-window-title",
+        "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Ai,
+        "ai/tools",
+        "ai-tools-title",
+        "ai-tools-title",
+        "ai-search-skills"
+    ),
+    entry!(
+        Ai,
+        "ai/skills",
+        "shell-skills",
+        "ai-tools-title",
+        "ai-search-skills"
+    ),
+    entry!(
+        Ai,
+        "ai/extensions",
+        "shell-assistant-extensions",
+        "ai-tools-title",
+        "ai-search-skills"
+    ),
+    entry!(
+        Ai,
+        "ai/connected",
+        "ai-connected-title",
+        "ai-connected-title",
         "shell-ai-agent-mcp-harness-enroll-enrollment-credential-identity-revoke"
     ),
     entry!(
-        Agents,
-        "agents/activity",
-        "shell-agent-activity",
-        "shell-activity",
-        "shell-ai-agent-mcp-history-log-audit-activity-clear"
+        Ai,
+        "ai/assistant-service",
+        "ai-assistant-service-title",
+        "ai-advanced-title",
+        "ai-search-service"
     ),
     entry!(
         Capture,

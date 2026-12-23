@@ -12,7 +12,7 @@ use enzui_widgets::{
 };
 use iced::{
     Element, Task,
-    widget::{column, row, text_editor},
+    widget::{Column, column, row, text_editor},
 };
 
 #[derive(Default)]
@@ -520,80 +520,167 @@ impl SettingsApp {
             },
         )
     }
-    pub(super) fn assistant_section(&self) -> Element<'_, ParentMessage> {
+    /// Rows that need the Assistant's own file, or why it can't be used yet.
+    fn with_assistant<'a>(
+        &'a self,
+        rows: impl FnOnce(&Summary, bool) -> Column<'a, ParentMessage>,
+    ) -> Column<'a, ParentMessage> {
         let state = &self.assistant;
         let live = self.controls_live() && !state.busy;
-        let palette = self.tokens().palette;
-        let note = |text: String| {
-            enz_text(text)
-                .size_px(self.text_px(12.0))
-                .muted_on(palette.surface)
-                .wrap(true)
-                .into_element()
-        };
-        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
-        let mut rows = column![self.switch_setting_noted(
-            "agents/assistant-close-on-blur",
-            self.settings.assistant_close_on_blur,
-            tr("shell-assistant-pinned-exception"),
-            |enabled| ParentMessage::Change(enzimos_shell::settings::Change::AssistantCloseOnBlur(
-                enabled
-            )),
-        )]
-        .spacing(2);
-        if !agent_harness::installed() {
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-the-assistant-is-not-installed"))
-                    .subtitle(tr("shell-assistant-not-installed-detail"))
-                    .icon("bot")
-                    .into_element(),
-            );
+        let note = if !agent_harness::installed() {
+            crate::settings_app::settings_row(tr("shell-the-assistant-is-not-installed"))
+                .subtitle(tr("shell-assistant-not-installed-detail"))
         } else {
             match &state.config {
-                None => rows = rows.push(note(tr("shell-reading").into())),
+                None => crate::settings_app::settings_row(tr("shell-reading")),
                 Some(Err(error)) => {
-                    rows = rows.push(
-                        crate::settings_app::settings_row(tr(
-                            "shell-the-assistant-cannot-be-set-up",
-                        ))
+                    crate::settings_app::settings_row(tr("shell-the-assistant-cannot-be-set-up"))
                         .subtitle(error.clone())
-                        .subtitle_wrap(true)
-                        .icon("triangle-alert")
-                        .into_element(),
-                    );
                 }
                 Some(Ok(None)) => {
-                    rows = rows.push(
-                        crate::settings_app::settings_row(tr("shell-set-up-the-assistant"))
-                            .subtitle(tr("shell-uses-the-local-provider-only-with-no-folders-and-no-action-without-asking-no"))
-                            .subtitle_wrap(true)
-                            .icon("bot")
-                            .control(enz_button(tr("shell-set-up"), ParentMessage::Assistant(Message::Create)).id("assistant-set-up".into()).kind(ButtonKind::Secondary).enabled(live).into_element())
+                    crate::settings_app::settings_row(tr("shell-set-up-the-assistant"))
+                        .subtitle(tr("shell-uses-the-local-provider-only-with-no-folders-and-no-action-without-asking-no"))
+                        .control(
+                            enz_button(
+                                tr("shell-set-up"),
+                                ParentMessage::Assistant(Message::Create),
+                            )
+                            .id("assistant-set-up".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(live)
                             .into_element(),
-                    );
+                        )
                 }
-                Some(Ok(Some(config))) => {
-                    rows = rows.push(self.assistant_rows(
-                        &agent_harness::summary(config),
-                        live,
-                        &edit,
-                    ));
-                }
+                Some(Ok(Some(config))) => return rows(&agent_harness::summary(config), live),
             }
-        }
-        if let Some(error) = &state.error {
-            rows = rows.push(note(error.clone()));
-        }
-        self.section_card_for(
-            "agents/assistant",
-            self.mark_setting("agents/assistant", rows),
-        )
-        .title(tr("shell-assistant"))
-        .description(tr("shell-assistant-description"))
-        .into_element()
+        };
+        column![note.subtitle_wrap(true).icon("bot").into_element()]
     }
+
+    /// Why the last change was not saved, and when a saved one counts.
+    fn assistant_note(&self) -> Option<Element<'_, ParentMessage>> {
+        let state = &self.assistant;
+        let text = state.error.clone().or_else(|| {
+            state
+                .running
+                .then(|| tr("shell-changes-reach-the-service-when-it-starts-again").to_owned())
+        })?;
+        Some(
+            enz_text(text)
+                .size_px(self.text_px(12.0))
+                .muted_on(self.tokens().palette.background)
+                .wrap(true)
+                .into_element(),
+        )
+    }
+
+    /// The approval mode of new chats, for the line that leads to it.
+    pub(super) fn approval_default(&self) -> String {
+        match &self.assistant.config {
+            Some(Ok(Some(config))) => agent_harness::summary(config)
+                .approval_default
+                .label()
+                .to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    /// Settings › AI › Chat › What AI may do.
+    pub(super) fn permissions_page<'a>(
+        &'a self,
+        body: Column<'a, ParentMessage>,
+    ) -> Column<'a, ParentMessage> {
+        // Commands that are allowed stay in sight.
+        let commands = self.assistant.terminal.enabled();
+        let shown = commands || self.advanced_open("ai/permissions");
+        body.push(
+            self.section_card_for(
+                "ai/permissions",
+                self.with_assistant(|summary, live| self.approval_rows(summary, live)),
+            )
+            .title(tr("ai-may-ask-title"))
+            .into_element(),
+        )
+        .push(self.app_permissions_card())
+        .push(
+            self.section_card(self.mark_setting(
+                "ai/folders",
+                self.with_assistant(|summary, live| self.folder_rows(summary, live)),
+            ))
+            .title(tr("ai-may-folders-title"))
+            .description(tr("ai-may-folders-detail"))
+            .into_element(),
+        )
+        .push(self.activity_card())
+        .push((!commands).then(|| self.advanced_line("ai/permissions")))
+        .push(shown.then(|| {
+            self.section_card(self.with_assistant(|_, live| self.command_rows(live)))
+                .into_element()
+        }))
+        .push(self.assistant_note())
+    }
+
+    /// Settings › AI › Advanced › Tool servers and skills.
+    pub(super) fn tools_page<'a>(
+        &'a self,
+        body: Column<'a, ParentMessage>,
+    ) -> Column<'a, ParentMessage> {
+        body.push(
+            self.section_card_for(
+                "ai/tools",
+                self.with_assistant(|summary, live| self.server_rows(summary, live)),
+            )
+            .title(tr("ai-tool-servers-title"))
+            .description(tr("ai-tool-servers-detail"))
+            .into_element(),
+        )
+        .push(
+            self.section_card(self.mark_setting(
+                "ai/skills",
+                self.with_assistant(|summary, live| self.skill_rows(summary, live)),
+            ))
+            .title(tr("shell-skills"))
+            .description(tr(
+                "shell-instructions-you-can-add-to-a-message-in-the-assistant-they-never-grant-file",
+            ))
+            .into_element(),
+        )
+        .push(self.assistant_extensions_section())
+        .push(self.assistant_note())
+    }
+
+    pub(super) fn assistant_service_row(&self) -> Element<'_, ParentMessage> {
+        let state = &self.assistant;
+        crate::settings_app::settings_row(tr("ai-assistant-service-title"))
+            .subtitle(if state.running {
+                tr("shell-running")
+            } else {
+                tr("shell-stopped")
+            })
+            .icon("bot")
+            .control(
+                enz_button(
+                    if state.running {
+                        tr("shell-stop")
+                    } else {
+                        tr("shell-start")
+                    },
+                    ParentMessage::Assistant(Message::Run(!state.running)),
+                )
+                .id("assistant-run".into())
+                .kind(ButtonKind::Secondary)
+                .enabled(
+                    self.controls_live()
+                        && !state.busy
+                        && matches!(state.config, Some(Ok(Some(_)))),
+                )
+                .into_element(),
+            )
+            .into_element()
+    }
+
     /// The model of the AI that answers in Chat.
-    pub(super) fn assistant_model_rows(&self) -> Option<iced::widget::Column<'_, ParentMessage>> {
+    pub(super) fn assistant_model_rows(&self) -> Option<Column<'_, ParentMessage>> {
         use enzui_widgets::combo_box::enz_combo_box;
         let state = &self.assistant;
         let Some(Ok(Some(config))) = &state.config else {
@@ -668,115 +755,62 @@ impl SettingsApp {
         Some(rows)
     }
 
-    fn assistant_rows<'a>(
-        &'a self,
-        summary: &Summary,
-        live: bool,
-        edit: &dyn Fn(Edit) -> ParentMessage,
-    ) -> Element<'a, ParentMessage> {
+    fn approval_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        column![
+            self.mark_setting(
+                "ai/approval",
+                crate::settings_app::settings_row(tr("shell-agent-approval-default"))
+                    .icon("shield-check")
+                    .subtitle(tr("shell-agent-approval-default-detail"))
+                    .subtitle_wrap(true)
+                    .value_menu(
+                        summary.approval_default.label().to_owned(),
+                        self.menu.as_deref() == Some("assistant-approval-default"),
+                        ParentMessage::Menu("assistant-approval-default".into(), true),
+                        ParentMessage::Menu("assistant-approval-default".into(), false),
+                        ApprovalMode::ALL
+                            .into_iter()
+                            .map(|mode| (
+                                mode.label().to_owned(),
+                                edit(Edit::ApprovalDefault(mode))
+                            ))
+                            .collect(),
+                    )
+                    .enabled(live)
+                    .into_element()
+            )
+        ]
+        .spacing(2)
+    }
+
+    fn command_rows(&self, live: bool) -> Column<'_, ParentMessage> {
         let state = &self.assistant;
         let palette = self.tokens().palette;
-        let mut rows = column![].spacing(2);
-        rows = rows.push(
-            crate::settings_app::settings_row(if state.running {
-                tr("shell-running")
-            } else {
-                tr("shell-stopped")
-            })
-            .subtitle(tr(
-                "shell-for-this-login-it-does-not-start-at-sign-in-by-itself",
-            ))
-            .icon("bot")
-            .control(
-                enz_button(
-                    if state.running {
-                        tr("shell-stop")
-                    } else {
-                        tr("shell-start")
-                    },
-                    ParentMessage::Assistant(Message::Run(!state.running)),
-                )
-                .id("assistant-run".into())
-                .kind(ButtonKind::Secondary)
-                .enabled(live)
-                .into_element(),
-            )
-            .into_element(),
-        );
-        rows = rows.push(
-            iced::widget::container(
-                enz_text(tr("shell-workspace-folders"))
-                    .size_px(self.text_px(13.0))
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
+        let mut rows = column![
+            self.mark_setting(
+                "ai/commands",
+                crate::settings_app::settings_row(tr("shell-agent-terminal"))
+                    .icon("terminal")
+                    .subtitle(
+                        state
+                            .terminal
+                            .blocked()
+                            .unwrap_or_else(|| tr("shell-agent-terminal-detail"))
+                            .to_owned(),
+                    )
+                    .subtitle_wrap(true)
+                    .id_prefix("assistant-terminal".to_owned())
+                    .switch(state.terminal.enabled(), |on| {
+                        ParentMessage::Assistant(Message::Terminal(Action::Switch(on)))
+                    })
+                    .enabled(
+                        live && state.terminal.blocked().is_none() && !state.terminal.confirming(),
+                    )
                     .into_element(),
             )
-            .padding([6, 10]),
-        );
-        if summary.roots.is_empty() {
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-no-folders-yet"))
-                    .subtitle(tr(
-                        "shell-a-session-can-only-work-inside-a-folder-listed-here",
-                    ))
-                    .into_element(),
-            );
-        }
-        for root in &summary.roots {
-            rows = rows.push(
-                crate::settings_app::settings_row(root.clone())
-                    .icon("folder")
-                    .action(tr("shell-remove"), edit(Edit::RemoveRoot(root.clone())))
-                    .enabled(live)
-                    .into_element(),
-            );
-        }
-        rows = rows.push(
-            iced::widget::container(
-                enz_text_field("", "/home/you/Projects", &state.root, |text| {
-                    ParentMessage::Assistant(Message::Root(text))
-                })
-                .submit_action(tr("shell-add-2"), edit(Edit::AddRoot(state.root.clone())))
-                .submit_action_id("assistant-add-root".into())
-                .submit_action_enabled(live)
-                .into_element(),
-            )
-            .padding([4, 10]),
-        );
-        rows = rows.push(
-            crate::settings_app::settings_row(tr("shell-agent-approval-default"))
-                .subtitle(tr("shell-agent-approval-default-detail"))
-                .subtitle_wrap(true)
-                .value_menu(
-                    summary.approval_default.label().to_owned(),
-                    self.menu.as_deref() == Some("assistant-approval-default"),
-                    ParentMessage::Menu("assistant-approval-default".into(), true),
-                    ParentMessage::Menu("assistant-approval-default".into(), false),
-                    ApprovalMode::ALL
-                        .into_iter()
-                        .map(|mode| (mode.label().to_owned(), edit(Edit::ApprovalDefault(mode))))
-                        .collect(),
-                )
-                .enabled(live)
-                .into_element(),
-        );
-        rows = rows.push(
-            crate::settings_app::settings_row(tr("shell-agent-terminal"))
-                .icon("terminal")
-                .subtitle(
-                    state
-                        .terminal
-                        .blocked()
-                        .unwrap_or_else(|| tr("shell-agent-terminal-detail"))
-                        .to_owned(),
-                )
-                .subtitle_wrap(true)
-                .id_prefix("assistant-terminal".to_owned())
-                .switch(state.terminal.enabled(), |on| {
-                    ParentMessage::Assistant(Message::Terminal(Action::Switch(on)))
-                })
-                .enabled(live && state.terminal.blocked().is_none() && !state.terminal.confirming())
-                .into_element(),
-        );
+        ]
+        .spacing(2);
         if state.terminal.confirming() {
             rows = rows.push(
                 column![
@@ -824,15 +858,50 @@ impl SettingsApp {
                 .padding([6, 10]),
             );
         }
+        rows
+    }
+
+    fn folder_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let state = &self.assistant;
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        let mut rows = column![].spacing(2);
+        if summary.roots.is_empty() {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-no-folders-yet"))
+                    .subtitle(tr(
+                        "shell-a-session-can-only-work-inside-a-folder-listed-here",
+                    ))
+                    .into_element(),
+            );
+        }
+        for root in &summary.roots {
+            rows = rows.push(
+                crate::settings_app::settings_row(root.clone())
+                    .icon("folder")
+                    .action(tr("shell-remove"), edit(Edit::RemoveRoot(root.clone())))
+                    .enabled(live)
+                    .into_element(),
+            );
+        }
         rows = rows.push(
             iced::widget::container(
-                enz_text(tr("shell-skill-folders"))
-                    .size_px(self.text_px(13.0))
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .into_element(),
+                enz_text_field("", "/home/you/Projects", &state.root, |text| {
+                    ParentMessage::Assistant(Message::Root(text))
+                })
+                .submit_action(tr("shell-add-2"), edit(Edit::AddRoot(state.root.clone())))
+                .submit_action_id("assistant-add-root".into())
+                .submit_action_enabled(live)
+                .into_element(),
             )
-            .padding([6, 10]),
+            .padding([4, 10]),
         );
+        rows
+    }
+
+    fn skill_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let state = &self.assistant;
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        let mut rows = column![].spacing(2);
         for folder in &summary.skills {
             rows = rows.push(
                 crate::settings_app::settings_row(folder.clone())
@@ -848,7 +917,7 @@ impl SettingsApp {
                     "",
                     "/home/you/.config/enzimos/skills",
                     &state.skills,
-                    |text| ParentMessage::Assistant(Message::Skills(text))
+                    |text| ParentMessage::Assistant(Message::Skills(text)),
                 )
                 .submit_action(tr("shell-add-2"), edit(Edit::AddSkills(state.skills.clone())))
                 .submit_action_id("assistant-add-skills".into())
@@ -858,16 +927,27 @@ impl SettingsApp {
             .padding([4, 10]),
         );
         rows = rows.push(match &state.found {
-            _ if !state.running => crate::settings_app::settings_row(tr("shell-skills")).subtitle(tr("shell-start-the-assistant-to-see-and-create-its-skills")).subtitle_wrap(true).icon("ai.assistant").into_element(),
-            None => crate::settings_app::settings_row(tr("shell-skills")).subtitle(tr("shell-reading")).icon("ai.assistant").into_element(),
-            Some(Err(error)) => crate::settings_app::settings_row(tr("shell-skills-are-unavailable")).subtitle(error.clone()).subtitle_wrap(true).icon("triangle-alert").into_element(),
+            _ if !state.running => crate::settings_app::settings_row(tr("shell-skills"))
+                .subtitle(tr("shell-start-the-assistant-to-see-and-create-its-skills"))
+                .subtitle_wrap(true)
+                .icon("ai.assistant")
+                .into_element(),
+            None => crate::settings_app::settings_row(tr("shell-skills"))
+                .subtitle(tr("shell-reading"))
+                .icon("ai.assistant")
+                .into_element(),
+            Some(Err(error)) => {
+                crate::settings_app::settings_row(tr("shell-skills-are-unavailable"))
+                    .subtitle(error.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element()
+            }
             Some(Ok(found)) => crate::settings_app::settings_row(match found.len() {
                 0 => tr("shell-no-skills-yet").to_owned(),
                 1 => "1 skill".to_owned(),
                 count => tr!("shell-skills-2", "arg0" => format!("{:}", count)),
             })
-            .subtitle(tr("shell-instructions-you-can-add-to-a-message-in-the-assistant-they-never-grant-file"))
-            .subtitle_wrap(true)
             .icon("ai.assistant")
             .action(tr("shell-new-skill"), ParentMessage::Assistant(Message::OpenSkill))
             .enabled(live && !summary.writable_skills.is_empty())
@@ -889,15 +969,12 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        rows = rows.push(
-            iced::widget::container(
-                enz_text(tr("shell-tool-servers-mcp"))
-                    .size_px(self.text_px(13.0))
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .into_element(),
-            )
-            .padding([6, 10]),
-        );
+        rows
+    }
+
+    fn server_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        let mut rows = column![].spacing(2);
         rows = rows.push(
             crate::settings_app::settings_row(if summary.servers.is_empty() {
                 tr("shell-no-servers")
@@ -943,17 +1020,7 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        if state.running {
-            rows = rows.push(
-                iced::widget::container(
-                    enz_text(tr("shell-changes-reach-the-service-when-it-starts-again"))
-                        .size_px(self.text_px(12.0))
-                        .into_element(),
-                )
-                .padding([6, 10]),
-            );
-        }
-        rows.into()
+        rows
     }
 }
 

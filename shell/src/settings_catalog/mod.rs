@@ -94,8 +94,8 @@ pub fn category(page: &str) -> Option<Category> {
         "updates" => Category::Updates,
         "backups" => Category::Backups,
         "about" => Category::About,
-        "ai" => Category::Ai,
-        "agents" => Category::Agents,
+        // The Assistant had a page of its own.
+        "ai" | "agents" => Category::Ai,
         "apps" => Category::Apps,
         "users" => Category::Users,
         "privacy-security" => Category::PrivacySecurity,
@@ -171,9 +171,8 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "shell/sidebar" => "arrow-left-right",
         "shell/sidebar_pin_scope" => "pin",
         "appearance/islands_sidebar_behavior" => "eye",
-        "shell/assistant_enabled" | "agents/assistant" | "agents/assistant-close-on-blur" => {
-            "ai.assistant"
-        }
+        "shell/assistant_enabled" => "ai.assistant",
+        "ai/assistant-close" => "panel-top-close",
         "shell/assistant_corner" => "corner-down-right",
         "shell/assistant_place" => "message-square",
         "shell/assistant_full_height" => "panel-right",
@@ -355,6 +354,12 @@ fn moved_route(route: &str) -> Option<&'static str> {
         "agents/default-ai-provider" => "ai/default-provider",
         "agents/add-ai-provider" => "ai/add-provider",
         "agents/assistant-provider" => "ai/chat-provider",
+        "agents/assistant" => "ai/chat",
+        "agents/assistant-close-on-blur" => "ai/assistant-close",
+        "agents/skills" => "ai/tools",
+        "agents/permissions" => "ai/permissions",
+        "agents/identities" => "ai/connected",
+        "agents/activity" => "ai/activity",
         "agents/voice-typing" => "ai/voice-typing",
         "agents/writing-tools" => "ai/writing-tools",
         "agents/writing-model" => "ai/writing-model",

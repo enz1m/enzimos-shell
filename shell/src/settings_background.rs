@@ -450,10 +450,7 @@ mod tests {
             else {
                 panic!("an entry opens")
             };
-            assert_eq!(
-                opened(&uris[0]),
-                Some((Target::Entry("agents/assistant"), None))
-            );
+            assert_eq!(opened(&uris[0]), Some((Target::Entry("ai/chat"), None)));
             let ApplicationIntent::Open(uris) = launch_intent(Some("appearance"), None) else {
                 panic!("a page opens")
             };

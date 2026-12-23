@@ -558,9 +558,10 @@ impl SettingsApp {
         let runtime = self.local_ai.enabled && inference.is_some();
         let control_runtime = self.local_ai.enabled && self.local_ai.control.is_some();
         match route {
-            "ai/local-ai-enable" | "ai/add-model" => self.model_import_offered(),
+            "ai/local-ai-enable" => self.model_import_offered(),
+            "ai/add-model" => self.local_ai.enabled && self.model_import_offered(),
             "ai/default-text-model" => {
-                self.local_ai.enabled && inference.is_some_and(|state| !state.models.is_empty())
+                self.local_ai.enabled && inference.is_some_and(|state| state.models.len() > 1)
             }
             "ai/streaming-speech" => local_ai::streaming_speech_installed(),
             "ai/add-provider" | "ai/chatgpt" | "ai/default-provider" => {
@@ -1351,13 +1352,8 @@ impl SettingsApp {
     }
 
     pub(super) fn assistant_extensions_section(&self) -> Element<'_, ParentMessage> {
-        self.section_card_for(
-            "agents/skills",
-            self.mark_setting("agents/skills", self.local_ai.extensions.view(self)),
-        )
-        .title(tr("ai-assistant-extensions-title"))
-        .description(tr("ai-assistant-extensions-description"))
-        .into_element()
+        self.section_card(self.mark_setting("ai/extensions", self.local_ai.extensions.view(self)))
+            .into_element()
     }
 
     pub(super) fn model_title<'a>(&'a self, id: &'a str) -> &'a str {

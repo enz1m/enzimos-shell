@@ -452,7 +452,10 @@ impl SettingsApp {
         {
             let _ = app.go_to_section(route, true);
         } else {
-            app.navigation.selected = app.sections(page).first().map(|section| section.route);
+            // A setting on a subpage shows that page from the first frame.
+            app.navigation.selected = target
+                .and_then(|entry| tabs::subpage_of(entry.route))
+                .or_else(|| app.sections(page).first().map(|section| section.route));
         }
         app
     }

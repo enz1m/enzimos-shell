@@ -29,7 +29,6 @@ pub enum Category {
     Backups,
     Developer,
     Ai,
-    Agents,
     PrivacySecurity,
     Apps,
     Users,
@@ -37,7 +36,7 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 30] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
@@ -63,7 +62,6 @@ impl Category {
         Self::Apps,
         Self::Users,
         Self::Ai,
-        Self::Agents,
         Self::Updates,
         Self::Backups,
         Self::About,
@@ -107,7 +105,6 @@ impl Category {
             | Self::PrivacySecurity
             | Self::Apps
             | Self::Ai
-            | Self::Agents
             | Self::About => Group::System,
         }
     }
@@ -142,7 +139,6 @@ impl Category {
             Self::Updates => "shell-updates",
             Self::Backups => "shell-history-backups",
             Self::Ai => "ai-page-title",
-            Self::Agents => "ai-assistant-page-title",
             Self::Users => "shell-users-and-family",
             Self::PrivacySecurity => "shell-privacy-security",
             Self::Apps => "shell-apps",
@@ -188,7 +184,6 @@ impl Category {
             Self::Updates => tr("shell-install-new-versions-of-enzimos-and-see-the-installed-ones"),
             Self::Backups => tr("shell-snapshots-of-your-home-folder-and-encrypted-backups"),
             Self::Ai => tr("ai-page-summary"),
-            Self::Agents => tr("ai-assistant-page-summary"),
             Self::Users => tr("shell-profile-pictures-local-accounts-and-administrator-access"),
             Self::PrivacySecurity => tr("shell-disk-unlock"),
             Self::Apps => tr("shell-which-apps-open-your-links-and-files"),
@@ -223,7 +218,6 @@ impl Category {
             Self::Updates => "download",
             Self::Backups => "history",
             Self::Ai => "sparkles",
-            Self::Agents => "bot",
             Self::Users => "users",
             Self::PrivacySecurity => "shield",
             Self::Apps => "layout-grid",
@@ -258,7 +252,6 @@ impl Category {
             Self::Updates => "updates",
             Self::Backups => "backups",
             Self::Ai => "ai",
-            Self::Agents => "agents",
             Self::Users => "users",
             Self::PrivacySecurity => "privacy-security",
             Self::Apps => "apps",

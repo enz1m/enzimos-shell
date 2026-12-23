@@ -319,6 +319,15 @@ impl SettingsApp {
             );
         self.section_card(
             column![
+                settings_row(tr("ai-may-title"))
+                    .icon("shield-check")
+                    .action(
+                        self.approval_default(),
+                        ParentMessage::Section("ai/permissions"),
+                    )
+                    .id("ai-chat-permissions".into())
+                    .into_element(),
+                self.assistant_window_line(),
                 settings_row(tr("ai-chat-models"))
                     .icon("laptop")
                     .action(model, ParentMessage::Section("ai/models"))

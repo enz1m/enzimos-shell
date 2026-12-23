@@ -62,7 +62,14 @@ impl SettingsApp {
                     size: model
                         .size
                         .clone()
-                        .or_else(|| offer.map(|offer| offer.size.clone())),
+                        .or_else(|| offer.map(|offer| offer.size.clone()))
+                        .or_else(|| {
+                            // A model file the person added is in no catalog.
+                            let details = state.inference()?.model_details.get(&model.id)?;
+                            details
+                                .file_mib
+                                .map(|mib| ai_recommended::size(mib.saturating_mul(1 << 20)))
+                        }),
                     remove: removable.then(|| {
                         if offer.is_some() {
                             Message::RemoveModel(model.id.clone())
@@ -104,7 +111,6 @@ impl SettingsApp {
     pub(super) fn space_page<'a>(&'a self, body: Rows<'a>, services: &[AiService]) -> Rows<'a> {
         let state = &self.local_ai;
         let live = !state.model_busy() && self.controls_live();
-        let body = body.push(self.section_card(self.local_ai_switch()).into_element());
         let mut rows = column![].spacing(2);
         let stored = self.stored_models(services);
         if stored.is_empty() {
@@ -351,6 +357,21 @@ impl SettingsApp {
         )
     }
 
+    pub(crate) fn advanced_open(&self, page: &'static str) -> bool {
+        self.local_ai.advanced == Some(page)
+    }
+
+    /// The line that opens the Advanced part of `page`.
+    pub(crate) fn advanced_line<'a>(&self, page: &'static str) -> Element<'a, ParentMessage> {
+        enzui_widgets::disclosure::enz_disclosure(
+            tr("ai-advanced-title"),
+            self.advanced_open(page),
+            move |open| send(Message::Advanced(open.then_some(page))),
+        )
+        .id_prefix("ai-advanced-part")
+        .into_element()
+    }
+
     /// What few people need on a page, closed until asked for: where each
     /// feature runs, `more`, and how fast its models are.
     pub(super) fn advanced_part<'a>(
@@ -377,15 +398,8 @@ impl SettingsApp {
         if !runs && features.iter().all(|it| it.installed().next().is_none()) {
             return body;
         }
-        let open = self.local_ai.advanced == Some(page);
-        let body = body.push(
-            enzui_widgets::disclosure::enz_disclosure(tr("ai-advanced-title"), open, move |open| {
-                send(Message::Advanced(open.then_some(page)))
-            })
-            .id_prefix("ai-advanced-part")
-            .into_element(),
-        );
-        if !open {
+        let body = body.push(self.advanced_line(page));
+        if !self.advanced_open(page) {
             return body;
         }
         let mut rows = column![].spacing(2);

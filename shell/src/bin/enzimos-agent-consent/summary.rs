@@ -186,7 +186,11 @@ pub(super) fn summarize(request: &Pending) -> Option<Summary> {
             (from <= to).then(|| Summary {
                 action: tr("shell-consent-read").into(),
                 target_label: tr("shell-consent-when"),
-                target: format!("{start}–{}", day(to)),
+                target: if from == to {
+                    day(to)
+                } else {
+                    format!("{start}–{}", day(to))
+                },
                 effect: tr("shell-consent-read-effect").into(),
             })
         }

@@ -1282,7 +1282,7 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
             let Ok(print) = server.interface::<_, print_portal::Print>(PATH).await else {
                 continue;
             };
-            if inhibit.get().await.active() || print.get().await.prepared() || renderer::busy() {
+            if inhibit.get().await.active() || print.get().await.busy() || renderer::busy() {
                 continue;
             }
             if crate::dialog_process::stale(SERVICE) {

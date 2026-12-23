@@ -423,7 +423,7 @@ pub async fn print_private(pdf: &[u8], title: &str) -> Result<(), String> {
     use std::io::Write as _;
 
     let document = memfd_create(
-        "enzimos-private-document",
+        crate::desktop_portal::print_portal::PRIVATE_DOCUMENT,
         MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
     )
     .map_err(|_| tr("shell-could-not-prepare-a-private-print-document"))?;

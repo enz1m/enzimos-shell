@@ -1458,11 +1458,13 @@ impl App {
                             return Task::none();
                         }
                         let width = if request.selection.is_some() { 480.0 } else { 460.0 };
-                        let dialog = portal_print::Dialog::new(request, reply);
+                        let mut dialog = portal_print::Dialog::new(request, reply);
+                        dialog.measuring = true;
                         let height = self.measurer().map_or(476.0, |measurer| {
                             let (content, footer) = dialog.parts(window::Id::unique(), self.tokens());
                             measurer.dialog_height(content, footer, width, BODY_PADDING, PRINT_SPACING, titlebar_height())
                         });
+                        dialog.measuring = false;
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(width, height),
                             min_size: Some(iced::Size::new(360.0, 120.0)),

@@ -1,5 +1,6 @@
 use super::*;
 use enzimos_shell::i18n::tr;
+use enzui_core::theme_file::integration::ThemeEvent;
 
 impl SettingsApp {
     /// Shows the part of a page a route lives in when the page builds it only
@@ -845,7 +846,10 @@ impl SettingsApp {
                             {
                                 self.show_route_section(route);
                             }
-                            agent = self.agent_settings_read(true);
+                            agent = Task::batch([
+                                self.agent_settings_read(true),
+                                self.follow_desktop_mode(),
+                            ]);
                         }
                         Err(error) => {
                             self.error = Some(error);
@@ -1032,8 +1036,16 @@ impl SettingsApp {
                     return Task::none();
                 };
                 let generation = themes.theme_generation();
+                let event = match *event {
+                    // The settings file decides light or dark once it is read: the
+                    // portal's answer can be late or missing.
+                    ThemeEvent::OsBootstrap(_) | ThemeEvent::OsChanged(_) if !self.opening => {
+                        desktop_mode(self.settings.light)
+                    }
+                    event => event,
+                };
                 let task = themes
-                    .update(*event)
+                    .update(event)
                     .map(|event| Message::SharedTheme(Box::new(event)));
                 if themes.theme_generation() == generation {
                     return task;
@@ -1162,7 +1174,20 @@ impl SettingsApp {
     }
 }
 
+fn desktop_mode(light: bool) -> ThemeEvent {
+    ThemeEvent::OsChanged(Box::new(if light {
+        EnzTheme::light()
+    } else {
+        EnzTheme::dark()
+    }))
+}
+
 impl SettingsApp {
+    fn follow_desktop_mode(&mut self) -> Task<Message> {
+        self.update_message(Message::SharedTheme(Box::new(desktop_mode(
+            self.settings.light,
+        ))))
+    }
     fn tick(&mut self) -> Task<Message> {
         if !self.ai_page_shown() {
             self.local_ai.close_channel();

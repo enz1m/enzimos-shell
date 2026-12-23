@@ -188,3 +188,23 @@ fn removal_waits_for_the_answer() {
     let _ = app.update(answer(DismissCause::DefaultAction));
     assert_eq!(app.menu.as_deref(), Some("forgotten"));
 }
+
+#[test]
+fn the_settings_file_decides_light_or_dark() {
+    use enzui_core::theme_file::integration::{
+        ThemeEvent, ThemeIntegration, ThemeIntegrationConfig,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    app.themes = Some(ThemeIntegration::boot_with(ThemeIntegrationConfig::from_env()).0);
+    let settings = Settings {
+        light: true,
+        ..Settings::default()
+    };
+    let _ = app.update(Message::Loaded(app.generation, Ok(settings)));
+    assert_eq!(app.theme_mode(), enzui_theme::EnzThemeMode::Light);
+    let late = ThemeEvent::OsChanged(Box::new(EnzTheme::dark()));
+    let _ = app.update(Message::SharedTheme(Box::new(late)));
+    assert_eq!(app.theme_mode(), enzui_theme::EnzThemeMode::Light);
+}

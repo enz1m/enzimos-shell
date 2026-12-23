@@ -172,7 +172,7 @@ impl Shell {
             } else {
                 ui_px(HEADER) + state.transcript.geometry().total_height() + 6.0
             } + if self.assistant_covered_request().is_some() {
-                REQUEST_ROW + SHEET_GAP
+                ui_px(REQUEST_ROW) + SHEET_GAP
             } else {
                 0.0
             };
@@ -233,11 +233,7 @@ impl Shell {
             PANEL_INSET
         };
         // The handle that changes the height sits on the far edge.
-        let handle = if self.assistant_can_fill() {
-            4.0
-        } else {
-            0.0
-        };
+        let handle = if self.assistant_can_fill() { 4.0 } else { 0.0 };
         let (near, away) = (inset, inset - 2.0 + far + handle);
         Padding {
             top: if pane.layout.bottom { away } else { near },
@@ -275,18 +271,18 @@ impl Shell {
     ) -> Element<'_, ShellMessage> {
         let line = row![
             enz_icon("shield-alert")
-                .size(18.0)
+                .size(ui_px(18.0))
                 .tint(palette.tone_warning_fg)
                 .into_element(),
             column![
                 enz_text(request)
-                    .size_px(ITEM)
+                    .size_px(ui_px(ITEM))
                     .weight(Weight::Semibold)
                     .color(palette.text)
                     .single_line_elided()
                     .into_element(),
                 enz_text(tr("shell-assistant-waiting-for-you"))
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(palette.text_muted)
                     .single_line_elided()
                     .into_element(),
@@ -302,7 +298,7 @@ impl Shell {
         let back = mix(palette.surface, palette.text, 0.06);
         container(line)
             .padding([0, 10])
-            .center_y(REQUEST_ROW)
+            .center_y(ui_px(REQUEST_ROW))
             .width(Length::Fill)
             .style(move |_| container::Style {
                 background: Some(back.into()),
@@ -459,7 +455,7 @@ impl Shell {
         let answer = history::plain(&state.transcript.ending().1);
         let mut body = column![
             enz_text(title)
-                .size_px(14.0)
+                .size_px(ui_px(14.0))
                 .weight(Weight::Semibold)
                 .single_line_elided()
                 .into_element(),
@@ -468,7 +464,7 @@ impl Shell {
         if !answer.is_empty() {
             body = body.push(
                 enz_text(answer)
-                    .size_px(ITEM)
+                    .size_px(ui_px(ITEM))
                     .color(palette.text_muted)
                     .wrap(true)
                     .lines(2)
@@ -478,7 +474,7 @@ impl Shell {
         if let Some(error) = &state.error {
             body = body.push(
                 enz_text(error.clone())
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(palette.danger)
                     .wrap(true)
                     .into_element(),
@@ -529,11 +525,11 @@ impl Shell {
                 container(
                     row![
                         enz_icon("circle-alert")
-                            .size(14.0)
+                            .size(ui_px(14.0))
                             .tint(palette.danger)
                             .into_element(),
                         enz_text(error.clone())
-                            .size_px(SMALL)
+                            .size_px(ui_px(SMALL))
                             .wrap(true)
                             .into_element(),
                     ]
@@ -627,7 +623,7 @@ impl Shell {
                     )
                     .into_element(),
                 enz_icon("chevron-down")
-                    .size(14.0)
+                    .size(ui_px(14.0))
                     .tint(muted)
                     .into_element(),
             ]
@@ -654,7 +650,7 @@ impl Shell {
         });
         let everything = (state.approval_mode == ApprovalMode::AllowAll).then(|| {
             enz_text(ApprovalMode::AllowAll.label())
-                .size_px(SMALL)
+                .size_px(ui_px(SMALL))
                 .weight(Weight::Semibold)
                 .color(self.tokens().palette.danger)
                 .into_element()
@@ -720,20 +716,23 @@ impl Shell {
 
     fn assistant_empty(&self, palette: &Palette, in_bar: bool) -> Element<'_, ShellMessage> {
         let muted = palette.text_muted;
-        let service = self
-            .assistant_service_line()
-            .map(|line| enz_text(line).size_px(SMALL).color(muted).into_element());
+        let service = self.assistant_service_line().map(|line| {
+            enz_text(line)
+                .size_px(ui_px(SMALL))
+                .color(muted)
+                .into_element()
+        });
         if in_bar {
             return container(service).padding([4, 8]).into();
         }
         container(
             column![
                 enz_icon("ai.assistant")
-                    .size(26.0)
+                    .size(ui_px(26.0))
                     .tint(muted)
                     .into_element(),
                 enz_text(tr("shell-how-can-i-help"))
-                    .size_px(enzui_theme::text_scale::effective().apply_px(16.0))
+                    .size_px(ui_px(16.0))
                     .weight(Weight::Semibold)
                     .into_element(),
             ]
@@ -823,8 +822,8 @@ impl Shell {
             let label = tr("shell-jump-to-the-latest-message");
             let pill = enz_pressable(
                 row![
-                    enz_icon("arrow-down").size(13.0).into_element(),
-                    enz_text(label).size_px(SMALL).into_element()
+                    enz_icon("arrow-down").size(ui_px(13.0)).into_element(),
+                    enz_text(label).size_px(ui_px(SMALL)).into_element()
                 ]
                 .spacing(5)
                 .align_y(Alignment::Center)
@@ -864,36 +863,36 @@ impl Shell {
         let (label, room) = self.assistant_toolbar_room(stop_shown);
         let picker = self
             .assistant_split_picker()
-            .map_or(170.0, |rest| rest + SHORT_NAME);
+            .map_or(ui_px(170.0), |rest| rest + ui_px(SHORT_NAME));
         label > room - picker
     }
 
     /// How wide the model's name may be beside a thinking level, which stays whole.
     pub(super) fn assistant_model_name_width(&self, rest: f32) -> f32 {
         if self.assistant_in_bar() {
-            return 84.0;
+            return ui_px(84.0);
         }
         let state = &self.assistant;
         let stop_shown = state.running.is_some() && !state.composer.text().trim().is_empty();
         let (label, room) = self.assistant_toolbar_room(stop_shown);
+        // The attach button moves up with the permission button.
         let beside = if self.assistant_approval_needs_row(stop_shown) {
-            0.0
+            -(ui_px(ICON) + 3.0)
         } else {
             label
         };
-        (room - beside - rest).clamp(36.0, 84.0)
+        (room - beside - rest).clamp(ui_px(24.0), ui_px(84.0))
     }
 
     /// The width of the permission button, and what it and the model picker share.
     fn assistant_toolbar_room(&self, stop_shown: bool) -> (f32, f32) {
         let state = &self.assistant;
-        let size = enzui_theme::text_scale::effective().apply_px(12.0);
         let label = permissions::short_label(state.approval_mode)
             .chars()
             .count() as f32
-            * size
-            * 0.62
+            * 7.44
             + 55.0;
+        let label = ui_px(label);
         let (left, right) = state
             .panel
             .as_ref()
@@ -904,7 +903,7 @@ impl Shell {
         let camera = if state.screenshots == Screenshots::Off {
             0.0
         } else {
-            19.0
+            ui_px(13.0) + 6.0
         };
         // Attach, stop, voice and send, with the spacing between them.
         let icon = ui_px(ICON) + 3.0;
@@ -1030,13 +1029,12 @@ impl Shell {
         .enabled(state.attachments_available())
         .into_element();
         let approval = self.permission_trigger(palette);
-        let (approval_row, approval) = if self.assistant_approval_needs_row(running && !stop) {
-            (Some(approval), None)
-        } else {
-            (None, Some(approval))
-        };
-        let camera = (state.screenshots != Screenshots::Off)
-            .then(|| enz_icon("camera").size(13.0).tint(muted).into_element());
+        let camera = (state.screenshots != Screenshots::Off).then(|| {
+            enz_icon("camera")
+                .size(ui_px(13.0))
+                .tint(muted)
+                .into_element()
+        });
         let second_stop = (running && !stop).then(|| {
             enz_toolbar_icon("square", message(Message::Stop))
                 .tokens(self.icon_tokens())
@@ -1063,8 +1061,7 @@ impl Shell {
         }));
         let send = self.assistant_send_button(ui_px(32.0));
         let card: Element<'_, ShellMessage> = if in_bar {
-            row![attach, container(input).width(Length::Fill)]
-                .push(approval)
+            row![attach, container(input).width(Length::Fill), approval]
                 .push(camera)
                 .push(self.assistant_model_picker())
                 .push(second_stop)
@@ -1074,8 +1071,15 @@ impl Shell {
                 .align_y(Alignment::Center)
                 .into()
         } else {
-            let options = row![attach]
-                .push(approval)
+            let options = row![attach, approval].spacing(3).align_y(Alignment::Center);
+            // In a narrow panel, attaching and permissions get a row above the rest.
+            let (options_row, options) = if self.assistant_approval_needs_row(running && !stop) {
+                (Some(options), None)
+            } else {
+                (None, Some(options))
+            };
+            let choices = row![]
+                .push(options)
                 .push(camera)
                 .push(space().width(Length::Fill))
                 .push(self.assistant_model_picker())
@@ -1085,8 +1089,8 @@ impl Shell {
                 .spacing(3)
                 .align_y(Alignment::Center);
             column![input]
-                .push(approval_row)
-                .push(options)
+                .push(options_row)
+                .push(choices)
                 .spacing(2)
                 .into()
         };
@@ -1102,7 +1106,7 @@ impl Shell {
             content = content.push(
                 row![
                     enz_text(tr("shell-assistant-editing-last"))
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .wrap(true)
                         .into_element(),
                     enz_button(tr("shell-cancel"), message(Message::CancelEdit))
@@ -1119,13 +1123,16 @@ impl Shell {
             for (index, file) in state.files.iter().enumerate() {
                 let preview: Element<'_, ShellMessage> = match file.preview() {
                     Some(handle) => iced::widget::image(handle).width(30).height(26).into(),
-                    None => enz_icon("file-text").size(15.0).tint(muted).into_element(),
+                    None => enz_icon("file-text")
+                        .size(ui_px(15.0))
+                        .tint(muted)
+                        .into_element(),
                 };
                 content = content.push(
                     row![
                         preview,
                         enz_text(file.name.as_ref())
-                            .size_px(SMALL)
+                            .size_px(ui_px(SMALL))
                             .ellipsis(iced::widget::text::Ellipsis::End)
                             .into_element(),
                         space().width(Length::Fill),
@@ -1153,7 +1160,7 @@ impl Shell {
         if state.attachment_loader.busy() {
             content = content.push(
                 enz_text(tr("shell-assistant-loading-files"))
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .into_element(),
             );
         }
@@ -1172,7 +1179,7 @@ impl Shell {
                 state.transcript.activity()
             };
             let label = enz_text(format!("{}…", activity.trim_end_matches('…')))
-                .size_px(SMALL)
+                .size_px(ui_px(SMALL))
                 .color_resolved(move |_| {
                     let pulse = (read.get() * std::f32::consts::TAU / 1.6).sin() * 0.22 + 0.72;
                     Color {
@@ -1182,11 +1189,11 @@ impl Shell {
                 });
             content = content.push(
                 row![
-                    enz_spinner().size(12.0).into_element(),
+                    enz_spinner().size(ui_px(12.0)).into_element(),
                     enz_frame_clock(label.into_element(), phase).into_element(),
                     space().width(Length::Fill),
                     enz_text(format!("{}:{:02}", elapsed / 60, elapsed % 60))
-                        .size_px(TINY)
+                        .size_px(ui_px(TINY))
                         .color(muted)
                         .into_element(),
                 ]
@@ -1202,7 +1209,7 @@ impl Shell {
             );
             let notice: Element<'_, ShellMessage> = if too_long {
                 enz_text(tr("shell-assistant-prompt-too-long"))
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(palette.danger)
                     .wrap(true)
                     .width(Length::Fill)
@@ -1214,7 +1221,7 @@ impl Shell {
                 row![
                     notice,
                     enz_text(count)
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(if too_long { palette.danger } else { muted })
                         .into_element(),
                 ]
@@ -1232,7 +1239,7 @@ fn disclosure(open: bool, muted: Color) -> Element<'static, ShellMessage> {
     } else {
         "chevron-right"
     })
-    .size(12.0)
+    .size(ui_px(12.0))
     .tint(muted)
     .into_element()
 }
@@ -1243,16 +1250,19 @@ fn status_icon<'a>(
     palette: &Palette,
 ) -> Element<'a, ShellMessage> {
     match status {
-        ToolStatus::Running if running => enz_spinner().size(12.0).into_element(),
+        ToolStatus::Running if running => enz_spinner().size(ui_px(12.0)).into_element(),
         ToolStatus::Running | ToolStatus::Cancelled => enz_icon("square")
-            .size(10.0)
+            .size(ui_px(10.0))
             .tint(palette.text_muted)
             .into_element(),
         ToolStatus::Done => enz_icon("check")
-            .size(12.0)
+            .size(ui_px(12.0))
             .tint(palette.text_muted)
             .into_element(),
-        ToolStatus::Failed => enz_icon("x").size(12.0).tint(palette.danger).into_element(),
+        ToolStatus::Failed => enz_icon("x")
+            .size(ui_px(12.0))
+            .tint(palette.danger)
+            .into_element(),
     }
 }
 
@@ -1268,7 +1278,7 @@ fn status_name(status: ToolStatus) -> &'static str {
 fn failure<'a>(output: &str, palette: &Palette) -> Element<'a, ShellMessage> {
     container(
         enz_text(output.trim().to_owned())
-            .size_px(SMALL)
+            .size_px(ui_px(SMALL))
             .color(palette.text)
             .wrap(true)
             .into_element(),
@@ -1284,7 +1294,7 @@ fn call_details<'a>(call: &Call, inset: Color, muted: Color) -> Element<'a, Shel
     // The raw tool name stays available here for anyone checking what ran.
     let mut detail = column![
         enz_text(call.tool.clone())
-            .size_px(TINY)
+            .size_px(ui_px(TINY))
             .color(muted)
             .weight(Weight::Semibold)
             .into_element()
@@ -1295,7 +1305,7 @@ fn call_details<'a>(call: &Call, inset: Color, muted: Color) -> Element<'a, Shel
             enz_code_block(call.arguments.clone())
                 .show_header(false)
                 .show_copy(false)
-                .body_size(TINY)
+                .body_size(ui_px(TINY))
                 .code_padding_x(0.0)
                 .code_padding_y(0.0)
                 .code_max_height(90.0)
@@ -1305,7 +1315,7 @@ fn call_details<'a>(call: &Call, inset: Color, muted: Color) -> Element<'a, Shel
     if call.status != ToolStatus::Failed && !call.output.is_empty() {
         detail = detail.push(
             enz_text(tr("shell-output"))
-                .size_px(TINY)
+                .size_px(ui_px(TINY))
                 .color(muted)
                 .weight(Weight::Semibold)
                 .into_element(),
@@ -1314,7 +1324,7 @@ fn call_details<'a>(call: &Call, inset: Color, muted: Color) -> Element<'a, Shel
             enz_code_block(call.output.trim_end().to_owned())
                 .show_header(false)
                 .show_copy(false)
-                .body_size(TINY)
+                .body_size(ui_px(TINY))
                 .code_padding_x(0.0)
                 .code_padding_y(0.0)
                 .code_max_height(180.0)
@@ -1365,21 +1375,24 @@ fn tool_group<'a>(
     let failed = (summary.failed > 0)
         .then(|| tr!("shell-assistant-tools-failed", "count" => summary.failed));
     let lead = if running && summary.status == ToolStatus::Running {
-        enz_spinner().size(13.0).into_element()
+        enz_spinner().size(ui_px(13.0)).into_element()
     } else {
-        enz_icon(summary.icon).size(15.0).tint(muted).into_element()
+        enz_icon(summary.icon)
+            .size(ui_px(15.0))
+            .tint(muted)
+            .into_element()
     };
     let line = row![
         lead,
         enz_text(summary.text.clone())
-            .size_px(ITEM)
+            .size_px(ui_px(ITEM))
             .color(muted)
             .ellipsis(iced::widget::text::Ellipsis::End)
             .into_element(),
     ]
     .push(failed.clone().map(|failed| {
         enz_text(failed)
-            .size_px(ITEM)
+            .size_px(ui_px(ITEM))
             .color(palette.danger)
             .into_element()
     }))
@@ -1429,16 +1442,16 @@ fn tool_group<'a>(
             };
             let entry = row![
                 enz_icon(tool_icon(&call.tool))
-                    .size(15.0)
+                    .size(ui_px(15.0))
                     .tint(if failed { palette.danger } else { muted })
                     .into_element(),
                 enz_text(title)
-                    .size_px(ITEM)
+                    .size_px(ui_px(ITEM))
                     .single_line_elided()
                     .width(Length::Fill)
                     .into_element(),
                 enz_text(place)
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(muted)
                     .single_line_elided()
                     .text_max_width(150.0)
@@ -1503,7 +1516,7 @@ fn change_list<'a>(
     let muted = palette.text_muted;
     let value = |text: &str| {
         enz_text(text.to_owned())
-            .size_px(ITEM)
+            .size_px(ui_px(ITEM))
             .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
     };
     let shown = if open {
@@ -1520,7 +1533,7 @@ fn change_list<'a>(
                     .width(Length::FillPortion(2))
                     .into_element(),
                 enz_icon("arrow-right")
-                    .size(13.0)
+                    .size(ui_px(13.0))
                     .tint(muted)
                     .into_element(),
                 value(to).width(Length::FillPortion(3)).into_element(),
@@ -1558,7 +1571,7 @@ fn change_list<'a>(
         enz_pressable(
             row![
                 enz_text(label.clone())
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(muted)
                     .into_element(),
                 disclosure(open, muted)
@@ -1605,11 +1618,11 @@ fn next_prompts<'a>(prompts: &[(String, String)], palette: &Palette) -> Element<
     let chips = prompts.iter().enumerate().map(|(index, (kind, text))| {
         let label = row![
             enz_icon(next_icon(kind))
-                .size(14.0)
+                .size(ui_px(14.0))
                 .tint(palette.text_muted)
                 .into_element(),
             enz_text(text.clone())
-                .size_px(ITEM)
+                .size_px(ui_px(ITEM))
                 .weight(Weight::Medium)
                 .into_element(),
         ]
@@ -1668,7 +1681,7 @@ fn assistant_row<'a>(
         } => {
             let files = (!attachments.is_empty()).then(|| {
                 enz_text(attachments.join(" · "))
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(muted)
                     .wrap(true)
                     .into_element()
@@ -1678,12 +1691,12 @@ fn assistant_row<'a>(
                 container(
                     row![
                         enz_icon("corner-down-right")
-                            .size(13.0)
+                            .size(ui_px(13.0))
                             .tint(muted)
                             .into_element(),
                         column![
                             enz_text(text.clone())
-                                .size_px(ITEM)
+                                .size_px(ui_px(ITEM))
                                 .weight(Weight::Medium)
                                 .wrap(true)
                                 .into_element()
@@ -1699,7 +1712,7 @@ fn assistant_row<'a>(
                 let long = text.chars().count() > HEADING;
                 let heading = column![
                     enz_text(text.clone())
-                        .size_px(BODY)
+                        .size_px(ui_px(BODY))
                         .weight(if long {
                             Weight::Medium
                         } else {
@@ -1737,7 +1750,7 @@ fn assistant_row<'a>(
         }
         Body::Markdown { text, blocks, .. } => container(
             enz_markdown_blocks(blocks.get_or_init(|| markdown::parse(text)).clone())
-                .body_size(BODY)
+                .body_size(ui_px(BODY))
                 .heading_scale(1.0)
                 .line_height_multiple(1.5)
                 .block_spacing(10.0)
@@ -1764,7 +1777,7 @@ fn assistant_row<'a>(
                 .into(),
                 (Pixels::Missing, _) => {
                     let text = enz_text(tr!("shell-image-unavailable-2", "arg0" => path.clone()))
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(muted)
                         .into_element();
                     match room {
@@ -1793,7 +1806,7 @@ fn assistant_row<'a>(
             if !alt.is_empty() {
                 column = column.push(
                     enz_text(alt.clone())
-                        .size_px(TINY)
+                        .size_px(ui_px(TINY))
                         .color(muted)
                         .into_element(),
                 );
@@ -1814,8 +1827,14 @@ fn assistant_row<'a>(
             };
             let heading = enz_pressable(
                 row![
-                    enz_icon("brain").size(14.0).tint(muted).into_element(),
-                    enz_text(label).size_px(SMALL).color(muted).into_element(),
+                    enz_icon("brain")
+                        .size(ui_px(14.0))
+                        .tint(muted)
+                        .into_element(),
+                    enz_text(label)
+                        .size_px(ui_px(SMALL))
+                        .color(muted)
+                        .into_element(),
                     disclosure(row.open, muted),
                     space().width(Length::Fill)
                 ]
@@ -1832,7 +1851,7 @@ fn assistant_row<'a>(
                 column = column.push(
                     container(
                         enz_text(text.clone())
-                            .size_px(SMALL)
+                            .size_px(ui_px(SMALL))
                             .color(muted)
                             .wrap(true)
                             .into_element(),
@@ -1879,11 +1898,11 @@ fn assistant_row<'a>(
             let mut card = column![
                 row![
                     enz_icon("shield-alert")
-                        .size(18.0)
+                        .size(ui_px(18.0))
                         .tint(palette.tone_warning_fg)
                         .into_element(),
                     enz_text(title.clone())
-                        .size_px(15.0)
+                        .size_px(ui_px(15.0))
                         .weight(Weight::Semibold)
                         .wrap(true)
                         .width(Length::Fill)
@@ -1910,7 +1929,7 @@ fn assistant_row<'a>(
                 };
                 card = card.push(
                     enz_text(reason)
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(muted)
                         .wrap(true)
                         .into_element(),
@@ -1921,7 +1940,7 @@ fn assistant_row<'a>(
             if !target.is_empty() {
                 card = card.push(well(
                     enz_text(target.clone())
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .font_role(enzui_theme::FontRole::Monospace)
                         .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         .width(Length::Fill)
@@ -1932,7 +1951,7 @@ fn assistant_row<'a>(
             if tool == "screenshot" {
                 card = card.push(
                     enz_text(tr("shell-agent-screenshot-approval-detail"))
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(muted)
                         .wrap(true)
                         .into_element(),
@@ -1954,11 +1973,11 @@ fn assistant_row<'a>(
                 card = card.push(
                     row![
                         enz_icon("timer")
-                            .size(13.0)
+                            .size(ui_px(13.0))
                             .tint(palette.warning)
                             .into_element(),
                         enz_text(tr!("shell-agent-command-countdown", "seconds" => left))
-                            .size_px(SMALL)
+                            .size_px(ui_px(SMALL))
                             .color(palette.text)
                             .into_element(),
                     ]
@@ -2023,11 +2042,11 @@ fn assistant_row<'a>(
                 }
                 Decision::Allowed => row![
                     enz_icon("check")
-                        .size(13.0)
+                        .size(ui_px(13.0))
                         .tint(palette.success)
                         .into_element(),
                     enz_text(enzimos_shell::i18n::tr("shell-allowed"))
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(muted)
                         .into_element()
                 ]
@@ -2035,9 +2054,9 @@ fn assistant_row<'a>(
                 .align_y(Alignment::Center)
                 .into(),
                 Decision::Denied => row![
-                    enz_icon("x").size(13.0).tint(muted).into_element(),
+                    enz_icon("x").size(ui_px(13.0)).tint(muted).into_element(),
                     enz_text(enzimos_shell::i18n::tr("shell-denied"))
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(muted)
                         .into_element()
                 ]
@@ -2045,9 +2064,9 @@ fn assistant_row<'a>(
                 .align_y(Alignment::Center)
                 .into(),
                 Decision::TimedOut => row![
-                    enz_icon("x").size(13.0).tint(muted).into_element(),
+                    enz_icon("x").size(ui_px(13.0)).tint(muted).into_element(),
                     enz_text(tr("shell-agent-command-timed-out"))
-                        .size_px(SMALL)
+                        .size_px(ui_px(SMALL))
                         .color(muted)
                         .into_element()
                 ]
@@ -2055,7 +2074,7 @@ fn assistant_row<'a>(
                 .align_y(Alignment::Center)
                 .into(),
                 Decision::Closed => enz_text(tr("shell-no-longer-needed"))
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(muted)
                     .into_element(),
             };
@@ -2083,11 +2102,11 @@ fn assistant_row<'a>(
         Body::Note { text, error } => {
             let line = row![
                 enz_icon(if *error { "circle-alert" } else { "square" })
-                    .size(14.0)
+                    .size(ui_px(14.0))
                     .tint(if *error { palette.danger } else { muted })
                     .into_element(),
                 enz_text(text.clone())
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(if *error { palette.text } else { muted })
                     .wrap(true)
                     .into_element(),
@@ -2148,7 +2167,7 @@ fn assistant_row<'a>(
             if !text.is_empty() {
                 line = line.push(
                     enz_text(text.clone())
-                        .size_px(TINY)
+                        .size_px(ui_px(TINY))
                         .color(muted)
                         .into_element(),
                 );
@@ -2206,7 +2225,7 @@ fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<
     let muted = palette.text_muted;
     let line = |text: String| {
         enz_text(text)
-            .size_px(SMALL)
+            .size_px(ui_px(SMALL))
             .color(muted)
             .wrap(true)
             .into_element()
@@ -2215,13 +2234,16 @@ fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<
         Readiness::Failed(reason) => {
             return column![
                 row![
-                    enz_icon("cloud-off").size(14.0).tint(muted).into_element(),
+                    enz_icon("cloud-off")
+                        .size(ui_px(14.0))
+                        .tint(muted)
+                        .into_element(),
                     line(tr("shell-assistant-setup-failed").to_owned()),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
                 enz_text(reason.clone())
-                    .size_px(SMALL)
+                    .size_px(ui_px(SMALL))
                     .color(palette.text_subtle)
                     .wrap(true)
                     .into_element(),
@@ -2267,7 +2289,7 @@ fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<
     column![
         row![
             enz_icon("ai.assistant")
-                .size(14.0)
+                .size(ui_px(14.0))
                 .tint(muted)
                 .into_element(),
             line(text),

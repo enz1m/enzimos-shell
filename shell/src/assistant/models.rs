@@ -1,4 +1,5 @@
 use enzimos_shell::{agent_harness, i18n::tr, local_ai, welcome};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::{
     icon::{IconSource, enz_icon},
     menu_row::{enz_menu_row, enz_menu_separator},
@@ -477,7 +478,7 @@ impl Shell {
         let current = self.assistant.current_choice();
         let (_, level) = s.effort(&current, self.assistant.session.is_some())?;
         let title = level.map_or_else(|| tr("shell-default"), level_name);
-        Some(90. + (title.chars().count() as f32 * 7.2).min(62.))
+        Some(ui_px(90. + (title.chars().count() as f32 * 7.2).min(62.)))
     }
 
     pub(super) fn assistant_model_picker(&self) -> Element<'_, ShellMessage> {
@@ -509,17 +510,17 @@ impl Shell {
         );
         let line = row![
             s.mark(&c.provider)
-                .into_slot_element(15., |icon| icon.tint(p.text)),
+                .into_slot_element(ui_px(15.), |icon| icon.tint(p.text)),
             enz_text(short)
-                .size_px(12.)
+                .size_px(ui_px(12.))
                 .single_line_elided()
                 .text_max_width(
                     self.assistant_split_picker()
-                        .map_or(118., |rest| self.assistant_model_name_width(rest))
+                        .map_or(ui_px(118.), |rest| self.assistant_model_name_width(rest))
                 )
                 .into_element(),
             enz_icon(if s.open { "chevron-up" } else { "chevron-down" })
-                .size(10.)
+                .size(ui_px(10.))
                 .tint(p.text_muted)
                 .into_element()
         ]
@@ -531,7 +532,7 @@ impl Shell {
             iced::Color::TRANSPARENT
         };
         // With a level, both parts sit inside one pill, three pixels from its edge.
-        let height = if has { 22. } else { 28. };
+        let height = ui_px(if has { 22. } else { 28. });
 
         let main = enz_pressable(
             container(line)
@@ -570,14 +571,14 @@ impl Shell {
             } else {
                 "chevron-down"
             })
-            .size(10.)
+            .size(ui_px(10.))
             .tint(p.text_muted)
             .into_element();
             let line = row![
                 enz_text(title)
-                    .size_px(12.)
+                    .size_px(ui_px(12.))
                     .single_line_elided()
-                    .text_max_width(62.)
+                    .text_max_width(ui_px(62.))
                     .into_element(),
                 arrow
             ]
@@ -590,9 +591,9 @@ impl Shell {
             };
             let button = enz_pressable(
                 container(line)
-                    .center_y(22)
+                    .center_y(ui_px(22.))
                     .padding([0, 8])
-                    .style(move |_| paint(fill, 11.))
+                    .style(move |_| paint(fill, ui_px(11.)))
                     .into(),
                 event(Message::Effort),
             )
@@ -600,8 +601,8 @@ impl Shell {
             .enabled(enabled)
             .aria_label(format!("{}, {title}", tr("shell-assistant-effort")))
             .width(Length::Shrink)
-            .min_hit(22.)
-            .radius(11.)
+            .min_hit(ui_px(22.))
+            .radius(ui_px(11.))
             .style(PressableStyle::Plain)
             .into_element();
             group = group.push(if s.open || s.effort_open {
@@ -616,7 +617,7 @@ impl Shell {
         }
         let shell = container(group)
             .padding(if has { [0, 3] } else { [0, 0] })
-            .center_y(28)
+            .center_y(ui_px(28.))
             .style(move |_| {
                 paint(
                     if has {
@@ -624,7 +625,7 @@ impl Shell {
                     } else {
                         iced::Color::TRANSPARENT
                     },
-                    14.,
+                    ui_px(14.),
                 )
             });
         let trigger = container(shell);
@@ -655,7 +656,7 @@ impl Shell {
         let mut list = column![
             container(
                 enz_text(tr("shell-assistant-effort"))
-                    .size_px(12.)
+                    .size_px(ui_px(12.))
                     .weight(iced::font::Weight::Semibold)
                     .color(p.text_muted)
                     .into_element()
@@ -740,7 +741,7 @@ impl Shell {
                             .into_element(),
                         enz_text(v.label().to_owned())
                             .weight(Weight::Semibold)
-                            .size_px(enzui_theme::text_scale::effective().apply_px(13.))
+                            .size_px(ui_px(13.))
                             .single_line_elided()
                             .full_width()
                             .into_element()
@@ -837,7 +838,7 @@ impl Shell {
                 "empty".into(),
                 container(
                     enz_text(s.catalogue.empty_message(s.provider.as_deref()))
-                        .size_px(enzui_theme::text_scale::effective().apply_px(13.))
+                        .size_px(ui_px(13.))
                         .color(p.text_muted)
                         .wrap(true)
                         .into_element(),

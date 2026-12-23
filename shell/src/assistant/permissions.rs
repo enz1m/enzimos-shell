@@ -4,6 +4,7 @@ use super::{
     enz_text, message, mix, tr,
 };
 use enzimos_shell::{agent_accounts, agent_harness::terminal::Action};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::{
     popover::enz_popover,
     toggle::{ToggleSize, enz_toggle},
@@ -52,7 +53,7 @@ fn detail(mode: ApprovalMode, agent: Option<&str>) -> &'static str {
 
 fn text(label: impl Into<String>, size: f32, color: Color, bold: bool) -> Item {
     enz_text(label.into())
-        .size_px(size)
+        .size_px(ui_px(size))
         .wrap(true)
         .weight(if bold {
             Weight::Semibold
@@ -63,7 +64,7 @@ fn text(label: impl Into<String>, size: f32, color: Color, bold: bool) -> Item {
         .into_element()
 }
 fn icon(name: &'static str, size: f32, c: Color) -> Item {
-    enz_icon(name).size(size).tint(c).into_element()
+    enz_icon(name).size(ui_px(size)).tint(c).into_element()
 }
 fn fill(bg: Color, radius: f32) -> container::Style {
     container::Style {
@@ -130,14 +131,14 @@ impl Shell {
         let trigger = enz_pressable(
             container(line)
                 .padding([0, 9])
-                .center_y(28)
-                .style(move |_| fill(bg, 14.))
+                .center_y(ui_px(28.))
+                .style(move |_| fill(bg, ui_px(14.)))
                 .into(),
             message(Message::ShowApprovals(!open)),
         )
         .id("assistant-approval-policy".into())
         .width(Length::Shrink)
-        .radius(14.)
+        .radius(ui_px(14.))
         .enabled(!s.approval_busy && s.running.is_none())
         .aria_label(format!(
             "{}, {}, {}",
@@ -402,17 +403,23 @@ impl Shell {
                 iced::widget::tooltip::Position::Top,
             ));
         }
-        container(
-            row![
-                icon("camera", 14., p.text_muted),
-                text(tr("shell-screenshots"), 12., p.text, true),
-                container(controls.wrap()).align_right(Length::Fill)
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center),
-        )
-        .padding([1, 6])
-        .into()
+        let label = row![
+            icon("camera", 14., p.text_muted),
+            text(tr("shell-screenshots"), 12., p.text, true),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let controls = container(controls.wrap()).align_right(Length::Fill);
+        // Large text in a narrow panel leaves no room for both on one row.
+        let choices: Item = if self.assistant_body_width() < ui_px(300.) {
+            column![label, controls].spacing(4).into()
+        } else {
+            row![label, controls]
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        container(choices).padding([1, 6]).into()
     }
 
     fn terminal_row(&self, p: &Palette) -> Item {

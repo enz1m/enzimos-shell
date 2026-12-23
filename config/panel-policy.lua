@@ -128,6 +128,7 @@ if enzui_panel_policy_installed ~= 26 then
                 if enzui_sidebar_release and not enzui_sidebar_pointer_binding then enzui_sidebar_release() end
                 return result
             end
+            if enzui_switcher_press and enzui_switcher_press() then return {ok=true} end
             if panel_at_pointer() then return {ok=true, pass_event=true} end
             if enzui_sidebar_press and not enzui_sidebar_pointer_binding then enzui_sidebar_press() end
             local result = hl.dispatch(action)
@@ -168,6 +169,9 @@ if enzui_panel_policy_installed ~= 26 then
     end))
     local function snap_window(side)
         return focused(function()
+            if enzui_switcher and enzui_switcher.active then
+                return enzui_switcher_step(side == "left" and -1 or 1, false)
+            end
             local window = hl.get_active_window()
             local monitor = window and window.monitor
             if not (window and monitor and monitor.reserved) then return end

@@ -19,7 +19,7 @@ use std::{
 /// The most memory the pictures may take.
 const PICTURE_BYTES: usize = 24 * 1024 * 1024;
 /// The sizes a window's icon is drawn at in the Overview and the window switcher.
-const WINDOW_SIZES: [f32; 2] = [18.0, 48.0];
+const WINDOW_SIZES: [f32; 3] = [18.0, 34.0, 48.0];
 const LOCATIONS: usize = 2048;
 const NAMES: usize = 512;
 

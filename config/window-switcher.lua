@@ -23,19 +23,21 @@ local function below_fullscreen(window)
         and not window.allowed_over_fullscreen and window.group == nil
         and (window.floating or workspace.tiled_layout ~= "monocle")
 end
-local function minimized_on_workspace(window, workspace_id, workspace_name)
-    if not (window.workspace and window.workspace.addressable_name == "special:enzui-dock-minimized") then
-        return false
+local function minimized(window)
+    return window.workspace and window.workspace.addressable_name == "special:enzui-dock-minimized"
+end
+-- The one place that limits the switcher to windows of the desktop in use.
+local function on_listed_desktop(window, workspace, workspace_id)
+    if minimized(window) then
+        local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
+        return saved == nil or saved == workspace_id or tostring(saved) == workspace
     end
-    local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
-    if saved == nil then return true end
-    return saved == workspace_id or tostring(saved) == workspace_name
+    return window.workspace and window.workspace.addressable_name == workspace
 end
 local function eligible(window, workspace, output, workspace_id)
-    local minimized = minimized_on_workspace(window, workspace_id, workspace)
     return window and window.mapped and not window.hidden
-        and (minimized or window.accepts_input ~= false or below_fullscreen(window))
-        and (minimized or (window.workspace and window.workspace.addressable_name == workspace))
+        and (minimized(window) or window.accepts_input ~= false or below_fullscreen(window))
+        and on_listed_desktop(window, workspace, workspace_id)
         and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
         and not shell_classes[window.class]
         and not (window.class or ""):match("^dev%.enzim%.Capture%-%d+$")
@@ -58,18 +60,12 @@ local function changed()
     enzui_switcher.revision = enzui_switcher.revision + 1
     hl.dispatch(hl.dsp.event("enzui-command:switch-state"))
 end
-local function overlay_size(count)
-    -- Up to ten 112 px tiles on a 120 px pitch, with 32 px padding and 48 px shadow room.
-    return math.max(2,math.min(10,count))*120+80, 170+48
-end
-local function place_overlay(state, monitor)
+local function place_overlay(state, width, height)
     -- A monitor rule can change monitor focus and warp even on a no-focus window.
     -- Keep both placement rules silent, including when a map races a workspace change.
-    local width, height = overlay_size(#state.entries)
     local size = string.format("%d %d",width,height)
-    local mode = monitor.mode
-    local x = math.max(0,math.floor((mode.width-width)/2+0.5))
-    local y = math.max(0,math.floor((mode.height-height)/2+0.5))
+    local x = math.max(0,math.floor((state.room.width-width)/2+0.5))
+    local y = math.max(0,math.floor((state.room.height-height)/2+0.5))
     hl.window_rule({
         name="desktop-overlay-switcher", match={class="^dev[.]enzim[.]Switcher$"},
         monitor=state.output .. " silent", workspace=state.workspace .. " silent",
@@ -103,10 +99,27 @@ function enzui_switcher_step(direction, same_app)
         while #state.entries > 64 do table.remove(state.entries) end
         state.active = #state.entries > 0
         state.session = state.revision + 1
-        if #state.entries > 1 then place_overlay(state, workspace.monitor) end
+        state.room, state.scale = workspace.monitor.mode, workspace.monitor.scale
     end
     if state.active then state.selected = ((state.selected - 1 + direction) % #state.entries) + 1 end
+    state.press = nil
     changed()
+end
+-- The switcher's window takes no pointer input, so a click over it is handed to the Shell
+-- through the next snapshot. Returns whether the click landed there.
+function enzui_switcher_press()
+    if not enzui_switcher.active then return false end
+    local at = hl.get_cursor_pos()
+    for _,window in ipairs(hl.get_windows()) do
+        if window.mapped and window.class == "dev.enzim.Switcher" then
+            local x, y = math.floor(at.x-window.at.x), math.floor(at.y-window.at.y)
+            if x < 0 or y < 0 or x >= window.size.x or y >= window.size.y then return false end
+            enzui_switcher.press = {x,y}
+            changed()
+            return true
+        end
+    end
+    return false
 end
 function enzui_switcher_cancel()
     enzui_switcher.active = false
@@ -124,7 +137,7 @@ function enzui_switcher_commit()
         local warps = hl.get_config("cursor.no_warps")
         hl.config({cursor={no_warps=true}})
         local ok, result = pcall(function()
-            if entry.window.workspace and entry.window.workspace.addressable_name == "special:enzui-dock-minimized" then
+            if minimized(entry.window) then
                 local target_ws = (enzui_dock_minimized and enzui_dock_minimized[entry.stable_id])
                     or state.workspace_id or state.workspace
                 if enzui_dock_minimized then enzui_dock_minimized[entry.stable_id] = nil end
@@ -157,6 +170,16 @@ function enzui_switcher_settle()
     end
     enzui_switcher_commit()
 end
+-- Sizes the window of an open switcher just before the Shell maps it.
+function enzui_switcher_place(session, width, height)
+    enzui_switcher_settle()
+    local state = enzui_switcher
+    if not state.active or state.session ~= session or width > state.room.width or height > state.room.height then
+        return "stale"
+    end
+    place_overlay(state, width, height)
+    return "ok"
+end
 function enzui_switcher_pick(revision, index)
     local state = enzui_switcher
     if state.revision ~= revision or not state.active or type(index) ~= "number" or index%1 ~= 0 or index < 1 or index > #state.entries then
@@ -176,10 +199,11 @@ function enzui_switcher_snapshot()
             rows[#rows+1] = string.format('"%s"',entry.stable_id)
         end
     end
-    local width, height = overlay_size(#state.entries)
-    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"size":[%d,%d],"entries":[%s]}',
+    local room = state.room or {width=1,height=1}
+    local press = state.press and string.format("[%d,%d]",state.press[1],state.press[2]) or "null"
+    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"press":%s,"room":[%d,%d],"scale":%.4f,"entries":[%s]}',
         state.revision,tostring(state.active),state.active and tostring(state.session) or "null",
-        state.selected,width,height,table.concat(rows,","))
+        state.selected,press,room.width,room.height,state.scale or 1,table.concat(rows,","))
 end
 if hl.on and not enzui_switcher_hook then
     enzui_switcher_hook = hl.on("window.active", enzui_switcher_settle)

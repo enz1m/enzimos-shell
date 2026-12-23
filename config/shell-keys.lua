@@ -40,6 +40,15 @@ hl.bind("ALT + Escape", function()
     if enzui_switcher.active then return enzui_switcher_cancel() end
     return {ok=true, pass_event=true}
 end)
+hl.bind("ALT + mouse:272", function()
+    return {ok=true, pass_event=not enzui_switcher_press()}
+end)
+for key, direction in pairs({ Left = -1, Right = 1 }) do
+    hl.bind("ALT + " .. key, function()
+        if enzui_switcher.active then return enzui_switcher_step(direction, false) end
+        return {ok=true, pass_event=true}
+    end, { repeating = true })
+end
 for mod, keys in pairs(enzui_modifier_keys) do
     for _, key in ipairs(keys) do
         hl.bind(key, function()

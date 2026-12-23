@@ -116,13 +116,7 @@ impl SettingsApp {
             );
         }
         for model in stored {
-            let mut names: Vec<&str> = Vec::new();
-            for title in model.used_by.iter().map(|id| Self::feature_title(*id)) {
-                if !names.contains(&title) {
-                    names.push(title);
-                }
-            }
-            let mut detail = names.join(", ");
+            let mut detail = Self::used_by(model.used_by.iter().copied());
             if let Some(size) = &model.size {
                 detail = format!("{detail} · {size}");
             }
@@ -146,6 +140,17 @@ impl SettingsApp {
                 .title(tr("ai-space-models"))
                 .into_element(),
         )
+    }
+
+    /// The features that stop without a model, as its row names them.
+    pub(super) fn used_by(services: impl Iterator<Item = ServiceId>) -> String {
+        let mut names: Vec<&str> = Vec::new();
+        for title in services.map(Self::feature_title) {
+            if !names.contains(&title) {
+                names.push(title);
+            }
+        }
+        names.join(", ")
     }
 
     /// The feature a service belongs to, as the AI pages name it.
@@ -196,13 +201,22 @@ impl SettingsApp {
         self.advanced_part(body, "ai/models", &[chat], more)
     }
 
+    /// What keeps a whole page from working. One of several features that is
+    /// not supported says so in its own row.
+    fn page_unavailable_row<'a>(
+        &self,
+        features: &[&AiService],
+    ) -> Option<Element<'a, ParentMessage>> {
+        features
+            .iter()
+            .filter(|it| features.len() == 1 || it.availability != Availability::Unsupported)
+            .find_map(|service| self.service_unavailable_row(service))
+    }
+
     /// The features of one page, each with its model.
     pub(super) fn feature_page<'a>(&self, body: Rows<'a>, features: &[&AiService]) -> Rows<'a> {
         let mut rows = column![].spacing(2);
-        if let Some(row) = features
-            .iter()
-            .find_map(|service| self.service_unavailable_row(service))
-        {
+        if let Some(row) = self.page_unavailable_row(features) {
             rows = rows.push(row);
         } else {
             for service in features {
@@ -247,6 +261,9 @@ impl SettingsApp {
             let mut details: Vec<String> = Vec::new();
             if one {
                 details.push(tr(service.id.summary_key()).to_owned());
+            }
+            if service.availability == Availability::Unsupported {
+                details.push(availability_text(&service.availability));
             }
             details.extend(model.description.clone());
             details.extend(model.size.clone());
@@ -343,13 +360,15 @@ impl SettingsApp {
         features: &[&AiService],
         more: Rows<'a>,
     ) -> Rows<'a> {
-        if !self.local_ai.enabled
-            || features
-                .iter()
-                .any(|service| self.service_unavailable_row(service).is_some())
-        {
+        if !self.local_ai.enabled || self.page_unavailable_row(features).is_some() {
             return body;
         }
+        let alone = features.len() == 1;
+        let features: Vec<&AiService> = features
+            .iter()
+            .copied()
+            .filter(|it| it.availability != Availability::Unsupported)
+            .collect();
         let runs = page == "ai/models"
             || features.iter().any(|service| {
                 !service.runtimes.is_empty()
@@ -370,8 +389,8 @@ impl SettingsApp {
             return body;
         }
         let mut rows = column![].spacing(2);
-        for service in features {
-            let title = if features.len() == 1 {
+        for service in &features {
+            let title = if alone {
                 tr("ai-processing-unit")
             } else {
                 Self::feature_name(service.id)
@@ -379,7 +398,7 @@ impl SettingsApp {
             rows = self.runs_on_rows(rows, service, title);
         }
         let card = self.section_card(rows.push(more));
-        let card = if features.len() == 1 {
+        let card = if alone {
             card
         } else {
             card.title(tr("ai-processing-unit"))

@@ -1570,6 +1570,7 @@ impl SettingsApp {
         speech: bool,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
+        let services = self.ai_services();
         for model in models {
             let mut row = crate::settings_app::settings_row(self.model_title(model).to_owned())
                 .icon(if speech { "mic" } else { "cpu" });
@@ -1590,10 +1591,18 @@ impl SettingsApp {
                     tr("shell-dictation-mode-accurate").to_owned()
                 };
                 row = row.subtitle(subtitle);
-            } else if let Some(offer) = state.offers.iter().find(|offer| offer.id == *model) {
-                row = row
-                    .subtitle(format!("{} · {}", offer.description, offer.size))
-                    .subtitle_wrap(true);
+            } else {
+                let mut details = vec![Self::used_by(
+                    services
+                        .iter()
+                        .filter(|service| service.installed().any(|it| it.id == *model))
+                        .map(|service| service.id),
+                )];
+                if let Some(offer) = state.offers.iter().find(|offer| offer.id == *model) {
+                    details.extend([offer.description.clone(), offer.size.clone()]);
+                }
+                details.retain(|detail| !detail.is_empty());
+                row = row.subtitle(details.join(" · ")).subtitle_wrap(true);
             }
             if state
                 .offers

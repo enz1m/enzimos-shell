@@ -4,8 +4,8 @@ use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::network_secrets::{Ask, Command, Event, Kind};
 use enzimos_shell::system_dialog::{self, Note};
 use enzimos_shell::tr;
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_security::secret::SecretText;
-use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     text::{TextSize, TextTone, enz_text},
@@ -36,6 +36,7 @@ enum Message {
     Closed(window::Id),
     Focused(window::Id),
     Escape,
+    Theme(Box<ThemeEvent>),
 }
 
 struct Dialog {
@@ -52,7 +53,7 @@ struct Dialog {
 struct App {
     current: Option<Dialog>,
     waiting: VecDeque<Ask>,
-    theme: EnzTheme,
+    themes: ThemeIntegration,
 }
 
 fn field_id(index: usize) -> String {
@@ -61,14 +62,14 @@ fn field_id(index: usize) -> String {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (theme, themed) = system_dialog::theme();
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,
                 waiting: VecDeque::new(),
-                theme,
+                themes,
             },
-            themed,
+            boot.map(|event| Message::Theme(Box::new(event))),
         )
     }
     fn open(&mut self, ask: Ask) -> Task<Message> {
@@ -79,8 +80,7 @@ impl App {
             Some(watch)
         });
         i18n::initialize();
-        let (theme, themed) = system_dialog::theme();
-        self.theme = theme;
+        system_dialog::follow_mode(&mut self.themes);
         let count = ask.fields.len();
         let mut dialog = Dialog {
             ask,
@@ -98,13 +98,16 @@ impl App {
         ));
         dialog.window = window;
         self.current = Some(dialog);
-        themed
-            .chain(open.discard())
+        open.discard()
             .chain(iced::widget::operation::focus(field_id(0)))
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::SettingsChanged => i18n::initialize(),
+            Message::Theme(event) => {
+                return system_dialog::change_theme(&mut self.themes, *event)
+                    .map(|event| Message::Theme(Box::new(event)));
+            }
             Message::Agent(Event::Ask(ask)) => {
                 if self.current.is_some() {
                     self.waiting.push_back(ask);
@@ -196,10 +199,10 @@ impl App {
         let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
             return Space::new().into();
         };
-        system_dialog::surface(self.measured(dialog), &self.theme.palette)
+        system_dialog::surface(self.measured(dialog), &self.themes.theme().palette)
     }
     fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
-        let palette = &self.theme.palette;
+        let palette = &self.themes.theme().palette;
         let ask = &dialog.ask;
         let (icon, title) = match ask.kind {
             Kind::Vpn => (
@@ -308,6 +311,8 @@ impl App {
                 .map_or_else(Subscription::none, |watch| {
                     watch.subscription().map(|_| Message::SettingsChanged)
                 }),
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
+                .map(|event| Message::Theme(Box::new(event))),
             Subscription::run(agent).map(Message::Agent),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
@@ -365,7 +370,7 @@ fn main() -> iced::Result {
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)
             .title(|_: &App, _| tr("shell-network-sign-in").to_owned())
-            .theme(|app: &App, _| app.theme.iced_theme())
+            .theme(|app: &App, _| app.themes.theme().iced_theme())
             .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

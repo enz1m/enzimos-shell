@@ -8,8 +8,8 @@
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::system_dialog::{self, Note, Refit};
 use enzimos_shell::tr;
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_security::secret::SecretText;
-use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     text_field::enz_text_field,
@@ -24,6 +24,7 @@ enum Message {
     Cancel,
     Opened,
     Closed(window::Id),
+    Theme(Box<ThemeEvent>),
 }
 
 struct App {
@@ -33,14 +34,14 @@ struct App {
     error: Option<String>,
     announced: bool,
     checking: bool,
-    theme: EnzTheme,
+    themes: ThemeIntegration,
     window: window::Id,
     height: f32,
 }
 
 impl App {
     fn new(path: String, label: String) -> (Self, Task<Message>) {
-        let (theme, themed) = system_dialog::theme();
+        let (themes, boot) = system_dialog::themes();
         let mut app = Self {
             path,
             label,
@@ -48,12 +49,13 @@ impl App {
             error: None,
             announced: false,
             checking: false,
-            theme,
+            themes,
             window: window::Id::unique(),
             height: 0.0,
         };
         let open = app.open();
-        (app, Task::batch([themed, open]))
+        let boot = boot.map(|event| Message::Theme(Box::new(event)));
+        (app, Task::batch([boot, open]))
     }
     fn open(&mut self) -> Task<Message> {
         self.height = system_dialog::height(self.measured(), 260.0);
@@ -97,22 +99,12 @@ impl App {
             Message::Done(Err(error)) => {
                 self.checking = false;
                 self.error = Some(error);
-                // The compositor keeps a mapped window's size, so an error
-                // longer than the label line reopens the dialog taller, and a
-                // shorter one afterwards shrinks it back in place.
-                let needed = system_dialog::height(self.measured(), self.height);
-                let focus = iced::widget::operation::focus("drive-passphrase");
-                return match system_dialog::refit(needed, self.height) {
-                    Refit::Keep => focus,
-                    Refit::Shrink(height) => {
-                        self.height = height;
-                        focus.chain(system_dialog::shrink("dev.enzim.DriveUnlock", height))
-                    }
-                    Refit::Reopen(_) => {
-                        let close = window::close(self.window);
-                        close.chain(self.open())
-                    }
-                };
+                return iced::widget::operation::focus("drive-passphrase").chain(self.refit());
+            }
+            Message::Theme(event) => {
+                let feed = system_dialog::change_theme(&mut self.themes, *event)
+                    .map(|event| Message::Theme(Box::new(event)));
+                return Task::batch([feed, self.refit()]);
             }
             Message::Cancel => return iced::exit(),
             Message::Closed(window) if window == self.window => return iced::exit(),
@@ -120,14 +112,28 @@ impl App {
         }
         Task::none()
     }
+    // The compositor keeps a mapped window's size, so an error longer than the
+    // label line reopens the dialog taller, and a shorter one afterwards
+    // shrinks it back in place.
+    fn refit(&mut self) -> Task<Message> {
+        let needed = system_dialog::height(self.measured(), self.height);
+        match system_dialog::refit(needed, self.height) {
+            Refit::Keep => Task::none(),
+            Refit::Shrink(height) => {
+                self.height = height;
+                system_dialog::shrink("dev.enzim.DriveUnlock", height)
+            }
+            Refit::Reopen(_) => window::close(self.window).chain(self.open()),
+        }
+    }
     fn measured(&self) -> Element<'_, Message> {
         i18n::localizer().view(|| self.body())
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
-        system_dialog::surface(self.measured(), &self.theme.palette)
+        system_dialog::surface(self.measured(), &self.themes.theme().palette)
     }
     fn body(&self) -> Element<'_, Message> {
-        let palette = &self.theme.palette;
+        let palette = &self.themes.theme().palette;
         let input = enz_text_field("", "", self.passphrase.expose_secret(), |text| {
             Message::Passphrase(SecretText::new(text))
         })
@@ -174,6 +180,8 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            system_dialog::theme_changes(&self.themes, true)
+                .map(|event| Message::Theme(Box::new(event))),
             window::close_requests().map(Message::Closed),
             iced::keyboard::listen().filter_map(|event| match event {
                 iced::keyboard::Event::KeyPressed {
@@ -210,7 +218,7 @@ fn main() -> iced::Result {
             App::view,
         )
         .title(|app: &App, _| tr!("shell-unlock-3", "arg0" => app.label.clone()))
-        .theme(|app: &App, _| app.theme.iced_theme())
+        .theme(|app: &App, _| app.themes.theme().iced_theme())
         .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

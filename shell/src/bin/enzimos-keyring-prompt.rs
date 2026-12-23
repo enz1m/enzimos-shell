@@ -201,12 +201,6 @@ struct App {
     themes: ThemeIntegration,
 }
 
-fn light() -> bool {
-    enzimos_shell::settings::Store::from_environment()
-        .and_then(|s| s.load().ok())
-        .is_some_and(|s| s.light)
-}
-
 impl App {
     fn new() -> (Self, Task<Message>) {
         let (themes, boot) = system_dialog::themes();
@@ -235,8 +229,7 @@ impl App {
             return Task::none();
         };
         i18n::initialize();
-        self.themes
-            .set_mode_override(Some(system_dialog::theme_mode(light())));
+        system_dialog::follow_mode(&mut self.themes);
         let mut dialog = Dialog::new(id, kind, label, login, app);
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         dialog.height = height;
@@ -297,10 +290,9 @@ impl App {
         }
         match message {
             Message::Theme(event) => {
-                return self
-                    .themes
-                    .update(*event)
+                let feed = system_dialog::change_theme(&mut self.themes, *event)
                     .map(|event| Message::Theme(Box::new(event)));
+                return Task::batch([feed, self.refit()]);
             }
             Message::Service(event @ Event::Begin { .. }) => {
                 if self.current.is_some() {
@@ -656,8 +648,7 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             Subscription::run(service).map(Message::Service),
-            self.themes
-                .subscription()
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
                 .map(|event| Message::Theme(Box::new(event))),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {

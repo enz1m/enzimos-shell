@@ -163,9 +163,7 @@ impl App {
         }
         match message {
             Message::Theme(event) => {
-                return self
-                    .themes
-                    .update(*event)
+                return system_dialog::change_theme(&mut self.themes, *event)
                     .map(|event| Message::Theme(Box::new(event)));
             }
             Message::Ask(request) => {
@@ -363,8 +361,7 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             Subscription::run(conversation).map(|request| Message::Ask(Box::new(request))),
-            self.themes
-                .subscription()
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
                 .map(|event| Message::Theme(Box::new(event))),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {

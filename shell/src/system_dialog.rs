@@ -11,8 +11,8 @@
 //! prompt to reopen at the new height. When the content gets shorter again the
 //! prompt shrinks in place with [`shrink`], keeping its top edge.
 //!
-//! A prompt takes its colours, fonts and text size from [`theme`], or from
-//! [`themes`] when it also follows later changes.
+//! A prompt takes its colours, fonts and text size from [`themes`], and keeps
+//! up with later changes through [`theme_changes`] and [`change_theme`].
 
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
 use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
@@ -79,11 +79,66 @@ fn load_themes() -> (
         themes.update(ThemeEvent::Loaded(theme)),
         themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
     ]);
+    follow_mode(&mut themes);
+    (themes, boot, loaded)
+}
+
+fn desktop_mode() -> EnzThemeMode {
     let light = crate::settings::Store::from_environment()
         .and_then(|s| s.load().ok())
         .is_some_and(|s| s.light);
-    themes.set_mode_override(Some(theme_mode(light)));
-    (themes, boot, loaded)
+    theme_mode(light)
+}
+
+/// Takes the desktop's light or dark setting, which the theme's own feeds don't carry.
+pub fn follow_mode(themes: &mut ThemeIntegration) {
+    themes.set_mode_override(Some(desktop_mode()));
+}
+
+/// Changes to the desktop's theme, and to its light or dark setting while a
+/// prompt is `open`. Pass them to [`change_theme`].
+pub fn theme_changes(themes: &ThemeIntegration, open: bool) -> iced::Subscription<ThemeEvent> {
+    iced::Subscription::batch([
+        themes.subscription(),
+        if open {
+            iced::Subscription::run(mode_changes)
+        } else {
+            iced::Subscription::none()
+        },
+    ])
+}
+
+fn mode_changes() -> impl iced::futures::Stream<Item = ThemeEvent> {
+    iced::stream::channel(1, async move |mut output| {
+        use iced::futures::SinkExt;
+        let mut shown = None;
+        loop {
+            let mode = desktop_mode();
+            if shown.replace(mode) != Some(mode) {
+                let theme = match mode {
+                    EnzThemeMode::Light => EnzTheme::light(),
+                    EnzThemeMode::Dark => EnzTheme::dark(),
+                };
+                if output
+                    .send(ThemeEvent::OsChanged(Box::new(theme)))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    })
+}
+
+/// Applies a change from [`theme_changes`]. The desktop's light or dark
+/// setting wins over the one in the theme file.
+pub fn change_theme(themes: &mut ThemeIntegration, event: ThemeEvent) -> iced::Task<ThemeEvent> {
+    if let ThemeEvent::OsChanged(theme) = &event {
+        themes.set_mode_override(Some(theme.mode()));
+    }
+    themes.update(event)
 }
 
 /// The symbol and title that open every prompt.

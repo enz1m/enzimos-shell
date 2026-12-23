@@ -8,6 +8,7 @@ use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::system_dialog::{self, Refit};
 use enzimos_shell::{icon_theme, tr};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
@@ -30,6 +31,7 @@ enum Message {
     Shown(window::Id),
     Focused(window::Id),
     Armed,
+    Theme(Box<ThemeEvent>),
     Idle,
 }
 
@@ -54,7 +56,7 @@ struct App {
     // Requests already answered. The broker may keep listing a request
     // whose agent session ended; it must not be asked again.
     answered: std::collections::HashSet<String>,
-    theme: EnzTheme,
+    themes: ThemeIntegration,
 }
 
 const APP_ID: &str = "dev.enzim.AgentConsent";
@@ -203,26 +205,25 @@ impl Dialog {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (theme, themed) = system_dialog::theme();
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,
                 queue: Vec::new(),
                 answered: Default::default(),
-                theme,
+                themes,
             },
-            themed,
+            boot.map(|event| Message::Theme(Box::new(event))),
         )
     }
-    fn tokens(&self) -> EnzTheme {
-        self.theme.clone()
+    fn tokens(&self) -> &EnzTheme {
+        self.themes.theme()
     }
     fn open_next(&mut self) -> Task<Message> {
         let Some(request) = self.queue.first().cloned() else {
             return Task::none();
         };
-        let (theme, themed) = system_dialog::theme();
-        self.theme = theme;
+        system_dialog::follow_mode(&mut self.themes);
         let mut dialog = Dialog::new(request);
         dialog.height = system_dialog::height(self.measured(&dialog), 360.0);
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
@@ -240,7 +241,7 @@ impl App {
             Message::Icons(request_id, result.ok())
         });
         self.current = Some(dialog);
-        Task::batch([themed, open.map(Message::Shown), icons])
+        Task::batch([open.map(Message::Shown), icons])
     }
     // The compositor fixes height at map time. Expanding details or wrapping actions
     // can require a fresh window and a new arming delay.
@@ -282,6 +283,11 @@ impl App {
                 std::process::exit(0)
             }
             Message::Idle => Task::none(),
+            Message::Theme(event) => {
+                let feed = system_dialog::change_theme(&mut self.themes, *event)
+                    .map(|event| Message::Theme(Box::new(event)));
+                Task::batch([feed, self.refit()])
+            }
             Message::Icons(id, icons) => {
                 if let Some(icons) = icons
                     && let Some(dialog) =
@@ -430,7 +436,7 @@ impl App {
         )
     }
     fn body<'a>(&'a self, dialog: &'a Dialog, constrained: bool) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.tokens().palette;
         let request = &dialog.request;
         let window = dialog.window;
         let named = |name: &str, id: &str| {
@@ -681,6 +687,8 @@ impl App {
             } else {
                 Subscription::none()
             },
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
+                .map(|event| Message::Theme(Box::new(event))),
             Subscription::run(poll).map(Message::Pending),
             window::close_requests().map(dismiss),
             window::events().filter_map(|(id, event)| {
@@ -816,7 +824,7 @@ mod tests {
             current: Some(dialog),
             queue: Vec::new(),
             answered: Default::default(),
-            theme: EnzTheme::dark(),
+            themes: system_dialog::themes().0,
         };
         let icons = Icons {
             agent: IconSource::Named("user".into()),

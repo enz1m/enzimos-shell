@@ -1323,10 +1323,10 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
     }
     match edit {
         ProviderEdit::AddOnline(online) => {
-            if !provider_name(&online.name)
-                || online.name == "local"
-                || crate::agent_accounts::name(&online.name).is_some()
-            {
+            if crate::agent_accounts::name(&online.name).is_some() {
+                return Err(tr("ai-account-name-taken").into());
+            }
+            if !provider_name(&online.name) || online.name == "local" {
                 return Err(
                     tr("shell-provider-names-are-lowercase-letters-digits-and-hyphens").into(),
                 );

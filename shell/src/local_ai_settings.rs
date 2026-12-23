@@ -14,6 +14,8 @@ use tokio::sync::Notify;
 
 #[path = "ai_accounts.rs"]
 pub(super) mod accounts;
+#[path = "ai_chat.rs"]
+mod chat;
 #[path = "ai_control.rs"]
 pub(super) mod control;
 #[path = "ai_page.rs"]
@@ -67,6 +69,8 @@ pub(super) struct State {
     key: Option<SecretText>,
     adding_key: bool,
     menu: Option<accounts::Menu>,
+    /// The account being set up from Chat, which answers there once it can.
+    for_chat: Option<String>,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -107,6 +111,10 @@ pub(super) enum Message {
     AccountMenu(String, enzui_widgets::menu_button::MenuButtonEvent),
     /// Have new chats answered by this provider.
     UseInChat(String),
+    /// Set up an account in Accounts, then have Chat use it.
+    SetUpForChat(String),
+    FetchForChat(String),
+    StartForChat(String),
     /// Add the provider in the form, or remove one by name.
     Edit(ProviderEdit),
     Edited(Result<(), String>),
@@ -392,6 +400,9 @@ impl State {
                 self.sign_in = SignIn::Waiting;
             } else if self.sign_in == SignIn::Waiting {
                 self.sign_in = SignIn::Idle;
+                if !status.signed_in {
+                    self.give_up_for_chat("chatgpt-login");
+                }
                 if let Some(error) = &status.error {
                     self.notice = Some((Service::Gateway, error.clone()));
                     changed = true;
@@ -453,21 +464,6 @@ impl SettingsApp {
         self.local_ai
             .inference()
             .map_or_else(Vec::new, |inference| inference.models.clone())
-    }
-
-    pub(super) fn selectable_providers(&self) -> Vec<String> {
-        let mut ids = vec!["local".to_owned()];
-        if let Some(Ok(gateway)) = &self.local_ai.gateway {
-            ids.extend(
-                gateway
-                    .providers
-                    .iter()
-                    .filter(|provider| provider.id != "local" && provider.selectable)
-                    .map(|provider| provider.id.clone()),
-            );
-        }
-        ids.extend(self.local_ai.agents.added().map(str::to_owned));
-        ids
     }
 
     pub(super) fn agent_accounts(&self) -> &super::agent_account_settings::State {
@@ -592,7 +588,16 @@ impl SettingsApp {
         let state = &mut self.local_ai;
         match message {
             Message::Extensions(message) => return state.extensions.update(message, live),
-            Message::Agents(message) => return state.agents.update(message, live),
+            Message::Agents(message) => {
+                if state
+                    .for_chat
+                    .as_ref()
+                    .is_some_and(|agent| state.agents.gives_up(&message, agent))
+                {
+                    state.for_chat = None;
+                }
+                return state.agents.update(message, live);
+            }
             Message::Translate(message) => return state.translate.update(message),
             Message::Read(serial, readings) => {
                 if serial != state.read_serial {
@@ -633,6 +638,12 @@ impl SettingsApp {
                 state.writing = writing;
                 state.hardware = hardware;
                 state.control = control;
+                if downloads
+                    .iter()
+                    .any(|it| it.stopped() && !state.downloads.contains(it))
+                {
+                    state.give_up_for_chat("local");
+                }
                 state.downloads = downloads;
                 state.recommended = recommended;
                 state.enabled = enabled;
@@ -852,7 +863,19 @@ impl SettingsApp {
                 return Task::done(send(Message::Preset(0)));
             }
             Message::AccountMenu(id, event) => return self.account_menu_message(id, &event),
-            Message::UseInChat(id) => return self.assistant_use(id),
+            Message::UseInChat(id) => {
+                state.for_chat = None;
+                return self.assistant_use(id);
+            }
+            Message::FetchForChat(id) => {
+                let fetch = self.local_ai_message(Message::Fetch(id));
+                if self.local_ai.busy == Some(Service::Inference) {
+                    self.local_ai.for_chat = Some("local".to_owned());
+                }
+                return fetch;
+            }
+            Message::SetUpForChat(id) => return self.set_up_message(id),
+            Message::StartForChat(id) => return self.start_for_chat(id),
             Message::AddOnline => {
                 let edit = ProviderEdit::AddOnline(local_ai::Online {
                     name: state.name.clone(),
@@ -964,6 +987,7 @@ impl SettingsApp {
                 state.sign_in = if state.sign_in == SignIn::Starting && result.is_ok() {
                     SignIn::Waiting
                 } else {
+                    state.give_up_for_chat("chatgpt-login");
                     SignIn::Idle
                 };
                 state.notice = result.err().map(|error| (Service::Gateway, error));
@@ -1218,6 +1242,7 @@ impl SettingsApp {
                 if state.model_busy() || !live {
                     return Task::none();
                 }
+                state.give_up_for_chat("local");
                 state.busy = Some(Service::Inference);
                 state.notice = None;
                 return blocking(
@@ -1237,6 +1262,7 @@ impl SettingsApp {
                 if !live {
                     return Task::none();
                 }
+                state.give_up_for_chat("local");
                 return blocking(move || model_downloads::cancel(&id), Message::Queued);
             }
             Message::RemoveModel(id) => {
@@ -1254,6 +1280,9 @@ impl SettingsApp {
             }
             Message::Queued(result) => {
                 state.busy = None;
+                if result.is_err() {
+                    state.give_up_for_chat("local");
+                }
                 state.notice = result.err().map(|error| (Service::Inference, error));
                 return state.read();
             }

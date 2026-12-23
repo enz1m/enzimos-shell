@@ -58,6 +58,17 @@ pub(super) async fn open(
             let config = agent_harness::load()?.unwrap_or_else(agent_harness::starter);
             let setup = agent_harness::summary(&config);
             let workspace = setup.roots.first().cloned();
+            let choice = if choice.provider.is_empty() {
+                Choice {
+                    provider: setup.provider,
+                    model: setup.model,
+                }
+            } else {
+                choice
+            };
+            if choice.provider.is_empty() {
+                return Err(tr("ai-chat-choose").to_owned());
+            }
             // Resolve an automatic remote model only inside the provider the
             // composer displayed, even if Settings changed before this worker ran.
             let model = if choice.model.is_empty() && choice.provider != "local" {
@@ -77,7 +88,12 @@ pub(super) async fn open(
         .await
         .map_err(|_| tr("shell-a-new-chat-could-not-be-started").to_owned())??
     } else {
-        json!({"provider": choice.provider, "model": choice.model})
+        let provider = if choice.provider.is_empty() {
+            "local"
+        } else {
+            &choice.provider
+        };
+        json!({"provider": provider, "model": choice.model})
     };
     fields["approval_mode"] = json!(if mode == ApprovalMode::AllowAll {
         ApprovalMode::Ask.wire()

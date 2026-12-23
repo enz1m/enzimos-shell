@@ -574,6 +574,14 @@ impl State {
         }
     }
 
+    /// Whether a new chat holds text or files that were not sent.
+    fn writing_new_chat(&self) -> bool {
+        self.session.is_none()
+            && (!self.composer.text().trim().is_empty()
+                || !self.files.is_empty()
+                || self.attachment_loader.busy())
+    }
+
     fn clear_sent_draft(&mut self, prompt: &str) {
         if self.composer.text().trim() == prompt {
             self.composer = text_editor::Content::new();
@@ -1250,7 +1258,7 @@ impl Shell {
                 }
                 list()
             }
-            Message::ModelSettings => Task::done(ShellMessage::SettingsPage("agents/assistant")),
+            Message::ModelSettings => Task::done(ShellMessage::SettingsPage("ai/chat")),
             Message::OpenSettings(page) => Task::done(ShellMessage::SettingsPage(page)),
             Message::CheckReadiness => self.check_readiness(),
             Message::Readiness(key, readiness) => {
@@ -1497,7 +1505,13 @@ impl Shell {
                     ));
                     return Task::batch([open, fresh]);
                 }
-                let send = self.assistant_send(question);
+                // It stays in the field if it can't be sent yet.
+                self.assistant.composer.perform(text_editor::Action::Edit(
+                    text_editor::Edit::Paste(std::sync::Arc::new(question)),
+                ));
+                let question = self.assistant.composer.text().trim().to_owned();
+                let choice = self.assistant.model_picker.ask_choice();
+                let send = self.assistant_send_to(question, choice);
                 Task::batch([open, fresh, send])
             }
             Message::PanelPrepared(serial, result) => {
@@ -1727,6 +1741,7 @@ impl Shell {
                 match result {
                     Ok((id, provider, model, level)) => {
                         self.assistant.model_picker.session_level = level;
+                        self.assistant.model_picker.release();
                         self.assistant.model.clone_from(&model);
                         let local_model = (provider.as_deref() == Some("local")).then_some(model);
                         self.assistant.session = Some(id.clone());
@@ -2020,6 +2035,7 @@ impl Shell {
                 let preference = self.assistant_new_approval();
                 self.assistant.title = String::new();
                 self.assistant.model_picker.close();
+                self.assistant.model_picker.release();
                 self.assistant.transcript.clear();
                 self.assistant.shortcuts = false;
                 self.assistant.history = false;
@@ -2499,6 +2515,16 @@ impl Shell {
     }
 
     fn assistant_send(&mut self, text: String) -> Task<ShellMessage> {
+        let choice = self.assistant.model_picker.send_choice();
+        self.assistant_send_to(text, choice)
+    }
+
+    /// Sends `text`; a new chat uses `choice`, or asks for one without it.
+    fn assistant_send_to(
+        &mut self,
+        text: String,
+        choice: Option<models::Choice>,
+    ) -> Task<ShellMessage> {
         if self.assistant.approval_busy
             || self.assistant.confirming()
             || self.assistant.steering
@@ -2534,14 +2560,16 @@ impl Shell {
                 self.assistant_start(session, text, files, TurnRequest::New)
             }
             None => {
-                let Some(choice) = self.assistant.model_picker.send_choice() else {
+                let Some(choice) = choice else {
                     return self.assistant_models(models::Message::Open);
                 };
                 self.assistant.transcript.clear();
                 self.assistant.approval_busy = true;
                 let mode = self.assistant.approval_mode;
                 let screenshots = self.assistant.screenshots;
-                let effort = self.assistant.model_picker.draft_effort();
+                let effort = (!choice.provider.is_empty())
+                    .then(|| self.assistant.model_picker.draft_effort())
+                    .flatten();
                 self.assistant.model.clone_from(&choice.model);
                 perform(async move {
                     Message::Created(text, client::open(mode, screenshots, choice, effort).await)
@@ -2858,7 +2886,7 @@ impl Shell {
                     pane.started = true;
                     return iced::widget::operation::focus(COMPOSER);
                 }
-                Task::none()
+                models::State::recheck()
             }
             window::Event::Unfocused => {
                 self.assistant.drag = None;

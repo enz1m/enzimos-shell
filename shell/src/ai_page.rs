@@ -181,15 +181,10 @@ impl SettingsApp {
             .then(|| self.assistant_provider())
             .flatten()
             .filter(|provider| provider != "local");
-        let (subtitle, status) = if cloud.as_deref() == Some("") {
+        let (subtitle, status) = if let Some(provider) = &cloud {
             (
-                tr("ai-chat-none-detail").to_owned(),
-                tr("ai-chat-choose").to_owned(),
-            )
-        } else if let Some(provider) = &cloud {
-            (
-                tr!("ai-runs-in-the-cloud", "provider" => self.provider_title(provider).to_owned()),
-                tr("ai-status-cloud").to_owned(),
+                tr(id.summary_key()).to_owned(),
+                self.provider_title(provider).to_owned(),
             )
         } else if id == ServiceId::Transcription
             && self.local_ai.enabled
@@ -1132,23 +1127,13 @@ impl SettingsApp {
             .into_element()
     }
 
-    fn chat_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
+    /// The text models on this computer, and how they run.
+    pub(super) fn chat_models_card<'a>(
+        &'a self,
+        service: &AiService,
+    ) -> Element<'a, ParentMessage> {
         let state = &self.local_ai;
-        let mut rows = self.assistant_provider_rows();
-        match self.assistant_provider() {
-            Some(provider) if provider.is_empty() => {
-                rows = rows.push(
-                    settings_row(tr("ai-chat-choose"))
-                        .subtitle(tr("ai-chat-none-detail"))
-                        .subtitle_wrap(true)
-                        .icon("circle-alert")
-                        .into_element(),
-                );
-            }
-            Some(provider) if provider != "local" => rows = rows.push(self.cloud_notice_row()),
-            Some(_) => {}
-            None => rows = rows.push(self.local_only_row()),
-        }
+        let mut rows = column![].spacing(2);
         if let Some(row) = self.service_unavailable_row(service) {
             rows = rows.push(row);
         }
@@ -1245,9 +1230,9 @@ impl SettingsApp {
             rows = self.accelerator_rows(rows, service);
             rows = self.catalog_retry_row(rows);
         }
-        self.section_card_for("ai/chat", rows)
-            .title(tr("ai-service-chat"))
-            .description(tr("ai-service-chat-summary"))
+        self.section_card(rows)
+            .title(tr("ai-chat-models"))
+            .description(tr("ai-local-only"))
             .into_element()
     }
 
@@ -1681,14 +1666,6 @@ impl SettingsApp {
             .into_element()
     }
 
-    pub(super) fn cloud_notice_row<'a>(&self) -> Element<'a, ParentMessage> {
-        settings_row(tr("ai-cloud-notice-title"))
-            .subtitle(tr("ai-cloud-notice"))
-            .subtitle_wrap(true)
-            .icon("cloud-upload")
-            .into_element()
-    }
-
     /// The way to the accounts, with what is set up.
     fn accounts_card(&self) -> Element<'_, ParentMessage> {
         let mut rows = column![
@@ -1756,17 +1733,26 @@ impl SettingsApp {
             .into_element()
     }
 
-    pub(crate) fn ai_page<'a>(&'a self, body: Rows<'a>) -> Rows<'a> {
+    pub(crate) fn ai_page<'a>(&'a self, mut body: Rows<'a>) -> Rows<'a> {
         if self.subpage() == Some("ai/accounts") {
             return self.accounts_page(body);
         }
         let services = self.ai_services();
-        let mut body = body
+        if self.subpage() == Some("ai/chat")
+            && let Some(chat) = services
+                .iter()
+                .find(|service| service.id == ServiceId::Chat)
+        {
+            return self.chat_page(body, chat);
+        }
+        body = body
             .push(self.accounts_card())
             .push(self.services_card(&services));
-        for service in &services {
+        let services = services
+            .iter()
+            .filter(|service| service.id != ServiceId::Chat);
+        for service in services {
             body = body.push(match service.id {
-                ServiceId::Chat => self.chat_section(service),
                 ServiceId::Writing => self.writing_section(service),
                 ServiceId::Transcription => self.voice_section(service),
                 _ => self.other_service_section(service),

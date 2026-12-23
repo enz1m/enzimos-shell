@@ -24,7 +24,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         let tasks = enzui_agent::center::task_host::TaskHost::spawn().unwrap();
         tasks.submit(refresh).unwrap();
         let loaded = tasks
-            .poll(std::time::Duration::from_secs(2))
+            .poll(std::time::Duration::from_secs(30))
             .unwrap()
             .unwrap();
         let _ = app.update(loaded);

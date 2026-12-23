@@ -185,6 +185,47 @@ impl State {
             .map(|account| account.id.as_str())
     }
 
+    pub(super) fn working(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// What starts or finishes setting up a program that can't answer yet.
+    pub(super) fn set_up(&self, agent: &'static str) -> Option<Message> {
+        // Claude Code has several kinds of account, so the person chooses first.
+        let sign_in = |action| {
+            if agent == CLAUDE {
+                Message::ClaudeAccount(Some(0))
+            } else {
+                Message::Run(agent, action)
+            }
+        };
+        match self.account(agent) {
+            Some(account) if account.signed_in => None,
+            Some(account) if account.outdated => {
+                account.own.then_some(Message::Run(agent, Action::Update))
+            }
+            Some(account) if account.error.is_some() => None,
+            Some(account) if account.installed => Some(sign_in(Action::SignIn(None))),
+            // A program that is here already may be signed in too.
+            None if self.found.contains(&agent) => Some(Message::Run(agent, Action::Add(None))),
+            _ => Some(sign_in(Action::Add(None))),
+        }
+    }
+
+    /// Whether `message` ends the set-up of `agent` before it can answer.
+    pub(super) fn gives_up(&self, message: &Message, agent: &str) -> bool {
+        let mine = self.job.as_ref().is_some_and(|job| job.agent == agent);
+        let asked = agent == CLAUDE && self.claude.is_some();
+        match message {
+            Message::ClaudeAccount(None) => asked,
+            Message::Cancel => mine,
+            Message::Done(serial, Err(_)) => mine && *serial == self.serial,
+            Message::Run(other, _) if *other != agent => asked,
+            Message::Run(_, action) => matches!(action, Action::SignOut | Action::Remove),
+            _ => false,
+        }
+    }
+
     pub(super) fn close(&mut self) {
         self.claude = None;
         self.plan = None;
@@ -455,13 +496,10 @@ impl SettingsApp {
             state: String::new(),
             actions: Vec::new(),
         };
-        // Claude Code has several kinds of account, so the person chooses first.
-        let sign_in = |action: Action| {
-            if agent == CLAUDE {
-                Message::ClaudeAccount(Some(0))
-            } else {
-                Message::Run(agent, action)
-            }
+        let start = |label| {
+            state
+                .set_up(agent)
+                .map(|message| button(label, opener(agent), message, editable))
         };
         if let Some(job) = state.job.as_ref().filter(|job| job.agent == agent) {
             line.detail = Some(match (job.step, &job.page) {
@@ -500,12 +538,8 @@ impl SettingsApp {
                 line.actions.push(self.use_in_chat(agent, editable));
             } else if account.outdated {
                 line.detail = Some(tr!("shell-agent-account-outdated-here", "agent" => name));
-                if account.own {
-                    let id = format!("{agent}-update");
-                    let update = Message::Run(agent, Action::Update);
-                    line.actions
-                        .push(button("shell-agent-account-update", id, update, editable));
-                } else {
+                line.actions.extend(start("shell-agent-account-update"));
+                if !account.own {
                     line.detail =
                         line.detail
                             .into_iter()
@@ -520,32 +554,15 @@ impl SettingsApp {
                 line.detail = Some(error.clone());
             } else if account.installed {
                 line.state = tr("ai-account-signed-out").into();
-                line.actions.push(button(
-                    "shell-sign-in",
-                    opener(agent),
-                    sign_in(Action::SignIn(None)),
-                    editable,
-                ));
+                line.actions.extend(start("shell-sign-in"));
             } else {
                 line.state = tr("shell-not-installed").into();
-                line.actions.push(button(
-                    "shell-set-up",
-                    opener(agent),
-                    sign_in(Action::Add(None)),
-                    editable,
-                ));
+                line.actions.extend(start("shell-set-up"));
             }
             line.actions.push(self.account_menu(agent, editable));
         } else {
             line.state = tr("ai-account-not-set-up").into();
-            // A program that is here already may be signed in too.
-            let add = if state.found.contains(&agent) {
-                Message::Run(agent, Action::Add(None))
-            } else {
-                sign_in(Action::Add(None))
-            };
-            line.actions
-                .push(button("shell-set-up", opener(agent), add, editable));
+            line.actions.extend(start("shell-set-up"));
         }
         if let Some((_, error)) = state
             .error

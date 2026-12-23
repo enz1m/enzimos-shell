@@ -61,6 +61,22 @@ impl State {
         self.key = None;
         self.menu = None;
         self.agents.close();
+        // A model goes on downloading while other pages are open.
+        if self.sign_in == SignIn::Idle && !self.agents.working() && !self.wanted_for_chat("local")
+        {
+            self.for_chat = None;
+        }
+    }
+
+    pub(super) fn wanted_for_chat(&self, id: &str) -> bool {
+        self.for_chat.as_deref() == Some(id)
+    }
+
+    /// Chat no longer waits for `id`.
+    pub(super) fn give_up_for_chat(&mut self, id: &str) {
+        if self.wanted_for_chat(id) {
+            self.for_chat = None;
+        }
     }
 
     pub(super) fn typed_key(&self) -> Option<&SecretText> {
@@ -69,7 +85,7 @@ impl State {
             .filter(|key| !key.expose_secret().trim().is_empty())
     }
 
-    fn online(&self) -> impl Iterator<Item = &Provider> {
+    pub(super) fn online(&self) -> impl Iterator<Item = &Provider> {
         self.gateway
             .iter()
             .flatten()
@@ -77,7 +93,7 @@ impl State {
             .filter(|provider| provider.kind != CHATGPT && provider.kind != "local")
     }
 
-    fn chatgpt_provider(&self) -> Option<&Provider> {
+    pub(super) fn chatgpt_provider(&self) -> Option<&Provider> {
         self.gateway
             .iter()
             .flatten()
@@ -85,7 +101,7 @@ impl State {
             .find(|provider| provider.kind == CHATGPT)
     }
 
-    fn chatgpt_signed_in(&self) -> bool {
+    pub(super) fn chatgpt_signed_in(&self) -> bool {
         self.chatgpt
             .as_ref()
             .is_some_and(|account| account.signed_in)

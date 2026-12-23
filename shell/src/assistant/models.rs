@@ -42,6 +42,7 @@ pub(crate) enum Message {
     Restored(Option<(catalogue::cache::Snapshot, catalogue::Index)>),
     Account(u64, bool, Result<Option<String>, String>),
     Index(Result<catalogue::Index, String>),
+    Default(Option<Choice>),
     Loaded(u64, Result<catalogue::Contents, String>),
     Search(String),
     Provider(Option<String>),
@@ -54,6 +55,8 @@ pub(crate) enum Message {
 #[derive(Default)]
 pub(super) struct State {
     pub selected: Option<Choice>,
+    /// `selected` only holds on to the default of a draft; nobody picked it.
+    kept: bool,
     blocked: Option<String>,
     pub open: bool,
     pub effort_open: bool,
@@ -68,7 +71,14 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn needs_choice(&self) -> bool {
-        self.blocked.is_some()
+        self.blocked.is_some() || (self.selected.is_none() && self.default_is_empty())
+    }
+
+    /// Settings holds no AI for Chat, for example after its account was removed.
+    fn default_is_empty(&self) -> bool {
+        self.catalogue
+            .configured()
+            .is_some_and(|c| c.provider.is_empty())
     }
 
     pub(super) fn can_switch_to_default(&self, current: &Choice) -> bool {
@@ -95,6 +105,13 @@ impl State {
         if self.needs_choice() {
             return None;
         }
+        // Settings has not been read yet: the worker that opens the chat asks it.
+        if self.selected.is_none() && self.catalogue.configured().is_none() {
+            return Some(Choice {
+                provider: String::new(),
+                model: String::new(),
+            });
+        }
         // Keep automatic local routing, but bind it to the displayed provider.
         if self.selected.is_none()
             && self.draft_effort().is_none()
@@ -105,6 +122,55 @@ impl State {
             return Some(c.clone());
         }
         Some(self.draft())
+    }
+
+    /// The AI for a question asked before this window read Settings again: a
+    /// model picked here, else empty, so the worker that opens the chat asks
+    /// Settings at that moment.
+    pub(super) fn ask_choice(&self) -> Option<Choice> {
+        if self.blocked.is_some() || (self.selected.is_some() && !self.kept) {
+            return self.send_choice();
+        }
+        Some(Choice {
+            provider: String::new(),
+            model: String::new(),
+        })
+    }
+
+    /// Follow a new choice in Settings, but not while a new chat is being
+    /// written, and never instead of a model picked here.
+    fn adopt(&mut self, index: &catalogue::Index, writing: bool) {
+        if !writing {
+            self.release();
+        }
+        let Some(old) = self
+            .catalogue
+            .configured()
+            .map(|c| c.provider.clone())
+            .filter(|old| *old != index.default.provider)
+        else {
+            return;
+        };
+        if old.is_empty() || self.blocked.as_ref() == Some(&old) {
+            self.blocked = None;
+        } else if writing && self.selected.is_none() && !self.needs_choice() {
+            self.selected = Some(self.draft());
+            self.kept = true;
+        }
+    }
+
+    /// The person picked `choice` here. When it goes away they are asked again.
+    fn pick(&mut self, choice: Choice) {
+        self.blocked = None;
+        self.kept = false;
+        self.selected = Some(choice);
+    }
+
+    /// Lets go of a default that was only kept for a draft.
+    pub(super) fn release(&mut self) {
+        if std::mem::take(&mut self.kept) {
+            self.selected = None;
+        }
     }
 
     fn reconcile(&mut self) {
@@ -135,6 +201,9 @@ impl State {
                 provider: v.id.clone(),
                 model: only.id.clone(),
             });
+            self.kept = catalogue
+                .configured()
+                .is_some_and(|c| Some(&c.provider) == self.blocked.as_ref());
             self.blocked = None;
         }
         let c = self.draft();
@@ -142,12 +211,17 @@ impl State {
             return;
         }
         if catalogue.removed(&c.provider) {
+            if self.kept {
+                self.release();
+                return self.reconcile();
+            }
             self.blocked = Some(c.provider);
             self.selected = None;
         } else if let Some(v) = catalogue.provider(&c.provider)
             && v.confirmed
             && !v.data.models.iter().any(|m| m.id == c.model)
         {
+            self.kept |= self.selected.is_none();
             self.selected = v
                 .data
                 .fallback
@@ -170,6 +244,18 @@ impl State {
     }
     pub(super) fn refresh(&mut self) -> Task<ShellMessage> {
         self.catalogue.refresh()
+    }
+    /// Looks for a new choice in Settings.
+    pub(super) fn recheck() -> Task<ShellMessage> {
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(catalogue::configured_default)
+                    .await
+                    .ok()
+                    .flatten()
+            },
+            |default| event(Message::Default(default)),
+        )
     }
     fn model(&self, c: &Choice) -> Option<&agent_harness::ChatModel> {
         self.catalogue
@@ -264,8 +350,18 @@ fn reset_scroll() -> Task<ShellMessage> {
 impl Shell {
     pub(super) fn assistant_models(&mut self, event: Message) -> Task<ShellMessage> {
         let current = self.assistant.current_choice();
+        let writing = self.assistant.writing_new_chat();
         let state = &mut self.assistant.model_picker;
         match event {
+            Message::Default(default) => {
+                if default
+                    .is_some_and(|new| state.catalogue.configured().is_some_and(|old| *old != new))
+                {
+                    state.refresh()
+                } else {
+                    Task::none()
+                }
+            }
             Message::Open
                 if !state.open
                     && self.assistant.running.is_none()
@@ -296,16 +392,8 @@ impl Shell {
             Message::Index(_) | Message::Loaded(..) | Message::Account(..) => {
                 let task = match event {
                     Message::Index(result) => {
-                        // A settings change must not redirect an existing draft.
-                        if let Ok(index) = &result
-                            && state.selected.is_none()
-                            && !state.needs_choice()
-                            && state
-                                .catalogue
-                                .configured()
-                                .is_some_and(|c| c.provider != index.default.provider)
-                        {
-                            state.selected = Some(state.draft());
+                        if let Ok(index) = &result {
+                            state.adopt(index, writing);
                         }
                         state.catalogue.update(result)
                     }
@@ -443,8 +531,7 @@ impl Shell {
                     state.close();
                     return iced::widget::operation::focus(COMPOSER);
                 }
-                state.blocked = None;
-                state.selected = Some(choice);
+                state.pick(choice);
                 state.close();
                 if self.assistant.session.is_some() {
                     self.assistant_message(Assistant::NewChat)
@@ -462,8 +549,7 @@ impl Shell {
                 if state.model(&default).is_none() {
                     return Task::none();
                 }
-                state.blocked = None;
-                state.selected = Some(default);
+                state.pick(default);
                 state.close();
                 self.assistant.error = None;
                 self.assistant_message(Assistant::NewChat)

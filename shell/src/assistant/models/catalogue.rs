@@ -65,6 +65,16 @@ pub(super) struct Catalogue {
     pub(super) effort_by_model: std::collections::HashMap<Choice, String>,
 }
 
+/// The AI that Settings has for Chat.
+pub(super) fn configured_default() -> Option<Choice> {
+    let config = agent_harness::load().ok()?;
+    let setup = agent_harness::summary(&config.unwrap_or_else(agent_harness::starter));
+    Some(Choice {
+        provider: setup.provider,
+        model: setup.model,
+    })
+}
+
 fn discover() -> Result<Index, String> {
     let setup =
         agent_harness::summary(&agent_harness::load()?.unwrap_or_else(agent_harness::starter));
@@ -461,7 +471,7 @@ mod tests {
     fn retired_models_and_removed_providers_never_redirect_the_draft() {
         let mut p = super::super::State::default();
         let _ = p.catalogue.update(Ok(index()));
-        p.selected = Some(choice("local", "retired"));
+        p.pick(choice("local", "retired"));
         let local = p.catalogue.provider("local").unwrap().loading.unwrap();
         p.reconcile();
         assert_eq!(p.draft(), choice("local", "retired"));
@@ -490,7 +500,7 @@ mod tests {
         p.catalogue.merge(local, Ok(list("downloaded")));
         p.reconcile();
         assert_eq!(p.send_choice(), Some(choice("local", "downloaded")));
-        p.selected = Some(choice("api", "online"));
+        p.pick(choice("api", "online"));
         let mut reduced = index();
         reduced.providers.remove(1);
         let _ = p.catalogue.update(Ok(reduced));
@@ -508,7 +518,7 @@ mod tests {
             .account(token, true, Ok(Some("first".into())), true);
         let first = p.catalogue.provider("plan").unwrap().loading.unwrap();
         p.catalogue.merge(first, Ok(list("old")));
-        p.selected = Some(choice("plan", "old"));
+        p.pick(choice("plan", "old"));
         let _ = p.catalogue.account(token, true, Err("locked".into()), true);
         p.reconcile();
         assert_eq!(p.draft(), choice("plan", "old"));
@@ -536,13 +546,52 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_sent_until_an_ai_is_chosen_in_settings() {
+        let mut p = super::super::State::default();
+        assert_eq!(p.send_choice(), Some(choice("", "")));
+        p.blocked = Some("removed".into());
+        let mut none = index();
+        none.default = choice("", "");
+        p.adopt(&none, false);
+        let _ = p.catalogue.update(Ok(none));
+        p.reconcile();
+        assert_eq!(p.send_choice(), None);
+        let mut chosen = index();
+        chosen.default = choice("api", "online");
+        p.adopt(&chosen, false);
+        let _ = p.catalogue.update(Ok(chosen.clone()));
+        p.reconcile();
+        assert_eq!(p.send_choice(), Some(choice("api", "online")));
+
+        // Unsent text keeps its AI until the chat is given up; a pick stays.
+        let mut other = chosen.clone();
+        other.default = choice("local", "installed");
+        p.adopt(&other, true);
+        let _ = p.catalogue.update(Ok(other.clone()));
+        p.reconcile();
+        assert_eq!(p.send_choice(), Some(choice("api", "online")));
+        p.release();
+        assert_eq!(p.send_choice(), Some(choice("local", "installed")));
+        // A question from Search takes what Settings says when it is sent.
+        assert_eq!(p.ask_choice(), Some(choice("", "")));
+        p.adopt(&chosen, false);
+        let _ = p.catalogue.update(Ok(chosen.clone()));
+        assert_eq!(p.send_choice(), Some(choice("api", "online")));
+        p.pick(choice("api", "picked"));
+        p.adopt(&other, false);
+        let _ = p.catalogue.update(Ok(other));
+        assert_eq!(p.send_choice(), Some(choice("api", "picked")));
+        assert_eq!(p.ask_choice(), Some(choice("api", "picked")));
+    }
+
+    #[test]
     fn effort_is_scoped_to_the_chat_or_the_exact_draft_model() {
         let mut picker = super::super::State::default();
         let c = Choice {
             provider: "a".into(),
             model: "m".into(),
         };
-        picker.selected = Some(c.clone());
+        picker.pick(c.clone());
         picker.catalogue.providers.push(Provider {
             id: "a".into(),
             data: Contents {

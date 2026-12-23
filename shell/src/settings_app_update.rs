@@ -67,7 +67,7 @@ impl SettingsApp {
         if (self.page, self.shown_part()) != shown {
             self.local_ai.close_account_forms();
         }
-        let mut task = Task::batch([task, self.settle_forms(shown, &forms)]);
+        let mut task = Task::batch([task, self.settle_forms(shown, &forms), self.settle_chat()]);
         if self.highlighted != previous {
             self.highlight = navigation::Highlight::Pending;
         }
@@ -800,7 +800,8 @@ impl SettingsApp {
                         }
                         self.settings = settings;
                         self.publish_text_size();
-                        if let Some(next) = self.pending.pop_front() {
+                        let mode = self.follow_desktop_mode();
+                        let next = if let Some(next) = self.pending.pop_front() {
                             self.write(next)
                         } else if self.closing
                             && !self.plugins.busy()
@@ -810,7 +811,8 @@ impl SettingsApp {
                             iced::exit()
                         } else {
                             Task::none()
-                        }
+                        };
+                        Task::batch([mode, next])
                     }
                     Err(error) => {
                         self.wallpaper.native_drop = None;

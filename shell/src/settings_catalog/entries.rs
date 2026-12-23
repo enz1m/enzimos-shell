@@ -2224,7 +2224,7 @@ pub static ENTRIES: &[Entry] = &[
     entry!(
         Ai,
         "ai/service-chat",
-        "ai-service-chat",
+        "ai-chat-title",
         "ai-services-title",
         "ai-search-chat"
     ),
@@ -2392,29 +2392,36 @@ pub static ENTRIES: &[Entry] = &[
     entry!(
         Ai,
         "ai/chat",
-        "ai-service-chat",
-        "ai-service-chat",
+        "ai-chat-title",
+        "ai-chat-title",
         "ai-search-chat"
     ),
     entry!(
         Ai,
         "ai/chat-provider",
-        "shell-assistant-provider",
-        "ai-service-chat",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "ai-chat-answers",
+        "ai-chat-title",
+        "ai-search-chat-answers"
+    ),
+    entry!(
+        Ai,
+        "ai/chat-model",
+        "shell-model",
+        "ai-chat-title",
+        "ai-search-chat-model"
     ),
     entry!(
         Ai,
         "ai/default-text-model",
         "shell-model-default-text",
-        "ai-service-chat",
+        "ai-chat-title",
         "shell-ai-search-default-text-model"
     ),
     entry!(
         Ai,
         "ai/context",
         "shell-context-length",
-        "ai-service-chat",
+        "ai-chat-title",
         "shell-ai-search-runtime-context"
     ),
     entry!(

@@ -21,7 +21,8 @@ pub(super) struct State {
     // `Ok(None)`: no configuration yet.
     pub(super) config: Option<Result<Option<serde_json::Value>, String>>,
     running: bool,
-    models: Option<Result<Vec<String>, String>>,
+    models: Option<Result<Vec<agent_harness::ChatModel>, String>>,
+    reading_models: bool,
     root: String,
     skills: String,
     pub(super) error: Option<String>,
@@ -98,7 +99,7 @@ pub(super) enum Message {
     Root(String),
     Skills(String),
     ListModels,
-    Models(String, Result<Vec<String>, String>),
+    Models(String, Result<Vec<agent_harness::ChatModel>, String>),
     Run(bool),
     Ran(Result<(), String>),
     Terminal(Action),
@@ -109,6 +110,15 @@ pub(super) enum Message {
 impl State {
     pub(super) fn busy(&self) -> bool {
         self.busy
+    }
+
+    /// Reads the models of the chosen provider, once.
+    pub(super) fn read_models(&mut self) -> Task<ParentMessage> {
+        if self.models.is_some() || self.reading_models || self.busy || self.loading {
+            return Task::none();
+        }
+        self.reading_models = true;
+        Task::done(ParentMessage::Assistant(Message::ListModels))
     }
 }
 
@@ -151,11 +161,9 @@ impl SettingsApp {
         {
             return Task::none();
         }
-        if matches!(self.assistant.config, Some(Ok(Some(_)))) {
-            return self.assistant_message(Message::Edit(Edit::ApproveProvider(provider)));
-        }
         self.assistant.busy = true;
         self.assistant.error = None;
+        self.assistant.models = None;
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || agent_harness::use_provider(&provider))
@@ -437,6 +445,7 @@ impl SettingsApp {
                 Task::none()
             }
             Message::ListModels => {
+                state.reading_models = false;
                 let Some(Ok(Some(config))) = &state.config else {
                     return Task::none();
                 };
@@ -444,11 +453,17 @@ impl SettingsApp {
                     gateway, provider, ..
                 } = agent_harness::summary(config);
                 state.models = None;
+                state.reading_models = true;
                 Task::perform(
                     async move {
+                        if enzimos_shell::agent_accounts::name(&provider).is_some()
+                            && let Err(error) = agent_harness::ready().await
+                        {
+                            return (provider, Err(error));
+                        }
                         let selected = provider.clone();
                         let models = tokio::task::spawn_blocking(move || {
-                            agent_harness::models(&gateway, &provider)
+                            agent_harness::model_catalogue(&gateway, &provider)
                         })
                         .await
                         .unwrap_or_else(|_| Err(tr("shell-the-ai-gateway-did-not-answer").into()));
@@ -460,6 +475,7 @@ impl SettingsApp {
                 )
             }
             Message::Models(provider, models) => {
+                state.reading_models = false;
                 if let Some(Ok(Some(config))) = &state.config
                     && agent_harness::summary(config).provider == provider
                 {
@@ -576,114 +592,80 @@ impl SettingsApp {
         .description(tr("shell-assistant-description"))
         .into_element()
     }
-    pub(super) fn assistant_provider_rows(&self) -> iced::widget::Column<'_, ParentMessage> {
+    /// The model of the AI that answers in Chat.
+    pub(super) fn assistant_model_rows(&self) -> Option<iced::widget::Column<'_, ParentMessage>> {
         use enzui_widgets::combo_box::enz_combo_box;
         let state = &self.assistant;
-        let mut rows = column![].spacing(2);
         let Some(Ok(Some(config))) = &state.config else {
-            return rows;
+            return None;
         };
         let summary = agent_harness::summary(config);
-        let live = self.controls_live() && !state.busy;
-        let edit = |edit| ParentMessage::Assistant(Message::Edit(edit));
-        let mut providers = self.selectable_providers();
-        if !providers.contains(&summary.provider) {
-            providers.push(summary.provider.clone());
-        }
-        let choices = providers
-            .into_iter()
-            .map(|id| {
-                let title = self.provider_title(&id).to_owned();
-                (title, edit(Edit::ApproveProvider(id)))
-            })
-            .collect();
-        rows = rows.push(
-            self.mark_setting(
-                "ai/chat-provider",
-                crate::settings_app::settings_row(tr("shell-assistant-provider"))
-                    .subtitle(tr("shell-assistant-provider-detail"))
-                    .subtitle_wrap(true)
-                    .value_menu(
-                        self.provider_title(&summary.provider).to_owned(),
-                        self.menu.as_deref() == Some("assistant-provider"),
-                        ParentMessage::Menu("assistant-provider".into(), true),
-                        ParentMessage::Menu("assistant-provider".into(), false),
-                        choices,
-                    )
-                    .enabled(live)
-                    .into_element(),
-            ),
-        );
         if summary.provider.is_empty() {
-            return rows;
+            return None;
         }
-        let mut models = if summary.provider == "local" {
+        let local = summary.provider == "local";
+        let mut models: Vec<(String, String)> = if local {
             self.local_text_model_ids()
+                .into_iter()
+                .map(|id| (self.model_title(&id).to_owned(), id))
+                .collect()
         } else {
             state
                 .models
-                .as_ref()
-                .and_then(|result| result.as_ref().ok())
-                .cloned()
-                .unwrap_or_default()
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|model| {
+                    let title = model.name.as_ref().unwrap_or(&model.id);
+                    (title.clone(), model.id.clone())
+                })
+                .collect()
         };
-        if summary.provider == "local" {
-            models.insert(0, String::new());
+        if local && models.is_empty() {
+            return None;
         }
-        if !summary.model.is_empty() && !models.contains(&summary.model) {
-            models.push(summary.model.clone());
+        models.insert(0, (tr("shell-automatic").to_owned(), String::new()));
+        if !models.iter().any(|(_, id)| *id == summary.model) {
+            let title = self.model_title(&summary.model).to_owned();
+            models.push((title, summary.model.clone()));
         }
-        let titles = models
-            .iter()
-            .map(|model| {
-                if model.is_empty() {
-                    tr("shell-assistant-automatic-model").to_owned()
-                } else {
-                    self.model_title(model).to_owned()
-                }
-            })
-            .collect::<Vec<_>>();
-        let selected = models.iter().position(|model| *model == summary.model);
+        let selected = models.iter().position(|(_, id)| *id == summary.model);
+        let (titles, ids): (Vec<_>, Vec<_>) = models.into_iter().unzip();
+        let reading = !local && state.models.is_none();
         let picker = enz_combo_box("", titles, None, |_| ParentMessage::Noop)
-            .aria_label(tr("shell-assistant-default-model"))
+            .aria_label(tr("shell-model"))
             .selected_index(selected)
             .on_select_index(move |index| {
-                models.get(index).map_or(ParentMessage::Noop, |model| {
-                    edit(Edit::Model(model.clone()))
+                ids.get(index).map_or(ParentMessage::Noop, |model| {
+                    ParentMessage::Assistant(Message::Edit(Edit::Model(model.clone())))
                 })
             })
             .id("assistant-model".into())
-            .enabled(
-                live && (summary.provider == "local"
-                    || state.models.as_ref().is_some_and(Result::is_ok)),
-            )
+            .enabled(self.controls_live() && !state.busy && !reading)
             .width(220)
             .into_element();
-        let mut row = crate::settings_app::settings_row(tr("shell-assistant-default-model"));
-        if summary.provider == "local" {
-            row = row.control(picker);
-        } else {
-            row = row.control(
-                row![
-                    picker,
-                    enz_button(
-                        tr("shell-ai-load-models"),
+        let mut row = crate::settings_app::settings_row(tr("shell-model"))
+            .icon("box")
+            .control(picker);
+        if reading && state.reading_models {
+            row = row.subtitle(tr("shell-reading"));
+        }
+        let mut rows = column![self.mark_setting("ai/chat-model", row.into_element())].spacing(2);
+        if let Some(Err(error)) = state.models.as_ref().filter(|_| !local) {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("ai-chat-models-failed"))
+                    .subtitle(error.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .action(
+                        tr("shell-try-again"),
                         ParentMessage::Assistant(Message::ListModels),
                     )
                     .id("assistant-list-models".into())
-                    .kind(ButtonKind::Secondary)
-                    .enabled(live)
                     .into_element(),
-                ]
-                .spacing(8)
-                .align_y(iced::Alignment::Center),
             );
         }
-        rows = rows.push(row.into_element());
-        if let Some(Err(error)) = &state.models {
-            rows = rows.push(crate::settings_app::settings_row(error.clone()).into_element());
-        }
-        rows
+        Some(rows)
     }
 
     fn assistant_rows<'a>(

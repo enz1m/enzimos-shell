@@ -115,7 +115,7 @@ impl ServiceId {
     #[must_use]
     pub fn title_key(self) -> &'static str {
         match self {
-            Self::Chat => "ai-service-chat",
+            Self::Chat => "ai-chat-title",
             Self::Writing => "ai-service-writing",
             Self::Transcription => "ai-service-transcription",
             Self::Speech => "ai-service-speech",

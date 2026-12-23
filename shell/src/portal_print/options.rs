@@ -15,6 +15,32 @@ pub struct Printer {
     pub(super) color: Vec<bool>,
     pub(super) default_color: Option<bool>,
     pub(super) max_copies: u32,
+    pub(super) route: Route,
+}
+
+/// The way a document takes to its printer.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// A cable from this computer.
+    Cable,
+    /// The network, or a connection CUPS does not describe.
+    Network,
+    /// A file on this computer.
+    File,
+}
+
+impl Route {
+    pub(super) fn of(device: Option<&str>) -> Self {
+        let (scheme, rest) = device.unwrap_or_default().split_once(':').unwrap_or_default();
+        match scheme {
+            "usb" | "parallel" | "serial" => Self::Cable,
+            "hp" | "hpfax" if rest.starts_with("/usb/") || rest.starts_with("/par/") => Self::Cable,
+            // Driverless USB printers are served on this computer.
+            "ipp" | "ipps" if rest.starts_with("//localhost") => Self::Cable,
+            "file" | "cups-pdf" => Self::File,
+            _ => Self::Network,
+        }
+    }
 }
 
 impl Printer {
@@ -25,6 +51,10 @@ impl Printer {
     /// The printer's description for display, or its queue name when it has none.
     pub fn label(&self) -> &str {
         &self.label
+    }
+    /// How documents reach the printer.
+    pub fn route(&self) -> Route {
+        self.route
     }
     /// Papers supported by the queue.
     pub fn papers(&self) -> &[Paper] {

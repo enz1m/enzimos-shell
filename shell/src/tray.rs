@@ -62,6 +62,8 @@ pub enum Icon {
 pub struct Item {
     pub key: String,
     pub name: String,
+    /// What the app says about this icon beyond its name.
+    pub detail: String,
     pub status: Status,
     pub icon: Icon,
     pub has_menu: bool,
@@ -550,6 +552,52 @@ fn text(map: &HashMap<String, OwnedValue>, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The tooltip of an item, or its title when it has none, unless that only repeats `name`.
+fn detail(map: &HashMap<String, OwnedValue>, name: &str) -> String {
+    type ToolTip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
+    let (title, body) = map
+        .get("ToolTip")
+        .and_then(|tip| tip.try_clone().ok())
+        .and_then(|tip| ToolTip::try_from(tip).ok())
+        .map_or_else(Default::default, |(_, _, title, body)| (title, body));
+    let mut parts = Vec::new();
+    for part in [title, body, text(map, "Title")] {
+        let part = without_markup(&part);
+        if part.is_empty() || part == name || parts.contains(&part) {
+            continue;
+        }
+        parts.push(part);
+        if parts.len() == 2 {
+            break;
+        }
+    }
+    clip(&parts.join(" · "))
+}
+
+/// One line of the text in a tooltip, which may hold simple HTML.
+fn without_markup(tip: &str) -> String {
+    let mut parts = tip.split('<');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once('>') {
+            Some((tag, after))
+                if tag.starts_with(|c: char| c == '/' || c.is_ascii_alphabetic()) =>
+            {
+                text.push(' ');
+                text.push_str(after);
+            }
+            _ => {
+                text.push('<');
+                text.push_str(part);
+            }
+        }
+    }
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 async fn read(bus: &zbus::Connection, owner: &str, path: &str, key: &str) -> Answer {
     match try_read(bus, owner, path, key).await {
         Ok((item, menu)) => Answer::Item(Box::new(item), menu),
@@ -588,7 +636,7 @@ async fn try_read(
         .and_then(|v| v.downcast_ref::<zbus::zvariant::ObjectPath<'_>>().ok())
         .map(|p| p.to_string())
         .filter(|p| p != "/NO_DBUSMENU" && p != "/");
-    let (name, icon) = tokio::task::spawn_blocking(move || {
+    let (name, detail, icon) = tokio::task::spawn_blocking(move || {
         let (name, icon) = launcher(pid, &text(&map, "Id"));
         let icon = icon
             .map(Icon::Launcher)
@@ -600,13 +648,15 @@ async fn try_read(
             .map(|name| clip(name.trim()))
             .find(|name| !name.is_empty())
             .unwrap_or_else(|| crate::i18n::tr("shell-an-app").into());
-        (name, icon)
+        let detail = detail(&map, &name);
+        (name, detail, icon)
     })
     .await
     .map_err(|error| zbus::Error::Failure(error.to_string()))?;
     let item = Item {
         key: key.to_owned(),
         name,
+        detail,
         status,
         icon,
         has_menu: menu.is_some(),
@@ -983,6 +1033,22 @@ mod tests {
             ("my_backup_file.txt", "my_backup_file.txt"),
         ] {
             assert_eq!(plain(sent), shown);
+        }
+    }
+
+    #[test]
+    fn details_say_more_than_the_name() {
+        let tip = |title: &str, body: &str| {
+            let tip = ("", Vec::<(i32, i32, Vec<u8>)>::new(), title, body);
+            let tip = Value::from(tip).try_to_owned().expect("no descriptors");
+            HashMap::from([("ToolTip".to_owned(), tip)])
+        };
+        for (title, body, shown) in [
+            ("Sync", "<b>Work</b><br/>Up to date", "Work Up to date"),
+            ("Sync", "", ""),
+            ("Tom &amp; Ann", "2 < 3\nunread", "Tom & Ann · 2 < 3 unread"),
+        ] {
+            assert_eq!(detail(&tip(title, body), "Sync"), shown);
         }
     }
 

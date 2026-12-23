@@ -76,6 +76,14 @@ impl Tray {
         self.items.iter().find(|item| item.key == key)
     }
 
+    /// Whether another app in the list has the same name but says something else.
+    fn needs_detail(&self, item: &Item) -> bool {
+        !item.detail.is_empty()
+            && self
+                .shown()
+                .any(|other| other.name == item.name && other.detail != item.detail)
+    }
+
     pub(crate) fn wants_attention(&self) -> bool {
         self.items
             .iter()
@@ -383,6 +391,11 @@ impl Shell {
                             EnzMenuItem::command(item.key.clone(), item.name.clone(), open)
                         }
                         .icon_source(self.tray_icon(&item.icon, size));
+                        let row = if self.tray.needs_detail(item) {
+                            row.description(item.detail.clone())
+                        } else {
+                            row
+                        };
                         if item.status == Status::Attention {
                             row.attention(tr("shell-app-wants-attention"))
                         } else {

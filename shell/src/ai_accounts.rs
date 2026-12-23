@@ -4,7 +4,7 @@
 
 use super::{Message, SignIn, State, send};
 use crate::settings_app::{
-    Message as ParentMessage, SettingsApp, removal,
+    Message as ParentMessage, SettingsApp, agent_account_settings, removal,
     row_form::{OpenForm, RowForm},
     settings_row,
 };
@@ -225,7 +225,7 @@ impl SettingsApp {
     fn account_menu_entries(&self, id: &str) -> Vec<MenuEntryModel> {
         let remove = || MenuEntryModel::command("remove", tr("shell-remove")).destructive(true);
         if enzimos_shell::agent_accounts::name(id).is_some() {
-            let mut entries = self.local_ai.agents.menu(id);
+            let mut entries = agent_account_settings::menu(&self.local_ai.agents, id);
             if !entries.is_empty() {
                 entries.push(MenuEntryModel::separator("end"));
             }
@@ -262,11 +262,7 @@ impl SettingsApp {
         let agent = enzimos_shell::agent_accounts::ids().find(|agent| *agent == id);
         let message = match (agent, command.as_str()) {
             (Some(agent), command) => {
-                match self
-                    .local_ai
-                    .agents
-                    .menu_message(agent, command, menu_id(&id))
-                {
+                match agent_account_settings::menu_message(agent, command, menu_id(&id)) {
                     Some(message) => message,
                     None => return Task::none(),
                 }
@@ -296,7 +292,7 @@ impl SettingsApp {
             close: send(Message::AddKey(false)),
         });
         key.into_iter()
-            .chain(self.local_ai.agents.open_form())
+            .chain(agent_account_settings::open_form(&self.local_ai.agents))
             .collect()
     }
 

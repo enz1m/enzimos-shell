@@ -54,7 +54,7 @@ pub(super) struct State {
     recommended: enzimos_shell::ai_recommended::Plan,
     hardware: enzimos_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
-    agents: super::agent_account_settings::State,
+    agents: enzimos_shell::agent_setup::State,
     /// The model and runtime being measured.
     benchmark: Option<(String, String, Arc<Notify>, iced::task::Handle)>,
     control_download: Option<(String, Option<u8>)>,
@@ -65,6 +65,8 @@ pub(super) struct State {
     >,
     enabled: bool,
     streaming_enabled: bool,
+    /// Dictation's own switch; it can be on while on-device AI is off.
+    dictation: bool,
     writing: writing_tools::Preferences,
     writing_error: Option<String>,
     /// The provider being added: preset (past the presets: another), name, address, key.
@@ -94,7 +96,7 @@ type Readings = (
     Vec<ModelOffer>,
     Vec<model_downloads::Reading>,
     bool,
-    bool,
+    (bool, bool),
     writing_tools::Preferences,
     enzimos_shell::ai_services::Hardware,
     Option<control::Snapshot>,
@@ -168,8 +170,9 @@ pub(super) enum Message {
     BenchmarkFinished(u64, String, String, Result<local_ai::Benchmark, String>),
     CancelBenchmark,
     Extensions(super::local_ai_extensions::Message),
-    Agents(super::agent_account_settings::Message),
+    Agents(enzimos_shell::agent_setup::Message),
     SetEnabled(bool),
+    SetDictation(bool),
     WritingEnabled(bool),
     WritingModel(Option<String>),
     Enabled(Result<(), String>),
@@ -264,14 +267,22 @@ fn read(serial: u64, channel: control::Channel) -> Task<ParentMessage> {
                     .chain([enzimos_shell::ai_recommended::BATCH])
                     .filter_map(model_downloads::reading)
                     .collect();
+                let inference = local_ai::read_inference();
+                // Allowed is not on yet while nobody chose it and there is no model.
+                let dictation = local_ai::dictation_enabled()
+                    && (local_ai::dictation_chosen()
+                        || local_ai::streaming_speech_ready()
+                        || inference
+                            .as_ref()
+                            .is_ok_and(|it| !it.speech_models.is_empty()));
                 (
-                    local_ai::read_inference(),
+                    inference,
                     gateway,
                     chatgpt,
                     catalog,
                     downloads,
                     enabled,
-                    local_ai::streaming_speech_enabled(),
+                    (local_ai::streaming_speech_enabled(), dictation),
                     writing_tools::Preferences::load(),
                     enzimos_shell::ai_services::read_hardware(),
                     recommended,
@@ -301,7 +312,7 @@ fn read(serial: u64, channel: control::Channel) -> Task<ParentMessage> {
                     Vec::new(),
                     Vec::new(),
                     false,
-                    false,
+                    (false, false),
                     Default::default(),
                     Default::default(),
                     Default::default(),
@@ -353,17 +364,7 @@ fn sign_in(add: bool) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let url = url.map_err(failed)?;
-    open_page(&url)
-}
-
-pub(super) fn open_page(url: &str) -> Result<(), String> {
-    std::process::Command::new("/usr/bin/xdg-open")
-        .arg(url)
-        .current_dir("/")
-        .stdin(std::process::Stdio::null())
-        .spawn()
-        .map_err(|_| tr("shell-the-browser-could-not-be-opened").to_owned())?;
-    Ok(())
+    enzimos_shell::sign_in_window::open_page(&url)
 }
 
 fn blocking(
@@ -485,7 +486,7 @@ impl SettingsApp {
             .map_or_else(Vec::new, |inference| inference.models.clone())
     }
 
-    pub(super) fn agent_accounts(&self) -> &super::agent_account_settings::State {
+    pub(super) fn agent_accounts(&self) -> &enzimos_shell::agent_setup::State {
         &self.local_ai.agents
     }
 
@@ -616,7 +617,7 @@ impl SettingsApp {
                 {
                     state.for_chat = None;
                 }
-                return state.agents.update(message, live);
+                return super::agent_account_settings::update(&mut state.agents, message, live);
             }
             Message::Read(serial, readings) => {
                 if serial != state.read_serial {
@@ -629,7 +630,7 @@ impl SettingsApp {
                     offers,
                     downloads,
                     enabled,
-                    streaming_enabled,
+                    (streaming_enabled, dictation),
                     writing,
                     hardware,
                     control,
@@ -647,6 +648,7 @@ impl SettingsApp {
                     && state.downloads == downloads
                     && state.enabled == enabled
                     && state.streaming_enabled == streaming_enabled
+                    && state.dictation == dictation
                     && state.writing == writing
                     && state.hardware == hardware
                     && state.control == control
@@ -667,6 +669,7 @@ impl SettingsApp {
                 state.recommended = recommended;
                 state.enabled = enabled;
                 state.streaming_enabled = streaming_enabled;
+                state.dictation = dictation;
                 state.offers = offers;
                 state.inference = Some(inference);
                 state.gateway = Some(gateway);
@@ -746,9 +749,11 @@ impl SettingsApp {
                 };
                 return Task::batch([
                     task,
-                    state
-                        .agents
-                        .update(super::agent_account_settings::Message::Refresh, live),
+                    super::agent_account_settings::update(
+                        &mut state.agents,
+                        enzimos_shell::agent_setup::Message::Refresh,
+                        live,
+                    ),
                     iced::window::invalidate(iced::window::Invalidation::none()),
                 ]);
             }
@@ -859,6 +864,17 @@ impl SettingsApp {
                 state.busy = Some(Service::Inference);
                 state.notice = None;
                 return blocking(move || local_ai::set_enabled(enabled), Message::Enabled);
+            }
+            Message::SetDictation(enabled) => {
+                if state.model_busy() || !live {
+                    return Task::none();
+                }
+                state.busy = Some(Service::Inference);
+                state.notice = None;
+                return blocking(
+                    move || local_ai::set_dictation_enabled(enabled),
+                    Message::Enabled,
+                );
             }
             Message::Enabled(result) => {
                 state.busy = None;
@@ -1224,7 +1240,7 @@ impl SettingsApp {
                 return state.read();
             }
             Message::StreamingSpeech(enabled) => {
-                if state.model_busy() || !live || !state.enabled {
+                if state.model_busy() || !live || !(state.enabled || state.dictation) {
                     return Task::none();
                 }
                 state.busy = Some(Service::Inference);
@@ -1506,9 +1522,7 @@ impl SettingsApp {
                                 note(msg),
                                 enz_button(
                                     tr("ai-model-switch-default"),
-                                    send(Message::Set(Change::DefaultModel(
-                                        "lfm3-vl-2b".into()
-                                    ))),
+                                    send(Message::Set(Change::DefaultModel("lfm3-vl-2b".into()))),
                                 )
                                 .id(format!("local-ai-switch-default-{model}").into())
                                 .kind(ButtonKind::Secondary)
@@ -1626,8 +1640,7 @@ impl SettingsApp {
                     "ai-model-memory-error",
                     "model" => self.model_title(model).to_owned()
                 );
-                let mut notice = crate::settings_app::settings_row(msg)
-                    .icon("triangle-alert");
+                let mut notice = crate::settings_app::settings_row(msg).icon("triangle-alert");
                 if model != "lfm3-vl-2b" && inference.models.iter().any(|m| m == "lfm3-vl-2b") {
                     notice = notice.control(
                         enz_button(
@@ -1831,7 +1844,7 @@ mod tests {
                 vec![],
                 vec![],
                 false,
-                false,
+                (false, false),
                 Default::default(),
                 Default::default(),
                 None,

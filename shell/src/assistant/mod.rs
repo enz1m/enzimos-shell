@@ -1275,6 +1275,7 @@ impl Shell {
                     let queued = tokio::task::spawn_blocking(|| {
                         enzimos_shell::welcome::queue_recommended(
                             &enzimos_shell::welcome::settings_program(),
+                            &[],
                         )
                     })
                     .await

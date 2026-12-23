@@ -371,7 +371,7 @@ impl SettingsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_app::agent_account_settings::Message as Agents;
+    use enzimos_shell::agent_setup::Message as Agents;
 
     #[test]
     fn an_unfinished_set_up_never_replaces_a_later_choice() {

@@ -1,7 +1,11 @@
-use enzui_activity::{Job, Outcome, Progress, Publisher, Request, Status, Unit, Visibility};
 use enzimos_shell::ai_recommended::{self, BATCH};
 use enzimos_shell::ai_services::ServiceId;
-use enzimos_shell::{i18n::tr, local_ai};
+use enzimos_shell::{
+    agent_setup::{self, unit_active},
+    i18n::tr,
+    local_ai, tr,
+};
+use enzui_activity::{Job, Outcome, Progress, Publisher, Request, Status, Unit, Visibility};
 pub(super) use local_ai::download::{Phase, Reading, reading};
 use local_ai::download::{runtime_path, started};
 
@@ -70,35 +74,7 @@ pub(super) fn queue_recommended(services: &[ServiceId]) -> Result<(), String> {
 /// Runs this program with `args` as the transient user unit `unit`.
 fn run_unit(unit: &str, args: &[String]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let output = Command::new("/usr/bin/systemd-run")
-        .args([
-            "--user",
-            "--quiet",
-            "--collect",
-            "--unit",
-            unit,
-            "--property=Type=exec",
-            "--property=KillMode=control-group",
-            "--",
-        ])
-        .arg(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let error = String::from_utf8_lossy(&output.stderr);
-    Err(error.trim().chars().take(300).collect())
-}
-
-fn unit_active(unit: &str) -> bool {
-    Command::new("/usr/bin/systemctl")
-        .args(["--user", "--quiet", "is-active", unit])
-        .stdin(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    agent_setup::run_unit(&exe, unit, args)
 }
 
 /// Starts the worker unit with `args` and waits until it records `ids`. A
@@ -804,11 +780,57 @@ fn start_calibration() -> Result<(), String> {
     Err(last.message(local_ai::Service::Inference))
 }
 
+/// Installs an agent program with its company's installer. It shows in the bar, and
+/// goes on when the window that asked for it closes.
+fn install_agent(id: &str) -> Result<(), String> {
+    use enzimos_shell::{agent_accounts, agent_harness};
+    let name = agent_accounts::name(id).ok_or("unknown program")?;
+    let activity = Activity::connect();
+    let job = activity.start(status(
+        &tr!("shell-agent-account-installing",
+            "agent" => name, "vendor" => agent_accounts::vendor(id)),
+        "",
+    ));
+    let result = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                agent_harness::ready().await?;
+                agent_accounts::request("agents.install", id).await
+            })
+        })
+        .and_then(|_| agent_accounts::set_added(id, true));
+    let (outcome, label) = match &result {
+        Ok(()) => (
+            Outcome::Succeeded,
+            tr!("ai-account-installed", "name" => name),
+        ),
+        Err(error) => (Outcome::Failed, error.clone()),
+    };
+    if let Some(job) = &job {
+        let _ = job.update(status(&label, ""));
+    }
+    if let Some(path) = agent_setup::install_result(id) {
+        let _ = std::fs::write(path, result.as_ref().err().map_or("", String::as_str));
+    }
+    activity.finish(job, outcome);
+    result
+}
+
 pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
     let command = args.first()?.to_str()?;
     let rest = args.get(1..)?;
     match (command, rest) {
-        ("--queue-recommended", []) => return Some(report_exit(queue_recommended(&[]))),
+        ("--queue-recommended", services) => {
+            let services: Vec<_> = services
+                .iter()
+                .filter_map(|key| ServiceId::from_key(key.to_str()?))
+                .collect();
+            return Some(report_exit(queue_recommended(&services)));
+        }
+        ("--install-agent", [id]) => return Some(report_exit(install_agent(id.to_str()?))),
         ("--model-download-worker", [flag, services @ ..]) if flag == "--recommended" => {
             let only: Vec<_> = services.iter().filter_map(|key| key.to_str()).collect();
             return Some(report_exit(recommended_worker(&only)));

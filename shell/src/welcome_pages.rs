@@ -1,6 +1,7 @@
 //! Welcome's pages: one topic each, centred in the window.
 
 use super::*;
+use enzimos_shell::agent_accounts;
 use enzui_widgets::responsive_grid::{CellFn, enz_responsive_grid};
 use iced::widget::{Space, column, container, row, sensor};
 
@@ -15,11 +16,12 @@ pub(super) enum Page {
     Windows,
     Keyboard,
     Ai,
+    Accounts,
     DiskUnlock,
 }
 
 impl Page {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Screen,
         Self::Layout,
         Self::BarDock,
@@ -28,6 +30,7 @@ impl Page {
         Self::Windows,
         Self::Keyboard,
         Self::Ai,
+        Self::Accounts,
         Self::DiskUnlock,
     ];
 
@@ -45,6 +48,7 @@ impl Page {
             Self::Windows => ("welcome-windows-title", "welcome-windows-subtitle"),
             Self::Keyboard => ("welcome-keyboard-title", "welcome-keyboard-subtitle"),
             Self::Ai => ("welcome-ai-title", "welcome-ai-subtitle"),
+            Self::Accounts => ("welcome-accounts-title", "welcome-accounts-detail"),
             Self::DiskUnlock => ("welcome-tpm-title", "welcome-tpm-subtitle"),
         }
     }
@@ -267,6 +271,7 @@ impl Welcome {
             Page::Windows => self.windows_page(),
             Page::Keyboard => self.keyboard_page(),
             Page::Ai => self.ai_page(),
+            Page::Accounts => self.accounts_page(),
             Page::DiskUnlock => self.disk_unlock.as_ref().map_or_else(
                 || Space::new().into(),
                 |setup| setup.view(self.live()).map(Message::DiskUnlock),
@@ -839,53 +844,257 @@ impl Welcome {
     // ---------- AI ----------
 
     fn ai_page(&self) -> Element<'_, Message> {
-        let enable = enz_preferences_row(tr("welcome-ai-enable"))
-            .subtitle(tr("welcome-ai-enable-description"))
-            .icon("ai.assistant")
-            .switch(self.ai, Message::AiEnabled)
-            .enabled(!self.finishing)
-            .id_prefix("welcome-ai")
-            .into_element();
-        let mut rows = vec![enable];
+        let live = !self.finishing;
+        let mut rows = vec![
+            enz_preferences_row(tr("ai-dictation-title"))
+                .subtitle(tr("ai-dictation-switch-detail"))
+                .subtitle_wrap(true)
+                .icon("mic")
+                .switch(self.dictation, Message::Dictation)
+                .enabled(live && (self.dictation || !self.offline))
+                .id_prefix("welcome-dictation")
+                .into_element(),
+        ];
+        if self.dictation {
+            let mut notes = column![].spacing(6);
+            if !self.ai {
+                notes = notes.push(Self::note(tr("welcome-dictation-size")));
+            }
+            let shortcut = self.shortcut("dictation").map(str::to_owned);
+            notes = notes.push(
+                shortcut
+                    .map(|chord| self.with_shortcut("welcome-dictation-shortcut", &chord, false)),
+            );
+            rows.push(Self::under_row(notes.into()));
+        }
+        let mut detail = tr("welcome-ai-enable-description").to_owned();
+        if let Some(memory) = self.memory {
+            detail.push('\n');
+            // The recommended models are made for 8 GB, of which the firmware keeps some.
+            let key = if memory >= 7 * 1024 {
+                "welcome-ai-memory-enough"
+            } else {
+                "welcome-ai-memory-low"
+            };
+            detail.push_str(&tr!(key,
+                "memory" => enzimos_shell::ai_services::gigabytes(memory)));
+        }
+        rows.push(
+            enz_preferences_row(tr("welcome-ai-enable"))
+                .subtitle(detail)
+                .subtitle_wrap(true)
+                .icon("cpu")
+                .switch(self.ai, Message::AiEnabled)
+                .enabled(live && (self.ai || !self.offline))
+                .id_prefix("welcome-ai")
+                .into_element(),
+        );
         if self.ai {
             rows.push(self.downloads_summary(self.provider_open));
         }
-        let mut provider = enz_preferences_row(tr("welcome-provider"))
-            .subtitle(tr("welcome-provider-description"))
-            .icon("cloud")
-            .disclosure(self.provider_open, Message::ProviderOpen);
-        let added = self
-            .added
-            .iter()
-            .map(|name| {
-                PROVIDERS
+        self.may_be_offline(Self::group(rows))
+    }
+
+    /// `body` below a note that nothing here works without internet.
+    fn may_be_offline<'a>(&'a self, body: Element<'a, Message>) -> Element<'a, Message> {
+        let note = self
+            .offline
+            .then(|| enz_banner(tr("welcome-ai-offline")).tone(BannerTone::Info));
+        column![].push(note).push(body).spacing(14).into()
+    }
+
+    fn accounts_page(&self) -> Element<'_, Message> {
+        let accounts = agent_accounts::ids().map(|agent| self.account_row(agent));
+        let mut accounts: Vec<_> = accounts.collect();
+        let provider = enz_preferences_row(tr("ai-account-key"))
+            .subtitle(if self.added.is_empty() {
+                tr("ai-account-another-detail").to_owned()
+            } else {
+                let names: Vec<_> = self
+                    .added
                     .iter()
-                    .find(|(id, _)| id == name)
-                    .map_or(name.as_str(), |(_, label)| label)
+                    .map(|name| {
+                        PROVIDERS
+                            .iter()
+                            .find(|(id, _)| id == name)
+                            .map_or(name.as_str(), |(_, label)| label)
+                    })
+                    .collect();
+                tr!("welcome-provider-added", "name" => names.join(", "))
             })
-            .collect::<Vec<_>>();
-        if !added.is_empty() {
-            provider = provider.subtitle(tr!("welcome-provider-added", "name" => added.join(", ")));
-        }
-        rows.push(provider.into_element());
-        let mut page = column![Self::group(rows)].spacing(14);
+            .icon("key-round")
+            .disclosure(self.provider_open, Message::ProviderOpen);
+        accounts.push(provider.into_element());
+        let mut page = column![Self::group(accounts)].spacing(14);
         if self.provider_open {
             page = page.push(self.provider_setting());
         }
-        page.into()
+        self.may_be_offline(page.into())
+    }
+
+    fn note(text: &'static str) -> Element<'static, Message> {
+        enz_text(text)
+            .size(TextSize::Footnote)
+            .tone(TextTone::Muted)
+            .wrap(true)
+            .into_element()
+    }
+
+    /// More about the row above, in line with its text.
+    fn under_row(body: Element<'_, Message>) -> Element<'_, Message> {
+        container(body)
+            .padding(iced::Padding {
+                top: 4.0,
+                right: 16.0,
+                bottom: 12.0,
+                left: 44.0,
+            })
+            .into()
+    }
+
+    fn account_row(&self, agent: &'static str) -> Element<'_, Message> {
+        use agent_setup::{Message as Account, Place, Step};
+        let state = &self.accounts;
+        let live = !self.finishing && !self.offline;
+        let (icon, title, what) = match agent {
+            agent_setup::CLAUDE => ("bot", "Claude Code", "ai-account-claude-detail"),
+            "agent-codex" => ("terminal", "ChatGPT (Codex)", "ai-account-codex-detail"),
+            _ => ("orbit", "Antigravity", "ai-account-antigravity-detail"),
+        };
+        let button = |label: &'static str, id: String, message: Account, enabled: bool| {
+            enz_button(tr(label), Message::Accounts(message))
+                .id(id.into())
+                .kind(ButtonKind::Secondary)
+                .enabled(enabled)
+                .into_element()
+        };
+        let line = state.line(agent);
+        let mut control = row![].spacing(8).align_y(Alignment::Center);
+        let mut subtitle = tr(what).to_owned();
+        if let Some(job) = state.job.as_ref().filter(|job| job.agent == agent) {
+            if job.page.is_some() && job.place.is_gone() {
+                control = control.push(button(
+                    "ai-account-open-again",
+                    format!("{agent}-open-again"),
+                    Account::TemporaryWindow,
+                    live,
+                ));
+            }
+            if job.page.is_some() && job.place != Place::Closed {
+                let label = if job.copied {
+                    "ai-chatgpt-copied"
+                } else {
+                    "ai-chatgpt-copy-link"
+                };
+                control = control.push(button(
+                    label,
+                    format!("{agent}-copy-link"),
+                    Account::CopyLink,
+                    live,
+                ));
+            }
+            if job.step != Step::Leaving {
+                control = control.push(button(
+                    "shell-cancel",
+                    format!("{agent}-cancel"),
+                    Account::Cancel,
+                    true,
+                ));
+            }
+        } else if let Some((label, message)) = line
+            .action
+            .filter(|_| agent != agent_setup::CLAUDE || state.claude.is_none())
+        {
+            // Signing in installs the program first where it is missing.
+            let label = if label == "shell-set-up" {
+                "shell-sign-in"
+            } else {
+                label
+            };
+            control = control.push(button(
+                label,
+                format!("welcome-{agent}"),
+                message,
+                live && !state.working() && state.known(),
+            ));
+        } else if state.account(agent).is_some_and(|it| it.signed_in) {
+            subtitle = line.state;
+            control = control.push(
+                enzui_widgets::enz_icon("circle-check")
+                    .size(18.0)
+                    .tint(self.themes.theme().palette.success)
+                    .into_element(),
+            );
+        }
+        if let Some(detail) = line.detail {
+            subtitle = detail;
+        }
+        if agent == agent_setup::CLAUDE && state.claude.is_some() {
+            tr("ai-account-claude-which").clone_into(&mut subtitle);
+        }
+        let row = enz_preferences_row(title)
+            .subtitle(subtitle)
+            .subtitle_wrap(true)
+            .icon(icon)
+            .control(control)
+            .into_element();
+        match state.claude.filter(|_| agent == agent_setup::CLAUDE) {
+            Some(chosen) => column![row, Self::under_row(self.claude_kinds(chosen, live))].into(),
+            None => row,
+        }
+    }
+
+    /// Asks which kind of account Claude Code signs in to.
+    fn claude_kinds(&self, chosen: usize, live: bool) -> Element<'_, Message> {
+        use agent_setup::{Action, CLAUDE, Message as Account};
+        let kinds = agent_accounts::CLAUDE_ACCOUNTS.iter().enumerate().map(
+            |(index, (id, name, detail))| {
+                enz_preferences_row(tr(name))
+                    .subtitle(tr(detail))
+                    .subtitle_wrap(true)
+                    .radio(
+                        index == chosen,
+                        Message::Accounts(Account::ClaudeAccount(Some(index))),
+                    )
+                    .id_prefix(format!("welcome-claude-{id}"))
+                    .into_element()
+            },
+        );
+        let kind = agent_accounts::CLAUDE_ACCOUNTS
+            .get(chosen)
+            .map(|kind| kind.0);
+        column![
+            column(kinds).spacing(2),
+            row![
+                Space::new().width(Length::Fill),
+                enz_button(
+                    tr("shell-cancel"),
+                    Message::Accounts(Account::ClaudeAccount(None))
+                )
+                .kind(ButtonKind::Secondary)
+                .id("welcome-claude-cancel".into())
+                .into_element(),
+                enz_button(
+                    tr("shell-sign-in"),
+                    Message::Accounts(Account::Run(CLAUDE, Action::Add(kind)))
+                )
+                .kind(ButtonKind::Accent)
+                .enabled(live)
+                .id("welcome-claude-go".into())
+                .into_element(),
+            ]
+            .spacing(8),
+        ]
+        .spacing(8)
+        .into()
     }
 
     /// What enabling AI downloads: the total, and per group unless the
     /// provider form needs the room.
     fn downloads_summary(&self, collapsed: bool) -> Element<'_, Message> {
-        let note = |key: &'static str| {
-            enz_text(tr(key))
-                .size(TextSize::Footnote)
-                .tone(TextTone::Muted)
-                .wrap(true)
-                .into_element()
-        };
+        let note = |key: &'static str| Self::note(tr(key));
         let body: Element<'_, Message> = match &self.plan {
+            _ if self.offline => note("welcome-ai-offline"),
             None => note("welcome-models-reading"),
             Some(None) => row![
                 enz_text(tr("welcome-models-unavailable"))
@@ -902,11 +1111,13 @@ impl Welcome {
             .spacing(12)
             .align_y(Alignment::Center)
             .into(),
-            Some(Some(plan)) if plan.items.is_empty() => note("welcome-downloads-none"),
+            Some(Some(plan)) if self.wanted(plan).is_empty() => note("welcome-downloads-none"),
             Some(Some(plan)) => {
-                let mb = plan.bytes().div_ceil(1_000_000);
+                let items = self.wanted(plan);
+                let bytes = items.iter().map(|item| item.bytes).sum::<u64>();
+                let mb = bytes.div_ceil(1_000_000);
                 let total = tr!("welcome-downloads-total",
-                    "size" => ai_recommended::size(plan.bytes()),
+                    "size" => ai_recommended::size(bytes),
                     "minutes" => mb.saturating_mul(8).div_ceil(25 * 60).max(1).to_string());
                 let mut body = column![
                     enz_text(total)
@@ -916,7 +1127,7 @@ impl Welcome {
                 ]
                 .spacing(6);
                 if !collapsed {
-                    for group in download_groups(plan) {
+                    for group in download_groups(&items) {
                         body = body.push(
                             row![
                                 enzui_widgets::enz_icon(group.icon)
@@ -936,13 +1147,6 @@ impl Welcome {
                 body.into()
             }
         };
-        container(body)
-            .padding(iced::Padding {
-                top: 4.0,
-                right: 16.0,
-                bottom: 12.0,
-                left: 52.0,
-            })
-            .into()
+        Self::under_row(body)
     }
 }

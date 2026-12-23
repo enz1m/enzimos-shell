@@ -11,14 +11,12 @@ mod theme_preview;
 #[path = "welcome_tutorial.rs"]
 mod tutorial;
 
-use enzui_core::semantics::{Role, Semantics};
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
-use enzui_core::wizard::Wizard;
-use enzui_security::secret::SecretText;
+use enzimos_shell::agent_setup;
 use enzimos_shell::ai_recommended::{self, Plan};
 use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::local_ai::{self, Online, ProviderEdit};
+use enzimos_shell::network_connectivity::{self, Connectivity};
 use enzimos_shell::plugins::{
     store::{Record as PluginRecord, Store as PluginStore},
     worker::runtime_available,
@@ -31,6 +29,10 @@ use enzimos_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
 use enzimos_shell::theme_presets::Choices;
 use enzimos_shell::tr;
 use enzimos_shell::welcome::{self, Ai, Completion, Launch};
+use enzui_core::semantics::{Role, Semantics};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_core::wizard::Wizard;
+use enzui_security::secret::SecretText;
 use enzui_theme::EnzThemeMode;
 use enzui_widgets::{
     app_shell::{ShellLayout, enz_app_shell},
@@ -55,7 +57,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// Pages before Disk unlock, which is added when enrollment is available.
-const STEPS: usize = 8;
+const STEPS: usize = 9;
 // Matches the Settings display confirmation.
 const SCALE_CONFIRM: Duration = Duration::from_secs(15);
 const PROVIDERS: [(&str, &str); 3] = [
@@ -104,6 +106,9 @@ pub(crate) enum Message {
     Reverted(Result<(), String>),
     Tick(Instant),
     AiEnabled(bool),
+    Dictation(bool),
+    Accounts(agent_setup::Message),
+    Network(Connectivity),
     Provider(usize),
     Key(Secret),
     Reveal,
@@ -175,6 +180,13 @@ pub(crate) struct Welcome {
     scale: Option<PendingScale>,
     now: Instant,
     ai: bool,
+    dictation: bool,
+    dictation_changed: bool,
+    accounts: agent_setup::State,
+    /// Known to have no internet.
+    offline: bool,
+    /// This computer's memory in MiB.
+    memory: Option<u64>,
     provider: usize,
     key: Secret,
     reveal: bool,
@@ -236,7 +248,12 @@ impl Welcome {
             changing_scale: false,
             scale: None,
             now: Instant::now(),
-            ai: reopened && local_ai::enabled(),
+            ai: reopened && local_ai::chosen(),
+            dictation: reopened && local_ai::dictation_chosen(),
+            dictation_changed: false,
+            accounts: agent_setup::State::temporary(),
+            offline: false,
+            memory: enzimos_shell::ai_services::read_hardware().memory_mib,
             provider: 0,
             key: Secret::default(),
             reveal: false,
@@ -320,6 +337,7 @@ impl Welcome {
                 .subscription()
                 .map(|event| Message::Theme(Box::new(event))),
             shortcut_map::key_labels_subscription().map(Message::KeyLabels),
+            network_connectivity::subscription().map(Message::Network),
             iced::window::close_requests().map(|_| Message::CloseRequested),
             iced::window::events().filter_map(|(_, event)| {
                 use iced::window::Event;
@@ -458,10 +476,22 @@ impl Welcome {
         }
         self.error = None;
         let revert = self.scale.take().map(|pending| pending.previous);
-        let queued = match &self.plan {
-            Some(Some(plan)) if !skip && self.ai => plan.ids(),
+        let items = match &self.plan {
+            Some(Some(plan)) if !skip && self.ai => self.wanted(plan),
             _ => Vec::new(),
         };
+        let mut services: Vec<_> = items.iter().map(|item| item.service).collect();
+        services.dedup();
+        let queued: Vec<_> = items.into_iter().map(|item| item.id.clone()).collect();
+        let dictation = (!skip && (self.dictation_changed || self.ai_choice.is_some()))
+            .then_some(self.dictation);
+        // The Assistant answers with an account when nothing on this computer can.
+        let answers = self
+            .accounts
+            .signed_in()
+            .next()
+            .filter(|_| !self.ai)
+            .map(str::to_owned);
         let enrollment = if skip {
             None
         } else {
@@ -469,7 +499,9 @@ impl Welcome {
         };
         let (choice, local) = welcome::local_choice(self.ai_choice, skip, self.queue_failed);
         let session = welcome::Session::from_environment();
-        let ai = if !skip && (self.ai || !self.added.is_empty()) {
+        let ai = if !skip && (self.ai || self.dictation || !self.added.is_empty())
+            || answers.is_some()
+        {
             Ai::Configured
         } else {
             local
@@ -489,8 +521,23 @@ impl Welcome {
                     // Settings fetches them in its own unit and shows their
                     // progress, so Welcome closes once they are queued.
                     if !queued.is_empty() {
-                        welcome::queue_recommended(&welcome::settings_program())
+                        welcome::queue_recommended(&welcome::settings_program(), &services)
                             .map_err(Failure::Queue)?;
+                    }
+                    if let Some(on) = dictation
+                        && session.installed
+                        && !session.remote
+                        && (on || local_ai::dictation_enabled())
+                    {
+                        // The recommended models bring dictation's own files.
+                        if services.contains(&ServiceId::Transcription) {
+                            local_ai::switch_dictation(on).map_err(Failure::Ai)?;
+                        } else {
+                            local_ai::set_dictation_enabled(on).map_err(Failure::Queue)?;
+                        }
+                    }
+                    if let Some(account) = answers {
+                        use_account(&account);
                     }
                     if let Some(enrollment) = &enrollment {
                         disk_unlock::spawn(enrollment).map_err(Failure::DiskUnlock)?;
@@ -507,6 +554,31 @@ impl Welcome {
             ),
             Message::Finished,
         )
+    }
+
+    /// The models of `plan` that the choices ask for.
+    fn wanted<'a>(&self, plan: &'a Plan) -> Vec<&'a ai_recommended::Item> {
+        plan.items
+            .iter()
+            .filter(|item| self.dictation || item.service != ServiceId::Transcription)
+            .collect()
+    }
+
+    fn read_accounts(&mut self) -> Task<Message> {
+        if self.capture_fixture || self.page() != pages::Page::Accounts {
+            return Task::none();
+        }
+        self.accounts
+            .update(agent_setup::Message::Refresh, true)
+            .map(Message::Accounts)
+    }
+
+    fn load_plan(&mut self) -> Task<Message> {
+        if !self.ai || self.plan_loading || matches!(self.plan, Some(Some(_))) {
+            return Task::none();
+        }
+        self.plan_loading = true;
+        read_plan()
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
@@ -537,7 +609,7 @@ impl Welcome {
             Message::Wizard(WizardEvent::Cancel) | Message::CloseRequested => self.finish(true),
             Message::Wizard(event) => {
                 enzui_widgets::wizard::apply(&mut self.wizard, event);
-                Task::none()
+                self.read_accounts()
             }
             Message::Loaded(Ok(settings)) => {
                 self.settings = settings;
@@ -758,11 +830,29 @@ impl Welcome {
             Message::AiEnabled(enabled) => {
                 self.ai = enabled;
                 self.ai_choice = Some(enabled);
-                if enabled && !self.plan_loading && !matches!(self.plan, Some(Some(_))) {
-                    self.plan_loading = true;
-                    return read_plan();
-                }
+                self.load_plan()
+            }
+            Message::Dictation(on) => {
+                self.dictation = on;
+                self.dictation_changed = true;
                 Task::none()
+            }
+            Message::Accounts(message) => {
+                let live = !self.finishing && !self.offline;
+                let task = self.accounts.update(message, live);
+                // One open form fits the page without scrolling.
+                self.provider_open &= self.accounts.claude.is_none();
+                task.map(Message::Accounts)
+            }
+            Message::Network(_) if self.capture_fixture => Task::none(),
+            Message::Network(network) => {
+                use network_connectivity::State;
+                self.offline =
+                    matches!(network.state, State::None | State::Portal | State::Limited);
+                if self.offline {
+                    return Task::none();
+                }
+                self.load_plan()
             }
             Message::Provider(index) => {
                 self.provider = index.min(PROVIDERS.len() - 1);
@@ -860,6 +950,7 @@ impl Welcome {
             }
             Message::ProviderOpen => {
                 self.provider_open = !self.provider_open;
+                self.accounts.claude = None;
                 Task::none()
             }
             Message::Fit(size) => {
@@ -1166,7 +1257,6 @@ impl Welcome {
         )
         .icon("plus")
         .enabled(!self.adding && !self.finishing && !self.key.0.trim().is_empty())
-        .id("welcome-provider-add".into())
         .into_element();
         column![
             presets,
@@ -1179,6 +1269,17 @@ impl Welcome {
     }
 }
 
+/// Lets the Assistant answer with `account`, unless the person chose another AI.
+fn use_account(account: &str) {
+    use enzimos_shell::agent_harness;
+    let config = agent_harness::load().ok().flatten().unwrap_or_default();
+    if agent_harness::summary(&config).provider == "local"
+        && let Err(error) = agent_harness::use_provider(account)
+    {
+        eprintln!("enzimos-welcome: the Assistant keeps its AI: {error}");
+    }
+}
+
 /// A row of Welcome's download summary.
 struct DownloadGroup {
     title: &'static str,
@@ -1188,9 +1289,9 @@ struct DownloadGroup {
 }
 
 /// Chat, then speech, then every smaller service model in one row.
-fn download_groups(plan: &Plan) -> Vec<DownloadGroup> {
+fn download_groups(items: &[&ai_recommended::Item]) -> Vec<DownloadGroup> {
     let mut groups: Vec<DownloadGroup> = Vec::new();
-    for item in &plan.items {
+    for item in items {
         let (title, icon) = match item.service {
             ServiceId::Chat | ServiceId::Writing => ("welcome-downloads-chat", "ai.assistant"),
             ServiceId::Transcription => ("welcome-downloads-voice", "mic"),
@@ -1242,7 +1343,11 @@ fn capture_fixture(mut app: Welcome) -> Welcome {
         app.wizard.advance();
     }
     app.tutorial = number("WELCOME_CAPTURE_TOUR");
-    app.provider_open = std::env::var_os("WELCOME_CAPTURE_PROVIDER").is_some();
+    let set = |name: &str| std::env::var_os(name).is_some();
+    app.provider_open = set("WELCOME_CAPTURE_PROVIDER");
+    app.accounts.claude = set("WELCOME_CAPTURE_CLAUDE").then_some(0);
+    app.offline = set("WELCOME_CAPTURE_OFFLINE");
+    app.dictation = set("WELCOME_CAPTURE_DICTATION");
     app.ai = true;
     app.ai_choice = Some(true);
     let item = |id: &str, title: &str, mb: u64, service| Item {

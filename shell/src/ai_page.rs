@@ -1178,13 +1178,31 @@ impl SettingsApp {
 
     /// Whether dictation writes as the person speaks.
     pub(super) fn streaming_dictation(&self) -> bool {
-        self.local_ai.enabled && self.local_ai.streaming_enabled && self.streaming_ready()
+        let state = &self.local_ai;
+        state.dictation && (state.streaming_enabled || !state.enabled) && self.streaming_ready()
     }
 
     fn voice_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
         let state = &self.local_ai;
-        let live = state.enabled && !state.model_busy() && self.controls_live();
+        let live = !state.model_busy() && self.controls_live();
         let mut rows = column![
+            settings_row(tr("ai-dictation-title"))
+                .icon("mic")
+                .subtitle(tr("ai-dictation-switch-detail"))
+                .subtitle_wrap(true)
+                .switch(state.dictation, |on| send(Message::SetDictation(on)))
+                .id("dictation-enable".into())
+                .enabled(live)
+                .into_element(),
+        ]
+        .spacing(2);
+        if !state.dictation {
+            return self
+                .section_card_for("ai/voice-typing", rows)
+                .description(tr("ai-local-only"))
+                .into_element();
+        }
+        rows = rows.push(
             self.mark_setting(
                 "ai/voice-typing",
                 settings_row(tr("shell-ai-dictation-shortcut"))
@@ -1202,15 +1220,83 @@ impl SettingsApp {
                         .into_element(),
                     )
                     .into_element(),
-            )
-        ]
-        .spacing(2);
-        if let Some(row) = self.service_unavailable_row(service) {
+            ),
+        );
+        if state.enabled
+            && let Some(row) = self.service_unavailable_row(service)
+        {
             rows = rows.push(row);
         }
         let streaming_installed = local_ai::streaming_speech_installed();
         let streaming_ready = self.streaming_ready();
         let streaming_active = self.streaming_dictation();
+        let streaming_row = streaming_installed.then(|| {
+            let kroko_offer = state
+                .offers
+                .iter()
+                .find(|offer| offer.id == local_ai::STREAMING_ASSETS[0]);
+            let kroko_download = state
+                .downloads
+                .iter()
+                .find(|d| local_ai::STREAMING_ASSETS.contains(&d.model.as_str()) && d.pending());
+            let status = if let Some(reading) = kroko_download {
+                reading.label()
+            } else if streaming_active {
+                format!(
+                    "{} · {}",
+                    tr("shell-dictation-streaming-detail"),
+                    tr("shell-dictation-active-badge")
+                )
+            } else if streaming_ready {
+                format!(
+                    "{} · {}",
+                    tr("shell-dictation-streaming-detail"),
+                    tr("shell-model-installed")
+                )
+            } else {
+                tr("shell-dictation-streaming-download-description").to_owned()
+            };
+            let mut kroko_row = settings_row(tr("ai-dictation-live"))
+                .subtitle(status)
+                .subtitle_wrap(true)
+                .icon("mic");
+            if let Some(reading) = kroko_download {
+                kroko_row = kroko_row.control(
+                    enz_button(
+                        tr("shell-cancel"),
+                        send(Message::CancelDownload(reading.model.clone())),
+                    )
+                    .id("streaming-speech-cancel".into())
+                    .kind(ButtonKind::Secondary)
+                    .enabled(self.controls_live())
+                    .into_element(),
+                );
+            } else if streaming_ready {
+                if kroko_offer.is_some_and(|offer| offer.removable) {
+                    kroko_row = kroko_row.control(
+                        enz_button(
+                            tr("shell-remove"),
+                            send(Message::RemoveModel(
+                                local_ai::STREAMING_ASSETS[0].to_owned(),
+                            )),
+                        )
+                        .id("local-ai-model-remove-kroko-en-streaming".into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(live)
+                        .into_element(),
+                    );
+                }
+            } else {
+                kroko_row = kroko_row.control(
+                    enz_button(tr("shell-download"), send(Message::StreamingSpeech(true)))
+                        .id("streaming-speech-download".into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(live)
+                        .into_element(),
+                );
+            }
+            self.mark_setting("ai/streaming-speech", kroko_row.into_element())
+        });
         let mut chosen = false;
         if let Some(inference) = state.inference()
             && state.enabled
@@ -1262,74 +1348,13 @@ impl SettingsApp {
                     );
                 rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
             }
-            if streaming_installed {
-                let kroko_offer = state
-                    .offers
-                    .iter()
-                    .find(|offer| offer.id == local_ai::STREAMING_ASSETS[0]);
-                let kroko_download = state.downloads.iter().find(|d| {
-                    local_ai::STREAMING_ASSETS.contains(&d.model.as_str()) && d.pending()
-                });
-                let status = if let Some(reading) = kroko_download {
-                    reading.label()
-                } else if streaming_active {
-                    format!(
-                        "{} · {}",
-                        tr("shell-dictation-streaming-detail"),
-                        tr("shell-dictation-active-badge")
-                    )
-                } else if streaming_ready {
-                    format!(
-                        "{} · {}",
-                        tr("shell-dictation-streaming-detail"),
-                        tr("shell-model-installed")
-                    )
-                } else {
-                    tr("shell-dictation-streaming-download-description").to_owned()
-                };
-                let mut kroko_row = settings_row(tr("ai-dictation-live"))
-                    .subtitle(status)
-                    .subtitle_wrap(true)
-                    .icon("mic");
-                if let Some(reading) = kroko_download {
-                    kroko_row = kroko_row.control(
-                        enz_button(
-                            tr("shell-cancel"),
-                            send(Message::CancelDownload(reading.model.clone())),
-                        )
-                        .id("streaming-speech-cancel".into())
-                        .kind(ButtonKind::Secondary)
-                        .enabled(self.controls_live())
-                        .into_element(),
-                    );
-                } else if streaming_ready {
-                    if kroko_offer.is_some_and(|offer| offer.removable) {
-                        kroko_row = kroko_row.control(
-                            enz_button(
-                                tr("shell-remove"),
-                                send(Message::RemoveModel(
-                                    local_ai::STREAMING_ASSETS[0].to_owned(),
-                                )),
-                            )
-                            .id("local-ai-model-remove-kroko-en-streaming".into())
-                            .kind(ButtonKind::Secondary)
-                            .enabled(live)
-                            .into_element(),
-                        );
-                    }
-                } else {
-                    kroko_row = kroko_row.control(
-                        enz_button(tr("shell-download"), send(Message::StreamingSpeech(true)))
-                            .id("streaming-speech-download".into())
-                            .kind(ButtonKind::Secondary)
-                            .enabled(live)
-                            .into_element(),
-                    );
-                }
-                rows =
-                    rows.push(self.mark_setting("ai/streaming-speech", kroko_row.into_element()));
-            }
+            rows = rows.push(streaming_row);
             rows = self.installed_model_rows(rows, &inference.speech_models, true);
+        } else {
+            rows = rows.push(streaming_row);
+        }
+        if !state.enabled {
+            rows = rows.push(self.caption_row_text(tr("ai-dictation-languages").to_owned()));
         }
         if state.enabled {
             let more = |rows| self.available_model_rows(rows, true, "local-ai-model-fetch");

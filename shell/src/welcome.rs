@@ -2,6 +2,7 @@
 //!
 //! The completion record suppresses automatic launches even if its contents are unreadable.
 
+use crate::ai_services::ServiceId;
 use serde_json::json;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -257,16 +258,17 @@ pub fn queue_models(program: &Path, ids: &[String]) -> Result<(), String> {
     queue(command)
 }
 
-/// Asks Settings to fetch the suggested model of every AI feature that has
-/// none, as one job that reports its progress in the bar.
+/// Asks Settings to fetch the suggested model of each of `services` that has
+/// none, as one job that reports its progress in the bar. No services means all.
 ///
 /// # Errors
 ///
 /// Settings could not start, or it refused the job.
-pub fn queue_recommended(program: &Path) -> Result<(), String> {
+pub fn queue_recommended(program: &Path, services: &[ServiceId]) -> Result<(), String> {
     let mut command = std::process::Command::new(program);
     command
         .arg("--queue-recommended")
+        .args(services.iter().map(|service| service.key()))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());

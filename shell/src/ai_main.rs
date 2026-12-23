@@ -102,6 +102,9 @@ impl Line {
 
 impl SettingsApp {
     fn line_ready(&self, line: &Line, services: &[AiService]) -> bool {
+        if line.services == [ServiceId::Transcription] && !self.local_ai.dictation {
+            return false;
+        }
         services.iter().any(|service| {
             line.services.contains(&service.id) && service.availability == Availability::Ready
         }) || line.services == [ServiceId::Transcription] && self.streaming_dictation()
@@ -126,6 +129,9 @@ impl SettingsApp {
                 .map_or_else(|| title.to_owned(), |state| format!("{title} · {state}"));
         }
         if line.services == [ServiceId::Writing] && !self.local_ai.writing.enabled {
+            return tr("shell-off").to_owned();
+        }
+        if line.services == [ServiceId::Transcription] && !self.local_ai.dictation {
             return tr("shell-off").to_owned();
         }
         let mine = || {

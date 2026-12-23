@@ -1492,6 +1492,7 @@ fn main() -> iced::Result {
             Some(enzimos_shell::agent_center::wait_for_consent),
         );
     }
+    enzimos_shell::previews::remove_leftovers();
     enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.
     let _ = std::thread::Builder::new()

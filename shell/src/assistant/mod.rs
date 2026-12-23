@@ -7,6 +7,7 @@ use enzimos_shell::{
 };
 mod attachments;
 mod button;
+mod card;
 mod client;
 mod history;
 mod models;
@@ -133,6 +134,8 @@ pub(crate) enum Message {
     DesktopControlFinished(String, Result<(), String>),
     ScreenshotsChanged(Result<Value, String>, Screenshots),
     Link(String),
+    OpenCard(card::Open),
+    OpenCardWith(card::Open, Option<String>),
     LinkFailed(Option<String>),
     Copy(String),
     OpenSelectionMenu(InvocationKind, String),
@@ -2246,6 +2249,26 @@ impl Shell {
                 }
                 self.assistant.error = Some(tr("shell-the-app-could-not-open-this-result").into());
                 Task::none()
+            }
+            Message::OpenCard(card::Open::Link(url)) => self.assistant_message(Message::Link(url)),
+            Message::OpenCard(open) => {
+                let Some(pane) = &self.assistant.panel else {
+                    return Task::none();
+                };
+                window::request_activation_token(pane.window).map(move |token| {
+                    let token = token.ok().map(window::ActivationToken::into_raw);
+                    message(Message::OpenCardWith(open.clone(), token))
+                })
+            }
+            Message::OpenCardWith(open, token) => {
+                let session = self.assistant.session.clone();
+                Task::perform(
+                    async move { open.launch(token.as_deref()).await },
+                    move |result| match result {
+                        Ok(()) => ShellMessage::RegionInterior,
+                        Err(_) => message(Message::LinkFailed(session)),
+                    },
+                )
             }
             Message::Link(url) => {
                 let session = self.assistant.session.clone();

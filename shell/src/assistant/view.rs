@@ -1819,6 +1819,9 @@ fn assistant_row<'a>(
                 })
                 .into()
         }
+        Body::Card(card) => {
+            super::card::view(card, &key, palette, |open| message(Message::OpenCard(open)))
+        }
         Body::Thought { text, millis, live } => {
             let label = if *live {
                 tr("shell-thinking").to_owned()

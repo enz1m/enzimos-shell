@@ -1224,7 +1224,7 @@ async fn activate_action(name: &str, action: &str) -> Result<(), String> {
     .map_err(|_| tr("shell-application-could-not-be-started").into())
 }
 
-pub(crate) async fn activate_application_on(
+pub async fn activate_application_on(
     connection: &zbus::Connection,
     name: &str,
     token: Option<&str>,

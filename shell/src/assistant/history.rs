@@ -48,7 +48,8 @@ fn local(updated: i64) -> DateTime<Local> {
 
 /// Saved text on one line, without its Markdown marks.
 pub(super) fn plain(text: &str) -> String {
-    text.replace(['*', '`', '#'], "")
+    text.replace("```card", "")
+        .replace(['*', '`', '#'], "")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

@@ -1,6 +1,7 @@
 //! The chat transcript as virtual-list rows: what the service sent, split
 //! into rows the panel draws and the list can measure.
 
+use super::card::{self, Card};
 use enzui_core::virtual_sequence::{ItemProvider, KeyedProvider, SequenceKey, VariableHeightModel};
 use enzimos_shell::agent_mock::Item;
 use enzimos_shell::i18n::tr;
@@ -48,6 +49,7 @@ pub(crate) enum Body {
         alt: String,
         picture: Picture,
     },
+    Card(Rc<Card>),
     Thought {
         text: String,
         millis: u64,
@@ -357,6 +359,7 @@ pub(crate) struct Row {
 enum Segment {
     Text(String),
     Image { alt: String, path: String },
+    Card(Card),
 }
 
 fn image(line: &str) -> Option<(String, String)> {
@@ -389,6 +392,7 @@ pub(super) fn last_exchange(items: &[Value]) -> (String, String) {
         .filter_map(|segment| match segment {
             Segment::Text(text) => Some(text),
             Segment::Image { .. } => None,
+            Segment::Card(card) => Some(card.text().replace('\n', "  \n")),
         })
         .collect::<Vec<_>>()
         .join("\n\n");
@@ -412,7 +416,21 @@ fn segments(source: &str) -> Vec<Segment> {
         }
         text.clear();
     };
-    for line in source.split('\n') {
+    let mut lines = source.split('\n');
+    while let Some(line) = lines.next() {
+        if !fence && card::opens(line) {
+            match card::read(&mut lines) {
+                Ok(card) => {
+                    flush(&mut text, &mut out);
+                    out.push(Segment::Card(card));
+                }
+                Err(inner) => {
+                    text.push_str(&inner);
+                    text.push('\n');
+                }
+            }
+            continue;
+        }
         if line.trim_start().starts_with("```") {
             fence = !fence;
         }
@@ -446,8 +464,46 @@ fn segments(source: &str) -> Vec<Segment> {
     out
 }
 
-// Hold incomplete image/table syntax until its streamed line is complete.
+/// An answer as the reader sees it, with its cards as plain lines.
+fn readable(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut lines = text.split('\n');
+    while let Some(line) = lines.next() {
+        if card::opens(line) {
+            out.push(match card::read(&mut lines) {
+                Ok(card) => card.text(),
+                Err(text) => text,
+            });
+        } else {
+            out.push(line.to_owned());
+        }
+    }
+    out.join("\n")
+}
+
+// Hold incomplete image, table and card syntax until it is complete.
 fn settled(text: &str) -> &str {
+    let mut card = None;
+    let mut fence = false;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        if card.is_some() {
+            if line.trim() == "```" {
+                card = None;
+            }
+        } else if !fence
+            && (card::opens(line)
+                || (!line.ends_with('\n') && line.trim_start().starts_with("```")))
+        {
+            card = Some(at);
+        } else if line.trim_start().starts_with("```") {
+            fence = !fence;
+        }
+        at += line.len();
+    }
+    if let Some(start) = card {
+        return text.get(..start).unwrap_or_default();
+    }
     let tail = text.rsplit('\n').next().unwrap_or("");
     if tail.trim_start().starts_with("![") || tail.trim_start().starts_with('|') {
         text.get(..text.len() - tail.len()).unwrap_or_default()
@@ -580,6 +636,7 @@ fn estimate(row: &Row) -> f32 {
                 + 10.0 * table as f32
         }
         Body::Image { picture, .. } => picture.shown().map_or(40.0, |size| size.height + 30.0),
+        Body::Card(card) => card.estimate(),
         Body::Thought { text, .. } => {
             if row.open {
                 44.0 + 17.0 * wrapped_lines(text, 58) as f32
@@ -704,21 +761,17 @@ impl Transcript {
     /// The last question and the start of its answer.
     pub(crate) fn ending(&self) -> (String, String) {
         let question = self.last_user().map_or("", |(text, _)| text).to_owned();
-        let mut answer = String::new();
+        let mut parts = Vec::new();
         for row in self.rows.iter().rev() {
             match &row.body {
-                Body::Markdown { text, .. } => {
-                    answer = if answer.is_empty() {
-                        text.to_string()
-                    } else {
-                        format!("{text}\n\n{answer}")
-                    };
-                }
+                Body::Markdown { text, .. } => parts.push(text.to_string()),
+                Body::Card(card) => parts.push(card.text().replace('\n', "  \n")),
                 Body::User { .. } => break,
                 _ => {}
             }
         }
-        (question, answer)
+        parts.reverse();
+        (question, parts.join("\n\n"))
     }
     /// The request that waits for an answer.
     pub(crate) fn waiting(&self) -> Option<String> {
@@ -860,6 +913,17 @@ impl Transcript {
                         streaming: live,
                     }
                 }
+                Segment::Card(card) => {
+                    if let Some(Row {
+                        body: Body::Card(previous),
+                        ..
+                    }) = self.rows.get(slot)
+                        && **previous == card
+                    {
+                        continue;
+                    }
+                    Body::Card(Rc::new(card))
+                }
                 Segment::Image { alt, path } => {
                     if let Some(Row {
                         body:
@@ -944,7 +1008,7 @@ impl Transcript {
                             "meta",
                             Body::Meta {
                                 text: String::new(),
-                                reply: text,
+                                reply: readable(&text),
                             },
                         );
                     }
@@ -1337,7 +1401,7 @@ impl Transcript {
         }
         self.live = None;
         if let Some(text) = meta.filter(|text| !text.is_empty()) {
-            let reply = std::mem::take(&mut self.said);
+            let reply = readable(&std::mem::take(&mut self.said));
             self.push("meta", Body::Meta { text, reply });
         }
     }
@@ -1543,6 +1607,44 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn cards_wait_for_their_end_and_fall_back_to_text() {
+        let answer =
+            "Done.\n\n```card\ntitle: Lunch\nTime: 12:30\nopen: Calendar 2026-12-30 5\n```\nBye";
+        let pieces = segments(answer);
+        assert!(matches!(
+            pieces.as_slice(),
+            [Segment::Text(_), Segment::Card(_), Segment::Text(_)]
+        ));
+        assert_eq!(settled("Done.\n```card\ntitle: Lu"), "Done.\n");
+        assert_eq!(settled(answer), answer);
+        assert_eq!(readable(answer), "Done.\n\nLunch\nTime: 12:30\nBye");
+
+        let broken = segments("```card\njust words\n```");
+        assert_eq!(broken, [Segment::Text("just words".into())]);
+        for address in [
+            "https://bank.com@evil.example",
+            "https://a b.com",
+            "javascript:x",
+            "https://evil.example:0000443",
+        ] {
+            let card = Card::parse(&format!("title: Bank\nopen: {address}"));
+            assert_eq!(card, Card::parse("title: Bank"), "{address}");
+        }
+        let long = "https://accounts.bank.com.a-very-long-name-here.evil.example/x";
+        assert!(
+            card::Open::Link(long.into())
+                .label()
+                .ends_with("evil.example…")
+        );
+
+        let files: String = (0..25).map(|n| format!("- File {n}\n")).collect();
+        let shown = Card::parse(&format!("title: Files\n{files}"))
+            .unwrap()
+            .text();
+        assert!(shown.contains("File 19\n") && !shown.contains("File 20"));
+    }
+
     fn started(transcript: &mut Transcript, call: &str, tool: &str) {
         transcript.apply(
             &json!({"type": "tool.started", "call_id": call, "tool": tool, "arguments": {}}),
@@ -1572,13 +1674,13 @@ mod tests {
             json!({"kind": "user", "text": "What is on the wall?"}),
             json!({"kind": "assistant", "text": "I will look."}),
             json!({"kind": "tool", "tool": "file_read", "text": "Not an answer"}),
-            json!({"kind": "assistant", "text": "# Two things\n![Wall](/missing.png)\nA map."}),
+            json!({"kind": "assistant", "text": "# Two things\n![Wall](/missing.png)\nA map.\n```card\ntitle: Map\nCity: Paris\n```"}),
         ];
         let mut opened = Transcript::default();
         opened.load(&items, Sizes::new());
         let (question, answer) = last_exchange(&items);
         assert_eq!(question, "What is on the wall?");
-        assert!(answer.starts_with("I will look.") && answer.ends_with("A map."));
+        assert!(answer.starts_with("I will look.") && answer.ends_with("City: Paris"));
         assert_eq!((question, answer), opened.ending());
     }
 

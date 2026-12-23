@@ -520,11 +520,8 @@ impl SettingsApp {
             },
         )
     }
-    /// Rows that need the Assistant's own file, or why it can't be used yet.
-    fn with_assistant<'a>(
-        &'a self,
-        rows: impl FnOnce(&Summary, bool) -> Column<'a, ParentMessage>,
-    ) -> Column<'a, ParentMessage> {
+    /// The Assistant's own file, or one row that says why it can't be used yet.
+    fn assistant_file(&self) -> Result<Summary, Element<'_, ParentMessage>> {
         let state = &self.assistant;
         let live = self.controls_live() && !state.busy;
         let note = if !agent_harness::installed() {
@@ -551,27 +548,34 @@ impl SettingsApp {
                             .into_element(),
                         )
                 }
-                Some(Ok(Some(config))) => return rows(&agent_harness::summary(config), live),
+                Some(Ok(Some(config))) => return Ok(agent_harness::summary(config)),
             }
         };
-        column![note.subtitle_wrap(true).icon("bot").into_element()]
+        Err(note.subtitle_wrap(true).icon("bot").into_element())
     }
 
     /// Why the last change was not saved, and when a saved one counts.
     fn assistant_note(&self) -> Option<Element<'_, ParentMessage>> {
         let state = &self.assistant;
-        let text = state.error.clone().or_else(|| {
-            state
-                .running
-                .then(|| tr("shell-changes-reach-the-service-when-it-starts-again").to_owned())
-        })?;
-        Some(
-            enz_text(text)
-                .size_px(self.text_px(12.0))
-                .muted_on(self.tokens().palette.background)
-                .wrap(true)
-                .into_element(),
-        )
+        self.assistant_error().or_else(|| {
+            state.running.then(|| {
+                self.assistant_line(tr("shell-changes-reach-the-service-when-it-starts-again"))
+            })
+        })
+    }
+
+    /// Why the last change was not saved, or the service did not start or stop.
+    pub(super) fn assistant_error(&self) -> Option<Element<'_, ParentMessage>> {
+        let error = self.assistant.error.as_deref()?;
+        Some(self.assistant_line(error))
+    }
+
+    fn assistant_line(&self, text: &str) -> Element<'_, ParentMessage> {
+        enz_text(text.to_owned())
+            .size_px(self.text_px(12.0))
+            .muted_on(self.tokens().palette.background)
+            .wrap(true)
+            .into_element()
     }
 
     /// The approval mode of new chats, for the line that leads to it.
@@ -590,33 +594,35 @@ impl SettingsApp {
         &'a self,
         body: Column<'a, ParentMessage>,
     ) -> Column<'a, ParentMessage> {
+        let live = self.controls_live() && !self.assistant.busy;
+        let summary = match self.assistant_file() {
+            Ok(summary) => summary,
+            Err(note) => {
+                return body
+                    .push(self.section_card_for("ai/permissions", note).into_element())
+                    .push(self.app_permissions_card())
+                    .push(self.activity_card())
+                    .push(self.assistant_note());
+            }
+        };
         // Commands that are allowed stay in sight.
         let commands = self.assistant.terminal.enabled();
         let shown = commands || self.advanced_open("ai/permissions");
         body.push(
-            self.section_card_for(
-                "ai/permissions",
-                self.with_assistant(|summary, live| self.approval_rows(summary, live)),
-            )
-            .title(tr("ai-may-ask-title"))
-            .into_element(),
+            self.section_card_for("ai/permissions", self.approval_rows(&summary, live))
+                .title(tr("ai-may-ask-title"))
+                .into_element(),
         )
         .push(self.app_permissions_card())
         .push(
-            self.section_card(self.mark_setting(
-                "ai/folders",
-                self.with_assistant(|summary, live| self.folder_rows(summary, live)),
-            ))
-            .title(tr("ai-may-folders-title"))
-            .description(tr("ai-may-folders-detail"))
-            .into_element(),
+            self.section_card(self.mark_setting("ai/folders", self.folder_rows(&summary, live)))
+                .title(tr("ai-may-folders-title"))
+                .description(tr("ai-may-folders-detail"))
+                .into_element(),
         )
         .push(self.activity_card())
         .push((!commands).then(|| self.advanced_line("ai/permissions")))
-        .push(shown.then(|| {
-            self.section_card(self.with_assistant(|_, live| self.command_rows(live)))
-                .into_element()
-        }))
+        .push(shown.then(|| self.section_card(self.command_rows(live)).into_element()))
         .push(self.assistant_note())
     }
 
@@ -625,28 +631,29 @@ impl SettingsApp {
         &'a self,
         body: Column<'a, ParentMessage>,
     ) -> Column<'a, ParentMessage> {
-        body.push(
-            self.section_card_for(
-                "ai/tools",
-                self.with_assistant(|summary, live| self.server_rows(summary, live)),
-            )
-            .title(tr("ai-tool-servers-title"))
-            .description(tr("ai-tool-servers-detail"))
-            .into_element(),
-        )
-        .push(
-            self.section_card(self.mark_setting(
-                "ai/skills",
-                self.with_assistant(|summary, live| self.skill_rows(summary, live)),
-            ))
-            .title(tr("shell-skills"))
-            .description(tr(
-                "shell-instructions-you-can-add-to-a-message-in-the-assistant-they-never-grant-file",
-            ))
-            .into_element(),
-        )
-        .push(self.assistant_extensions_section())
-        .push(self.assistant_note())
+        let live = self.controls_live() && !self.assistant.busy;
+        let body = match self.assistant_file() {
+            Err(note) => body.push(self.section_card_for("ai/tools", note).into_element()),
+            Ok(summary) => body
+                .push(
+                    self.section_card_for("ai/tools", self.server_rows(&summary, live))
+                        .title(tr("ai-tool-servers-title"))
+                        .description(tr("ai-tool-servers-detail"))
+                        .into_element(),
+                )
+                .push(
+                    self.section_card(
+                        self.mark_setting("ai/skills", self.skill_rows(&summary, live)),
+                    )
+                    .title(tr("shell-skills"))
+                    .description(tr(
+                        "shell-instructions-you-can-add-to-a-message-in-the-assistant-they-never-grant-file",
+                    ))
+                    .into_element(),
+                ),
+        };
+        body.push(self.assistant_extensions_section())
+            .push(self.assistant_note())
     }
 
     pub(super) fn assistant_service_row(&self) -> Element<'_, ParentMessage> {

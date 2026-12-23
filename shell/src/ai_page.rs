@@ -771,11 +771,13 @@ impl SettingsApp {
             .title(tr("ai-extra-tools-title"))
             .into_element(),
         );
-        body = body.push(
-            self.section_card(rows)
-                .title(tr("ai-other-apps-title"))
-                .into_element(),
-        );
+        body = body
+            .push(
+                self.section_card(rows)
+                    .title(tr("ai-other-apps-title"))
+                    .into_element(),
+            )
+            .push(self.assistant_error());
         match search {
             Some(service) => self.speed_cards(body, service),
             None => body,

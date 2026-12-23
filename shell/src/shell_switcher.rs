@@ -85,9 +85,6 @@ impl Shell {
                 let Ok(state) = result else {
                     return self.close_switcher();
                 };
-                if state.revision < self.switcher.revision {
-                    return Task::none();
-                }
                 self.switcher.revision = state.revision;
                 let Some(session) = state.session else {
                     return self.close_switcher();

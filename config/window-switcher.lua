@@ -1,5 +1,10 @@
+local reloaded = enzui_switcher == nil
 enzui_switcher = enzui_switcher or {revision=0, active=false, entries={}, selected=1}
 
+enzui_modifier_keys = {
+    ALT = {"Alt_L", "Alt_R"}, SUPER = {"Super_L", "Super_R"},
+    CTRL = {"Control_L", "Control_R"}, SHIFT = {"Shift_L", "Shift_R"},
+}
 local shell_classes = {
     ["dev.enzim.Desktop"]=true, ["dev.enzim.Dock"]=true, ["dev.enzim.Launcher"]=true, ["dev.enzim.QuickSearch"]=true,
     ["dev.enzim.ControlCenter"]=true, ["dev.enzim.WorkspaceOverview"]=true,
@@ -81,7 +86,7 @@ function enzui_switcher_step(direction, same_app)
         local workspace = hl.get_active_workspace()
         if not workspace or not workspace.monitor or workspace.monitor.name:match("^ENZREMOTE%-") then return end
         state.workspace, state.workspace_id, state.output = workspace.addressable_name, workspace.id, workspace.monitor.name
-        state.entries, state.selected, state.same_app = {}, 1, same_app == true
+        state.entries, state.selected, state.same_app, state.hold = {}, 1, same_app == true, nil
         local active = hl.get_active_window()
         local class = active and active.class
         for _,window in ipairs(hl.get_windows()) do
@@ -143,6 +148,15 @@ function enzui_switcher_commit()
     state.entries = {}
     changed()
 end
+-- The release of the held modifier can miss its binding, so the pressed keys decide.
+function enzui_switcher_settle()
+    local mod = enzui_switcher.active and enzui_switcher.hold
+    if not mod then return end
+    for _,key in ipairs(enzui_modifier_keys[mod]) do
+        if hl.is_key_down(key) then return end
+    end
+    enzui_switcher_commit()
+end
 function enzui_switcher_pick(revision, index)
     local state = enzui_switcher
     if state.revision ~= revision or not state.active or type(index) ~= "number" or index%1 ~= 0 or index < 1 or index > #state.entries then
@@ -153,6 +167,7 @@ function enzui_switcher_pick(revision, index)
     return "ok"
 end
 function enzui_switcher_snapshot()
+    enzui_switcher_settle()
     local state = enzui_switcher
     local rows = {}
     if state.active then
@@ -166,3 +181,8 @@ function enzui_switcher_snapshot()
         state.revision,tostring(state.active),state.active and tostring(state.session) or "null",
         state.selected,width,height,table.concat(rows,","))
 end
+if hl.on and not enzui_switcher_hook then
+    enzui_switcher_hook = hl.on("window.active", enzui_switcher_settle)
+end
+-- A configuration reload drops an open switcher; the Shell then closes its window.
+if reloaded then changed() end

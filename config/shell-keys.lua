@@ -29,7 +29,8 @@ local function switch(key, direction, same_app)
         if enzui_switcher.active then enzui_switcher.hold = modifier() end
     end, { repeating = true })
     hl.bind(key, function()
-        if not modifier() and not enzui_switcher.hold then enzui_switcher_commit() end
+        if enzui_switcher.hold then return enzui_switcher_settle() end
+        if not modifier() then enzui_switcher_commit() end
     end, { release = true, non_consuming = true })
 end
 switch("ALT + Tab", 1, false)
@@ -39,14 +40,11 @@ hl.bind("ALT + Escape", function()
     if enzui_switcher.active then return enzui_switcher_cancel() end
     return {ok=true, pass_event=true}
 end)
-for mod, keys in pairs({
-    ALT = {"Alt_L", "Alt_R"}, SUPER = {"Super_L", "Super_R"},
-    CTRL = {"Control_L", "Control_R"}, SHIFT = {"Shift_L", "Shift_R"},
-}) do
+for mod, keys in pairs(enzui_modifier_keys) do
     for _, key in ipairs(keys) do
         hl.bind(key, function()
             if enzui_switcher.hold == mod then enzui_switcher_commit() end
-        end, { release = true, ignore_mods = true, transparent = true, non_consuming = true })
+        end, { release = true, ignore_mods = true, transparent = true, non_consuming = true, locked = true, dont_inhibit = true })
     end
 end
 hl.bind("SUPER + SPACE", command("search"))

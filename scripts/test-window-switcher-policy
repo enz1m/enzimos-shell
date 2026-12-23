@@ -1,7 +1,9 @@
 #!/usr/bin/env lua
 local windows, focused, events, warps, raised, moved_to = {}, nil, {}, false, nil, nil
+local down = {}
 local workspace, workspace_id, output, placement = "1", 1, "QA", nil
 hl = {
+    is_key_down=function(key) return down[key] == true end,
     get_windows=function() return windows end,
     get_active_window=function() return focused end,
     get_active_workspace=function() return {id=workspace_id,addressable_name=workspace,monitor={name=output,mode={width=1024,height=768}}} end,
@@ -46,6 +48,11 @@ b.mapped=true;focused=a;enzui_switcher_step(1,false);b.workspace.addressable_nam
 b.workspace.addressable_name="1"
 focused=a;enzui_switcher_step(1,false);workspace="2";enzui_switcher_commit();assert(focused==a);workspace="1"
 enzui_switcher_step(1,false);output="OTHER";enzui_switcher_commit();assert(focused==a);output="QA"
+-- Letting go of the held modifier commits even when its release reached no binding.
+b.monitor.name="QA";enzui_switcher_step(1,false);enzui_switcher.hold="ALT";down.Alt_R=true
+enzui_switcher_settle();assert(enzui_switcher.active)
+down.Alt_R=nil;assert(enzui_switcher_snapshot():find('"active":false',1,true) and focused==b)
+focused=a
 -- Windows hidden below a maximized or fullscreen window stay listed and are raised.
 for _,mode in ipairs({1,2}) do
     local desk={addressable_name="1",has_fullscreen=true,tiled_layout="dwindle"}

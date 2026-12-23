@@ -6021,6 +6021,7 @@ shell-privacy-security = Confidentialité et sécurité
 shell-disk-unlock = Déverrouillage du disque
 shell-disk-unlock-passphrase = Phrase secrète
 shell-disk-unlock-unavailable = Le déverrouillage par TPM n’est pas disponible pour ce démarrage.
+shell-disk-unlock-other-version = Redémarrez, choisissez enzimOS dans le menu de démarrage et réessayez.
 shell-disk-unlock-fallback = Ce démarrage a nécessité la phrase secrète après l’échec du déverrouillage par TPM. Sélectionnez une méthode TPM pour l’inscrire à nouveau.
 shell-disk-unlock-new-pin = Nouveau code PIN (4 à 16 chiffres)
 shell-disk-unlock-applying = Modification du déverrouillage du disque…

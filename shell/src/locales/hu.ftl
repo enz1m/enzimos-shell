@@ -6021,6 +6021,7 @@ shell-privacy-security = Adatvédelem és biztonság
 shell-disk-unlock = Lemezfeloldás
 shell-disk-unlock-passphrase = Jelmondat
 shell-disk-unlock-unavailable = A TPM-feloldás nem érhető el ennél a rendszerindításnál.
+shell-disk-unlock-other-version = Indítsa újra a gépet, válassza az indítómenüben az enzimOS elemet, majd próbálja újra.
 shell-disk-unlock-fallback = Ennél a rendszerindításnál a jelmondat volt szükséges, mert a TPM-feloldás sikertelen volt. Az újbóli regisztráláshoz válasszon TPM-módszert.
 shell-disk-unlock-new-pin = Új PIN-kód (4–16 számjegy)
 shell-disk-unlock-applying = Lemezfeloldás módosítása…

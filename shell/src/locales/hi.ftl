@@ -6074,6 +6074,7 @@ shell-privacy-security = निजता एवं सुरक्षा
 shell-disk-unlock = डिस्क अनलॉक
 shell-disk-unlock-passphrase = पासफ़्रेज़
 shell-disk-unlock-unavailable = इस बूट के लिए TPM अनलॉक उपलब्ध नहीं है।
+shell-disk-unlock-other-version = पुनरारंभ करें, स्टार्ट मेनू में enzimOS चुनें और फिर से प्रयास करें।
 shell-disk-unlock-fallback = TPM अनलॉक विफल होने के बाद इस बूट को पासफ़्रेज़ की आवश्यकता थी। इसे फिर से नामांकित करने के लिए TPM विधि चुनें।
 shell-disk-unlock-new-pin = नया PIN (4-16 अंक)
 shell-disk-unlock-applying = डिस्क अनलॉक बदल रहा है...

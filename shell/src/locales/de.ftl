@@ -6021,6 +6021,7 @@ shell-privacy-security = Datenschutz und Sicherheit
 shell-disk-unlock = Festplattenentsperrung
 shell-disk-unlock-passphrase = Passphrase
 shell-disk-unlock-unavailable = Die TPM-Entsperrung ist für diesen Start nicht verfügbar.
+shell-disk-unlock-other-version = Starten Sie neu, wählen Sie im Startmenü enzimOS und versuchen Sie es erneut.
 shell-disk-unlock-fallback = Dieser Start erforderte die Passphrase, nachdem die TPM-Entsperrung fehlgeschlagen war. Wählen Sie eine TPM-Methode, um sie erneut zu registrieren.
 shell-disk-unlock-new-pin = Neue PIN (4–16 Ziffern)
 shell-disk-unlock-applying = Festplattenentsperrung wird geändert …

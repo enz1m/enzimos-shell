@@ -6074,6 +6074,7 @@ shell-privacy-security = Конфиденциальность и безопас�
 shell-disk-unlock = Разблокировка диска
 shell-disk-unlock-passphrase = Парольная фраза
 shell-disk-unlock-unavailable = Для этой загрузки разблокировка TPM недоступна.
+shell-disk-unlock-other-version = Перезапустите компьютер, выберите enzimOS в меню загрузки и повторите попытку.
 shell-disk-unlock-fallback = Для этой загрузки требовалась парольная фраза после неудачной разблокировки TPM. Выберите метод TPM, чтобы зарегистрировать его повторно.
 shell-disk-unlock-new-pin = Новый PIN (4–16 цифр)
 shell-disk-unlock-applying = Изменение разблокировки диска…

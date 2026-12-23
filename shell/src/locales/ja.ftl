@@ -6074,6 +6074,7 @@ shell-privacy-security = プライバシーとセキュリティ
 shell-disk-unlock = ディスクのロック解除
 shell-disk-unlock-passphrase = パスフレーズ
 shell-disk-unlock-unavailable = TPM ロック解除はこのブートでは使用できません。
+shell-disk-unlock-other-version = 再起動し、起動メニューで enzimOS を選んでから、もう一度試してください。
 shell-disk-unlock-fallback = このブートでは、TPM のロック解除に失敗した後、パスフレーズが必要でした。 TPM メソッドを選択して、再度登録します。
 shell-disk-unlock-new-pin = 新しい PIN (4 ～ 16 桁)
 shell-disk-unlock-applying = ディスクのロック解除を変更しています…

@@ -6021,6 +6021,7 @@ shell-privacy-security = Privacy en beveiliging
 shell-disk-unlock = Schijfontgrendeling
 shell-disk-unlock-passphrase = Wachtwoordzin
 shell-disk-unlock-unavailable = TPM-ontgrendeling is niet beschikbaar voor deze opstart.
+shell-disk-unlock-other-version = Start opnieuw op, kies enzimOS in het opstartmenu en probeer het opnieuw.
 shell-disk-unlock-fallback = Bij deze opstart was de wachtwoordzin nodig nadat TPM-ontgrendeling mislukte. Selecteer een TPM-methode om deze opnieuw in te schrijven.
 shell-disk-unlock-new-pin = Nieuwe pincode (4–16 cijfers)
 shell-disk-unlock-applying = Schijfontgrendeling wijzigen…

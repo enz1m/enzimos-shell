@@ -6074,6 +6074,7 @@ shell-privacy-security = 隐私与安全
 shell-disk-unlock = 磁盘解锁
 shell-disk-unlock-passphrase = 密码短语
 shell-disk-unlock-unavailable = TPM 解锁对此启动不可用。
+shell-disk-unlock-other-version = 重新启动，在启动菜单中选择 enzimOS，然后重试。
 shell-disk-unlock-fallback = TPM 解锁失败后，此启动需要密码。选择 TPM 方法重新注册。
 shell-disk-unlock-new-pin = 新 PIN（4–16 位数字）
 shell-disk-unlock-applying = 更改磁盘解锁…

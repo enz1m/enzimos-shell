@@ -6021,6 +6021,7 @@ shell-privacy-security = Privacidad y seguridad
 shell-disk-unlock = Desbloqueo del disco
 shell-disk-unlock-passphrase = Frase de contraseña
 shell-disk-unlock-unavailable = El desbloqueo con TPM no está disponible en este arranque.
+shell-disk-unlock-other-version = Reinicia, elige enzimOS en el menú de arranque y vuelve a intentarlo.
 shell-disk-unlock-fallback = El desbloqueo con TPM falló y el arranque requirió la frase de contraseña. Selecciona un método TPM para volver a configurarlo.
 shell-disk-unlock-new-pin = PIN nuevo (4 a 16 dígitos)
 shell-disk-unlock-applying = Cambiando el desbloqueo del disco…

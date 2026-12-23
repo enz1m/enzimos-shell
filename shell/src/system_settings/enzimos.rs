@@ -80,6 +80,7 @@ pub fn code_message(code: &str) -> &'static str {
         "authorization-expired" => tr("shell-authorization-expired"),
         "disk-passphrase-refused" => tr("shell-disk-unlock-passphrase-refused"),
         "disk-unlock-unavailable" => tr("shell-disk-unlock-unavailable"),
+        "disk-unlock-other-version" => tr("shell-disk-unlock-other-version"),
         "disk-tpm-key-unsupported" => tr("shell-disk-unlock-tpm-key-unsupported"),
         "disk-tpm-locked-out" => tr("shell-disk-unlock-tpm-locked-out"),
         "disk-tpm-restart-required" => tr("shell-disk-unlock-tpm-restart-required"),

@@ -6021,6 +6021,7 @@ shell-privacy-security = Privacy e sicurezza
 shell-disk-unlock = Sblocco del disco
 shell-disk-unlock-passphrase = Passphrase
 shell-disk-unlock-unavailable = Lo sblocco TPM non è disponibile per questo avvio.
+shell-disk-unlock-other-version = Riavvia, scegli enzimOS nel menu di avvio e riprova.
 shell-disk-unlock-fallback = Questo avvio ha richiesto la passphrase dopo che lo sblocco TPM non è riuscito. Seleziona un metodo TPM per registrarlo di nuovo.
 shell-disk-unlock-new-pin = Nuovo PIN (4–16 cifre)
 shell-disk-unlock-applying = Modifica dello sblocco del disco…

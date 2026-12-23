@@ -6074,6 +6074,7 @@ shell-privacy-security = গোপনীয়তা এবং নিরাপ�
 shell-disk-unlock = ডিস্ক আনলক
 shell-disk-unlock-passphrase = পাসফ্রেজ
 shell-disk-unlock-unavailable = এই বুটের জন্য TPM আনলক অনুপলব্ধ৷
+shell-disk-unlock-other-version = রিস্টার্ট করুন, স্টার্ট মেনুতে enzimOS বেছে নিন এবং আবার চেষ্টা করুন।
 shell-disk-unlock-fallback = TPM আনলক ব্যর্থ হওয়ার পর এই বুটটির জন্য পাসফ্রেজ প্রয়োজন। এটিকে আবার নথিভুক্ত করতে একটি TPM পদ্ধতি নির্বাচন করুন৷
 shell-disk-unlock-new-pin = নতুন PIN (4–16 সংখ্যা)
 shell-disk-unlock-applying = ডিস্ক আনলক পরিবর্তন করা হচ্ছে...

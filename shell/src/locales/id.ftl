@@ -6074,6 +6074,7 @@ shell-privacy-security = Privasi & Keamanan
 shell-disk-unlock = Buka kunci disk
 shell-disk-unlock-passphrase = Frasa Sandi
 shell-disk-unlock-unavailable = Buka kunci TPM tidak tersedia untuk boot ini.
+shell-disk-unlock-other-version = Mulai ulang, pilih enzimOS di menu awal, lalu coba lagi.
 shell-disk-unlock-fallback = Boot ini memerlukan frasa sandi setelah pembukaan TPM gagal. Pilih metode TPM untuk mendaftarkannya kembali.
 shell-disk-unlock-new-pin = PIN baru (4–16 digit)
 shell-disk-unlock-applying = Mengubah buka kunci disk…

@@ -6240,6 +6240,7 @@ shell-disk-unlock-turn-on = Turn on
 shell-disk-unlock-turn-off = Turn off
 shell-disk-unlock-set-pin = Set PIN
 shell-disk-unlock-unavailable = Not available on this computer or for this start.
+shell-disk-unlock-other-version = Restart, choose enzimOS in the start menu and try again.
 shell-disk-unlock-no-tpm = No security chip (TPM) was found on this computer.
 shell-disk-unlock-no-signing = Secure Boot signing isn’t set up.
 shell-disk-unlock-secure-boot-off = Secure Boot is turned off.

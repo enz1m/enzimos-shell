@@ -19,6 +19,72 @@ const AUTOMATIC_ROW: &str = "disk-unlock-automatic";
 const PIN_ROW: &str = "disk-unlock-pin";
 const REPAIR: &str = "disk-unlock-repair";
 const PASSPHRASE: &str = "disk-unlock-passphrase";
+const CHANGE: &str = "disk-unlock-change-passphrase";
+
+/// The console keymaps the installer sets, and the desktop layout each one matches.
+const CONSOLE_LAYOUTS: [(&str, &str); 41] = [
+    ("us", "us"),
+    ("be-latin1", "be"),
+    ("br-abnt2", "br"),
+    ("cf", "ca"),
+    ("colemak", "us(colemak)"),
+    ("croat", "hr"),
+    ("cz-us-qwertz", "cz"),
+    ("de", "de"),
+    ("de-latin1-nodeadkeys", "de(nodeadkeys)"),
+    ("de_CH-latin1", "ch"),
+    ("dk", "dk"),
+    ("dvorak", "us(dvorak)"),
+    ("dvorak-de", "de(dvorak)"),
+    ("dvorak-es", "es(dvorak)"),
+    ("dvorak-l", "us(dvorak-l)"),
+    ("dvorak-programmer", "us(dvp)"),
+    ("dvorak-r", "us(dvorak-r)"),
+    ("dvorak-uk", "gb(dvorak)"),
+    ("es", "es"),
+    ("et", "ee"),
+    ("fi", "fi"),
+    ("fr", "fr"),
+    ("fr-bepo-latin9", "fr(bepo)"),
+    ("fr_CH", "ch(fr)"),
+    ("hu", "hu"),
+    ("hu101", "hu(qwerty)"),
+    ("ie", "ie"),
+    ("is-latin1", "is"),
+    ("it", "it"),
+    ("jp106", "jp"),
+    ("la-latin1", "latam"),
+    ("nl", "nl"),
+    ("no", "no"),
+    ("pl", "pl"),
+    ("pt-latin9", "pt"),
+    ("slovene", "si"),
+    ("sr-latin", "rs(latin)"),
+    ("sv-latin1", "se"),
+    ("trf", "tr(f)"),
+    ("trq", "tr"),
+    ("uk", "gb"),
+];
+
+/// The layout the start screen types with, from the text of `vconsole.conf`. A keymap that the
+/// installer doesn't set keeps its own name.
+fn startup_layout(vconsole: &str) -> &str {
+    let keymap = vconsole
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("KEYMAP="))
+        .next_back()
+        .map_or("", |name| name.trim_matches(['"', '\'']));
+    let keymap = if keymap.is_empty() { "us" } else { keymap };
+    CONSOLE_LAYOUTS
+        .iter()
+        .find(|(console, _)| *console == keymap)
+        .map_or(keymap, |(_, layout)| layout)
+}
+
+/// Whether `text` has only characters the start screen can type, by the installer's rule.
+fn typed_at_startup(layout: &str, text: &str) -> bool {
+    layout != "us" || text.is_ascii()
+}
 
 fn focus(id: &'static str) -> Task<Parent> {
     iced::widget::operation::focus(iced::widget::Id::new(id))
@@ -29,6 +95,8 @@ pub(in crate::settings_app) enum Mode {
     Passphrase,
     Tpm,
     Pin,
+    /// Not a way to unlock: the form that replaces the passphrase.
+    NewPassphrase,
 }
 
 impl Mode {
@@ -37,6 +105,7 @@ impl Mode {
             Self::Passphrase => "passphrase",
             Self::Tpm => "tpm",
             Self::Pin => "pin",
+            Self::NewPassphrase => "set-passphrase",
         }
     }
 
@@ -55,10 +124,16 @@ pub(super) struct DiskUnlock {
     status: Option<Value>,
     chosen: Option<Mode>,
     password: Option<SecretText>,
+    /// The new PIN, or the new passphrase.
     pin: Option<SecretText>,
+    again: Option<SecretText>,
+    /// The start screen's keyboard layout, read when the passphrase form opens.
+    startup_layout: String,
     reveal: bool,
     busy: bool,
     error: Option<String>,
+    /// The passphrase was just replaced, which no switch shows.
+    changed: bool,
     failed_reads: u8,
     pub(super) recovery: super::recovery_key::State,
 }
@@ -68,6 +143,7 @@ impl DiskUnlock {
         self.error = None;
         self.password = None;
         self.pin = None;
+        self.again = None;
         self.reveal = false;
     }
 
@@ -79,11 +155,38 @@ impl DiskUnlock {
         };
         !self.busy
             && text(&self.password, valid_passphrase)
-            && (self.chosen != Some(Mode::Pin) || text(&self.pin, valid_pin))
+            && match self.chosen {
+                Some(Mode::Pin) => text(&self.pin, valid_pin),
+                Some(Mode::NewPassphrase) => {
+                    text(&self.pin, valid_passphrase)
+                        && self.typed_at_startup()
+                        && self.again == self.pin
+                }
+                _ => true,
+            }
+    }
+
+    fn typed_at_startup(&self) -> bool {
+        self.pin
+            .as_ref()
+            .is_none_or(|new| typed_at_startup(&self.startup_layout, new.expose_secret()))
+    }
+
+    /// The repeated passphrase is as long as the new one and still differs.
+    fn mistyped(&self) -> bool {
+        let text = |secret: &Option<SecretText>| {
+            secret
+                .as_ref()
+                .map_or(0, |secret| secret.expose_secret().chars().count())
+        };
+        text(&self.again) > 0 && text(&self.again) >= text(&self.pin) && self.again != self.pin
     }
 
     /// The control that opened the form, by its id.
     fn opener(&self) -> Option<&'static str> {
+        if self.chosen == Some(Mode::NewPassphrase) {
+            return Some(CHANGE);
+        }
         let current = self.status.as_ref().and_then(Mode::from_status)?;
         Some(match self.chosen? {
             chosen if chosen == current => REPAIR,
@@ -125,6 +228,7 @@ pub(in crate::settings_app) enum Message {
     Choose(Mode),
     Password(SecretText),
     Pin(SecretText),
+    Again(SecretText),
     Reveal,
     Cancel,
     Apply,
@@ -183,6 +287,19 @@ impl SettingsApp {
         )
     }
 
+    /// The start screen's layout by name, when this account types with another one.
+    fn other_startup_layout(&self) -> Option<String> {
+        let (_, system) = self.system.layouts.as_ref()?;
+        let startup = self.system.disk_unlock.startup_layout.as_str();
+        let own = self.settings.compositor.layouts();
+        let same = if own.is_empty() {
+            system.iter().all(|layout| layout == startup)
+        } else {
+            own.iter().all(|layout| *layout == startup)
+        };
+        (!same).then(|| self.system.layout_label(startup))
+    }
+
     pub(super) fn disk_unlock_event(&mut self, message: Message) -> Task<Parent> {
         if let Message::Recovery(message) = message {
             return self.recovery_key_event(message);
@@ -211,6 +328,12 @@ impl SettingsApp {
                 }
             }
             Message::Retry => return self.read_disk_unlock(false),
+            Message::Applied(Ok(_)) if state.chosen == Some(Mode::NewPassphrase) => {
+                state.busy = false;
+                state.close();
+                state.changed = true;
+                return Task::batch([self.read_disk_unlock(true), focus(CHANGE)]);
+            }
             Message::Applied(Ok(status)) => {
                 state.busy = false;
                 state.status = Some(status);
@@ -218,16 +341,28 @@ impl SettingsApp {
             }
             Message::Choose(mode) if writable && !state.busy => {
                 state.close();
+                state.changed = false;
                 state.chosen = Some(mode);
+                if mode == Mode::NewPassphrase {
+                    let console = std::fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
+                    startup_layout(&console).clone_into(&mut state.startup_layout);
+                    return self.read_layouts();
+                }
             }
             Message::Password(text) => state.password = Some(text),
             Message::Pin(text) => state.pin = Some(text),
+            Message::Again(text) => state.again = Some(text),
             Message::Reveal => state.reveal = !state.reveal,
             // The change can't be taken back once it was sent, so its form stays.
             Message::Cancel if !state.busy => state.close(),
             Message::Apply if writable && state.ready() => {
                 if let (Some(mode), Some(password)) = (state.chosen, state.password.take()) {
-                    let pin = state.pin.take();
+                    // A wrong current secret must not cost the new passphrase typed twice.
+                    let pin = if mode == Mode::NewPassphrase {
+                        state.pin.clone()
+                    } else {
+                        state.pin.take()
+                    };
                     state.reveal = false;
                     state.error = None;
                     state.busy = true;
@@ -278,7 +413,7 @@ impl SettingsApp {
                 _ if state.fell_back() => tr("shell-disk-unlock-automatic-failed"),
                 Mode::Tpm => tr("shell-disk-unlock-automatic-on"),
                 Mode::Pin => tr("shell-disk-unlock-automatic-pin"),
-                Mode::Passphrase => tr("shell-disk-unlock-automatic-off"),
+                Mode::Passphrase | Mode::NewPassphrase => tr("shell-disk-unlock-automatic-off"),
             })
             .subtitle_wrap(true);
         let opener = state.opener();
@@ -340,24 +475,42 @@ impl SettingsApp {
             });
         let passphrase = crate::settings_app::settings_row(tr("shell-disk-unlock-passphrase"))
             .icon("key-round")
-            .subtitle(tr(if automatic {
+            .subtitle(tr(if state.changed {
+                "shell-disk-unlock-passphrase-changed"
+            } else if automatic {
                 "shell-disk-unlock-passphrase-backup"
             } else {
                 "shell-disk-unlock-passphrase-used"
             }))
-            .subtitle_wrap(true)
-            .control(
+            .subtitle_wrap(true);
+        let passphrase = if state.has_recovery_key().is_some() {
+            passphrase
+                .id(CHANGE.into())
+                .action(
+                    tr("shell-change-2"),
+                    send(if opener == Some(CHANGE) {
+                        Message::Cancel
+                    } else {
+                        Message::Choose(Mode::NewPassphrase)
+                    }),
+                )
+                .enabled(self.system_writes_allowed() && !state.busy && self.controls_live())
+        } else {
+            passphrase.control(
                 enz_text(tr("shell-disk-unlock-always-on"))
                     .size(TextSize::Footnote)
                     .tone(TextTone::Muted),
-            );
+            )
+        };
         let (mut unlock, mut pin) = (unlock.into_element(), pin.into_element());
+        let mut passphrase = passphrase.into_element();
         match opener {
+            Some(CHANGE) => passphrase = self.disk_unlock_row_form(passphrase),
             Some(PIN_ROW) => pin = self.disk_unlock_row_form(pin),
             Some(_) => unlock = self.disk_unlock_row_form(unlock),
             None => {}
         }
-        column![unlock, pin, passphrase.into_element()]
+        column![unlock, pin, passphrase]
             .push(self.recovery_key_row())
             .into()
     }
@@ -380,8 +533,13 @@ impl SettingsApp {
         let Some(chosen) = state.chosen else {
             return row;
         };
+        let no_recovery_key = state.has_recovery_key() == Some(false);
         let (detail, confirm) = match chosen {
             Mode::Passphrase => ("shell-disk-unlock-off-detail", "shell-disk-unlock-turn-off"),
+            Mode::NewPassphrase if no_recovery_key => {
+                ("shell-disk-unlock-change-only-detail", "shell-change")
+            }
+            Mode::NewPassphrase => ("shell-disk-unlock-change-detail", "shell-change"),
             Mode::Pin => (
                 "shell-disk-unlock-confirm-detail",
                 "shell-disk-unlock-set-pin",
@@ -408,28 +566,75 @@ impl SettingsApp {
             state.reveal,
             send(Message::Reveal),
         )
-        .label(tr("shell-disk-unlock-current-passphrase"))
+        .label(tr(if chosen == Mode::NewPassphrase && !no_recovery_key {
+            "shell-disk-unlock-current-secret"
+        } else {
+            "shell-disk-unlock-current-passphrase"
+        }))
         .id(PASSPHRASE.into())
         .enabled(!state.busy)
         .on_submit(send(Message::Apply));
         if let Some(error) = &state.error {
             password = password.error(error.as_str());
         }
-        let mut fields = column![password.into_element()];
-        if chosen == Mode::Pin {
+        let mut fields = column![];
+        if chosen == Mode::NewPassphrase && no_recovery_key {
             fields = fields.push(
-                enz_secure_field(
-                    state.pin.as_ref().map_or("", SecretText::expose_secret),
-                    |text| send(Message::Pin(SecretText::new(text))),
-                    state.reveal,
-                    send(Message::Reveal),
-                )
-                .label(tr("shell-disk-unlock-new-pin"))
-                .id("disk-unlock-new-pin".into())
-                .enabled(!state.busy)
-                .on_submit(send(Message::Apply))
-                .into_element(),
+                enz_text(tr("shell-disk-unlock-change-no-recovery-key"))
+                    .tone(TextTone::Warning)
+                    .wrap(true),
             );
+        }
+        fields = fields.push(password.into_element());
+        let new_secret = |secret: &'a Option<SecretText>,
+                          label,
+                          id: &'static str,
+                          message: fn(SecretText) -> Message| {
+            enz_secure_field(
+                secret.as_ref().map_or("", SecretText::expose_secret),
+                move |text| send(message(SecretText::new(text))),
+                state.reveal,
+                send(Message::Reveal),
+            )
+            .label(tr(label))
+            .id(id.into())
+            .enabled(!state.busy)
+            .on_submit(send(Message::Apply))
+        };
+        if chosen == Mode::Pin {
+            let pin = new_secret(
+                &state.pin,
+                "shell-disk-unlock-new-pin",
+                "disk-unlock-new-pin",
+                Message::Pin,
+            );
+            fields = fields.push(pin.into_element());
+        }
+        if chosen == Mode::NewPassphrase {
+            let mut new = new_secret(
+                &state.pin,
+                "shell-disk-unlock-new-passphrase",
+                "disk-unlock-new-passphrase",
+                Message::Pin,
+            );
+            if !state.typed_at_startup() {
+                new = new.error(tr("shell-disk-unlock-new-passphrase-characters"));
+            } else if let Some(layout) = self.other_startup_layout() {
+                new = new.description(enzimos_shell::tr!(
+                    "shell-disk-unlock-new-passphrase-layout",
+                    "layout" => layout
+                ));
+            }
+            let mut again = new_secret(
+                &state.again,
+                "shell-disk-unlock-new-passphrase-again",
+                "disk-unlock-new-passphrase-again",
+                Message::Again,
+            );
+            if state.mistyped() {
+                again = again.error(tr("shell-disk-unlock-new-passphrase-differs"));
+            }
+            fields = fields.push(new.into_element()).push(again.into_element());
         }
         if state.busy {
             fields = fields.push(
@@ -456,6 +661,14 @@ impl SettingsApp {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_new_passphrase_follows_the_start_screens_keyboard() {
+        assert_eq!(startup_layout("KEYMAP=\"uk\"\nFONT=x\n"), "gb");
+        assert_eq!(startup_layout("KEYMAP=custom"), "custom");
+        assert_eq!(startup_layout("FONT=x"), "us");
+        assert!(!typed_at_startup("us", "gr\u{fc}n") && typed_at_startup("de", "gr\u{fc}n"));
+    }
 
     #[test]
     fn an_encrypted_disk_keeps_its_page_without_automatic_unlock() {

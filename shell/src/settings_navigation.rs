@@ -159,8 +159,9 @@ impl SettingsApp {
         let Some(section) = enzimos_shell::settings_catalog::find_section(route) else {
             return Task::none();
         };
-        if !self.section_available(section) {
-            return Task::none();
+        let unread = route == "privacy-security/disk-unlock" && !self.disk_unlock_settled();
+        if !unread && !self.section_available(section) {
+            return self.update(Message::Page(section.category));
         }
         self.record_history(section.category, Some(section.route));
         self.file_chooser_leave();

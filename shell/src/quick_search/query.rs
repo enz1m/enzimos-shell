@@ -278,7 +278,11 @@ impl Shell {
         use enzimos_shell::settings_catalog::{self, SearchDestination};
 
         let platform = self.system.platform.as_ref();
-        let shows = |route: &str| enzimos_shell::platform::shows(platform, route);
+        let shows = |route: &str| {
+            enzimos_shell::platform::shows(platform, route)
+                && (route != "privacy-security/disk-unlock"
+                    || *enzimos_shell::platform::ENCRYPTED_DISK)
+        };
         let query = &self.search.model.query;
         let limit = match self.search.tag {
             Some(_) => search::MAX_RESULTS,

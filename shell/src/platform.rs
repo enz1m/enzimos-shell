@@ -200,6 +200,18 @@ pub fn shows(platform: Option<&Platform>, route: &str) -> bool {
     })
 }
 
+/// Whether an encrypted disk was open when this process first asked.
+pub static ENCRYPTED_DISK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    std::fs::read_dir("/sys/class/block")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|device| {
+            std::fs::read_to_string(device.path().join("dm/uuid"))
+                .is_ok_and(|id| id.starts_with("CRYPT-LUKS"))
+        })
+});
+
 static LATEST: Mutex<Option<(Instant, Platform)>> = Mutex::new(None);
 
 /// The platform detected last in this process, if any.

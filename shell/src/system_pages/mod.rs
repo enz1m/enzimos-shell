@@ -364,6 +364,17 @@ pub(super) fn recovery_key_host(event: enzui_widgets::modal_host::ModalHostEvent
 }
 
 impl SettingsApp {
+    /// Reads the keyboard layouts and their names once.
+    fn read_layouts(&mut self) -> Task<Parent> {
+        if self.system.layouts.is_some() || self.system.layouts_loading {
+            return Task::none();
+        }
+        self.system.layouts_loading = true;
+        Task::perform(
+            async { enzimos_shell::system_settings::keyboard_layouts() },
+            |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
+        )
+    }
     pub(super) fn reveal_ready(&self) -> bool {
         self.highlighted.is_none_or(|route| self.route_ready(route))
             && self
@@ -439,6 +450,10 @@ impl SettingsApp {
     }
     pub(super) fn disk_unlock_shown(&self) -> bool {
         self.system.disk_unlock.applies()
+    }
+    /// Whether it is known if this computer has disk unlock settings.
+    pub(super) fn disk_unlock_settled(&self) -> bool {
+        self.system.disk_unlock.settled()
     }
     pub(super) fn disk_unlock_fell_back(&self) -> bool {
         self.system.disk_unlock.fell_back()
@@ -617,15 +632,11 @@ impl SettingsApp {
                 return assistant;
             }
         }
-        if self.page == Category::Keyboard
-            && self.system.layouts.is_none()
-            && !self.system.layouts_loading
-        {
-            self.system.layouts_loading = true;
-            return Task::perform(
-                async { enzimos_shell::system_settings::keyboard_layouts() },
-                |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
-            );
+        if self.page == Category::Keyboard {
+            let layouts = self.read_layouts();
+            if layouts.units() > 0 {
+                return layouts;
+            }
         }
         let Some(panel) = panel(self.page) else {
             return Task::none();

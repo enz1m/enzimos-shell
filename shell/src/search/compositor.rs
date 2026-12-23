@@ -534,17 +534,21 @@ impl Compositor {
             Err(tr("shell-switcher-action-refused").into())
         }
     }
-    pub async fn switcher_pick(&self, revision: u64, index: usize) -> Result<(), String> {
-        if index >= 64 {
+    /// Answers a click on the switcher; `None` when it hit no window.
+    pub async fn switcher_pick(&self, revision: u64, index: Option<usize>) -> Result<(), String> {
+        if index.is_some_and(|index| index >= 64) {
             return Err(tr("shell-invalid-switcher-selection").into());
         }
         let reply = self
             .request(&[
                 "--batch",
-                &format!("repl return enzui_switcher_pick({revision},{})", index + 1),
+                &format!(
+                    "repl return enzui_switcher_pick({revision},{})",
+                    index.map_or(0, |index| index + 1)
+                ),
             ])
             .await?;
-        if reply.trim() == "ok" {
+        if reply.trim() == "ok" || index.is_none() {
             Ok(())
         } else {
             Err(tr("shell-switcher-selection-changed").into())

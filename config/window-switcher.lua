@@ -75,6 +75,16 @@ local function place_overlay(state, width, height)
         no_anim=true, no_shadow=true, no_initial_focus=true, no_focus=true, no_xdg_drags=true,
     })
 end
+-- The keys can be let go without a release event, for example when the session goes to the
+-- background, so an open switcher also looks at them itself.
+local function watch(session)
+    if not hl.timer then return end
+    hl.timer(function()
+        if not enzui_switcher.active or enzui_switcher.session ~= session then return end
+        enzui_switcher_settle()
+        if enzui_switcher.active then watch(session) end
+    end, { timeout = 250, type = "oneshot" })
+end
 function enzui_switcher_step(direction, same_app)
     assert(direction == 1 or direction == -1, "Invalid switcher direction")
     local state = enzui_switcher
@@ -100,9 +110,10 @@ function enzui_switcher_step(direction, same_app)
         state.active = #state.entries > 0
         state.session = state.revision + 1
         state.room, state.scale = workspace.monitor.mode, workspace.monitor.scale
+        if state.active then watch(state.session) end
     end
     if state.active then state.selected = ((state.selected - 1 + direction) % #state.entries) + 1 end
-    state.press = nil
+    state.press, state.waiting = nil, nil
     changed()
 end
 -- The switcher's window takes no pointer input, so a click over it is handed to the Shell
@@ -129,8 +140,21 @@ end
 function enzui_switcher_commit()
     local state = enzui_switcher
     if not state.active then return end
+    -- The Shell has yet to say which window a click landed on; give it a moment.
+    if state.press and hl.timer then
+        if state.waiting then return end
+        local waiting = {}
+        state.waiting = waiting
+        hl.timer(function()
+            if state.active and state.waiting == waiting then
+                state.press = nil
+                enzui_switcher_commit()
+            end
+        end, { timeout = 150, type = "oneshot" })
+        return
+    end
     local entry = state.entries[state.selected]
-    state.active = false
+    state.active, state.press, state.waiting = false, nil, nil
     local workspace = hl.get_active_workspace()
     if entry and workspace and workspace.addressable_name == state.workspace and workspace.monitor
         and workspace.monitor.name == state.output and valid(entry, state) then
@@ -180,10 +204,16 @@ function enzui_switcher_place(session, width, height)
     place_overlay(state, width, height)
     return "ok"
 end
+-- Answers a click. Index 0 means that it landed on no window.
 function enzui_switcher_pick(revision, index)
     local state = enzui_switcher
-    if state.revision ~= revision or not state.active or type(index) ~= "number" or index%1 ~= 0 or index < 1 or index > #state.entries then
+    if state.revision ~= revision or not state.active or type(index) ~= "number" or index%1 ~= 0 or index < 0 or index > #state.entries then
         return "stale"
+    end
+    state.press = nil
+    if index == 0 then
+        if state.waiting then enzui_switcher_commit() end
+        return "ok"
     end
     state.selected = index
     enzui_switcher_commit()

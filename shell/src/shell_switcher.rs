@@ -53,7 +53,8 @@ pub(crate) enum SwitcherMessage {
     Picture(u64, String, Handle),
     Reveal(u64),
     Placed(u64, Result<bool, String>),
-    Pick(u64, usize),
+    /// The clicked window, or none when the click hit no window.
+    Pick(u64, Option<usize>),
     Focused(Result<(), String>),
 }
 
@@ -413,13 +414,8 @@ impl Shell {
                     ]);
                 }
                 if let Some(point) = state.press {
-                    return self
-                        .switcher
-                        .row
-                        .at(point, state.selected)
-                        .map_or_else(Task::none, |index| {
-                            self.switcher_message(SwitcherMessage::Pick(state.revision, index))
-                        });
+                    let index = self.switcher.row.at(point, state.selected);
+                    return self.switcher_message(SwitcherMessage::Pick(state.revision, index));
                 }
                 self.scroll_switcher();
                 self.reveal_switcher()
@@ -456,7 +452,7 @@ impl Shell {
             SwitcherMessage::Pick(revision, index)
                 if self.switcher.session.is_some()
                     && revision == self.switcher.revision
-                    && index < self.switcher.entries.len() =>
+                    && index.is_none_or(|index| index < self.switcher.entries.len()) =>
             {
                 let compositor = self.compositor.clone();
                 Task::perform(
@@ -537,7 +533,7 @@ impl Shell {
                 let id = enzui_core::identity::derive_id("switcher", &entry.target.stable_id);
                 let action = enzui_widgets::clickable::enz_clickable(
                     slot,
-                    Message::Switcher(SwitcherMessage::Pick(self.switcher.revision, index)),
+                    Message::Switcher(SwitcherMessage::Pick(self.switcher.revision, Some(index))),
                 )
                 .aria_label(name.clone())
                 .id(id.clone())

@@ -15,7 +15,7 @@ use enzui_widgets::{
 };
 use iced::{
     Alignment, Length,
-    widget::{Space, column, container, row},
+    widget::{Space, column, container, responsive, row},
 };
 
 fn profile_details(profile: &str) -> (&'static str, &'static str) {
@@ -166,33 +166,60 @@ impl SettingsApp {
             ),
             Some(profiles) => {
                 let palette = self.tokens().palette;
-                let tiles = profiles.available.iter().map(|profile| {
-                    let selected = *profile == profiles.active;
-                    let (icon, detail) = profile_details(profile);
-                    enz_pressable(
-                        column![
-                            enz_icon(icon).size(22.0).into_element(),
-                            enz_text(profile_label(profile).to_owned()).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
-                            enz_text(detail).size(TextSize::Footnote).muted_on(palette.surface).into_element(),
-                        ]
-                        .spacing(6)
-                        .align_x(Alignment::Center)
-                        .into(),
-                        Self::request(Request::PowerProfile(profile.clone())),
-                    )
-                    .style(PressableStyle::Card)
-                    .selected(selected)
-                    .selectable(true)
-                    .aria_label(tr!("shell-power-mode-2", "arg0" => profile_label(profile).to_owned()))
-                    .id(format!("power-mode-{profile}-{selected}").into())
-                    .padding(12)
-                    .radius(enzui_theme::text_defaults::shape_radius(|shape| shape.card))
-                    .border_width(1.0)
-                    .width(Length::Fill)
-                    .enabled(self.system_writes())
-                    .into_element()
-                });
-                container(row(tiles).spacing(8)).padding([6, 10]).into()
+                let writes = self.system_writes();
+                let active = profiles.active.clone();
+                let available = profiles.available.clone();
+                // Stacked, icon beside the text, where the names would touch the borders.
+                let tiles = responsive(move |size| -> Element<'a, Parent> {
+                    let stacked = size.width < enzui_theme::text_scale::ui_px(400.0);
+                    let tiles: Vec<_> = available
+                        .iter()
+                        .map(|profile| {
+                            let selected = *profile == active;
+                            let (icon, detail) = profile_details(profile);
+                            let icon = enz_icon(icon).size(22.0).into_element();
+                            let name = enz_text(profile_label(profile).to_owned())
+                                .weight_rung(enzui_theme::WeightRung::Semibold)
+                                .into_element();
+                            let detail = enz_text(detail)
+                                .size(TextSize::Footnote)
+                                .muted_on(palette.surface)
+                                .into_element();
+                            enz_pressable(
+                                if stacked {
+                                    row![icon, column![name, detail].spacing(2)]
+                                        .spacing(12)
+                                        .align_y(Alignment::Center)
+                                        .into()
+                                } else {
+                                    column![icon, name, detail]
+                                        .spacing(6)
+                                        .align_x(Alignment::Center)
+                                        .into()
+                                },
+                                Self::request(Request::PowerProfile(profile.clone())),
+                            )
+                            .style(PressableStyle::Card)
+                            .selected(selected)
+                            .selectable(true)
+                            .aria_label(tr!("shell-power-mode-2", "arg0" => profile_label(profile).to_owned()))
+                            .id(format!("power-mode-{profile}-{selected}").into())
+                            .padding(12)
+                            .radius(enzui_theme::text_defaults::shape_radius(|shape| shape.card))
+                            .border_width(1.0)
+                            .width(Length::Fill)
+                            .enabled(writes)
+                            .into_element()
+                        })
+                        .collect();
+                    if stacked {
+                        column(tiles).spacing(8).into()
+                    } else {
+                        row(tiles).spacing(8).into()
+                    }
+                })
+                .height(Length::Shrink);
+                container(tiles).padding([6, 10]).into()
             }
         };
         self.section_card_for(route, self.mark_setting(route, content))

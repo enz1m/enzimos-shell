@@ -594,7 +594,7 @@ impl SettingsApp {
             rows = rows.push(
                 iced::widget::container(self.info_row(icon, title, detail)).padding(
                     iced::Padding {
-                        left: 34.0,
+                        left: crate::settings_app::row_form::nested_inset(),
                         ..iced::Padding::ZERO
                     },
                 ),

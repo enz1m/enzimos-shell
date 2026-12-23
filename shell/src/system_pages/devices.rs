@@ -132,7 +132,7 @@ impl SettingsApp {
                 .into_element(),
         )
         // Lines the row up with the device name above it.
-        .padding(iced::Padding::default().left(34.0))
+        .padding(iced::Padding::default().left(crate::settings_app::row_form::nested_inset()))
         .into()
     }
     pub(super) fn bluetooth_page<'a>(

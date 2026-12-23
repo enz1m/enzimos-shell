@@ -428,7 +428,7 @@ impl SettingsApp {
             let history = match (usage.history_bytes, usage.oldest) {
                 (Some(bytes), Some(oldest)) => {
                     tr!("shell-history-space-detail", "arg0" => size(bytes), "arg1" => usage.history_count.to_string(),
-                    "arg2" => chrono::DateTime::from_timestamp(oldest, 0).map(|d| d.with_timezone(&chrono::Local).format("%-d %b %Y").to_string()).unwrap_or_default())
+                    "arg2" => chrono::DateTime::from_timestamp(oldest, 0).map(|d| enzimos_shell::i18n::date(d.with_timezone(&chrono::Local).date_naive(), false)).unwrap_or_default())
                 }
                 (Some(bytes), None) => size(bytes),
                 _ => tr("shell-not-measured-yet").to_owned(),
@@ -584,7 +584,7 @@ impl SettingsApp {
                                     .into_element(),
                                 )
                                 .padding(iced::Padding {
-                                    left: 34.0,
+                                    left: crate::settings_app::row_form::nested_inset(),
                                     ..iced::Padding::ZERO
                                 }),
                             );
@@ -636,7 +636,7 @@ impl SettingsApp {
                                     .into_element(),
                             )
                             .padding(iced::Padding {
-                                left: 34.0,
+                                left: crate::settings_app::row_form::nested_inset(),
                                 ..iced::Padding::ZERO
                             }),
                         );
@@ -840,7 +840,11 @@ impl SettingsApp {
                     (_, false) => tr!("shell-removals-pending", "arg0" => pending.to_string()),
                     (_, true) => tr!("shell-removals-pending-share", "arg0" => pending.to_string()),
                 })
-                .subtitle(tr!("shell-removals-pending-detail", "arg0" => place))
+                .subtitle(if pending == 1 {
+                    tr!("shell-removals-pending-detail-one", "arg0" => place)
+                } else {
+                    tr!("shell-removals-pending-detail", "arg0" => place)
+                })
                 .icon("trash-2")
                 .into_element(),
             );

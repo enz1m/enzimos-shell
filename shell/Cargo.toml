@@ -119,18 +119,18 @@ path = "src/bin/enzimos-welcome.rs"
 ab_glyph = "=0.2.32"
 enzimos-phone-client = { path = "../vendor/phone-link/crates/host-client" }
 evdev = { version = "=0.13.2", features = ["tokio"] }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "a009b9afefca73e1d5cbee23494d6e378a81099a", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "svg", "a11y", "sysinfo", "canvas"], default-features = false }
-iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "a009b9afefca73e1d5cbee23494d6e378a81099a" }
-enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-core = { features = ["accesskit", "activation-native-iced"], git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-clipboard = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-icons = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-widgets = { features = ["portal-dbus", "animated-svg"], git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-agent = { features = ["iced-consumer"], git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-agent-app = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
-enzui-ai = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "3f564841500cb3e173945f6c4ff51b62b5dabe4c", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "svg", "a11y", "sysinfo", "canvas"], default-features = false }
+iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "3f564841500cb3e173945f6c4ff51b62b5dabe4c" }
+enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-core = { features = ["accesskit", "activation-native-iced"], git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-clipboard = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-icons = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-widgets = { features = ["portal-dbus", "animated-svg"], git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-agent = { features = ["iced-consumer"], git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-agent-app = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
+enzui-ai = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
 sysinfo = { version = "0.33.1", default-features = false, features = ["system"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ttf-parser = "=0.25.1"
@@ -160,7 +160,7 @@ resvg = { version = "=0.48.1", default-features = false }
 tempfile = "3"
 
 [dev-dependencies]
-enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "a365dfa4884566ac230b141cde564669f1fd5b86" }
+enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "61d0e0a06a216b051fb46b4c93568a2a53355850" }
 tokio = { version = "1", features = ["test-util"] }
 
 [lints]

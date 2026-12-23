@@ -963,7 +963,7 @@ impl SettingsApp {
                             })
                             .into_element()
                     )
-                    .center_x(24.0)
+                    .center_x(enzui_theme::text_scale::ui_px(24.0))
                     .padding(iced::Padding::default().top(22.0)),
                     enzui_widgets::time_field::enz_time_field(from_text, from, |event| {
                         Parent::System(Message::NightTime(true, event))

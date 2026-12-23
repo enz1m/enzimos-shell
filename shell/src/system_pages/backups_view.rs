@@ -236,7 +236,7 @@ impl SettingsApp {
                 .into_element(),
         )
         // The label lines up with the titles above, past the button's own padding.
-        .padding(iced::Padding::ZERO.left(crate::settings_app::row_form::text_inset() - 10.0))
+        .padding(iced::Padding::ZERO.left(crate::settings_app::row_form::nested_inset()))
         .into()
     }
 

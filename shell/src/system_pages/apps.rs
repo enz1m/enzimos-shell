@@ -304,7 +304,7 @@ impl SettingsApp {
                                     .into_element(),
                             )
                             .padding(iced::Padding {
-                                left: 34.0,
+                                left: crate::settings_app::row_form::nested_inset(),
                                 ..Default::default()
                             }),
                         );

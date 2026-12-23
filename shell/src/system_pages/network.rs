@@ -62,7 +62,7 @@ impl SettingsApp {
             }
         }
         container(rows)
-            .padding(iced::Padding::default().left(34.0).bottom(6.0))
+            .padding(iced::Padding::default().left(crate::settings_app::row_form::nested_inset()).bottom(6.0))
             .into()
     }
     fn connection_panel<'a>(
@@ -1160,7 +1160,7 @@ impl SettingsApp {
                     .into_element(),
                 );
             } else {
-                trailing = trailing.push(iced::widget::Space::new().width(28.0));
+                trailing = trailing.push(iced::widget::Space::new().width(enzui_widgets::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_control_size()));
             }
             trailing.into()
         };

@@ -432,7 +432,11 @@ impl SettingsApp {
                 };
                 let mut entry = crate::settings_app::settings_row(label.clone()).icon("smile");
                 if let Some(date) = face.added.split_whitespace().next().filter(|d| !d.is_empty()) {
-                    entry = entry.subtitle(tr!("shell-face-added-on", "arg0" => date.to_owned()));
+                    let date = date.parse().map_or_else(
+                        |_| date.to_owned(),
+                        |date| enzimos_shell::i18n::date(date, false),
+                    );
+                    entry = entry.subtitle(tr!("shell-face-added-on", "arg0" => date));
                 }
                 rows = rows.push(
                     entry
@@ -486,6 +490,7 @@ impl SettingsApp {
                         crate::settings_app::settings_row(tr("shell-face-use-lock"))
                             .subtitle(tr("shell-face-use-lock-detail"))
                             .icon("lock")
+                            .id("face-use-lock".into())
                             .switch(state.uses.lock, |on| wrap(FaceMessage::Use(Use::Lock, on)))
                             .enabled(writable)
                             .into_element(),
@@ -498,6 +503,7 @@ impl SettingsApp {
                                 tr("shell-face-use-sign-in-unsupported")
                             })
                             .icon("log-in")
+                            .id("face-use-sign-in".into())
                             .switch(state.uses.greeter, |on| {
                                 wrap(FaceMessage::Use(Use::Greeter, on))
                             })

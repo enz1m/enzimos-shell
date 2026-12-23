@@ -500,6 +500,7 @@ impl SettingsApp {
                     crate::settings_app::settings_row(tr("shell-fingerprint-use-lock"))
                         .subtitle(tr("shell-fingerprint-use-lock-detail"))
                         .icon("lock")
+                        .id("fingerprint-use-lock".into())
                         .switch(state.unlock, |on| wrap(FingerprintMessage::Unlock(on)))
                         .enabled(writable)
                         .into_element(),
@@ -517,6 +518,7 @@ impl SettingsApp {
                             },
                         )
                         .icon("log-in")
+                        .id("fingerprint-use-sign-in".into())
                         .switch(state.sign_in, |on| wrap(FingerprintMessage::SignIn(on)))
                         .enabled(
                             writable && (self.system.backend.demo || reader::startup_supported()),

@@ -782,11 +782,16 @@ impl SettingsApp {
         account: &'a Account,
         writable: bool,
     ) -> Element<'a, Parent> {
-        let mut controls =
-            column![self.identity_editor(account, writable && account.local, true)].spacing(12);
+        let inset = super::settings_row_tokens().padding_x;
+        let identity = self.identity_editor(account, writable && account.local, true);
+        let mut controls = column![container(identity).padding([0.0, inset])].spacing(12);
         if !account.local {
             controls = controls.push(
-                enz_text(tr("shell-this-account-is-managed-by-your-organization")).into_element(),
+                container(
+                    enz_text(tr("shell-this-account-is-managed-by-your-organization"))
+                        .into_element(),
+                )
+                .padding([0.0, inset]),
             );
         }
         if account.local {

@@ -598,7 +598,7 @@ impl SettingsApp {
                         rows.push(self.shortcut_row(action))
                     }))
                     // The rows add their own padding of 10.
-                    .padding(iced::Padding::ZERO.left(super::row_form::text_inset() - 10.0)),
+                    .padding(iced::Padding::ZERO.left(super::row_form::nested_inset())),
                 );
             }
         }

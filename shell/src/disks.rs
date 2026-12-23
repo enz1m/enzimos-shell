@@ -642,7 +642,8 @@ pub use enzui_widgets::file_browser::format_bytes as size_text;
 #[must_use]
 pub fn demo() -> Vec<Disk> {
     let gb = 1_000_000_000u64;
-    let part = |n: u32,
+    let part = |disk: &str,
+                n: u32,
                 offset: u64,
                 size: u64,
                 content: &str,
@@ -650,7 +651,7 @@ pub fn demo() -> Vec<Disk> {
                 kind: &str,
                 mounts: &[&str],
                 system: bool| Partition {
-        path: format!("/demo/{n}"),
+        path: format!("/demo/{disk}{n}"),
         number: n,
         offset,
         size,
@@ -674,8 +675,19 @@ pub fn demo() -> Vec<Disk> {
             read_only: false,
             system: true,
             partitions: vec![
-                part(1, MIB, gb, "vfat", "EFI", "EFI System", &["/efi"], true),
                 part(
+                    "nvme0n1p",
+                    1,
+                    MIB,
+                    gb,
+                    "vfat",
+                    "EFI",
+                    "EFI System",
+                    &["/efi"],
+                    true,
+                ),
+                part(
+                    "nvme0n1p",
                     2,
                     MIB + gb,
                     1999 * gb - 2 * MIB,
@@ -701,6 +713,7 @@ pub fn demo() -> Vec<Disk> {
             read_only: false,
             system: false,
             partitions: vec![part(
+                "sda",
                 1,
                 MIB,
                 600 * gb,
@@ -728,6 +741,7 @@ pub fn demo() -> Vec<Disk> {
             read_only: false,
             system: false,
             partitions: vec![part(
+                "sdb",
                 1,
                 MIB,
                 32 * gb - MIB,

@@ -24,6 +24,11 @@ pub(super) fn text_inset() -> f32 {
     20.0 + enzui_theme::text_scale::ui_px(24.0)
 }
 
+/// The left padding that puts the title of a row without an icon at [`text_inset`].
+pub(super) fn nested_inset() -> f32 {
+    text_inset() - super::settings_row_tokens().padding_x
+}
+
 /// A form that is open on the current page or tab.
 pub(super) struct OpenForm {
     /// Tells this form from the others on the page.

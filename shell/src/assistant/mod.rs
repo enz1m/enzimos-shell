@@ -449,16 +449,13 @@ impl State {
     }
 
     /// The chat the composer sends to, and its provider when known: the open
-    /// session's own, else the picker's choice for a new chat. None leaves the
-    /// harness default.
+    /// session's own, else the picker's choice for a new chat or the one in
+    /// Settings. None leaves the harness default.
     fn readiness_key(&self) -> ReadinessKey {
         let provider = if self.session.is_some() {
             self.session_provider.clone()
         } else {
-            self.model_picker
-                .selected
-                .as_ref()
-                .map(|choice| choice.provider.clone())
+            self.model_picker.known_provider()
         };
         (self.session.clone(), provider)
     }
@@ -572,14 +569,6 @@ impl State {
         if let Some(edit) = self.revision.take() {
             self.composer = edit.draft;
         }
-    }
-
-    /// Whether a new chat holds text or files that were not sent.
-    fn writing_new_chat(&self) -> bool {
-        self.session.is_none()
-            && (!self.composer.text().trim().is_empty()
-                || !self.files.is_empty()
-                || self.attachment_loader.busy())
     }
 
     fn clear_sent_draft(&mut self, prompt: &str) {
@@ -1491,7 +1480,11 @@ impl Shell {
                     self.assistant_message(Message::NewChat)
                 };
                 let draft = !self.assistant.composer.text().trim().is_empty();
-                if draft || busy || self.assistant.composer_waiting() {
+                // The last reading can be about an AI that Settings no longer
+                // has: without a pick, the worker that opens the chat looks again.
+                let waiting =
+                    self.assistant.model_picker.picked() && self.assistant.composer_waiting();
+                if draft || busy || waiting {
                     self.assistant
                         .composer
                         .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
@@ -1741,7 +1734,6 @@ impl Shell {
                 match result {
                     Ok((id, provider, model, level)) => {
                         self.assistant.model_picker.session_level = level;
-                        self.assistant.model_picker.release();
                         self.assistant.model.clone_from(&model);
                         let local_model = (provider.as_deref() == Some("local")).then_some(model);
                         self.assistant.session = Some(id.clone());
@@ -1753,7 +1745,10 @@ impl Shell {
                     }
                     Err(error) => {
                         self.assistant.error = Some(error);
-                        iced::widget::operation::focus(COMPOSER)
+                        Task::batch([
+                            models::State::recheck(),
+                            iced::widget::operation::focus(COMPOSER),
+                        ])
                     }
                 }
             }
@@ -2035,7 +2030,6 @@ impl Shell {
                 let preference = self.assistant_new_approval();
                 self.assistant.title = String::new();
                 self.assistant.model_picker.close();
-                self.assistant.model_picker.release();
                 self.assistant.transcript.clear();
                 self.assistant.shortcuts = false;
                 self.assistant.history = false;
@@ -2570,9 +2564,13 @@ impl Shell {
                 let effort = (!choice.provider.is_empty())
                     .then(|| self.assistant.model_picker.draft_effort())
                     .flatten();
+                let picked = self.assistant.model_picker.picked();
                 self.assistant.model.clone_from(&choice.model);
                 perform(async move {
-                    Message::Created(text, client::open(mode, screenshots, choice, effort).await)
+                    Message::Created(
+                        text,
+                        client::open(mode, screenshots, choice, picked, effort).await,
+                    )
                 })
             }
         }

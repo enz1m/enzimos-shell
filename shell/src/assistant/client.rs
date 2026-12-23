@@ -2,7 +2,9 @@
 //! completion.
 
 use enzimos_shell::agent_harness::{self, ApprovalMode};
+use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai;
 use enzimos_shell::tr;
 use iced::futures::SinkExt;
 use serde_json::{Value, json};
@@ -43,11 +45,30 @@ fn owns_harness() -> bool {
 /// The created chat and the exact settings used for its first request.
 pub(super) type Opened = (String, Option<String>, String, Option<String>);
 
+/// The AI for a new chat. One that was picked stays, else it is the one in
+/// Settings, and nothing is sent while the composer still shows another.
+pub(super) fn settled(choice: Choice, picked: bool, settings: Choice) -> Result<Choice, String> {
+    if picked {
+        return Ok(choice);
+    }
+    if settings.provider.is_empty() {
+        return Err(tr("ai-chat-choose").to_owned());
+    }
+    if choice.provider.is_empty() {
+        return Ok(settings);
+    }
+    if choice.provider != settings.provider {
+        return Err(tr("shell-assistant-ai-changed").to_owned());
+    }
+    Ok(choice)
+}
+
 /// Open a session in the first folder configured in Settings › Agents.
 pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
     choice: Choice,
+    picked: bool,
     effort: Option<String>,
 ) -> Result<Opened, String> {
     if owns_harness() {
@@ -58,16 +79,23 @@ pub(super) async fn open(
             let config = agent_harness::load()?.unwrap_or_else(agent_harness::starter);
             let setup = agent_harness::summary(&config);
             let workspace = setup.roots.first().cloned();
-            let choice = if choice.provider.is_empty() {
+            let asked = choice.provider.is_empty();
+            let choice = settled(
+                choice,
+                picked,
                 Choice {
                     provider: setup.provider,
                     model: setup.model,
+                },
+            )?;
+            // The composer waits by itself; a question from Search didn't pass it.
+            if asked && choice.provider == "local" {
+                if enzimos_shell::ai_readiness::read() != Readiness::Ready {
+                    return Err(tr("shell-assistant-getting-ready").to_owned());
                 }
-            } else {
-                choice
-            };
-            if choice.provider.is_empty() {
-                return Err(tr("ai-chat-choose").to_owned());
+                if local_ai::read_inference().is_ok_and(|inference| inference.models.is_empty()) {
+                    return Err(tr("ai-status-no-model").to_owned());
+                }
             }
             // Resolve an automatic remote model only inside the provider the
             // composer displayed, even if Settings changed before this worker ran.

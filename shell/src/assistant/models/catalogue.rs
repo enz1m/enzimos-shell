@@ -552,33 +552,37 @@ mod tests {
         p.blocked = Some("removed".into());
         let mut none = index();
         none.default = choice("", "");
-        p.adopt(&none, false);
+        p.adopt(&none);
         let _ = p.catalogue.update(Ok(none));
         p.reconcile();
         assert_eq!(p.send_choice(), None);
         let mut chosen = index();
         chosen.default = choice("api", "online");
-        p.adopt(&chosen, false);
+        p.adopt(&chosen);
         let _ = p.catalogue.update(Ok(chosen.clone()));
         p.reconcile();
         assert_eq!(p.send_choice(), Some(choice("api", "online")));
 
-        // Unsent text keeps its AI until the chat is given up; a pick stays.
+        // Without a pick the window follows Settings, also with unsent text.
         let mut other = chosen.clone();
         other.default = choice("local", "installed");
-        p.adopt(&other, true);
+        p.adopt(&other);
         let _ = p.catalogue.update(Ok(other.clone()));
         p.reconcile();
-        assert_eq!(p.send_choice(), Some(choice("api", "online")));
-        p.release();
         assert_eq!(p.send_choice(), Some(choice("local", "installed")));
+        // Sent before it has read Settings, it doesn't go to the old AI.
+        let settled = super::super::super::client::settled;
+        let (old, new) = (choice("api", "online"), choice("local", "installed"));
+        assert!(settled(old.clone(), false, new.clone()).is_err());
+        assert_eq!(settled(old.clone(), true, new.clone()), Ok(old));
+        assert_eq!(settled(choice("", ""), false, new.clone()), Ok(new));
         // A question from Search takes what Settings says when it is sent.
         assert_eq!(p.ask_choice(), Some(choice("", "")));
-        p.adopt(&chosen, false);
+        p.adopt(&chosen);
         let _ = p.catalogue.update(Ok(chosen.clone()));
         assert_eq!(p.send_choice(), Some(choice("api", "online")));
         p.pick(choice("api", "picked"));
-        p.adopt(&other, false);
+        p.adopt(&other);
         let _ = p.catalogue.update(Ok(other));
         assert_eq!(p.send_choice(), Some(choice("api", "picked")));
         assert_eq!(p.ask_choice(), Some(choice("api", "picked")));

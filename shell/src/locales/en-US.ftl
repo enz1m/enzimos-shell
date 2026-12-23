@@ -5738,6 +5738,7 @@ shell-ai-setup-activity = Setting up AI acceleration…
 shell-ai-acceleration-failed = AI acceleration failed
 shell-ai-calibration-start-failed = The AI speed test couldn’t start
 shell-assistant-getting-ready = Getting the AI ready…
+shell-assistant-ai-changed = Settings now has another AI for Chat. Send again to use it.
 shell-assistant-getting-ready-download = Getting the AI ready… downloading the model ({ $percent }%)
 shell-assistant-getting-ready-optimize = Getting the AI ready… optimizing for this device
 shell-assistant-getting-ready-placeholder = The assistant will be ready in a moment

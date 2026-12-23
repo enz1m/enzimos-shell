@@ -55,7 +55,7 @@ pub(crate) enum Message {
 #[derive(Default)]
 pub(super) struct State {
     pub selected: Option<Choice>,
-    /// `selected` only holds on to the default of a draft; nobody picked it.
+    /// `selected` stands in for the default of Settings; nobody picked it.
     kept: bool,
     blocked: Option<String>,
     pub open: bool,
@@ -124,11 +124,21 @@ impl State {
         Some(self.draft())
     }
 
+    /// Whether the person picked the AI here. Until then the window follows Settings.
+    pub(super) fn picked(&self) -> bool {
+        self.selected.is_some() && !self.kept
+    }
+
     /// The AI for a question asked before this window read Settings again: a
     /// model picked here, else empty, so the worker that opens the chat asks
     /// Settings at that moment.
     pub(super) fn ask_choice(&self) -> Option<Choice> {
-        if self.blocked.is_some() || (self.selected.is_some() && !self.kept) {
+        let gone = self.blocked.as_ref().is_some_and(|blocked| {
+            self.catalogue
+                .configured()
+                .is_none_or(|settings| settings.provider != *blocked)
+        });
+        if gone || self.picked() {
             return self.send_choice();
         }
         Some(Choice {
@@ -137,25 +147,23 @@ impl State {
         })
     }
 
-    /// Follow a new choice in Settings, but not while a new chat is being
-    /// written, and never instead of a model picked here.
-    fn adopt(&mut self, index: &catalogue::Index, writing: bool) {
-        if !writing {
-            self.release();
-        }
-        let Some(old) = self
-            .catalogue
-            .configured()
-            .map(|c| c.provider.clone())
-            .filter(|old| *old != index.default.provider)
-        else {
-            return;
-        };
-        if old.is_empty() || self.blocked.as_ref() == Some(&old) {
+    /// The AI a new chat would use, once it is known.
+    pub(super) fn known_provider(&self) -> Option<String> {
+        self.selected
+            .as_ref()
+            .or_else(|| self.catalogue.configured())
+            .map(|choice| choice.provider.clone())
+            .filter(|provider| !provider.is_empty())
+    }
+
+    /// Follow a new choice in Settings, but never instead of a model picked here.
+    fn adopt(&mut self, index: &catalogue::Index) {
+        self.release();
+        let old = self.catalogue.configured().map(|c| &c.provider);
+        if old.is_some_and(|old| {
+            *old != index.default.provider && (old.is_empty() || self.blocked.as_ref() == Some(old))
+        }) {
             self.blocked = None;
-        } else if writing && self.selected.is_none() && !self.needs_choice() {
-            self.selected = Some(self.draft());
-            self.kept = true;
         }
     }
 
@@ -166,8 +174,8 @@ impl State {
         self.selected = Some(choice);
     }
 
-    /// Lets go of a default that was only kept for a draft.
-    pub(super) fn release(&mut self) {
+    /// Lets go of a model that nobody picked.
+    fn release(&mut self) {
         if std::mem::take(&mut self.kept) {
             self.selected = None;
         }
@@ -350,7 +358,6 @@ fn reset_scroll() -> Task<ShellMessage> {
 impl Shell {
     pub(super) fn assistant_models(&mut self, event: Message) -> Task<ShellMessage> {
         let current = self.assistant.current_choice();
-        let writing = self.assistant.writing_new_chat();
         let state = &mut self.assistant.model_picker;
         match event {
             Message::Default(default) => {
@@ -393,7 +400,7 @@ impl Shell {
                 let task = match event {
                     Message::Index(result) => {
                         if let Ok(index) = &result {
-                            state.adopt(index, writing);
+                            state.adopt(index);
                         }
                         state.catalogue.update(result)
                     }
@@ -571,8 +578,12 @@ impl Shell {
         let p = self.tokens().palette;
         let s = &self.assistant.model_picker;
         let c = self.assistant.current_choice();
+        // What Settings has isn't known in the first moment after opening.
+        let unknown = self.assistant.session.is_none() && s.known_provider().is_none();
         let short = if s.needs_choice() && self.assistant.session.is_none() {
             tr("shell-assistant-choose-model")
+        } else if unknown {
+            tr("shell-checking")
         } else if c.model.is_empty() {
             tr("shell-default")
         } else {
@@ -595,8 +606,9 @@ impl Shell {
             tr("shell-assistant-choose-model")
         );
         let line = row![
-            s.mark(&c.provider)
-                .into_slot_element(ui_px(15.), |icon| icon.tint(p.text)),
+            (!unknown).then(|| s
+                .mark(&c.provider)
+                .into_slot_element(ui_px(15.), |icon| icon.tint(p.text))),
             enz_text(short)
                 .size_px(ui_px(12.))
                 .single_line_elided()

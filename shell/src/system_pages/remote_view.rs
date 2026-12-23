@@ -2,6 +2,13 @@ use super::*;
 use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use iced::widget::column;
 
+/// Why the last try failed. It stays until the next one.
+fn remote_error<'a>(error: &str) -> Element<'a, Parent> {
+    enz_banner(error.to_owned())
+        .tone(BannerTone::Danger)
+        .into_element()
+}
+
 impl SettingsApp {
     fn remote_inset<'a>(&self, content: impl Into<Element<'a, Parent>>) -> Element<'a, Parent> {
         container(content)
@@ -36,7 +43,7 @@ impl SettingsApp {
     fn unattended_progress(&self) -> Option<Element<'_, Parent>> {
         let state = &self.system.remote;
         if let Some(error) = &state.unattended_error {
-            return Some(self.remote_inset(self.caption(error.as_str())));
+            return Some(self.remote_inset(remote_error(error)));
         }
         let change = state.unattended.as_ref().filter(|_| state.busy())?;
         let waiting = if state.applying.is_some() {
@@ -100,9 +107,9 @@ impl SettingsApp {
                 );
                 Some(lines.into())
             }
-            Some((_, k, Err(error))) if *k == kind => Some(self.caption(error.as_str())),
+            Some((_, k, Err(error))) if *k == kind => Some(remote_error(error)),
             _ => match &state.outcome {
-                Some((k, Err(error))) if *k == kind => Some(self.caption(error.as_str())),
+                Some((k, Err(error))) if *k == kind => Some(remote_error(error)),
                 _ => None,
             },
         }
@@ -695,6 +702,7 @@ impl SettingsApp {
                 if overview.capabilities.desktop_unattended && (sharing.listening || unattended) {
                     sharing_rows = sharing_rows.push(
                         crate::settings_app::settings_row(tr("shell-allow-unattended-access"))
+                            .icon("monitor-check")
                             .subtitle(if unattended {
                                 tr("shell-unattended-access-on-detail")
                             } else {

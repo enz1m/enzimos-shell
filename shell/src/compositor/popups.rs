@@ -1,6 +1,6 @@
 use super::{
     policy::{
-        attached_y, bottom_panel_anchor, control_geometry, launcher_rule_selection,
+        attached_y, bottom_panel_anchor, control_geometry, even_height, launcher_rule_selection,
         notification_toast_height, popup_layout, shadowed,
     },
     types::{
@@ -222,6 +222,7 @@ impl Compositor {
                         .map_or(metrics.frame, |style| style.edge_gap),
                 )) as f32,
         );
+        let height = even_height(height);
         let y = attached_y(&output, height, edge, metrics)?;
         let panel = (width, height);
         let (x, y, width, height) = shadowed(
@@ -443,6 +444,11 @@ impl Compositor {
                         .map_or(metrics.frame, |style| style.edge_gap),
                 ),
         );
+        let height = if resize_existing {
+            even_height(height)
+        } else {
+            height
+        };
         let y = attached_y(&output, height, bar, metrics)?;
         let panel = (width, height);
         let (x, y, width, height) = shadowed(

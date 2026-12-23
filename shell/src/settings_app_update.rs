@@ -1164,6 +1164,9 @@ impl SettingsApp {
 
 impl SettingsApp {
     fn tick(&mut self) -> Task<Message> {
+        if !self.ai_page_shown() {
+            self.local_ai.close_channel();
+        }
         Task::batch([
             self.read_controls(),
             self.system_tick(),

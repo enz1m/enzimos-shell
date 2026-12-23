@@ -28,6 +28,7 @@ pub(super) struct State {
     component_error: Option<String>,
     component_details: bool,
     control: Option<control::Snapshot>,
+    channel: control::Channel,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
     reading: bool,
@@ -207,10 +208,10 @@ fn send(message: Message) -> ParentMessage {
     ParentMessage::LocalAi(message)
 }
 
-fn read(serial: u64) -> Task<ParentMessage> {
+fn read(serial: u64, channel: control::Channel) -> Task<ParentMessage> {
     Task::perform(
-        async {
-            let control = control::Client::snapshot();
+        async move {
+            let control = channel.snapshot();
             let legacy = tokio::task::spawn_blocking(|| {
                 let gateway = local_ai::read_gateway();
                 let chatgpt = gateway
@@ -360,7 +361,11 @@ impl State {
     fn read(&mut self) -> Task<ParentMessage> {
         self.read_serial += 1;
         self.reading = true;
-        read(self.read_serial)
+        read(self.read_serial, self.channel.clone())
+    }
+
+    pub(super) fn close_channel(&self) {
+        self.channel.close();
     }
 
     fn update_account(&mut self, account: Option<ChatGpt>) -> bool {

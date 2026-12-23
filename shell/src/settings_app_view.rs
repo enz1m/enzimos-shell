@@ -50,6 +50,10 @@ impl SettingsApp {
     pub(super) fn theme(&self) -> iced::Theme {
         self.tokens().iced_theme()
     }
+    /// Settings can also run without a window, for the Assistant.
+    pub(super) fn ai_page_shown(&self) -> bool {
+        self.page == super::Page::Ai && self.window.is_some() && !self.closing
+    }
     pub(super) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             if self.assistant.config.is_some() && !self.closing {
@@ -61,7 +65,7 @@ impl SettingsApp {
                 Subscription::none()
             },
             iced::time::every(self.tick_period()).map(|_| Message::Tick),
-            if self.page == super::Page::Ai && !self.closing {
+            if self.ai_page_shown() {
                 iced::time::every(std::time::Duration::from_secs(3))
                     .map(|_| Message::LocalAi(super::local_ai_settings::Message::RefreshStatus))
             } else {

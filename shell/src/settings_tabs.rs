@@ -145,7 +145,41 @@ fn tab_of(page: Category, route: &str) -> Option<&'static str> {
         .find(|route| *route == top)
 }
 
+/// Sections that open as a page of their own, with a way back to the page they
+/// belong to.
+const SUBPAGES: &[&str] = &["ai/accounts"];
+
+/// The subpage that holds `route`.
+pub(super) fn subpage_of(route: &str) -> Option<&'static str> {
+    enzimos_shell::settings_catalog::section_of(route)
+        .map(|section| section.route)
+        .filter(|route| SUBPAGES.contains(route))
+}
+
 impl SettingsApp {
+    /// The subpage that is open.
+    pub(super) fn subpage(&self) -> Option<&'static str> {
+        self.navigation.selected.and_then(subpage_of)
+    }
+
+    /// The tab or subpage that is open.
+    pub(super) fn shown_part(&self) -> Option<&'static str> {
+        self.subpage().or_else(|| self.tab(self.page))
+    }
+
+    /// Returns to the page an open subpage belongs to, where it was left if
+    /// that is where the subpage was opened from.
+    pub(super) fn leave_subpage(&mut self) -> Task<Message> {
+        let opened_here = self.navigation.back.back().is_some_and(|entry| {
+            entry.page == self.page && entry.section.and_then(subpage_of).is_none()
+        });
+        if opened_here {
+            self.navigate_history(false)
+        } else {
+            self.update(Message::Page(self.page))
+        }
+    }
+
     /// The tabs of `page` that this session can show.
     fn shown_tabs(&self, page: Category) -> Vec<&'static Tab> {
         tabs(page)
@@ -190,15 +224,15 @@ impl SettingsApp {
         .into_element()
     }
 
-    /// Selects the tab that holds `route` without moving the page.
+    /// Selects the tab or subpage that holds `route` without moving the page.
     pub(super) fn select_tab(&mut self, route: &str) {
-        self.navigation.selected = tab_of(self.page, route);
+        self.navigation.selected = tab_of(self.page, route).or_else(|| subpage_of(route));
     }
 
     /// Shows `route`: the top of its tab for a tab's first section, so the tabs
-    /// stay in view, else the section itself.
+    /// stay in view, the top of a subpage, else the section itself.
     pub(super) fn go_to_section(&mut self, route: &'static str, search: bool) -> Task<Message> {
-        if tab_of(self.page, route) == Some(route) {
+        if tab_of(self.page, route) == Some(route) || subpage_of(route) == Some(route) {
             self.navigation.cancel();
             self.navigation.selected = Some(route);
             return iced::widget::operation::scroll_to(
@@ -219,7 +253,7 @@ impl SettingsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzimos_shell::settings_catalog::{ENTRIES, SECTIONS};
+    use enzimos_shell::settings_catalog::{ENTRIES, SECTIONS, search_groups};
 
     #[test]
     fn every_setting_of_a_tabbed_page_is_on_a_tab() {
@@ -229,6 +263,33 @@ mod tests {
             .chain(ENTRIES.iter().map(|entry| (entry.category(), entry.route)));
         for (page, route) in routes.filter(|(page, _)| !tabs(*page).is_empty()) {
             assert!(tab_of(page, route).is_some(), "{route}");
+        }
+    }
+
+    #[test]
+    fn account_searches_and_old_links_lead_to_the_accounts_page() {
+        for query in [
+            "Codex",
+            "Claude",
+            "Claude Code",
+            "Antigravity",
+            "Gemini",
+            "ChatGPT",
+            "OpenAI",
+            "harness",
+            "agent",
+            "account",
+        ] {
+            assert!(
+                search_groups(query, |_, _| true)
+                    .iter()
+                    .flat_map(|group| &group.controls)
+                    .any(|entry| subpage_of(entry.route) == Some("ai/accounts")),
+                "{query}"
+            );
+        }
+        for link in ["ai/cloud", "ai/agents", "agents/online-providers"] {
+            assert_eq!(subpage_of(link), Some("ai/accounts"), "{link}");
         }
     }
 }

@@ -62,8 +62,11 @@ impl SettingsApp {
             _ => None,
         };
         let previous = self.highlighted;
-        let (shown, forms) = ((self.page, self.tab(self.page)), self.open_forms());
+        let (shown, forms) = ((self.page, self.shown_part()), self.open_forms());
         let task = self.update_message(message);
+        if (self.page, self.shown_part()) != shown {
+            self.local_ai.close_account_forms();
+        }
         let mut task = Task::batch([task, self.settle_forms(shown, &forms)]);
         if self.highlighted != previous {
             self.highlight = navigation::Highlight::Pending;
@@ -348,7 +351,8 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Reveal(route) | Message::RevealSection(route) => {
-                let section = matches!(message, Message::RevealSection(_));
+                let section = matches!(message, Message::RevealSection(_))
+                    || tabs::subpage_of(route) == Some(route);
                 self.dev_tools_launch.cancel(false);
                 let shown = if let Some(entry) = enzimos_shell::settings_catalog::find(route)
                     .filter(|entry| !self.route_refused(entry.route))
@@ -589,6 +593,7 @@ impl SettingsApp {
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
             Message::NavigateBack => self.navigate_history(false),
             Message::NavigateForward => self.navigate_history(true),
+            Message::LeaveSubpage => self.leave_subpage(),
             Message::HistoryButton(forward) => self.history_button(forward),
             Message::Page(page) => {
                 self.record_history(page, None);

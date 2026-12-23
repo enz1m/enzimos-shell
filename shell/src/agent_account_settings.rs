@@ -1,19 +1,23 @@
 //! Settings › AI: the user's own accounts with agent programs.
-use super::{Message as ParentMessage, SettingsApp, local_ai_settings, settings_row};
+use super::{
+    Message as ParentMessage, SettingsApp,
+    local_ai_settings::{self, accounts::AccountRow},
+    removal,
+    row_form::{OpenForm, RowForm, form_row},
+    settings_row,
+};
 use enzimos_shell::{
     agent_accounts::{self, Account, CLAUDE_ACCOUNTS, Window},
     agent_harness,
     i18n::tr,
     tr,
 };
-use enzui_widgets::{
-    button::{ButtonKind, enz_button},
-    combo_box::enz_combo_box,
-};
+use enzui_core::menu_model::MenuEntryModel;
+use enzui_widgets::button::{ButtonKind, enz_button};
 use iced::{
     Element, Task,
     futures::{SinkExt as _, channel::mpsc::Sender},
-    widget::{column, row},
+    widget::column,
 };
 use std::time::{Duration, Instant};
 
@@ -31,8 +35,10 @@ pub(super) struct State {
     job: Option<Job>,
     serial: u64,
     error: Option<(&'static str, String)>,
-    /// The chosen kind of Claude account.
-    claude: usize,
+    /// The chosen kind of Claude account, while the person is asked for it.
+    claude: Option<usize>,
+    /// The program whose plan and limits are open.
+    plan: Option<&'static str>,
 }
 
 /// The operation in progress. Dropping it cancels the work.
@@ -56,8 +62,8 @@ pub(super) enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     /// Install the program if needed, offer it in the Assistant and sign in if needed.
-    /// Claude Code has several kinds of account to choose from first.
-    Add,
+    /// Claude Code signs in only with the kind of account the person chose.
+    Add(Option<&'static str>),
     Update,
     SignIn(Option<&'static str>),
     SignOut,
@@ -73,7 +79,8 @@ pub(super) enum Message {
     Page(u64, String),
     Done(u64, Result<(), String>),
     Cancel,
-    ClaudeAccount(usize),
+    ClaudeAccount(Option<usize>),
+    Plan(Option<&'static str>),
     CopyLink,
     Copied(u64, bool),
 }
@@ -123,7 +130,7 @@ async fn perform(
     }
     agent_harness::ready().await?;
     match action {
-        Action::Add => {
+        Action::Add(account) => {
             let mut status = agent_accounts::status(agent).await?;
             if !status.installed {
                 let _ = output
@@ -133,10 +140,10 @@ async fn perform(
                 status = agent_accounts::status(agent).await?;
             }
             set_added(agent, true).await?;
-            if status.signed_in || status.outdated || agent == CLAUDE {
+            if status.signed_in || status.outdated || agent == CLAUDE && account.is_none() {
                 Ok(())
             } else {
-                sign_in(agent, None, serial, output).await
+                sign_in(agent, account, serial, output).await
             }
         }
         Action::Update => {
@@ -162,6 +169,89 @@ impl State {
             .iter()
             .flatten()
             .map(|account| account.id.as_str())
+    }
+
+    /// Whether the accounts were read, where there are any to read.
+    pub(super) fn known(&self) -> bool {
+        self.accounts.is_some() || self.read.is_some() || !agent_harness::installed()
+    }
+
+    /// The programs that can answer now.
+    pub(super) fn signed_in(&self) -> impl Iterator<Item = &str> {
+        self.accounts
+            .iter()
+            .flatten()
+            .filter(|account| account.signed_in)
+            .map(|account| account.id.as_str())
+    }
+
+    pub(super) fn close(&mut self) {
+        self.claude = None;
+        self.plan = None;
+    }
+
+    pub(super) fn open_form(&self) -> Option<OpenForm> {
+        self.claude.map(|_| OpenForm {
+            name: CLAUDE.to_owned(),
+            opener: opener(CLAUDE),
+            busy: false,
+            close: send(Message::ClaudeAccount(None)),
+        })
+    }
+
+    /// The ⋮ entries of an added program, without the one that removes it.
+    pub(super) fn menu(&self, agent: &str) -> Vec<MenuEntryModel> {
+        let Some(account) = self.account(agent) else {
+            return Vec::new();
+        };
+        let mut entries = Vec::new();
+        if account.plan.is_some() || !account.windows.is_empty() || account.version.is_some() {
+            entries.push(MenuEntryModel::command("plan", tr("ai-account-plan")));
+        }
+        if let Some(update) = account.update.as_ref().filter(|_| account.own) {
+            entries.push(MenuEntryModel::command(
+                "update",
+                tr!("ai-account-update-to", "version" => update.clone()),
+            ));
+        }
+        if account.signed_in {
+            entries.push(MenuEntryModel::command("sign-out", tr("shell-sign-out")));
+        }
+        entries
+    }
+
+    pub(super) fn menu_message(
+        &self,
+        agent: &'static str,
+        command: &str,
+        opener: String,
+    ) -> Option<ParentMessage> {
+        let name = agent_accounts::name(agent).unwrap_or(agent);
+        Some(match command {
+            "plan" => send(Message::Plan(Some(agent))),
+            "update" => send(Message::Run(agent, Action::Update)),
+            "sign-out" => removal::ask(
+                tr!("ai-account-sign-out-question", "name" => name),
+                tr("ai-account-program-sign-out-loss"),
+                tr("shell-sign-out"),
+                opener,
+                send(Message::Run(agent, Action::SignOut)),
+            ),
+            "remove" => removal::remove(
+                name,
+                tr("ai-account-program-remove-loss"),
+                opener,
+                send(Message::Run(agent, Action::Remove)),
+            ),
+            _ => return None,
+        })
+    }
+
+    fn account(&self, agent: &str) -> Option<&Account> {
+        self.accounts
+            .iter()
+            .flatten()
+            .find(|account| account.id == agent)
     }
 
     pub(super) fn update(&mut self, message: Message, live: bool) -> Task<ParentMessage> {
@@ -192,12 +282,14 @@ impl State {
                     }
                 }
             }
-            Message::ClaudeAccount(index) => self.claude = index,
+            Message::ClaudeAccount(kind) => self.claude = kind,
+            Message::Plan(agent) => self.plan = agent,
             Message::Run(agent, action) => {
                 if !live || self.job.is_some() {
                     return Task::none();
                 }
                 self.error = None;
+                self.claude = None;
                 self.serial = self.serial.wrapping_add(1);
                 let serial = self.serial;
                 let (task, handle) = Task::run(
@@ -236,7 +328,12 @@ impl State {
                 if let (Some(agent), Err(error)) = (agent, result) {
                     self.error = Some((agent, error));
                 }
-                return self.reread(live);
+                // The Assistant's configuration may have been created or changed.
+                let changed = super::assistant_settings::Message::ConfigChanged;
+                return Task::batch([
+                    self.reread(live),
+                    Task::done(ParentMessage::Assistant(changed)),
+                ]);
             }
             Message::Cancel => {
                 self.job = None;
@@ -260,153 +357,15 @@ impl State {
         Task::none()
     }
 
-    fn claude_accounts<'a>(&self, enabled: bool) -> Element<'a, ParentMessage> {
-        let names = CLAUDE_ACCOUNTS.map(|(_, name, _)| tr(name).to_owned());
-        enz_combo_box("", names.into(), None, |_| ParentMessage::Noop)
-            .aria_label(tr("shell-agent-claude-account"))
-            .on_select_index(|index| send(Message::ClaudeAccount(index)))
-            .selected_index(Some(self.claude))
-            .enabled(enabled)
-            .width(190)
-            .id("agent-claude-account".into())
-            .into_element()
-    }
-
     fn reread(&mut self, live: bool) -> Task<ParentMessage> {
         self.read = None;
         self.update(Message::Refresh, live)
     }
+}
 
-    fn row<'a>(&self, agent: &'static str, live: bool) -> Element<'a, ParentMessage> {
-        let name = agent_accounts::name(agent).unwrap_or(agent);
-        let account = self
-            .accounts
-            .iter()
-            .flatten()
-            .find(|account| account.id == agent);
-        let editable = live && self.job.is_none() && self.accounts.is_some();
-        let button = |label: &'static str, id: &str, message: Message, enabled: bool| {
-            enz_button(tr(label), send(message))
-                .id(format!("{agent}-{id}").into())
-                .kind(ButtonKind::Secondary)
-                .enabled(enabled)
-                .into_element()
-        };
-        let mut actions = row![].spacing(8).align_y(iced::Center);
-        let mut details = Vec::new();
-        if let Some(job) = self.job.as_ref().filter(|job| job.agent == agent) {
-            details.push(match (job.step, &job.page) {
-                (Step::Installing, _) => tr!("shell-agent-account-installing",
-                    "agent" => name, "vendor" => agent_accounts::vendor(agent)),
-                (Step::Updating, _) => tr!("shell-agent-account-updating", "agent" => name),
-                (Step::SigningIn, Some(_)) => tr("ai-chatgpt-waiting").into(),
-                _ => tr("shell-checking").into(),
-            });
-            if job.page.is_some() {
-                let label = if job.copied {
-                    "ai-chatgpt-copied"
-                } else {
-                    "ai-chatgpt-copy-link"
-                };
-                actions = actions.push(button(label, "copy-link", Message::CopyLink, live));
-            }
-            if job.step != Step::Leaving {
-                actions = actions.push(button("shell-cancel", "cancel", Message::Cancel, live));
-            }
-        } else if let Some(account) = account {
-            if account.signed_in {
-                let who = account.email.as_ref().map_or_else(
-                    || tr("shell-signed-in").to_owned(),
-                    |email| tr!("shell-signed-in-as", "arg0" => email.clone()),
-                );
-                details.push(match &account.plan {
-                    Some(plan) => format!("{who} · {}", plan_title(plan)),
-                    None => who,
-                });
-                details.extend(account.windows.iter().map(usage));
-                actions = actions.push(button(
-                    "shell-sign-out",
-                    "sign-out",
-                    Message::Run(agent, Action::SignOut),
-                    editable,
-                ));
-            } else if account.outdated {
-                details.push(tr!("shell-agent-account-outdated-here", "agent" => name));
-            } else if let Some(error) = &account.error {
-                details.push(error.clone());
-            } else if account.installed {
-                details.push(tr("shell-not-signed-in").into());
-                let kind = (agent == CLAUDE)
-                    .then(|| CLAUDE_ACCOUNTS.get(self.claude))
-                    .flatten();
-                if let Some((_, _, detail)) = kind {
-                    details.push(tr(detail).into());
-                    actions = actions.push(self.claude_accounts(editable));
-                }
-                actions = actions.push(button(
-                    "shell-sign-in",
-                    "sign-in",
-                    Message::Run(agent, Action::SignIn(kind.map(|kind| kind.0))),
-                    editable,
-                ));
-            } else {
-                details.push(tr("shell-not-installed").into());
-                details.push(tr!("shell-agent-account-install-how",
-                    "agent" => name, "vendor" => agent_accounts::vendor(agent)));
-                actions = actions.push(button(
-                    "shell-install",
-                    "install",
-                    Message::Run(agent, Action::Add),
-                    editable,
-                ));
-            }
-            if account.installed {
-                details.extend(version(account));
-                if account.own && (account.update.is_some() || account.outdated) {
-                    actions = actions.push(button(
-                        "shell-agent-account-update",
-                        "update",
-                        Message::Run(agent, Action::Update),
-                        editable,
-                    ));
-                }
-            }
-            actions = actions.push(button(
-                "shell-remove",
-                "remove",
-                Message::Run(agent, Action::Remove),
-                editable,
-            ));
-        } else {
-            let found = self.found.contains(&agent);
-            details.push(tr!("shell-agent-account-add", "vendor" => agent_accounts::vendor(agent)));
-            details.push(if found {
-                tr!("shell-agent-account-add-found", "agent" => name)
-            } else {
-                tr!("shell-agent-account-install-how",
-                    "agent" => name, "vendor" => agent_accounts::vendor(agent))
-            });
-            actions = actions.push(button(
-                if found { "shell-add" } else { "shell-install" },
-                "add",
-                Message::Run(agent, Action::Add),
-                editable,
-            ));
-        }
-        if let Some((_, error)) = self
-            .error
-            .as_ref()
-            .filter(|(failed, _)| *failed == agent && self.job.is_none())
-        {
-            details.push(error.clone());
-        }
-        settings_row(name)
-            .subtitle(details.join("\n"))
-            .subtitle_wrap(true)
-            .icon("bot")
-            .control(actions)
-            .into_element()
-    }
+/// The button that opens the question which Claude account to use.
+fn opener(agent: &str) -> String {
+    format!("{agent}-set-up")
 }
 
 /// The program's version, and how it is updated.
@@ -432,23 +391,24 @@ fn plan_title(plan: &str) -> String {
 }
 
 fn usage(window: &Window) -> String {
+    let used = format!("{:.0}", window.used);
+    match window.resets.and_then(agent_accounts::reset_time) {
+        Some(time) => tr!("ai-account-used-until", "used" => used, "time" => time),
+        None => tr!("ai-account-used-percent", "used" => used),
+    }
+}
+
+fn period(window: &Window) -> String {
     let period = match window.minutes / 60 {
         hours @ 0..48 => tr!("shell-agent-account-hours", "count" => hours.max(1) as i64),
         168 => tr("shell-agent-account-week").into(),
         hours => tr!("shell-agent-account-days", "count" => (hours / 24) as i64),
     };
-    let period = match &window.models {
+    match &window.models {
         Some(models) => {
             tr!("shell-agent-account-period-of", "models" => models.clone(), "period" => period)
         }
         None => period,
-    };
-    let used = format!("{:.0}", window.used);
-    match window.resets.and_then(agent_accounts::reset_time) {
-        Some(time) => {
-            tr!("shell-agent-account-usage-until", "period" => period, "used" => used, "time" => time)
-        }
-        None => tr!("shell-agent-account-usage", "period" => period, "used" => used),
     }
 }
 
@@ -457,16 +417,227 @@ impl SettingsApp {
         if !agent_harness::installed() {
             return None;
         }
-        let state = self.agent_accounts();
         let mut rows = column![].spacing(2);
         for agent in agent_accounts::ids() {
-            rows = rows.push(state.row(agent, self.controls_live()));
+            rows = rows.push(self.agent_row(agent));
         }
         Some(
-            self.section_card_for("ai/agents", self.mark_setting("ai/agents", rows))
-                .title(tr("shell-agent-accounts-title"))
-                .description(tr("shell-agent-accounts-description"))
+            self.section_card(rows)
+                .title(tr("ai-accounts-programs"))
+                .description(tr("ai-accounts-programs-detail"))
                 .into_element(),
         )
+    }
+
+    fn agent_row(&self, agent: &'static str) -> Element<'_, ParentMessage> {
+        let (route, icon, what) = match agent {
+            CLAUDE => ("ai/claude", "bot", "ai-account-claude-detail"),
+            "agent-codex" => ("ai/codex", "terminal", "ai-account-codex-detail"),
+            _ => ("ai/antigravity", "orbit", "ai-account-antigravity-detail"),
+        };
+        let state = self.agent_accounts();
+        let live = self.controls_live();
+        let name = agent_accounts::name(agent).unwrap_or(agent);
+        let account = state.account(agent);
+        let editable = live && state.job.is_none() && state.accounts.is_some();
+        let button = |label: &'static str, id: String, message: Message, enabled: bool| {
+            enz_button(tr(label), send(message))
+                .id(id.into())
+                .kind(ButtonKind::Secondary)
+                .enabled(enabled)
+                .into_element()
+        };
+        let mut line = AccountRow {
+            icon,
+            title: name,
+            what: tr(what).to_owned(),
+            detail: None,
+            state: String::new(),
+            actions: Vec::new(),
+        };
+        // Claude Code has several kinds of account, so the person chooses first.
+        let sign_in = |action: Action| {
+            if agent == CLAUDE {
+                Message::ClaudeAccount(Some(0))
+            } else {
+                Message::Run(agent, action)
+            }
+        };
+        if let Some(job) = state.job.as_ref().filter(|job| job.agent == agent) {
+            line.detail = Some(match (job.step, &job.page) {
+                (Step::Installing, _) => tr!("shell-agent-account-installing",
+                    "agent" => name, "vendor" => agent_accounts::vendor(agent)),
+                (Step::Updating, _) => tr!("shell-agent-account-updating", "agent" => name),
+                (Step::SigningIn, Some(_)) => tr("ai-chatgpt-waiting").into(),
+                _ => tr("shell-checking").into(),
+            });
+            if job.page.is_some() {
+                let label = if job.copied {
+                    "ai-chatgpt-copied"
+                } else {
+                    "ai-chatgpt-copy-link"
+                };
+                let id = format!("{agent}-copy-link");
+                line.actions
+                    .push(button(label, id, Message::CopyLink, live));
+            }
+            if job.step != Step::Leaving {
+                let id = format!("{agent}-cancel");
+                line.actions
+                    .push(button("shell-cancel", id, Message::Cancel, live));
+            }
+        } else if let Some(account) = account {
+            if account.signed_in {
+                line.state = account.email.as_ref().map_or_else(
+                    || tr("shell-signed-in").to_owned(),
+                    |email| tr!("shell-signed-in-as", "arg0" => email.clone()),
+                );
+                line.detail = account
+                    .update
+                    .as_ref()
+                    .filter(|_| account.own)
+                    .map(|update| tr!("ai-account-update-ready", "version" => update.clone()));
+                line.actions.push(self.use_in_chat(agent, editable));
+            } else if account.outdated {
+                line.detail = Some(tr!("shell-agent-account-outdated-here", "agent" => name));
+                if account.own {
+                    let id = format!("{agent}-update");
+                    let update = Message::Run(agent, Action::Update);
+                    line.actions
+                        .push(button("shell-agent-account-update", id, update, editable));
+                } else {
+                    line.detail =
+                        line.detail
+                            .into_iter()
+                            .chain(version(account))
+                            .reduce(|mut all, next| {
+                                all.push('\n');
+                                all.push_str(&next);
+                                all
+                            });
+                }
+            } else if let Some(error) = &account.error {
+                line.detail = Some(error.clone());
+            } else if account.installed {
+                line.state = tr("ai-account-signed-out").into();
+                line.actions.push(button(
+                    "shell-sign-in",
+                    opener(agent),
+                    sign_in(Action::SignIn(None)),
+                    editable,
+                ));
+            } else {
+                line.state = tr("shell-not-installed").into();
+                line.actions.push(button(
+                    "shell-set-up",
+                    opener(agent),
+                    sign_in(Action::Add(None)),
+                    editable,
+                ));
+            }
+            line.actions.push(self.account_menu(agent, editable));
+        } else {
+            line.state = tr("ai-account-not-set-up").into();
+            // A program that is here already may be signed in too.
+            let add = if state.found.contains(&agent) {
+                Message::Run(agent, Action::Add(None))
+            } else {
+                sign_in(Action::Add(None))
+            };
+            line.actions
+                .push(button("shell-set-up", opener(agent), add, editable));
+        }
+        if let Some((_, error)) = state
+            .error
+            .as_ref()
+            .filter(|(failed, _)| *failed == agent && state.job.is_none())
+        {
+            line.detail = Some(error.clone());
+        }
+        let row = self.account_row(line).into_element();
+        let row = if agent == CLAUDE
+            && let Some(chosen) = state.claude
+        {
+            self.claude_form(row, chosen, editable)
+        } else if let Some(account) = account.filter(|_| state.plan == Some(agent)) {
+            self.plan_panel(row, account)
+        } else {
+            row
+        };
+        self.mark_setting(route, row)
+    }
+
+    /// Asks which kind of account Claude Code signs in to.
+    fn claude_form<'a>(
+        &self,
+        row: Element<'a, ParentMessage>,
+        chosen: usize,
+        editable: bool,
+    ) -> Element<'a, ParentMessage> {
+        let kinds = CLAUDE_ACCOUNTS
+            .iter()
+            .enumerate()
+            .map(|(index, (_, name, detail))| {
+                form_row(tr(name))
+                    .subtitle(tr(detail))
+                    .subtitle_wrap(true)
+                    .radio(index == chosen, send(Message::ClaudeAccount(Some(index))))
+                    .into_element()
+            });
+        let kind = CLAUDE_ACCOUNTS.get(chosen).map(|kind| kind.0);
+        let installed = self
+            .agent_accounts()
+            .account(CLAUDE)
+            .is_some_and(|account| account.installed);
+        let (label, action) = if installed {
+            ("shell-sign-in", Action::SignIn(kind))
+        } else {
+            ("shell-set-up", Action::Add(kind))
+        };
+        RowForm::new(row, column![column(kinds).spacing(2)])
+            .lead(tr("ai-account-claude-which"))
+            .buttons(
+                enz_button(tr("shell-cancel"), send(Message::ClaudeAccount(None)))
+                    .id("agent-claude-form-cancel".into()),
+                enz_button(tr(label), send(Message::Run(CLAUDE, action)))
+                    .id("agent-claude-form-go".into())
+                    .enabled(editable),
+            )
+            .view(self)
+    }
+
+    fn plan_panel<'a>(
+        &self,
+        row: Element<'a, ParentMessage>,
+        account: &Account,
+    ) -> Element<'a, ParentMessage> {
+        let mut lines = column![];
+        if let Some(plan) = &account.plan {
+            lines = lines.push(
+                settings_row(tr("ai-account-plan-name"))
+                    .subtitle(plan_title(plan))
+                    .icon("credit-card")
+                    .into_element(),
+            );
+        }
+        for window in &account.windows {
+            lines = lines.push(
+                settings_row(period(window))
+                    .subtitle(usage(window))
+                    .icon("gauge")
+                    .into_element(),
+            );
+        }
+        if let Some(version) = version(account) {
+            lines = lines.push(settings_row(version).icon("package").into_element());
+        }
+        RowForm::new(row, column![lines.spacing(2)])
+            .panel()
+            .buttons(
+                enz_button(tr("shell-close"), send(Message::Plan(None)))
+                    .id("ai-account-plan-close".into()),
+                None,
+            )
+            .view(self)
     }
 }

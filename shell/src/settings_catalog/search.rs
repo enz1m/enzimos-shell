@@ -1,4 +1,4 @@
-use super::{Category, Entry, SECTIONS, Section, all_entries, category, find};
+use super::{Category, Entry, SECTIONS, Section, all_entries, category, find, moved_route};
 use crate::i18n::{LABEL_LANGUAGES, current_label_index, english, tr_at};
 use enzui_core::palette::normalize;
 use std::sync::OnceLock;
@@ -12,6 +12,7 @@ pub enum SearchDestination {
 }
 
 pub fn find_section(route: &str) -> Option<Section> {
+    let route = moved_route(route).unwrap_or(route);
     sections().find(|section| section.route == route)
 }
 
@@ -21,7 +22,7 @@ pub fn section_of(route: &str) -> Option<Section> {
     SECTIONS
         .iter()
         .copied()
-        .find(|section| section.route == route)
+        .find(|section| section.route == entry.route)
         .or_else(|| {
             SECTIONS.iter().copied().find(|section| {
                 section.category == entry.category && section.label == entry.section_key

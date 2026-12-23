@@ -14,6 +14,7 @@ mod tutorial;
 use enzui_core::semantics::{Role, Semantics};
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_core::wizard::Wizard;
+use enzui_security::secret::SecretText;
 use enzimos_shell::ai_recommended::{self, Plan};
 use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::i18n::tr;
@@ -788,7 +789,7 @@ impl Welcome {
                 let edit = ProviderEdit::AddOnline(Online {
                     name: name.to_owned(),
                     base_url: (*base_url).to_owned(),
-                    key: Some(std::mem::take(&mut self.key).0),
+                    key: Some(SecretText::new(std::mem::take(&mut self.key).0)),
                 });
                 Task::perform(
                     blocking(

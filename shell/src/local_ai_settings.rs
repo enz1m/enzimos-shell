@@ -2,17 +2,18 @@ use super::{Message as ParentMessage, SettingsApp, model_downloads};
 use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::local_ai::{
-    self, Change, ChatGpt, Failure, Gateway, Inference, ModelOffer, Online, PRESETS, ProviderEdit,
-    Service,
+    self, Change, ChatGpt, Failure, Gateway, Inference, ModelOffer, PRESETS, ProviderEdit, Service,
 };
 use enzimos_shell::{tr, writing_tools};
+use enzui_security::secret::SecretText;
 use enzui_widgets::button::{ButtonKind, enz_button};
 use enzui_widgets::combo_box::enz_combo_box;
-use enzui_widgets::text_field::enz_text_field_owned;
 use iced::{Element, Task, futures::SinkExt as _, widget::column};
 use std::sync::Arc;
 use tokio::sync::Notify;
 
+#[path = "ai_accounts.rs"]
+pub(super) mod accounts;
 #[path = "ai_control.rs"]
 pub(super) mod control;
 #[path = "ai_page.rs"]
@@ -63,7 +64,9 @@ pub(super) struct State {
     preset: usize,
     name: String,
     url: String,
-    key: String,
+    key: Option<SecretText>,
+    adding_key: bool,
+    menu: Option<accounts::Menu>,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -96,7 +99,14 @@ pub(super) enum Message {
     Preset(usize),
     Name(String),
     Url(String),
-    Key(String),
+    Key(SecretText),
+    /// Add the service in the form, with its key.
+    AddOnline,
+    /// Open or close the form that adds a service with an API key.
+    AddKey(bool),
+    AccountMenu(String, enzui_widgets::menu_button::MenuButtonEvent),
+    /// Have new chats answered by this provider.
+    UseInChat(String),
     /// Add the provider in the form, or remove one by name.
     Edit(ProviderEdit),
     Edited(Result<(), String>),
@@ -431,6 +441,13 @@ impl State {
     }
 }
 
+/// A change of accounts can change what the Assistant may use.
+fn reread_assistant() -> Task<ParentMessage> {
+    Task::done(ParentMessage::Assistant(
+        super::assistant_settings::Message::ConfigChanged,
+    ))
+}
+
 impl SettingsApp {
     pub(super) fn local_text_model_ids(&self) -> Vec<String> {
         self.local_ai
@@ -459,8 +476,12 @@ impl SettingsApp {
 
     pub(super) fn provider_title<'a>(&self, id: &'a str) -> &'a str {
         match id {
+            "" => tr("ai-chat-choose"),
             "local" => tr("shell-on-this-computer"),
             "chatgpt" | "chatgpt-login" => tr("shell-chatgpt"),
+            "openrouter" => "OpenRouter",
+            "openai" => "OpenAI",
+            "groq" => "Groq",
             _ => enzimos_shell::agent_accounts::name(id).unwrap_or(id),
         }
     }
@@ -529,6 +550,9 @@ impl SettingsApp {
             "ai/streaming-speech" => local_ai::streaming_speech_installed(),
             "ai/add-provider" | "ai/chatgpt" | "ai/default-provider" => {
                 self.local_ai.gateway.as_ref().is_some_and(Result::is_ok)
+            }
+            "ai/codex" | "ai/claude" | "ai/antigravity" => {
+                enzimos_shell::agent_harness::installed()
             }
             "ai/memory-limit" | "ai/idle-unload" => runtime || control_runtime,
             "ai/gpu" => runtime,
@@ -816,12 +840,30 @@ impl SettingsApp {
                 let (name, url) = PRESETS.get(index).copied().unwrap_or(("", "https://"));
                 name.clone_into(&mut state.name);
                 url.clone_into(&mut state.url);
+                // A key belongs to the service it was typed for.
+                state.key = None;
             }
             Message::Name(text) => state.name = text,
             Message::Url(text) => state.url = text,
-            Message::Key(text) => state.key = text,
+            Message::Key(key) => state.key = Some(key),
+            Message::AddKey(open) => {
+                state.adding_key = open;
+                state.notice = None;
+                return Task::done(send(Message::Preset(0)));
+            }
+            Message::AccountMenu(id, event) => return self.account_menu_message(id, &event),
+            Message::UseInChat(id) => return self.assistant_use(id),
+            Message::AddOnline => {
+                let edit = ProviderEdit::AddOnline(local_ai::Online {
+                    name: state.name.clone(),
+                    base_url: state.url.clone(),
+                    key: state.typed_key().cloned(),
+                });
+                return self.local_ai_message(Message::Edit(edit));
+            }
             Message::Edit(edit) => {
-                if state.busy.is_some() || !live {
+                // Both save which services the Assistant may use.
+                if state.busy.is_some() || self.assistant.busy() || !live {
                     return Task::none();
                 }
                 state.busy = Some(Service::Gateway);
@@ -834,7 +876,8 @@ impl SettingsApp {
                     Ok(()) => {
                         state.name.clear();
                         state.url.clear();
-                        state.key.clear();
+                        state.key = None;
+                        state.adding_key = false;
                     }
                     Err(error) => state.notice = Some((Service::Gateway, error)),
                 }
@@ -842,7 +885,7 @@ impl SettingsApp {
                     async { tokio::time::sleep(std::time::Duration::from_millis(600)).await },
                     |()| ParentMessage::Noop,
                 )
-                .chain(state.read());
+                .chain(Task::batch([state.read(), reread_assistant()]));
             }
             Message::SignIn => {
                 if state.busy.is_some() || !live {
@@ -924,7 +967,7 @@ impl SettingsApp {
                     SignIn::Idle
                 };
                 state.notice = result.err().map(|error| (Service::Gateway, error));
-                return state.read();
+                return Task::batch([state.read(), reread_assistant()]);
             }
             Message::Control(change) => {
                 if !live || !state.enabled || state.model_busy() {
@@ -1255,225 +1298,6 @@ impl SettingsApp {
         )
         .padding([6, 12])
         .into()
-    }
-
-    fn openai_row<'a>(&self, row: Element<'a, ParentMessage>) -> Element<'a, ParentMessage> {
-        use iced::widget::svg;
-        static MARK: std::sync::LazyLock<svg::Handle> = std::sync::LazyLock::new(|| {
-            svg::Handle::from_memory(include_bytes!("../../assets/brand/openai-blossom.svg"))
-        });
-        // The official artwork includes clear space equal to half its width.
-        let mark = enzui_widgets::icon::enz_icon_from_handle(MARK.clone())
-            .size((crate::settings_app::settings_row_tokens().icon_size * 2.0).round())
-            .tint(self.tokens().palette.text);
-        iced::widget::row![mark, row]
-            .align_y(iced::Alignment::Center)
-            .into()
-    }
-
-    fn gateway_rows<'a>(&self, gateway: &Gateway) -> iced::widget::Column<'a, ParentMessage> {
-        let live = gateway.persistent && self.local_ai.busy.is_none() && self.controls_live();
-        let selectable: Vec<String> = gateway
-            .providers
-            .iter()
-            .filter(|p| p.selectable)
-            .map(|p| p.id.clone())
-            .collect();
-        let selected = selectable
-            .iter()
-            .position(|id| *id == gateway.default_provider);
-        let choices = selectable.clone();
-        let control = enz_combo_box(
-            "",
-            selectable
-                .iter()
-                .map(|id| self.provider_title(id).to_owned())
-                .collect::<Vec<_>>(),
-            None,
-            |_| ParentMessage::Noop,
-        )
-        .aria_label(tr("shell-default-provider"))
-        .on_select_index(move |index| {
-            choices
-                .get(index)
-                .cloned()
-                .map_or(ParentMessage::Noop, |id| {
-                    send(Message::Set(Change::DefaultProvider(id)))
-                })
-        })
-        .selected_index(selected)
-        .enabled(live)
-        .width(220)
-        .id("local-ai-provider".into())
-        .into_element();
-        let default_row: Element<'a, ParentMessage> = self.mark_setting(
-            "ai/default-provider",
-            crate::settings_app::settings_row(tr("ai-other-apps-provider"))
-                .subtitle(tr("ai-other-apps-provider-detail"))
-                .subtitle_wrap(true)
-                .control(control)
-                .into_element(),
-        );
-        let mut rows = column![].spacing(2);
-        let editing = self.local_ai.busy.is_none() && self.controls_live();
-        let chatgpt = self.local_ai.chatgpt.clone().unwrap_or_default();
-        let account_button = |signed_in: bool| -> Element<'a, ParentMessage> {
-            if chatgpt.waiting {
-                let retry = enz_button(tr("shell-try-again"), send(Message::SignIn))
-                    .id("local-ai-chatgpt-sign-in".into())
-                    .enabled(editing)
-                    .kind(ButtonKind::Secondary)
-                    .into_element();
-                let mut actions = iced::widget::row![].spacing(8);
-                if chatgpt.authorize_url.is_some() {
-                    let label = if self.local_ai.link_copied {
-                        tr("ai-chatgpt-copied")
-                    } else {
-                        tr("ai-chatgpt-copy-link")
-                    };
-                    actions = actions.push(
-                        enz_button(label, send(Message::CopyLink))
-                            .id("local-ai-chatgpt-copy-link".into())
-                            .enabled(editing)
-                            .kind(ButtonKind::Secondary)
-                            .into_element(),
-                    );
-                }
-                return actions.push(retry).into();
-            }
-            if signed_in {
-                enz_button(tr("shell-sign-out"), send(Message::SignOut))
-                    .id("local-ai-chatgpt-sign-out".into())
-            } else {
-                enz_button(tr("shell-sign-in"), send(Message::SignIn))
-                    .id("local-ai-chatgpt-sign-in".into())
-            }
-            .kind(ButtonKind::Secondary)
-            .enabled(editing)
-            .into_element()
-        };
-        if !gateway.providers.iter().any(|p| p.kind == "chatgpt-login") {
-            let row = crate::settings_app::settings_row(tr("ai-chatgpt-sign-in"))
-                .subtitle(tr("ai-chatgpt-sign-in-detail"))
-                .subtitle_wrap(true)
-                .control(account_button(false))
-                .into_element();
-            rows = rows.push(self.mark_setting("ai/chatgpt", self.openai_row(row)));
-        }
-        let mut providers: Vec<_> = gateway.providers.iter().collect();
-        providers.sort_by_key(|provider| provider.kind != "chatgpt-login");
-        for provider in providers {
-            let state = match (provider.enabled, provider.kind.as_str()) {
-                (_, "chatgpt-login") if chatgpt.waiting => tr("ai-chatgpt-waiting").into(),
-                (_, "chatgpt-login") => match (&chatgpt.email, chatgpt.signed_in) {
-                    (Some(email), true) => tr!("shell-signed-in-as", "arg0" => email.clone()),
-                    (None, true) => tr("shell-signed-in").into(),
-                    _ => tr("shell-not-signed-in").into(),
-                },
-                (false, _) => tr("shell-off").into(),
-                (true, "local") => tr("shell-on-this-computer").into(),
-                (true, _) => tr("shell-sends-requests-over-the-internet").into(),
-            };
-            if provider.kind == "local" {
-                continue;
-            }
-            let mut row =
-                crate::settings_app::settings_row(self.provider_title(&provider.id).to_owned())
-                    .subtitle(state);
-            row = match provider.kind.as_str() {
-                "chatgpt-login" => row
-                    .subtitle_wrap(true)
-                    .control(account_button(chatgpt.signed_in)),
-                _ => row.control(
-                    enz_button(
-                        tr("shell-remove"),
-                        send(Message::Edit(ProviderEdit::Remove(provider.id.clone()))),
-                    )
-                    .id(format!("local-ai-provider-remove-{}", provider.id).into())
-                    .kind(ButtonKind::Secondary)
-                    .enabled(editing)
-                    .into_element(),
-                ),
-            };
-            rows = rows.push(if provider.kind == "chatgpt-login" {
-                self.mark_setting("ai/chatgpt", self.openai_row(row.into_element()))
-            } else if provider.id.eq_ignore_ascii_case("openai") {
-                self.openai_row(row.into_element())
-            } else {
-                row.icon("cloud").into_element()
-            });
-        }
-        rows = rows.push(self.provider_form(editing)).push(default_row);
-        if !gateway.persistent {
-            rows = rows.push(self.caption_row_text(Failure::ReadOnly.message(Service::Gateway)));
-        }
-        rows
-    }
-
-    /// Adding an OpenAI-compatible provider: a preset or another address, and its key.
-    fn provider_form<'a>(&self, editing: bool) -> Element<'a, ParentMessage> {
-        let state = &self.local_ai;
-        let mut names: Vec<String> = PRESETS.iter().map(|(name, _)| (*name).to_owned()).collect();
-        names.push(tr("shell-another-provider").into());
-        let preset = enz_combo_box("", names, None, |_| ParentMessage::Noop)
-            .id("local-ai-provider-preset".into())
-            .aria_label(tr("shell-provider"))
-            .on_select_index(|index| send(Message::Preset(index)))
-            .selected_index((!state.url.is_empty()).then_some(state.preset))
-            .enabled(editing)
-            .width(220)
-            .into_element();
-        let name =
-            enz_text_field_owned(tr("shell-name"), "openrouter", state.name.clone(), |text| {
-                send(Message::Name(text))
-            })
-            .id("ai-provider-name".into())
-            .into_element();
-        let url =
-            enz_text_field_owned(tr("shell-address"), "https://", state.url.clone(), |text| {
-                send(Message::Url(text))
-            })
-            .id("ai-provider-url".into())
-            .into_element();
-        let key = enz_text_field_owned(tr("shell-api-key"), "", state.key.clone(), |text| {
-            send(Message::Key(text))
-        })
-        .secure(true)
-        .id("ai-provider-key".into())
-        .into_element();
-        let ready = local_ai::provider_name(&state.name) && local_ai::endpoint(&state.url);
-        let edit = ProviderEdit::AddOnline(Online {
-            name: state.name.clone(),
-            base_url: state.url.clone(),
-            key: Some(state.key.clone()).filter(|k| !k.trim().is_empty()),
-        });
-        let add = enz_button(tr("shell-add"), send(Message::Edit(edit)))
-            .id("local-ai-provider-add".into())
-            .kind(ButtonKind::Secondary)
-            .enabled(editing && ready)
-            .into_element();
-        let mut form = column![
-            crate::settings_app::settings_row(tr("ai-add-api-key"))
-                .subtitle(tr("ai-add-api-key-detail"))
-                .subtitle_wrap(true)
-                .icon("plus")
-                .control(preset)
-                .into_element()
-        ]
-        .spacing(6);
-        if !state.url.is_empty() || state.preset >= PRESETS.len() {
-            form = form.push(
-                column![
-                    name,
-                    url,
-                    key,
-                    iced::widget::row![iced::widget::space().width(iced::Length::Fill), add]
-                ]
-                .spacing(6)
-                .padding([4, 16]),
-            );
-        }
-        self.mark_setting("ai/add-provider", form)
     }
 
     pub(super) fn translation_test_rows<'a>(&self) -> Option<Element<'a, ParentMessage>> {

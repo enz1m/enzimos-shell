@@ -132,7 +132,6 @@ impl SettingsApp {
             .filter(|s| s.route != "dock/enabled" || self.dock_route_shown("enabled"))
             .filter(|s| s.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
             .filter(|s| s.route != "disks/list" || !self.route_refused(s.route))
-            .filter(|s| s.route != "ai/agents" || enzimos_shell::agent_harness::installed())
             .filter(|s| s.route != "wallpaper/source" || self.wallpaper.supported)
             .filter(|s| {
                 s.route != "sizing/frame_width"
@@ -184,7 +183,8 @@ impl SettingsApp {
         self.highlighted = None;
         self.reveal_pending = false;
         self.restore_view = None;
-        let entering = self.page != section.category;
+        let entering = self.page != section.category
+            || self.subpage() != super::tabs::subpage_of(section.route);
         if entering {
             self.navigation.reset_scroll();
         }
@@ -313,7 +313,9 @@ impl SettingsApp {
             .take()
             .unwrap_or_else(|| self.current_location());
         if from.page == target_page
-            && (target_section.is_none() || from.section == target_section)
+            && (from.section == target_section
+                || target_section.is_none()
+                    && from.section.and_then(super::tabs::subpage_of).is_none())
             && from.scroll_y <= 2.0
         {
             return;

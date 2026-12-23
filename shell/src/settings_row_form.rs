@@ -170,6 +170,7 @@ impl SettingsApp {
         match self.page {
             Category::Users => self.user_forms(),
             Category::Keyboard => self.shortcut_form().into_iter().collect(),
+            Category::Ai => self.account_forms(),
             _ => self.system_forms(),
         }
     }
@@ -192,7 +193,7 @@ impl SettingsApp {
         shown: (Category, Option<&str>),
         before: &[OpenForm],
     ) -> Task<Message> {
-        if (self.page, self.tab(self.page)) != shown {
+        if (self.page, self.shown_part()) != shown {
             return Task::none();
         }
         let now = self.open_forms();

@@ -147,6 +147,8 @@ enum Message {
     NavigateForward,
     /// A titlebar history button; `true` is Forward.
     HistoryButton(bool),
+    /// Back from a subpage to the page it belongs to.
+    LeaveSubpage,
     Prewarm(Page),
     Category(enzimos_shell::settings_catalog::Category, bool),
     Collapse,
@@ -347,6 +349,12 @@ impl SettingsApp {
             .as_deref()
             .filter(|_| restored.is_none())
             .and_then(enzimos_shell::settings_catalog::find);
+        // A link to a subpage opens its top, like a link to a section.
+        let subpage = target.and_then(|entry| {
+            tabs::subpage_of(entry.route).filter(|subpage| *subpage == entry.route)
+        });
+        let section = section.or(subpage);
+        let target = target.filter(|_| subpage.is_none());
         let mut app = Self {
             store,
             plugins,

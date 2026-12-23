@@ -2342,37 +2342,51 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
-        "ai/cloud",
-        "ai-cloud-title",
-        "ai-cloud-title",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "ai/accounts",
+        "ai-accounts-title",
+        "ai-accounts-title",
+        "ai-search-accounts"
     ),
     entry!(
         Ai,
         "ai/chatgpt",
-        "ai-chatgpt-sign-in",
-        "ai-cloud-title",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
-    ),
-    entry!(
-        Ai,
-        "ai/agents",
-        "shell-agent-accounts-title",
-        "shell-agent-accounts-title",
-        "shell-agent-accounts-keywords"
+        "shell-chatgpt",
+        "ai-accounts-title",
+        "ai-search-chatgpt"
     ),
     entry!(
         Ai,
         "ai/add-provider",
-        "ai-add-api-key",
-        "ai-cloud-title",
-        "shell-ai-provider-cloud-default-openai-gateway-online"
+        "ai-account-another",
+        "ai-accounts-title",
+        "ai-search-api-key"
+    ),
+    entry!(
+        Ai,
+        "ai/codex",
+        "ai-account-codex",
+        "ai-accounts-title",
+        "ai-search-codex"
+    ),
+    entry!(
+        Ai,
+        "ai/claude",
+        "ai-account-claude",
+        "ai-accounts-title",
+        "ai-search-claude"
+    ),
+    entry!(
+        Ai,
+        "ai/antigravity",
+        "ai-account-antigravity",
+        "ai-accounts-title",
+        "ai-search-antigravity"
     ),
     entry!(
         Ai,
         "ai/default-provider",
         "ai-other-apps-provider",
-        "ai-cloud-title",
+        "ai-services-title",
         "shell-ai-provider-cloud-default-openai-gateway-online"
     ),
     entry!(

@@ -81,7 +81,7 @@ impl State {
 
 impl SettingsApp {
     // `None` until the Assistant is set up.
-    fn assistant_provider(&self) -> Option<String> {
+    pub(super) fn assistant_provider(&self) -> Option<String> {
         match &self.assistant.config {
             Some(Ok(Some(config))) => Some(enzimos_shell::agent_harness::summary(config).provider),
             _ => None,
@@ -181,7 +181,12 @@ impl SettingsApp {
             .then(|| self.assistant_provider())
             .flatten()
             .filter(|provider| provider != "local");
-        let (subtitle, status) = if let Some(provider) = &cloud {
+        let (subtitle, status) = if cloud.as_deref() == Some("") {
+            (
+                tr("ai-chat-none-detail").to_owned(),
+                tr("ai-chat-choose").to_owned(),
+            )
+        } else if let Some(provider) = &cloud {
             (
                 tr!("ai-runs-in-the-cloud", "provider" => self.provider_title(provider).to_owned()),
                 tr("ai-status-cloud").to_owned(),
@@ -1131,6 +1136,15 @@ impl SettingsApp {
         let state = &self.local_ai;
         let mut rows = self.assistant_provider_rows();
         match self.assistant_provider() {
+            Some(provider) if provider.is_empty() => {
+                rows = rows.push(
+                    settings_row(tr("ai-chat-choose"))
+                        .subtitle(tr("ai-chat-none-detail"))
+                        .subtitle_wrap(true)
+                        .icon("circle-alert")
+                        .into_element(),
+                );
+            }
             Some(provider) if provider != "local" => rows = rows.push(self.cloud_notice_row()),
             Some(_) => {}
             None => rows = rows.push(self.local_only_row()),
@@ -1675,41 +1689,23 @@ impl SettingsApp {
             .into_element()
     }
 
-    fn cloud_card<'a>(&'a self) -> Element<'a, ParentMessage> {
-        let state = &self.local_ai;
-        let mut rows = column![self.cloud_notice_row()].spacing(2);
-        match &state.gateway {
-            None => {
-                rows = rows.push(
-                    settings_row(tr("shell-checking"))
-                        .enabled(false)
-                        .into_element(),
-                );
-            }
-            Some(Err(failure)) => {
-                let subtitle = match failure {
-                    Failure::Unavailable => {
-                        tr("shell-the-ai-provider-service-is-not-running-for-this-login").to_owned()
-                    }
-                    other => other.message(Service::Gateway),
-                };
-                rows = rows.push(
-                    settings_row(tr("shell-not-running"))
-                        .subtitle(subtitle)
-                        .subtitle_wrap(true)
-                        .icon("cloud")
-                        .into_element(),
-                );
-            }
-            Some(Ok(gateway)) => rows = rows.push(self.gateway_rows(gateway)),
+    /// The way to the accounts, with what is set up.
+    fn accounts_card(&self) -> Element<'_, ParentMessage> {
+        let mut rows = column![
+            settings_row(tr("ai-accounts-title"))
+                .icon("user-round")
+                .action(
+                    self.accounts_summary(),
+                    ParentMessage::Section("ai/accounts"),
+                )
+                .id("ai-accounts-open".into())
+                .into_element()
+        ]
+        .spacing(2);
+        if let Some(Ok(gateway)) = &self.local_ai.gateway {
+            rows = rows.push(self.default_provider_row(gateway));
         }
-        if let Some(notice) = self.local_ai_notice(Service::Gateway) {
-            rows = rows.push(notice);
-        }
-        self.section_card_for("ai/cloud", rows)
-            .title(tr("ai-cloud-title"))
-            .description(tr("ai-cloud-description"))
-            .into_element()
+        self.section_card(rows).into_element()
     }
 
     /// Apps the person chose to always allow, each with a way to make it ask again.
@@ -1761,8 +1757,13 @@ impl SettingsApp {
     }
 
     pub(crate) fn ai_page<'a>(&'a self, body: Rows<'a>) -> Rows<'a> {
+        if self.subpage() == Some("ai/accounts") {
+            return self.accounts_page(body);
+        }
         let services = self.ai_services();
-        let mut body = body.push(self.services_card(&services));
+        let mut body = body
+            .push(self.accounts_card())
+            .push(self.services_card(&services));
         for service in &services {
             body = body.push(match service.id {
                 ServiceId::Chat => self.chat_section(service),
@@ -1770,10 +1771,7 @@ impl SettingsApp {
                 ServiceId::Transcription => self.voice_section(service),
                 _ => self.other_service_section(service),
             });
-            if service.id == ServiceId::Chat {
-                body = body.push(self.agent_accounts_card());
-            }
         }
-        body.push(self.apps_card()).push(self.cloud_card())
+        body.push(self.apps_card())
     }
 }

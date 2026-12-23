@@ -321,7 +321,7 @@ pub fn find(route: &str) -> Option<Entry> {
     all_entries().find(|entry| entry.route == route)
 }
 
-/// Preserves links saved under the former Agents routes.
+/// Preserves links saved under former routes.
 fn moved_route(route: &str) -> Option<&'static str> {
     Some(match route {
         "agents/ai-providers" | "agents/local-ai" => "ai/services",
@@ -335,7 +335,7 @@ fn moved_route(route: &str) -> Option<&'static str> {
         "agents/runtime-engine" => "ai/gpu",
         "agents/streaming-speech" => "ai/streaming-speech",
         "agents/default-speech-model" | "agents/speech-models" => "ai/speech-model",
-        "agents/online-providers" => "ai/cloud",
+        "agents/online-providers" | "ai/cloud" | "ai/agents" => "ai/accounts",
         "agents/default-ai-provider" => "ai/default-provider",
         "agents/add-ai-provider" => "ai/add-provider",
         "agents/assistant-provider" => "ai/chat-provider",

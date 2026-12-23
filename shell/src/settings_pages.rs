@@ -1113,7 +1113,12 @@ impl SettingsApp {
         }
         let scroll = enz_scroll_view(
             container(enzui_widgets::keyed_column::keyed_column(vec![(
-                format!("{:?}:{}", self.page, !self.filter.trim().is_empty()),
+                format!(
+                    "{:?}:{}:{}",
+                    self.page,
+                    self.subpage().unwrap_or_default(),
+                    !self.filter.trim().is_empty()
+                ),
                 body.into(),
             )]))
             .padding(24)
@@ -1181,12 +1186,32 @@ impl SettingsApp {
         mut body: Column<'a, Message>,
         enabled: bool,
     ) -> Column<'a, Message> {
-        body = body.push(
-            enz_text(page.title())
-                .size(TextSize::Title1)
-                .heading(enzui_core::semantics::HeadingLevel::Page)
+        let subpage = self
+            .subpage()
+            .filter(|_| page == self.page)
+            .and_then(settings_catalog::find_section);
+        let title = enz_text(subpage.map_or_else(|| page.title(), |section| tr(section.label)))
+            .size(TextSize::Title1)
+            .heading(enzui_core::semantics::HeadingLevel::Page)
+            .into_element();
+        body = body.push(if subpage.is_some() {
+            row![
+                enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                    "navigation.back",
+                    Message::LeaveSubpage,
+                )
+                .aria_label(tr!("shell-back-to", "page" => page.title().to_owned()))
+                .id("settings-subpage-back".into())
+                .enabled(enabled)
                 .into_element(),
-        );
+                title,
+            ]
+            .align_y(iced::Alignment::Center)
+            .spacing(6)
+            .into()
+        } else {
+            title
+        });
         if page != Category::PrivacySecurity && self.disk_unlock_fell_back() {
             body = body.push(
                 column![

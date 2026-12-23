@@ -479,6 +479,35 @@ fn strings<'a>(value: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>, St
         .ok_or_else(|| tr("shell-invalid-configuration").to_owned())
 }
 
+/// Leaves no provider chosen, so a new chat asks for one. Another service never
+/// takes over by itself.
+fn choose_none(config: &mut Value) {
+    config["default_provider"] = json!("");
+    config["enzui"]["model"] = json!("");
+}
+
+/// Lists the gateway's providers `names`, and keeps the agent programs, which the
+/// gateway doesn't know. Returns whether the configuration changed.
+pub(crate) fn follow_gateway(config: &mut Value, names: impl Iterator<Item = String>) -> bool {
+    let mut providers: Vec<Value> = names.map(Value::from).collect();
+    providers.extend(
+        config["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|id| id.as_str().and_then(crate::agent_accounts::name).is_some())
+            .cloned(),
+    );
+    if config["providers"] == json!(providers) {
+        return false;
+    }
+    if !providers.contains(&config["default_provider"]) {
+        choose_none(config);
+    }
+    config["providers"] = json!(providers);
+    true
+}
+
 pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
     match edit {
         Edit::ApproveProvider(name) => {
@@ -503,7 +532,7 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
             if matches!(edit, Edit::AddAgent(_)) {
                 providers.push(json!(name));
             } else if config["default_provider"].as_str() == Some(name) {
-                return apply(config, &Edit::ApproveProvider("local".into()));
+                choose_none(config);
             }
         }
         Edit::Provider(name) => {
@@ -700,6 +729,15 @@ pub fn ensure_starter_config() -> Result<(), String> {
     ensure_config_at(&path, &home, &starter())
 }
 
+/// Has new chats answered by `provider`, creating the configuration if needed.
+pub fn use_provider(provider: &str) -> Result<(), String> {
+    ensure_starter_config()?;
+    let before = load()?;
+    let mut config = before.clone().unwrap_or_else(starter);
+    apply(&mut config, &Edit::ApproveProvider(provider.to_owned()))?;
+    save(&config, before.as_ref())
+}
+
 async fn ensure_start_prerequisites() -> Result<(), String> {
     tokio::task::spawn_blocking(|| {
         ensure_starter_config()?;
@@ -843,7 +881,7 @@ pub fn turn_error(code: &str) -> Option<String> {
 #[must_use]
 pub fn turn_error_settings(text: &str) -> Option<&'static str> {
     if crate::agent_accounts::needs_account(text) {
-        return Some("ai/agents");
+        return Some("ai/accounts");
     }
     [
         "shell-assistant-local-models-unavailable",
@@ -1147,6 +1185,35 @@ pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_online_account_keeps_the_programs_and_never_picks_another_ai() {
+        let mut config = starter();
+        config["providers"] = json!(["local", "openai", "agent-codex"]);
+        config["default_provider"] = json!("agent-codex");
+        config["enzui"]["model"] = json!("model-a");
+        let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+
+        assert!(follow_gateway(
+            &mut config,
+            names(&["groq", "local", "openai"]).into_iter()
+        ));
+        assert_eq!(
+            config["providers"],
+            json!(["groq", "local", "openai", "agent-codex"])
+        );
+        assert_eq!(config["default_provider"], "agent-codex");
+        assert_eq!(config["enzui"]["model"], "model-a");
+
+        apply(&mut config, &Edit::Provider("openai".into())).unwrap();
+        config["enzui"]["model"] = json!("model-b");
+        assert!(follow_gateway(
+            &mut config,
+            names(&["groq", "local"]).into_iter()
+        ));
+        assert_eq!(config["default_provider"], "");
+        assert_eq!(config["enzui"]["model"], "");
+    }
 
     #[test]
     fn concurrent_ensure_config_at_treats_racing_first_write_as_success() {

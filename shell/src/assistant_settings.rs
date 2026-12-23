@@ -24,7 +24,7 @@ pub(super) struct State {
     models: Option<Result<Vec<String>, String>>,
     root: String,
     skills: String,
-    error: Option<String>,
+    pub(super) error: Option<String>,
     busy: bool,
     // What the running harness lists; `None` until read.
     found: Option<Result<Vec<agent_harness::Skill>, String>>,
@@ -106,6 +106,12 @@ pub(super) enum Message {
     ConfigRead(terminal::Snapshot),
 }
 
+impl State {
+    pub(super) fn busy(&self) -> bool {
+        self.busy
+    }
+}
+
 fn list() -> Task<ParentMessage> {
     Task::perform(
         async {
@@ -136,6 +142,28 @@ impl SettingsApp {
         }
         self.assistant.loading = true;
         load(&mut self.assistant.terminal)
+    }
+    /// Has new chats answered by `provider`, setting the Assistant up if needed.
+    pub(super) fn assistant_use(&mut self, provider: String) -> Task<ParentMessage> {
+        if !self.controls_live()
+            || self.assistant.busy
+            || !self.local_ai.provider_selectable(&provider)
+        {
+            return Task::none();
+        }
+        if matches!(self.assistant.config, Some(Ok(Some(_)))) {
+            return self.assistant_message(Message::Edit(Edit::ApproveProvider(provider)));
+        }
+        self.assistant.busy = true;
+        self.assistant.error = None;
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || agent_harness::use_provider(&provider))
+                    .await
+                    .unwrap_or_else(|_| Err(tr("shell-the-configuration-cannot-be-written").into()))
+            },
+            |result| ParentMessage::Assistant(Message::Ran(result)),
+        )
     }
     pub(super) fn assistant_message(&mut self, message: Message) -> Task<ParentMessage> {
         let state = &mut self.assistant;
@@ -586,6 +614,9 @@ impl SettingsApp {
                     .into_element(),
             ),
         );
+        if summary.provider.is_empty() {
+            return rows;
+        }
         let mut models = if summary.provider == "local" {
             self.local_text_model_ids()
         } else {

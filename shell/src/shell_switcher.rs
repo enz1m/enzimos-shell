@@ -27,6 +27,8 @@ const TITLE_GAP: f32 = 8.0;
 const BADGE: f32 = 34.0;
 /// How far the app icon hangs over the picture's lower-left corner.
 const OVERHANG: f32 = 7.0;
+const LABEL_INSET: f32 = 6.0;
+const LABEL_PADDING: f32 = 7.0;
 /// A chord let go within this time switches without showing the row.
 const REVEAL_DELAY: Duration = Duration::from_millis(120);
 const CAPTURES: usize = 3;
@@ -198,6 +200,16 @@ fn title(entry: &SwitchEntry) -> String {
 }
 
 fn accessible_name(entry: &SwitchEntry) -> String {
+    let name = window_name(entry);
+    match entry.desktop {
+        Some(number) => {
+            tr!("shell-desktop-2", "arg0" => name, "arg1" => number.to_string())
+        }
+        None => name,
+    }
+}
+
+fn window_name(entry: &SwitchEntry) -> String {
     match app_name(entry) {
         Some(name) if entry.title.is_empty() => name,
         Some(name) if !entry.title.contains(&name) => format!("{name} — {}", entry.title),
@@ -211,6 +223,65 @@ fn app_icon<'a>(entry: &SwitchEntry, size: f32) -> Element<'a, Message> {
         Some(path) => enzimos_shell::app_icons::icon(path, size).into_element(size),
         None => enz_icon("app-window").size(size).into_element(),
     }
+}
+
+/// The number alone where the picture is too narrow for the word.
+fn desktop_label<'a>(
+    number: u64,
+    width: f32,
+    palette: &enzui_theme::Palette,
+) -> Element<'a, Message> {
+    let px = ui_px(11.0);
+    let label = tr!("shell-desktop-number", "arg0" => number.to_string());
+    let typography = MeasureTypography::new(TextSize::Footnote)
+        .weight(enzui_theme::text_defaults::weight(
+            enzui_theme::WeightRung::Semibold,
+        ))
+        .pin_size_px(px);
+    let edges = 2.0 * (LABEL_INSET + LABEL_PADDING);
+    let label = if enz_text_measure_width(&label, typography) + edges <= width {
+        label
+    } else {
+        number.to_string()
+    };
+    let (fill, line, text) = (palette.surface, palette.border, palette.text);
+    container(
+        enz_text(label)
+            .size_px(px)
+            .weight_rung(enzui_theme::WeightRung::Semibold)
+            .into_element(),
+    )
+    .padding([2.0, LABEL_PADDING])
+    .style(move |_| container::Style {
+        background: Some(fill.into()),
+        border: iced::border::rounded(line_box_px(px))
+            .width(1.0)
+            .color(line),
+        text_color: Some(text),
+        ..Default::default()
+    })
+    .into()
+}
+
+/// The window's picture with its desktop's label when that is another one.
+fn labelled_picture<'a>(
+    entry: &SwitchEntry,
+    handle: Option<&Handle>,
+    palette: &enzui_theme::Palette,
+) -> Element<'a, Message> {
+    let picture = picture(entry, handle, palette);
+    let Some(number) = entry.desktop else {
+        return picture;
+    };
+    let width = picture_size(entry).width;
+    stack![
+        picture,
+        container(desktop_label(number, width, palette))
+            .width(width + OVERHANG)
+            .align_x(iced::Alignment::End)
+            .padding(LABEL_INSET),
+    ]
+    .into()
 }
 
 /// The window's picture with its app's icon on the corner. Until there is a picture, and for
@@ -505,7 +576,7 @@ impl Shell {
                     });
                 let slot = container(
                     column![
-                        container(picture(entry, handle, &palette))
+                        container(labelled_picture(entry, handle, &palette))
                             .center_x(Length::Fill)
                             .center_y(PICTURE_AREA),
                         container(caption.into_element())

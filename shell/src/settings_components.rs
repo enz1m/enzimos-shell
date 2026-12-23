@@ -425,6 +425,7 @@ impl SettingsApp {
             }
             "shell/chrome_color" => tr("shell-chrome-color-note"),
             "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
+            "windows/switcher_all_desktops" => tr("shell-switcher-all-desktops-note"),
             "windows/super_key" => tr("shell-super-key-note"),
             "power/lid" => tr("shell-lid-docked-note"),
             "updates/metered" => tr("shell-metered-updates-note"),

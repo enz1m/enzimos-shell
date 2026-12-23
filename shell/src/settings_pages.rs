@@ -936,6 +936,11 @@ impl SettingsApp {
             .spacing(2),
         )
         .spacing(2);
+        let behavior = column![
+            take("windows/focus_pointer"),
+            take("windows/switcher_all_desktops"),
+        ]
+        .spacing(2);
         let body = body
             .push(
                 self.section_card_for("windows/tiling", layout)
@@ -950,7 +955,7 @@ impl SettingsApp {
                     .into_element(),
             )
             .push(
-                self.section_card_for("windows/focus_pointer", take("windows/focus_pointer"))
+                self.section_card_for("windows/focus_pointer", behavior)
                     .title(tr("shell-behavior"))
                     .into_element(),
             );

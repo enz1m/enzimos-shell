@@ -731,6 +731,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-mouse-hover-focus-windows"
     ),
     entry!(
+        Windows,
+        "windows/switcher_all_desktops",
+        "shell-switcher-all-desktops",
+        "shell-behavior",
+        "shell-switcher-all-desktops-keywords"
+    ),
+    entry!(
         Search,
         "quick-search/enabled",
         "shell-enable-quick-search",

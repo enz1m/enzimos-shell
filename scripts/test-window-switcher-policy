@@ -1,6 +1,6 @@
 #!/usr/bin/env lua
 local windows, focused, events, warps, raised, moved_to = {}, nil, {}, false, nil, nil
-local down = {}
+local down, pointer_stays = {}, nil
 local workspace, workspace_id, output, placement = "1", 1, "QA", nil
 hl = {
     is_key_down=function(key) return down[key] == true end,
@@ -15,7 +15,7 @@ hl = {
         if action.event then events[#events+1]=action.event end
         if action.move then moved_to=action.workspace;action.move.workspace={id=action.workspace,addressable_name=tostring(action.workspace)} end
         if action.raise then raised=action.raise end
-        if action.focus then assert(raised==action.focus);focused=action.focus end
+        if action.focus then assert(raised==action.focus);focused,pointer_stays=action.focus,warps end
         return {ok=true}
     end,
 }
@@ -127,5 +127,22 @@ assert(#enzui_switcher.entries == 2 and enzui_switcher.entries[2].window == min_
 enzui_switcher_commit()
 assert(moved_to == 1 and raised == min_here and focused == min_here)
 assert(enzui_dock_minimized.min1 == nil and enzui_dock_minimized.min2 == 2)
+-- With the setting on, the windows of every desktop are listed, most recent first, and numbered.
+enzui_switcher_all_desktops = true
+enzui_desktop_state = function(name) return {order=name=="QA" and {1, 5} or {3}} end
+local far, second = window("far", 1), window("second", 5)
+far.workspace, second.workspace = {id=5, addressable_name="5"}, {id=3, addressable_name="3"}
+second.monitor = {name="QA-2"}
+local parked = window("parked", 6); parked.workspace = {id=-99, addressable_name="special:other"}
+remote.workspace.id = 9
+a.workspace.id = 1
+windows = {a, far, min_other, second, parked, remote, sidebar}; focused = a
+enzui_dock_minimized.min2 = 5
+enzui_switcher_step(1, false)
+assert(enzui_switcher_snapshot():find('"entries":["a","far","min2","second"],"desktops":[0,2,2,1]', 1, true))
+enzui_switcher_commit(); assert(focused == far and pointer_stays)
+focused = a; enzui_switcher_step(-1, false); enzui_switcher_commit(); assert(focused == second and not pointer_stays)
+enzui_switcher_all_desktops = false
+focused = a; enzui_switcher_step(1, false); assert(#enzui_switcher.entries == 1); enzui_switcher_cancel()
 enzui_dock_minimized = nil
 print("Window switcher request-edge policy passed")

@@ -27,7 +27,11 @@ local function minimized(window)
     return window.workspace and window.workspace.addressable_name == "special:enzui-dock-minimized"
 end
 -- The one place that limits the switcher to windows of the desktop in use.
-local function on_listed_desktop(window, workspace, workspace_id)
+local function on_listed_desktop(window, workspace, workspace_id, output)
+    if enzui_switcher.all then
+        return minimized(window) or window.workspace and not window.workspace.addressable_name:match("^special:")
+    end
+    if not window.monitor or window.monitor.name ~= output then return false end
     if minimized(window) then
         local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
         return saved == nil or saved == workspace_id or tostring(saved) == workspace
@@ -37,8 +41,8 @@ end
 local function eligible(window, workspace, output, workspace_id)
     return window and window.mapped and not window.hidden
         and (minimized(window) or window.accepts_input ~= false or below_fullscreen(window))
-        and on_listed_desktop(window, workspace, workspace_id)
-        and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
+        and on_listed_desktop(window, workspace, workspace_id, output)
+        and window.monitor and not window.monitor.name:match("^ENZREMOTE%-")
         and not shell_classes[window.class]
         and not (window.class or ""):match("^dev%.enzim%.Capture%-%d+$")
         and not (window.class or ""):match("^dev%.enzim%.SecondaryBar%-%d+$")
@@ -55,6 +59,21 @@ local function valid(entry, state)
             and entry.window.stable_id == entry.stable_id and entry.window.pid == entry.pid
     end)
     return ok and value
+end
+-- The number of the desktop that holds the window, for a window that is not on the one in use.
+local function other_desktop(window, state, orders)
+    local id = window.workspace.id
+    if minimized(window) then id = enzui_dock_minimized and enzui_dock_minimized[window.stable_id] end
+    if not id or id == state.workspace_id or not enzui_desktop_state then return 0 end
+    local output = window.monitor.name
+    if not orders[output] then
+        local ok, desktops = pcall(enzui_desktop_state, output)
+        orders[output] = ok and desktops.order or {}
+    end
+    for index,desktop in ipairs(orders[output]) do
+        if desktop == id then return index end
+    end
+    return 0
 end
 local function changed()
     enzui_switcher.revision = enzui_switcher.revision + 1
@@ -93,6 +112,7 @@ function enzui_switcher_step(direction, same_app)
         if not workspace or not workspace.monitor or workspace.monitor.name:match("^ENZREMOTE%-") then return end
         state.workspace, state.workspace_id, state.output = workspace.addressable_name, workspace.id, workspace.monitor.name
         state.entries, state.selected, state.same_app, state.hold = {}, 1, same_app == true, nil
+        state.all = enzui_switcher_all_desktops == true
         local active = hl.get_active_window()
         local class = active and active.class
         for _,window in ipairs(hl.get_windows()) do
@@ -107,6 +127,10 @@ function enzui_switcher_step(direction, same_app)
             return a.rank < b.rank
         end)
         while #state.entries > 64 do table.remove(state.entries) end
+        local orders = {}
+        for _,entry in ipairs(state.entries) do
+            entry.desktop = state.all and other_desktop(entry.window, state, orders) or 0
+        end
         state.active = #state.entries > 0
         state.session = state.revision + 1
         state.room, state.scale = workspace.monitor.mode, workspace.monitor.scale
@@ -172,6 +196,8 @@ function enzui_switcher_commit()
             local raised = hl.dispatch(hl.dsp.window.alter_zorder({window=entry.window,mode="top"}))
             if not raised or raised.ok ~= true then return raised or {ok=false} end
             if enzui_dock_restore_family then enzui_dock_restore_family(entry.window) end
+            -- Another display becomes the active one only when the pointer goes along.
+            if entry.window.monitor.name ~= state.output then hl.config({cursor={no_warps=warps}}) end
             return hl.dispatch(hl.dsp.focus({window=entry.window}))
         end)
         hl.config({cursor={no_warps=warps}})
@@ -222,18 +248,19 @@ end
 function enzui_switcher_snapshot()
     enzui_switcher_settle()
     local state = enzui_switcher
-    local rows = {}
+    local rows, desktops = {}, {}
     if state.active then
         for _,entry in ipairs(state.entries) do
             if not valid(entry, state) then enzui_switcher_cancel(); return enzui_switcher_snapshot() end
             rows[#rows+1] = string.format('"%s"',entry.stable_id)
+            desktops[#desktops+1] = entry.desktop
         end
     end
     local room = state.room or {width=1,height=1}
     local press = state.press and string.format("[%d,%d]",state.press[1],state.press[2]) or "null"
-    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"press":%s,"room":[%d,%d],"scale":%.4f,"entries":[%s]}',
+    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"press":%s,"room":[%d,%d],"scale":%.4f,"entries":[%s],"desktops":[%s]}',
         state.revision,tostring(state.active),state.active and tostring(state.session) or "null",
-        state.selected,press,room.width,room.height,state.scale or 1,table.concat(rows,","))
+        state.selected,press,room.width,room.height,state.scale or 1,table.concat(rows,","),table.concat(desktops,","))
 end
 if hl.on and not enzui_switcher_hook then
     enzui_switcher_hook = hl.on("window.active", enzui_switcher_settle)

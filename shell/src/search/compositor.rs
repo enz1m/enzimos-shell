@@ -72,6 +72,8 @@ pub struct SwitchEntry {
     /// The compositor draws a title bar for this window; `size` includes it.
     pub title_bar: bool,
     pub size: iced::Size,
+    /// The number of the window's desktop when that is not the current one.
+    pub desktop: Option<u64>,
 }
 
 impl SwitchEntry {
@@ -91,6 +93,7 @@ impl SwitchEntry {
             image: crate::search::catalogue::icon_for_app_id(class),
             title_bar: bar > 0.0,
             size: iced::Size::new(length(&value["size"][0]), length(&value["size"][1]) + bar),
+            desktop: None,
         }
     }
 }
@@ -481,7 +484,7 @@ impl Compositor {
             .filter(|ids| ids.len() <= 64)
             .ok_or_else(|| tr("shell-invalid-switcher-entries"))?;
         let mut entries = Vec::new();
-        for id in ids {
+        for (index, id) in ids.iter().enumerate() {
             let id = id
                 .as_str()
                 .ok_or_else(|| tr("shell-invalid-switcher-identity"))?;
@@ -490,7 +493,10 @@ impl Compositor {
                 .find(|value| value["stableId"].as_str() == Some(id))
                 .ok_or_else(|| tr("shell-switcher-window-changed"))?;
             let target = target(value).ok_or_else(|| tr("shell-switcher-window-changed"))?;
-            entries.push(SwitchEntry::new(value, target));
+            entries.push(SwitchEntry {
+                desktop: state["desktops"][index].as_u64().filter(|number| *number > 0),
+                ..SwitchEntry::new(value, target)
+            });
         }
         if active && selected >= entries.len() || !active && !entries.is_empty() {
             return Err(tr("shell-invalid-switcher-selection").into());

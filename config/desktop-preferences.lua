@@ -112,6 +112,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     if device.kb_layout~="" then input.kb_layout=device.kb_layout;input.kb_variant=device.kb_variant end
     hl.env("ENZUI_TERMINAL",device.terminal)
     hl.env("XCURSOR_SIZE",tostring(device.cursor));hl.env("HYPRCURSOR_SIZE",tostring(device.cursor))
+    enzui_switcher_all_desktops=device.switcher_all_desktops==true
     enzui_window_borders={color=device.border_color,custom=device.border_custom,active=device.border_active,inactive=device.border_inactive}
     local border_active,border_inactive,border_tiled=enzui_window_border_colors()
     local decoration = {rounding=rounding, screen_corners=(device.rounded_screen_corners and 1 or 0) + (device.external_screen_corners and 2 or 0)}

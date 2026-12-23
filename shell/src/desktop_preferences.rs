@@ -17,6 +17,7 @@ pub enum OptionKey {
     AnimationRate,
     AnimationStyle,
     FocusPointer,
+    SwitcherAllDesktops,
     NaturalScroll,
     PointerSpeed,
     PointerAcceleration,
@@ -39,7 +40,7 @@ pub enum OptionKey {
     SuperKey,
 }
 impl OptionKey {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::InnerGap,
         Self::OuterGap,
         Self::Border,
@@ -52,6 +53,7 @@ impl OptionKey {
         Self::AnimationRate,
         Self::AnimationStyle,
         Self::FocusPointer,
+        Self::SwitcherAllDesktops,
         Self::NaturalScroll,
         Self::PointerSpeed,
         Self::PointerAcceleration,
@@ -87,6 +89,7 @@ impl OptionKey {
             Self::AnimationRate => "animation_rate",
             Self::AnimationStyle => "animation_style",
             Self::FocusPointer => "focus_pointer",
+            Self::SwitcherAllDesktops => "switcher_all_desktops",
             Self::NaturalScroll => "natural_scroll",
             Self::PointerSpeed => "pointer_speed",
             Self::PointerAcceleration => "pointer_acceleration",
@@ -139,6 +142,7 @@ impl OptionKey {
             self,
             Self::Animations
                 | Self::FocusPointer
+                | Self::SwitcherAllDesktops
                 | Self::NaturalScroll
                 | Self::PointerAcceleration
                 | Self::LeftHanded
@@ -342,6 +346,8 @@ pub struct CompositorPreferences {
     pub animation_rate: u16,
     pub animation_style: u8,
     pub focus_pointer: bool,
+    /// The window switcher lists the windows of every desktop, not only the current one's.
+    pub switcher_all_desktops: bool,
     pub natural_scroll: bool,
     pub pointer_speed: i16,
     pub pointer_acceleration: bool,
@@ -403,6 +409,7 @@ impl Default for CompositorPreferences {
             animation_rate: 150,
             animation_style: 0,
             focus_pointer: false,
+            switcher_all_desktops: false,
             natural_scroll: false,
             pointer_speed: 0,
             pointer_acceleration: true,
@@ -482,6 +489,7 @@ impl CompositorPreferences {
             OptionKey::AnimationRate => self.animation_rate.into(),
             OptionKey::AnimationStyle => self.animation_style.into(),
             OptionKey::FocusPointer => self.focus_pointer.into(),
+            OptionKey::SwitcherAllDesktops => self.switcher_all_desktops.into(),
             OptionKey::NaturalScroll => self.natural_scroll.into(),
             OptionKey::PointerSpeed => self.pointer_speed.into(),
             OptionKey::PointerAcceleration => self.pointer_acceleration.into(),
@@ -524,6 +532,7 @@ impl CompositorPreferences {
             OptionKey::AnimationRate => self.animation_rate = value as u16,
             OptionKey::AnimationStyle => self.animation_style = value as u8,
             OptionKey::FocusPointer => self.focus_pointer = value != 0,
+            OptionKey::SwitcherAllDesktops => self.switcher_all_desktops = value != 0,
             OptionKey::NaturalScroll => self.natural_scroll = value != 0,
             OptionKey::PointerSpeed => self.pointer_speed = value as i16,
             OptionKey::PointerAcceleration => self.pointer_acceleration = value != 0,
@@ -1472,7 +1481,7 @@ impl crate::compositor::Compositor {
             .map(|devices| keyboard_groups(&devices))
             .unwrap_or_default();
         let command = format!(
-            "{}\n{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            "{}\n{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},switcher_all_desktops={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
             include_str!("../../config/motion.lua"),
             include_str!("../../config/desktop-preferences.lua"),
             p.gaps_inner,
@@ -1506,6 +1515,7 @@ impl crate::compositor::Compositor {
             p.x11_sharp,
             p.rounded_screen_corners,
             p.external_screen_corners,
+            p.switcher_all_desktops,
             keyboard.2,
             keyboard.0,
             keyboard.1,

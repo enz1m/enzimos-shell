@@ -30,6 +30,7 @@ use iced::{
 use std::sync::LazyLock;
 
 const CHATGPT: &str = "chatgpt-login";
+const SERVER: &str = enzimos_shell::server_link::AI_KIND;
 const ADD_KEY: &str = "ai-account-add-key";
 const KEY_FORM: &str = "ai-account-key";
 
@@ -90,7 +91,17 @@ impl State {
             .iter()
             .flatten()
             .flat_map(|gateway| &gateway.providers)
-            .filter(|provider| provider.kind != CHATGPT && provider.kind != "local")
+            .filter(|provider| ![CHATGPT, SERVER, "local"].contains(&provider.kind.as_str()))
+    }
+
+    /// The paired servers whose AI can answer. Settings › Servers adds and
+    /// removes them.
+    pub(super) fn servers(&self) -> impl Iterator<Item = &Provider> {
+        self.gateway
+            .iter()
+            .flatten()
+            .flat_map(|gateway| &gateway.providers)
+            .filter(|provider| provider.kind == SERVER)
     }
 
     pub(super) fn chatgpt_provider(&self) -> Option<&Provider> {
@@ -489,6 +500,8 @@ impl SettingsApp {
             .map(|id| self.provider_title(id).to_owned())
             .collect();
         let selected = ids.iter().position(|id| *id == gateway.default_provider);
+        let gone = selected.is_none()
+            && enzimos_shell::server_link::ai_title(&gateway.default_provider).is_some();
         let control = enz_combo_box("", names, None, |_| ParentMessage::Noop)
             .aria_label(tr("shell-default-provider"))
             .on_select_index(move |index| {
@@ -504,7 +517,11 @@ impl SettingsApp {
         self.mark_setting(
             "ai/default-provider",
             settings_row(tr("ai-other-apps-provider"))
-                .subtitle(tr("ai-other-apps-provider-detail"))
+                .subtitle(tr(if gone {
+                    "ai-other-apps-server-gone"
+                } else {
+                    "ai-other-apps-provider-detail"
+                }))
                 .subtitle_wrap(true)
                 .icon("cloud")
                 .control(control)

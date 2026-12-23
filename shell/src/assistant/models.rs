@@ -977,10 +977,12 @@ impl State {
         let brand = match self.catalogue.provider(id).map(|p| p.kind.as_str()) {
             Some("chatgpt-login") => "chatgpt",
             Some("local") => "local",
+            Some(enzimos_shell::server_link::AI_KIND) => "server",
             _ => id,
         };
         match brand {
             "local" => "cpu".into(),
+            "server" => "server".into(),
             _ if enzimos_shell::agent_accounts::name(brand).is_some() => "bot".into(),
             "openai" | "chatgpt" => {
                 static LOGO: std::sync::LazyLock<iced::widget::svg::Handle> =

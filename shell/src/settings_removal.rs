@@ -13,8 +13,9 @@ const DIALOG: &str = "settings-removal";
 #[derive(Clone, Debug)]
 pub(super) struct Removal {
     question: String,
-    loss: &'static str,
+    loss: String,
     action: &'static str,
+    destructive: bool,
     opener: Id,
     then: Box<Parent>,
 }
@@ -64,15 +65,38 @@ pub(super) fn remove(
 
 pub(super) fn ask(
     question: String,
-    loss: &'static str,
+    loss: impl Into<String>,
+    action: &'static str,
+    opener: impl Into<Id>,
+    then: Parent,
+) -> Parent {
+    question_of(true, question, loss, action, opener, then)
+}
+
+/// Asks about a change that erases nothing. Cancel has the focus here too.
+pub(super) fn ask_change(
+    question: String,
+    effect: impl Into<String>,
+    action: &'static str,
+    opener: impl Into<Id>,
+    then: Parent,
+) -> Parent {
+    question_of(false, question, effect, action, opener, then)
+}
+
+fn question_of(
+    destructive: bool,
+    question: String,
+    loss: impl Into<String>,
     action: &'static str,
     opener: impl Into<Id>,
     then: Parent,
 ) -> Parent {
     Parent::Removal(Message::Ask(Removal {
         question,
-        loss,
+        loss: loss.into(),
         action,
+        destructive,
         opener: opener.into(),
         then: Box::new(then),
     }))
@@ -111,12 +135,15 @@ impl SettingsApp {
     pub(super) fn removal_dialog(&self) -> Option<EnzConfirmDialog<'_, Parent>> {
         let State { removal, confirm } = self.removal.as_ref()?;
         Some(
-            enz_confirm_dialog(removal.question.clone(), removal.loss, confirm, |event| {
-                Parent::Removal(Message::Dialog(event))
-            })
+            enz_confirm_dialog(
+                removal.question.clone(),
+                removal.loss.clone(),
+                confirm,
+                |event| Parent::Removal(Message::Dialog(event)),
+            )
             .confirm_label(removal.action)
             .cancel_label(tr("shell-cancel"))
-            .destructive(true)
+            .destructive(removal.destructive)
             .id_prefix(DIALOG),
         )
     }

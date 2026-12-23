@@ -498,7 +498,9 @@ impl SettingsApp {
             "openrouter" => "OpenRouter",
             "openai" => "OpenAI",
             "groq" => "Groq",
-            _ => enzimos_shell::agent_accounts::name(id).unwrap_or(id),
+            _ => enzimos_shell::agent_accounts::name(id)
+                .or_else(|| enzimos_shell::server_link::ai_title(id))
+                .unwrap_or(id),
         }
     }
 

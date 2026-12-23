@@ -42,6 +42,7 @@ impl Provider {
             "local" => tr("shell-on-device-ai"),
             "chatgpt-login" => "ChatGPT",
             agent_accounts::KIND => agent_accounts::name(&self.id).unwrap_or(&self.id),
+            enzimos_shell::server_link::AI_KIND => enzimos_shell::server_link::ai_title(&self.id).unwrap_or(&self.id),
             _ if self.id == "openai" => "OpenAI API",
             _ => &self.id,
         }

@@ -487,7 +487,7 @@ fn choose_none(config: &mut Value) {
 }
 
 /// Lists the gateway's providers `names`, and keeps the agent programs, which the
-/// gateway doesn't know. Returns whether the configuration changed.
+/// gateway doesn't know, and the paired servers, which it reads elsewhere. Returns whether the configuration changed.
 pub(crate) fn follow_gateway(config: &mut Value, names: impl Iterator<Item = String>) -> bool {
     let mut providers: Vec<Value> = names.map(Value::from).collect();
     providers.extend(
@@ -495,7 +495,11 @@ pub(crate) fn follow_gateway(config: &mut Value, names: impl Iterator<Item = Str
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|id| id.as_str().and_then(crate::agent_accounts::name).is_some())
+            .filter(|id| {
+                id.as_str().is_some_and(|id| {
+                    crate::agent_accounts::name(id).is_some() || crate::server_link::offers_ai(id)
+                })
+            })
             .cloned(),
     );
     if config["providers"] == json!(providers) {

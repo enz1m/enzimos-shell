@@ -143,11 +143,13 @@ impl SettingsApp {
             answers.extend(
                 state
                     .online()
-                    .filter(|provider| provider.selectable)
-                    .map(|provider| Answer {
+                    .map(|provider| (provider, "ai-chat-key"))
+                    .chain(state.servers().map(|provider| (provider, "ai-chat-server")))
+                    .filter(|(provider, _)| provider.selectable)
+                    .map(|(provider, detail)| Answer {
                         id: provider.id.clone(),
                         title: self.provider_title(&provider.id).to_owned(),
-                        detail: tr("ai-chat-key").to_owned(),
+                        detail: tr(detail).to_owned(),
                         missing: None,
                         choosable: true,
                     }),

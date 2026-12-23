@@ -38,6 +38,7 @@ const ALARM_DISMISS: &str = "alarm-dismiss";
 const ALARM_OFF: &str = "alarm-off";
 const RESTART: &str = "restart";
 const BACKUPS: &str = "open-backups";
+const SERVERS: &str = "open-servers";
 const STORAGE: &str = "open-storage";
 const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
@@ -84,6 +85,11 @@ pub enum Command {
     Memory(super::memory::Notice),
     LowStorage(bool),
     Backup(
+        Option<crate::backup_notices::Notice>,
+        mpsc::Sender<Result<(), String>>,
+    ),
+    /// Backups to the paired server stopped, or run again with `None`.
+    ServerBackup(
         Option<crate::backup_notices::Notice>,
         mpsc::Sender<Result<(), String>>,
     ),
@@ -301,7 +307,10 @@ impl Service {
         let policy = self.model.policy();
         let alerts = policy.alerts;
         let may_play = draft.replaces == 0 && !draft.suppress_sound;
-        let fullscreen = !quiet && self.held_by_fullscreen(&origin.principal, draft.urgency).await;
+        let fullscreen = !quiet
+            && self
+                .held_by_fullscreen(&origin.principal, draft.urgency)
+                .await;
         let posted = if quiet {
             self.model
                 .post_with_banner(origin, draft, Instant::now(), wall_ms(), false)?
@@ -744,6 +753,12 @@ impl Service {
                 let result = self.replace_notice(BACKUPS, "shield-alert", draft).await;
                 let _ = ack.try_send(result);
             }
+            Command::ServerBackup(notice, ack) => {
+                let draft =
+                    notice.map(|notice| settings_draft(SERVERS, notice.summary, notice.body));
+                let result = self.replace_notice(SERVERS, "server", draft).await;
+                let _ = ack.try_send(result);
+            }
             Command::Memory(notice) => {
                 let result = self.post_memory(notice).await;
                 events
@@ -1014,9 +1029,9 @@ impl Service {
                                     let folder = matches!(action, Action::Invoke(action) if action == capture::SHOW);
                                     let opened = file.open(token.as_deref(), folder).await;
                                     if opened.is_ok() {
-                                        events.try_send(Event::OpenedCapture).map_err(|_| {
-                                            "Notification consumer is unavailable or busy"
-                                        })?;
+                                        events.try_send(Event::OpenedCapture).map_err(
+                                            |_| "Notification consumer is unavailable or busy",
+                                        )?;
                                     }
                                     opened
                                 }
@@ -1345,6 +1360,7 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
         _ => [
             (UPDATE_ATTENTION, "updates"),
             (BACKUPS, "backups"),
+            (SERVERS, "servers"),
             (STORAGE, "backups/space"),
             (OPEN_AI_COMPONENTS, "ai/gpu"),
             (OPEN_DRIVERS, crate::hardware_drivers::SETTINGS_ROUTE),
@@ -1627,7 +1643,11 @@ mod tests {
             );
             assert!(system_action(&draft, LATER).is_none());
         }
-        for (key, route) in [(BACKUPS, "backups"), (STORAGE, "backups/space")] {
+        for (key, route) in [
+            (BACKUPS, "backups"),
+            (SERVERS, "servers"),
+            (STORAGE, "backups/space"),
+        ] {
             let draft = settings_draft(key, String::new(), String::new());
             for action in ["default", key] {
                 assert!(

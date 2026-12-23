@@ -185,6 +185,7 @@ impl SettingsApp {
             } else {
                 Subscription::none()
             },
+            self.recovery_key_subscription(),
             if self.page == Page::Updates && !self.closing {
                 Subscription::batch([
                     enzimos_shell::session_activity::subscription().map(|activity| {
@@ -245,6 +246,7 @@ impl SettingsApp {
             Assistant,
             Startup,
             Background,
+            RecoveryKey,
         }
         let (dialog, label, open) = if let Some(dialog) = self.startup_dialog() {
             (Some(dialog), tr("shell-add-startup-app"), Open::Startup)
@@ -254,6 +256,8 @@ impl SettingsApp {
                 tr("shell-background-activity"),
                 Open::Background,
             )
+        } else if let Some(dialog) = self.recovery_key_dialog() {
+            (Some(dialog), tr("shell-recovery-key"), Open::RecoveryKey)
         } else if let Some(dialog) = self.app_permissions_dialog() {
             (Some(dialog), tr("shell-app-permissions"), Open::Permissions)
         } else if let Some(dialog) = self.plugin_details_dialog() {
@@ -287,6 +291,7 @@ impl SettingsApp {
                 Open::Background => {
                     Message::Background(background_settings::Message::DetailHost(event))
                 }
+                Open::RecoveryKey => system_pages::recovery_key_host(event),
             })
             .label(label);
         let page = match self

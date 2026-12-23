@@ -52,7 +52,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 
 EXECUTABLES = ["enzimos-shell", "enzimos-settings", "enzimos-welcome", "enzimos-shell-command", "enzimos-desktop-frame", "enzimos-maximize-preview", "enzimos-idle-inhibit",
-               "enzimos-wallpaper", "enzimos-polkit-agent", "enzimos-polkit-agent-service", "enzimos-location-agent", "enzimos-keyring-prompt", "enzimos-pinentry", "enzimos-drive-unlock", "enzimos-agent-consent", "enzimos-share-picker", "enzimos-network-secrets", "enzimos-network-secrets-service", "enzimos-portal", "enzimos-lock", "enzimos-greeter", "enzimos-dev-tools", "enzimos-power-boost", "enzwall",
+               "enzimos-wallpaper", "enzimos-polkit-agent", "enzimos-polkit-agent-service", "enzimos-location-agent", "enzimos-keyring-prompt", "enzimos-key-page", "enzimos-pinentry", "enzimos-drive-unlock", "enzimos-agent-consent", "enzimos-share-picker", "enzimos-network-secrets", "enzimos-network-secrets-service", "enzimos-portal", "enzimos-lock", "enzimos-greeter", "enzimos-dev-tools", "enzimos-power-boost", "enzwall",
                "enzimos-plugin-worker", "enzimos-password-hash", "window-snapshot", "xdg-desktop-portal-enzimos-remote"]
 # Clear the text buffer while the graphical session owns the VT, before a later teardown can expose it.
 CLEAR_TERMINAL = "if [ -t 1 ]; then printf '\\033[H\\033[2J\\033[3J'; fi\n"

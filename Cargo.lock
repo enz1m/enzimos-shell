@@ -982,6 +982,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "enzimos-key-page"
+version = "0.1.0"
+source = "git+https://github.com/enz1m/enzimos-installer-ui.git?rev=e4ccefe46118c5e68abef8c63962f394d3882c47#e4ccefe46118c5e68abef8c63962f394d3882c47"
+dependencies = [
+ "rustix 1.1.4",
+ "zeroize",
+]
+
+[[package]]
 name = "enzimos-lock"
 version = "0.2.0"
 dependencies = [
@@ -1041,6 +1050,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
+ "enzimos-key-page",
  "enzimos-phone-client",
  "enzui-activity",
  "enzui-agent",
@@ -1079,6 +1089,7 @@ dependencies = [
  "x11rb",
  "xkbcommon",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -5864,6 +5875,12 @@ dependencies = [
  "syn 3.0.3",
  "synstructure",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zerotrie"

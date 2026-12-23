@@ -60,6 +60,7 @@ pub(super) struct DiskUnlock {
     busy: bool,
     error: Option<String>,
     failed_reads: u8,
+    pub(super) recovery: super::recovery_key::State,
 }
 impl DiskUnlock {
     fn close(&mut self) {
@@ -100,6 +101,11 @@ impl DiskUnlock {
             .is_some_and(|status| status["available"] == true || status["encrypted"] == true)
     }
 
+    /// Whether the disk has a recovery key, or `None` while the system service can't manage one.
+    pub(super) fn has_recovery_key(&self) -> Option<bool> {
+        self.status.as_ref()?["recovery_key"].as_bool()
+    }
+
     /// Whether the status is read, or its service doesn't answer.
     pub(super) fn settled(&self) -> bool {
         self.status.is_some() || self.failed_reads > 1
@@ -123,6 +129,7 @@ pub(in crate::settings_app) enum Message {
     Cancel,
     Apply,
     Applied(Result<Value, String>),
+    Recovery(super::recovery_key::Message),
 }
 
 /// The one thing that keeps automatic unlock from being set up.
@@ -152,6 +159,7 @@ fn send(message: Message) -> Parent {
 impl SettingsApp {
     pub(in crate::settings_app) fn disk_unlock_leave(&mut self) {
         self.system.disk_unlock.close();
+        self.system.disk_unlock.recovery.close();
     }
 
     pub(super) fn read_disk_unlock(&mut self, force: bool) -> Task<Parent> {
@@ -176,6 +184,9 @@ impl SettingsApp {
     }
 
     pub(super) fn disk_unlock_event(&mut self, message: Message) -> Task<Parent> {
+        if let Message::Recovery(message) = message {
+            return self.recovery_key_event(message);
+        }
         let writable = self.system_writes_allowed();
         let state = &mut self.system.disk_unlock;
         match message {
@@ -346,7 +357,9 @@ impl SettingsApp {
             Some(_) => unlock = self.disk_unlock_row_form(unlock),
             None => {}
         }
-        column![unlock, pin, passphrase.into_element()].into()
+        column![unlock, pin, passphrase.into_element()]
+            .push(self.recovery_key_row())
+            .into()
     }
 
     pub(super) fn disk_unlock_form(&self) -> Option<OpenForm> {

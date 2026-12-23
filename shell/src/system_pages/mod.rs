@@ -9,6 +9,7 @@ mod developer;
 mod devices;
 mod scanners;
 mod disk_unlock;
+mod recovery_key;
 mod disks;
 mod display;
 mod drivers;
@@ -354,6 +355,12 @@ fn refresh(panel: Panel) -> Option<Duration> {
         Panel::Updates | Panel::Apps => Some(Duration::from_secs(30)),
         _ => Some(Duration::from_secs(5)),
     }
+}
+
+pub(super) fn recovery_key_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
+    Parent::System(Message::DiskUnlock(disk_unlock::Message::Recovery(
+        recovery_key::Message::Host(event),
+    )))
 }
 
 impl SettingsApp {

@@ -156,9 +156,19 @@ const SUBPAGES: &[&str] = &[
     "ai/photos",
     "ai/ocr",
     "ai/text-to-speech",
+    "ai/models",
+    "ai/space",
     "ai/apps",
     "ai/advanced",
 ];
+
+/// The subpage that `route` was opened from, for one below another.
+fn parent_of(route: &str) -> Option<&'static str> {
+    match route {
+        "ai/models" => Some("ai/chat"),
+        _ => None,
+    }
+}
 
 /// The subpage that holds `route`.
 pub(super) fn subpage_of(route: &str) -> Option<&'static str> {
@@ -181,13 +191,14 @@ impl SettingsApp {
     /// Returns to the page an open subpage belongs to, where it was left if
     /// that is where the subpage was opened from.
     pub(super) fn leave_subpage(&mut self) -> Task<Message> {
+        let parent = self.subpage().and_then(parent_of);
         let opened_here = self.navigation.back.back().is_some_and(|entry| {
-            entry.page == self.page && entry.section.and_then(subpage_of).is_none()
+            entry.page == self.page && entry.section.and_then(subpage_of) == parent
         });
-        if opened_here {
-            self.navigate_history(false)
-        } else {
-            self.update(Message::Page(self.page))
+        match parent {
+            _ if opened_here => self.navigate_history(false),
+            Some(parent) => self.update(Message::Section(parent)),
+            None => self.update(Message::Page(self.page)),
         }
     }
 

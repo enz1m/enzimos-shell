@@ -14,6 +14,9 @@ impl SettingsApp {
         {
             self.shell_sizes_open = true;
         }
+        if ["ai/context", "ai/add-model", "ai/speed"].contains(&route) {
+            self.local_ai.open_advanced("ai/models");
+        }
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }

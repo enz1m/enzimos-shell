@@ -22,6 +22,8 @@ pub(super) mod control;
 mod main;
 #[path = "ai_page.rs"]
 mod page;
+#[path = "ai_pages.rs"]
+mod pages;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -32,6 +34,8 @@ pub(super) struct State {
     components_stale: bool,
     component_error: Option<String>,
     component_details: bool,
+    /// The page whose Advanced part is open.
+    advanced: Option<&'static str>,
     control: Option<control::Snapshot>,
     channel: control::Channel,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
@@ -51,7 +55,6 @@ pub(super) struct State {
     hardware: enzimos_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
     agents: super::agent_account_settings::State,
-    translate: super::local_ai_translate::State,
     /// The model and runtime being measured.
     benchmark: Option<(String, String, Arc<Notify>, iced::task::Handle)>,
     control_download: Option<(String, Option<u8>)>,
@@ -155,6 +158,8 @@ pub(super) enum Message {
     ComponentConfirm,
     ComponentCancel,
     ComponentDetails(bool),
+    /// Open the Advanced part of a page, or close it.
+    Advanced(Option<&'static str>),
     RunCalibration,
     CalibrationRequested(Result<(), String>),
     ComponentChanged(Result<(), String>),
@@ -164,7 +169,6 @@ pub(super) enum Message {
     CancelBenchmark,
     Extensions(super::local_ai_extensions::Message),
     Agents(super::agent_account_settings::Message),
-    Translate(super::local_ai_translate::Message),
     SetEnabled(bool),
     WritingEnabled(bool),
     WritingModel(Option<String>),
@@ -386,6 +390,11 @@ fn seconds(n: u32) -> String {
 }
 
 impl State {
+    /// Shows the settings that a page keeps in its Advanced part.
+    pub(super) fn open_advanced(&mut self, page: &'static str) {
+        self.advanced = Some(page);
+    }
+
     fn read(&mut self) -> Task<ParentMessage> {
         self.read_serial += 1;
         self.reading = true;
@@ -608,7 +617,6 @@ impl SettingsApp {
                 }
                 return state.agents.update(message, live);
             }
-            Message::Translate(message) => return state.translate.update(message),
             Message::Read(serial, readings) => {
                 if serial != state.read_serial {
                     return Task::none();
@@ -661,7 +669,6 @@ impl SettingsApp {
                 state.offers = offers;
                 state.inference = Some(inference);
                 state.gateway = Some(gateway);
-                return super::local_ai_translate::refresh();
             }
             Message::WritingEnabled(_) | Message::WritingModel(_) => {
                 if !live {
@@ -718,6 +725,7 @@ impl SettingsApp {
                 }
             }
             Message::ComponentDetails(open) => state.component_details = open,
+            Message::Advanced(page) => state.advanced = page,
             Message::ComponentCancel => {
                 state.component_plan = None;
                 state.component_job = None;
@@ -1342,10 +1350,6 @@ impl SettingsApp {
         .into()
     }
 
-    pub(super) fn translation_test_rows<'a>(&self) -> Option<Element<'a, ParentMessage>> {
-        self.local_ai.translate.rows(self.controls_live())
-    }
-
     pub(super) fn assistant_extensions_section(&self) -> Element<'_, ParentMessage> {
         self.section_card_for(
             "agents/skills",
@@ -1558,34 +1562,14 @@ impl SettingsApp {
             .into()
     }
 
-    fn benchmark_rows<'a>(
+    /// The models that are here, each with what it is good for.
+    fn installed_model_rows<'a>(
         &self,
         mut rows: iced::widget::Column<'a, ParentMessage>,
         models: &[String],
         speech: bool,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
-        let service = if speech {
-            ServiceId::Transcription
-        } else {
-            ServiceId::Chat
-        };
-        let mut runtimes: Vec<String> = state
-            .control
-            .as_ref()
-            .and_then(|snapshot| snapshot.services.iter().find(|row| row.id == service))
-            .map(|service| service.runtimes.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|runtime| runtime != "auto")
-            .collect();
-        if runtimes.is_empty() {
-            runtimes.push(if speech {
-                "cpu".to_owned()
-            } else {
-                state.benchmark_runtime()
-            });
-        }
         for model in models {
             let mut row = crate::settings_app::settings_row(self.model_title(model).to_owned())
                 .icon(if speech { "mic" } else { "cpu" });
@@ -1606,35 +1590,10 @@ impl SettingsApp {
                     tr("shell-dictation-mode-accurate").to_owned()
                 };
                 row = row.subtitle(subtitle);
-            } else if let Some(details) = state
-                .inference()
-                .and_then(|inference| inference.model_details.get(model))
-            {
-                let mut parts = Vec::new();
-                if let Some(arch) = &details.architecture {
-                    parts.push(arch.clone());
-                }
-                if let Some(max_ctx) = details.max_context {
-                    if let Some(active) = details.context.filter(|&c| c != max_ctx) {
-                        parts.push(format!("{}K / {}K", active / 1024, max_ctx / 1024));
-                    } else {
-                        parts.push(format!("{}K", max_ctx / 1024));
-                    }
-                } else if let Some(active) = details.context {
-                    parts.push(format!("{}K", active / 1024));
-                }
-                if details.has_chat_template == Some(true) {
-                    parts.push(tr("ai-model-chat-template").to_owned());
-                }
-                if details.supports_tools == Some(true) {
-                    parts.push(tr("ai-model-tools").to_owned());
-                }
-                if details.supports_reasoning == Some(true) {
-                    parts.push(tr("ai-model-thinking").to_owned());
-                }
-                if !parts.is_empty() {
-                    row = row.subtitle(parts.join(" · ")).subtitle_wrap(true);
-                }
+            } else if let Some(offer) = state.offers.iter().find(|offer| offer.id == *model) {
+                row = row
+                    .subtitle(format!("{} · {}", offer.description, offer.size))
+                    .subtitle_wrap(true);
             }
             if state
                 .offers
@@ -1652,9 +1611,7 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            rows = rows
-                .push(row.into_element())
-                .push(self.benchmark_table(service, model, &runtimes));
+            rows = rows.push(row.into_element());
             if !speech
                 && let Some(inference) = state.inference()
                 && inference.preferences.default_model == *model

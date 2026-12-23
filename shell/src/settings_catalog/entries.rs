@@ -2209,9 +2209,30 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "ai/models",
+        "ai-chat-models",
+        "ai-chat-models",
+        "ai-search-services"
+    ),
+    entry!(
+        Ai,
+        "ai/space",
+        "ai-space-title",
+        "ai-space-title",
+        "ai-search-space"
+    ),
+    entry!(
+        Ai,
+        "ai/speed",
+        "ai-speed-title",
+        "ai-chat-models",
+        "ai-search-speed"
+    ),
+    entry!(
+        Ai,
         "ai/local-ai-enable",
         "shell-model-enable-local",
-        "ai-advanced-title",
+        "ai-space-title",
         "ai-search-services"
     ),
     entry!(
@@ -2295,7 +2316,7 @@ pub static ENTRIES: &[Entry] = &[
         Ai,
         "ai/add-model",
         "ai-add-model-file",
-        "ai-advanced-title",
+        "ai-chat-models",
         "ai-search-services"
     ),
     entry!(
@@ -2407,14 +2428,14 @@ pub static ENTRIES: &[Entry] = &[
         Ai,
         "ai/default-text-model",
         "shell-model-default-text",
-        "ai-chat-title",
+        "ai-chat-models",
         "shell-ai-search-default-text-model"
     ),
     entry!(
         Ai,
         "ai/context",
-        "shell-context-length",
-        "ai-chat-title",
+        "ai-conversation-length",
+        "ai-chat-models",
         "shell-ai-search-runtime-context"
     ),
     entry!(

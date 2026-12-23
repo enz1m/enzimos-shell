@@ -2,7 +2,7 @@
 
 use super::{Message, SignIn, State, send};
 use crate::settings_app::{Message as ParentMessage, SettingsApp, settings_row};
-use enzimos_shell::{agent_accounts, ai_services::Service, i18n::tr};
+use enzimos_shell::{agent_accounts, i18n::tr};
 use enzui_widgets::button::{ButtonKind, enz_button};
 use iced::{
     Element, Task,
@@ -306,15 +306,34 @@ impl SettingsApp {
     }
 
     fn chat_more_card(&self) -> Element<'_, ParentMessage> {
+        let model = self
+            .local_ai
+            .inference()
+            .filter(|inference| !inference.models.is_empty())
+            .map_or_else(
+                || tr("shell-none").to_owned(),
+                |inference| {
+                    self.model_title(&inference.preferences.default_model)
+                        .to_owned()
+                },
+            );
         self.section_card(
-            settings_row(tr("ai-accounts-title"))
-                .icon("user-round")
-                .action(
-                    self.accounts_summary(),
-                    ParentMessage::Section("ai/accounts"),
-                )
-                .id("ai-chat-accounts".into())
-                .into_element(),
+            column![
+                settings_row(tr("ai-chat-models"))
+                    .icon("laptop")
+                    .action(model, ParentMessage::Section("ai/models"))
+                    .id("ai-chat-models".into())
+                    .into_element(),
+                settings_row(tr("ai-accounts-title"))
+                    .icon("user-round")
+                    .action(
+                        self.accounts_summary(),
+                        ParentMessage::Section("ai/accounts"),
+                    )
+                    .id("ai-chat-accounts".into())
+                    .into_element(),
+            ]
+            .spacing(2),
         )
         .title(tr("ai-chat-more"))
         .into_element()
@@ -323,7 +342,6 @@ impl SettingsApp {
     pub(super) fn chat_page<'a>(
         &'a self,
         mut body: Column<'a, ParentMessage>,
-        service: &Service,
     ) -> Column<'a, ParentMessage> {
         if enzimos_shell::agent_harness::installed() {
             body = body.push(self.answers_card());
@@ -337,8 +355,7 @@ impl SettingsApp {
                 body = body.push(self.section_card(rows).title(&title).into_element());
             }
         }
-        body.push(self.chat_models_card(service))
-            .push(self.chat_more_card())
+        body.push(self.chat_more_card())
     }
 }
 

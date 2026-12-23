@@ -374,7 +374,7 @@ impl SettingsApp {
         any.then(|| self.section_card(rows).into_element())
     }
 
-    fn shared_card(&self) -> Element<'_, ParentMessage> {
+    fn shared_card(&self, services: &[AiService]) -> Element<'_, ParentMessage> {
         let grants = self
             .local_ai
             .control
@@ -404,6 +404,12 @@ impl SettingsApp {
                     "ai-accounts-title",
                     self.accounts_summary(),
                     "ai/accounts"
+                ),
+                line(
+                    "hard-drive",
+                    "ai-space-title",
+                    self.space_used(services),
+                    "ai/space"
                 ),
                 line("app-window", "ai-apps-here-title", apps, "ai/apps"),
                 line(
@@ -443,6 +449,6 @@ impl SettingsApp {
                 .title(tr("ai-does-title"))
                 .into_element(),
         )
-        .push(self.shared_card())
+        .push(self.shared_card(services))
     }
 }

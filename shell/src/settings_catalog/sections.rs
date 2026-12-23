@@ -549,6 +549,16 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
+        label: "ai-chat-models",
+        route: "ai/models",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-space-title",
+        route: "ai/space",
+    },
+    Section {
+        category: Category::Ai,
         label: "ai-advanced-title",
         route: "ai/advanced",
     },

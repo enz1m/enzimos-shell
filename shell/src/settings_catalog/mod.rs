@@ -178,6 +178,11 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "shell/assistant_place" => "message-square",
         "shell/assistant_full_height" => "panel-right",
         "shell/assistant_entry" => "mouse-pointer",
+        "ai/memory-limit" => "memory-stick",
+        "ai/idle-unload" => "timer",
+        "ai/threads" => "cpu",
+        "ai/context" => "text-wrap",
+        "ai/default-text-model" => "box",
         "windows/gaps_inner" => "columns-2",
         "windows/gaps_outer" => "square-dashed",
         "windows/border_size" | "windows/border_opacity" | "windows/border_inactive_opacity" => {

@@ -26,6 +26,7 @@ impl SystemSettings {
             Request::HotspotStop(uuid) => hotspot::stop(uuid).await,
             Request::AgentRevokeIdentity(_)
             | Request::AgentRevokePermission { .. }
+            | Request::AgentAppGrant { .. }
             | Request::AgentClearActivity => {
                 let request = request.clone();
                 tokio::task::spawn_blocking(move || match request {
@@ -35,6 +36,9 @@ impl SystemSettings {
                         app,
                         function,
                     } => crate::agent_center::revoke_permission(&agent, &app, &function),
+                    Request::AgentAppGrant { agent, app, grant } => {
+                        crate::agent_center::set_app_grant(&agent, &app, grant)
+                    }
                     _ => crate::agent_center::clear_activity(),
                 })
                 .await

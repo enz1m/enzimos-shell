@@ -321,7 +321,7 @@ fn initial() -> State {
             }),
         },
         agents: {
-            use crate::agent_center::{Activity, Credential, Permission};
+            use crate::agent_center::{Activity, AppGrant, Credential, Permission};
             let at = 1_790_700_000_000;
             let credential = |id: &str, name: &str, kind: &str| Credential {
                 id: id.into(),
@@ -338,6 +338,8 @@ fn initial() -> State {
                 function_id: function.into(),
                 allowed,
                 updated_unix_ms: at,
+                app_grant: None,
+                available_grants: Vec::new(),
             };
             let event = |id, function: &str, outcome: &str| Activity {
                 id,
@@ -358,6 +360,16 @@ fn initial() -> State {
                     credential("dev.enzim.Mail", "Mail", "app"),
                 ],
                 permissions: vec![
+                    Permission {
+                        app_name: Some("Calendar".into()),
+                        app_grant: Some(AppGrant::Change),
+                        available_grants: vec![
+                            AppGrant::Look,
+                            AppGrant::Change,
+                            AppGrant::Everything,
+                        ],
+                        ..permission("agent.claude-code", "dev.enzim.Calendar", "*change", true)
+                    },
                     permission(
                         "agent.claude-code",
                         "dev.enzim.Mail",

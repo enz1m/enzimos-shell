@@ -1,4 +1,5 @@
 use super::{Parent, SettingsApp};
+use enzimos_shell::agent_center::{AppGrant, Permission};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::{Agents, Panel, Reading, Request};
 use enzimos_shell::tr;
@@ -53,7 +54,67 @@ fn outcome(outcome: &str, correlated: bool) -> (&'static str, BadgeTone) {
     }
 }
 
+fn grant_label(grant: Option<AppGrant>) -> &'static str {
+    tr(match grant {
+        None => "shell-agent-grant-ask",
+        Some(AppGrant::Look) => "shell-agent-grant-look",
+        Some(AppGrant::Change) => "shell-agent-grant-change",
+        Some(AppGrant::Everything) => "shell-agent-grant-everything",
+    })
+}
+
 impl SettingsApp {
+    fn app_grant_row<'a>(&'a self, permission: &Permission) -> Element<'a, Parent> {
+        let key = format!(
+            "agent-grant-{}-{}",
+            permission.agent_id, permission.app_id
+        );
+        let choices: Vec<_> = std::iter::once(None)
+            .chain(permission.available_grants.iter().copied().map(Some))
+            .map(|grant| {
+                let request = Request::AgentAppGrant {
+                    agent: permission.agent_id.clone(),
+                    app: permission.app_id.clone(),
+                    grant,
+                };
+                (grant_label(grant).to_owned(), Self::request(request))
+            })
+            .collect();
+        let agent = permission
+            .agent_name
+            .clone()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| permission.agent_id.clone());
+        let subtitle = if permission.app_grant == Some(AppGrant::Everything) {
+            format!("{agent} · {}", tr("shell-consent-app-sends"))
+        } else {
+            tr!("shell-since", "arg0" => agent, "arg1" => when(permission.updated_unix_ms, self.settings.session.clock_24h))
+        };
+        crate::settings_app::settings_row(
+            permission
+                .app_name
+                .clone()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| permission.app_id.clone()),
+        )
+        .subtitle(subtitle)
+        .subtitle_wrap(true)
+        .icon("shield")
+        .id_prefix(key.clone())
+        .accessory_width(crate::settings_app::components::value_menu_width(
+            choices.iter().map(|(label, _)| label.as_str()),
+        ))
+        .value_menu(
+            grant_label(permission.app_grant).to_owned(),
+            self.menu.as_deref() == Some(key.as_str()),
+            Parent::Menu(key.clone(), true),
+            Parent::Menu(key, false),
+            choices,
+        )
+        .enabled(self.controls_live())
+        .into_element()
+    }
+
     pub(super) fn agents_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -90,7 +151,19 @@ impl SettingsApp {
             if agents.permissions.is_empty() {
                 rows = rows.push(self.mark_setting(route, self.info_row("shield-check", tr("shell-no-remembered-decisions"), tr("shell-agents-ask-each-time-until-you-choose-always-allow-or-never-allow"))));
             }
-            for (index, permission) in agents.permissions.iter().enumerate() {
+            let (grants, rules): (Vec<_>, Vec<_>) = agents
+                .permissions
+                .iter()
+                .partition(|permission| permission.app_grant.is_some());
+            for (index, permission) in grants.iter().enumerate() {
+                let row = self.app_grant_row(permission);
+                rows = rows.push(if index == 0 {
+                    self.mark_setting(route, row)
+                } else {
+                    row
+                });
+            }
+            for (index, permission) in rules.into_iter().enumerate() {
                 let badge = if permission.allowed {
                     self.status_badge(tr("shell-always-allowed"), BadgeTone::Success)
                 } else {
@@ -119,7 +192,7 @@ impl SettingsApp {
                     .icon("shield")
                     .control(control)
                     .into_element();
-                rows = rows.push(if index == 0 {
+                rows = rows.push(if index == 0 && grants.is_empty() {
                     self.mark_setting(route, row)
                 } else {
                     row

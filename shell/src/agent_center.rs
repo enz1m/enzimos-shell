@@ -35,6 +35,43 @@ pub struct Pending {
     pub created_unix_ms: u64,
     /// Original broker preview for matching. Escape controls before displaying it.
     pub arguments: Option<String>,
+    /// App-wide grants the broker offers, smallest first.
+    pub app_grants: Vec<AppGrant>,
+    /// The agent's grant would cover this action, had the app offered it back then.
+    pub new_function: bool,
+}
+
+/// How much of one app an agent may use without asking. Each includes the ones before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppGrant {
+    Look,
+    Change,
+    Everything,
+}
+
+impl AppGrant {
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Look => "look",
+            Self::Change => "change",
+            Self::Everything => "everything",
+        }
+    }
+
+    fn parse(value: &Value) -> Option<Self> {
+        [Self::Look, Self::Change, Self::Everything]
+            .into_iter()
+            .find(|grant| value.as_str() == Some(grant.key()))
+    }
+
+    fn list(value: &Value) -> Vec<Self> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Self::parse)
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,16 +79,20 @@ pub enum Decision {
     Once,
     Session,
     Always,
+    App(AppGrant),
     Deny,
     Never,
 }
 
 impl Decision {
-    fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             Decision::Once => "once",
             Decision::Session => "session",
             Decision::Always => "always",
+            Decision::App(AppGrant::Look) => "app_look",
+            Decision::App(AppGrant::Change) => "app_change",
+            Decision::App(AppGrant::Everything) => "app_everything",
             Decision::Deny => "deny",
             Decision::Never => "never",
         }
@@ -76,6 +117,9 @@ pub struct Permission {
     pub function_id: String,
     pub allowed: bool,
     pub updated_unix_ms: u64,
+    /// Set when the record covers the app instead of one function.
+    pub app_grant: Option<AppGrant>,
+    pub available_grants: Vec<AppGrant>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -407,6 +451,8 @@ pub fn pending_from(payload: &Value) -> Vec<Pending> {
                 .collect(),
             created_unix_ms: r["created_unix_ms"].as_u64().unwrap_or(0),
             arguments: r["arguments_preview"].as_str().map(str::to_owned),
+            app_grants: AppGrant::list(&r["app_grants"]),
+            new_function: r["new_function"].as_bool().unwrap_or(false),
         })
         .collect()
 }
@@ -450,8 +496,15 @@ pub fn permissions() -> Result<Vec<Permission>, String> {
             function_id: text(p, "function_id"),
             allowed: p["allowed"].as_bool().unwrap_or(false),
             updated_unix_ms: p["updated_unix_ms"].as_u64().unwrap_or(0),
+            app_grant: AppGrant::parse(&p["app_grant"]),
+            available_grants: AppGrant::list(&p["available_grants"]),
         })
         .collect())
+}
+
+/// Replaces what the agent may do in the app without asking; `None` makes it ask.
+pub fn set_app_grant(agent_id: &str, app_id: &str, grant: Option<AppGrant>) -> Result<(), String> {
+    request(json!({"operation": "set_app_grant", "agent_id": agent_id, "app_id": app_id, "grant": grant.map(AppGrant::key)})).map(drop)
 }
 
 pub fn revoke_permission(agent_id: &str, app_id: &str, function_id: &str) -> Result<(), String> {

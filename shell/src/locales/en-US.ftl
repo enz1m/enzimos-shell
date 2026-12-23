@@ -7189,6 +7189,16 @@ ai-speed-test-queued-button = Queued
 
 shell-consent-request = Permission request
 shell-consent-duration = Allow this action in { $app }
+shell-consent-app-scope = Allow in { $app }
+shell-consent-app-look = Always allow viewing
+shell-consent-app-change = Always allow viewing and changes
+shell-consent-app-everything = Always allow everything
+shell-consent-app-sends = Everything includes deleting. Sending may ask again.
+shell-consent-new-action = { $app } has a new action.
+shell-agent-grant-ask = Ask every time
+shell-agent-grant-look = View
+shell-agent-grant-change = View and change
+shell-agent-grant-everything = Everything
 shell-consent-chat = This chat
 shell-consent-allow-chat = Allow for this chat
 shell-consent-target-only = A saved choice applies only to opening this app or folder.

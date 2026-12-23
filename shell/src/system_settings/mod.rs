@@ -199,6 +199,11 @@ pub enum Request {
         app: String,
         function: String,
     },
+    AgentAppGrant {
+        agent: String,
+        app: String,
+        grant: Option<crate::agent_center::AppGrant>,
+    },
     AgentClearActivity,
     DefaultApp {
         kind: crate::default_apps::Kind,
@@ -264,6 +269,7 @@ impl Request {
                 | Self::BluetoothAudioProfile { .. }
                 | Self::AgentRevokeIdentity(_)
                 | Self::AgentRevokePermission { .. }
+                | Self::AgentAppGrant { .. }
                 | Self::AgentClearActivity
                 | Self::DefaultApp { .. }
                 | Self::AppPermission { .. }
@@ -360,6 +366,15 @@ impl Reading {
             ) => {
                 a.permissions.retain(|p| {
                     !(p.agent_id == *agent && p.app_id == *app && p.function_id == *function)
+                });
+            }
+            (Self::Agents(a), Request::AgentAppGrant { agent, app, grant }) => {
+                a.permissions.retain_mut(|p| {
+                    if p.app_grant.is_none() || p.agent_id != *agent || p.app_id != *app {
+                        return true;
+                    }
+                    p.app_grant = *grant;
+                    grant.is_some()
                 });
             }
             (Self::Agents(a), Request::AgentClearActivity) => a.activity.clear(),

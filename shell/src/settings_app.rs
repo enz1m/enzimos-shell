@@ -12,7 +12,7 @@ mod background_settings;
 #[path = "capture_settings.rs"]
 mod capture_settings;
 #[path = "settings_components.rs"]
-mod components;
+pub(super) mod components;
 #[path = "control_editor.rs"]
 mod control_editor;
 #[path = "settings_dev_tools.rs"]

@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = リムーバブルドライブのみが
 shell-opening-the-drive-was-rejected = ドライブを開くことが拒否されました
 shell-unknown-settings-page = 不明な設定ページ
 shell-settings-executable-is-unavailable = 設定は使用できません。
-shell-missing-settings-output = 欠落している設定出力
 shell-settings-launch-was-rejected = 設定を開けませんでした。
 shell-cannot-locate-the-maximize-preview-helper = 最大化プレビュー ヘルパーが見つかりません
 shell-maximize-preview-helper-is-unavailable = 最大化プレビュー ヘルパーは使用できません

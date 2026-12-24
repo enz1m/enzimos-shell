@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Bara flyttbara enheter öppnas
 shell-opening-the-drive-was-rejected = Öppning av enheten avvisades
 shell-unknown-settings-page = Okänd sida i Inställningar
 shell-settings-executable-is-unavailable = Programfilen för Inställningar är inte tillgänglig
-shell-missing-settings-output = Utgång för Inställningar saknas
 shell-settings-launch-was-rejected = Starten av Inställningar avvisades
 shell-cannot-locate-the-maximize-preview-helper = Hjälpprogrammet för maximeringsförhandsvisning hittades inte
 shell-maximize-preview-helper-is-unavailable = Hjälpprogrammet för maximeringsförhandsvisning är inte tillgängligt

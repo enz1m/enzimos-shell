@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Открываются только с�
 shell-opening-the-drive-was-rejected = Открытие диска отклонено
 shell-unknown-settings-page = Страница неизвестных настроек
 shell-settings-executable-is-unavailable = Настройки недоступны.
-shell-missing-settings-output = Отсутствуют выходные данные настроек
 shell-settings-launch-was-rejected = Настройки не могут открыться.
 shell-cannot-locate-the-maximize-preview-helper = Невозможно найти помощника по развертыванию предварительного просмотра.
 shell-maximize-preview-helper-is-unavailable = Помощник по развертыванию предварительного просмотра недоступен.

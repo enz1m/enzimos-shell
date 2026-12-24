@@ -186,15 +186,6 @@ impl SettingsApp {
             }
             Message::WindowResized(id, size) => {
                 if self.window == Some(id)
-                    && size.width.is_finite()
-                    && size.height.is_finite()
-                    && size.width >= 240.0
-                    && size.height >= 240.0
-                    && !self.chrome.fullscreen()
-                {
-                    self.window_size = Some(size);
-                }
-                if self.window == Some(id)
                     && size.height.is_finite()
                     && size.height > 0.0
                     && self.viewport_height != size.height
@@ -918,12 +909,6 @@ impl SettingsApp {
             Message::Close | Message::Window(WindowCommand::Close) => {
                 if let Some(wait) = self.finish_opt_out() {
                     return wait;
-                }
-                if let Some(size) = self
-                    .window_size
-                    .filter(|size| !super::fills_work_area(*size, super::launch_work_area()))
-                {
-                    super::navigation::save_window_size(size);
                 }
                 if self.filter.trim().is_empty()
                     && let Some(route) = self

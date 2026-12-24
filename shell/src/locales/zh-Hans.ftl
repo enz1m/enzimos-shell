@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = 仅打开可移动驱动器
 shell-opening-the-drive-was-rejected = 打开驱动器被拒绝
 shell-unknown-settings-page = 未知设置页面
 shell-settings-executable-is-unavailable = 设置不可用。
-shell-missing-settings-output = 缺少设置输出
 shell-settings-launch-was-rejected = 设置无法打开。
 shell-cannot-locate-the-maximize-preview-helper = 无法找到最大化预览助手
 shell-maximize-preview-helper-is-unavailable = 最大化预览助手不可用

@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Hanya drive yang dapat dilepas yang dib
 shell-opening-the-drive-was-rejected = Pembukaan drive ditolak
 shell-unknown-settings-page = Halaman Pengaturan Tidak Dikenal
 shell-settings-executable-is-unavailable = Pengaturan tidak tersedia.
-shell-missing-settings-output = Keluaran Pengaturan Hilang
 shell-settings-launch-was-rejected = Setelan tidak dapat dibuka.
 shell-cannot-locate-the-maximize-preview-helper = Tidak dapat menemukan pembantu maksimalkan pratinjau
 shell-maximize-preview-helper-is-unavailable = Pembantu maksimalkan pratinjau tidak tersedia

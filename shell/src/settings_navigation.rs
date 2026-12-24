@@ -989,10 +989,6 @@ fn last_view_path() -> Option<std::path::PathBuf> {
     state_file("settings-last-view")
 }
 
-fn window_size_path() -> Option<std::path::PathBuf> {
-    state_file("settings-window-size")
-}
-
 /// Parses the section route and page scroll offset saved when Settings last closed.
 pub(super) fn parse_last_view(text: &str) -> Option<(&'static str, f32)> {
     let mut lines = text.lines();
@@ -1028,54 +1024,6 @@ pub(super) fn save_last_view(route: &str, offset: f32) {
         .and_then(|()| std::fs::rename(&staged, &path));
     if let Err(error) = saved {
         eprintln!("enzimos-settings: could not remember the open page: {error}");
-    }
-}
-
-/// Parses the normal window size saved when Settings last closed.
-pub(super) fn parse_window_size(text: &str) -> Option<iced::Size> {
-    let mut lines = text.lines();
-    let width = lines
-        .next()?
-        .parse::<u16>()
-        .ok()
-        .filter(|value| (240..=16384).contains(value))?;
-    let height = lines
-        .next()?
-        .parse::<u16>()
-        .ok()
-        .filter(|value| (240..=16384).contains(value))?;
-    Some(iced::Size::new(f32::from(width), f32::from(height)))
-}
-
-pub(super) fn read_window_size() -> Option<iced::Size> {
-    if cfg!(test) {
-        return None;
-    }
-    let text = std::fs::read_to_string(window_size_path()?).ok()?;
-    parse_window_size(&text)
-}
-
-pub(super) fn save_window_size(size: iced::Size) {
-    if cfg!(test) || !size.width.is_finite() || !size.height.is_finite() {
-        return;
-    }
-    let width = size.width.round();
-    let height = size.height.round();
-    if !(240.0..=16384.0).contains(&width) || !(240.0..=16384.0).contains(&height) {
-        return;
-    }
-    let Some(path) = window_size_path() else {
-        return;
-    };
-    let Some(folder) = path.parent() else {
-        return;
-    };
-    let staged = path.with_extension("tmp");
-    let saved = std::fs::create_dir_all(folder)
-        .and_then(|()| std::fs::write(&staged, format!("{}\n{}\n", width as u16, height as u16)))
-        .and_then(|()| std::fs::rename(&staged, &path));
-    if let Err(error) = saved {
-        eprintln!("enzimos-settings: could not remember the window size: {error}");
     }
 }
 

@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Otwierane są tylko dyski wymienne
 shell-opening-the-drive-was-rejected = Otwarcie dysku zostało odrzucone
 shell-unknown-settings-page = Nieznana strona Ustawień
 shell-settings-executable-is-unavailable = Plik wykonywalny Ustawień jest niedostępny
-shell-missing-settings-output = Brak wyjścia Ustawień
 shell-settings-launch-was-rejected = Uruchomienie Ustawień zostało odrzucone
 shell-cannot-locate-the-maximize-preview-helper = Nie można znaleźć pomocnika podglądu maksymalizacji
 shell-maximize-preview-helper-is-unavailable = Pomocnik podglądu maksymalizacji jest niedostępny

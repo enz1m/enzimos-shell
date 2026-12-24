@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Seuls les disques amovibles sont ouvert
 shell-opening-the-drive-was-rejected = L’ouverture du disque a été refusée
 shell-unknown-settings-page = Page des Paramètres inconnue
 shell-settings-executable-is-unavailable = L’exécutable des Paramètres n’est pas disponible
-shell-missing-settings-output = Sortie des Paramètres manquante
 shell-settings-launch-was-rejected = Le lancement des Paramètres a été refusé
 shell-cannot-locate-the-maximize-preview-helper = Impossible de trouver l’assistant d’aperçu d’agrandissement
 shell-maximize-preview-helper-is-unavailable = L’assistant d’aperçu d’agrandissement n’est pas disponible

@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Only removable drives are opened
 shell-opening-the-drive-was-rejected = Opening the drive was rejected
 shell-unknown-settings-page = Unknown Settings page
 shell-settings-executable-is-unavailable = Settings is unavailable.
-shell-missing-settings-output = Missing Settings output
 shell-settings-launch-was-rejected = Settings couldn’t open.
 shell-cannot-locate-the-maximize-preview-helper = Cannot locate the maximize preview helper
 shell-maximize-preview-helper-is-unavailable = Maximize preview helper is unavailable

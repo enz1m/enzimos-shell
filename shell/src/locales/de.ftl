@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Es werden nur Wechseldatenträger geöf
 shell-opening-the-drive-was-rejected = Das Öffnen des Laufwerks wurde abgelehnt
 shell-unknown-settings-page = Unbekannte Einstellungsseite
 shell-settings-executable-is-unavailable = Einstellungen sind nicht verfügbar.
-shell-missing-settings-output = Fehlende Ausgabe für die Einstellungen
 shell-settings-launch-was-rejected = Einstellungen konnten nicht geöffnet werden.
 shell-cannot-locate-the-maximize-preview-helper = Das Hilfsprogramm für die Maximierungsvorschau wurde nicht gefunden
 shell-maximize-preview-helper-is-unavailable = Das Hilfsprogramm für die Maximierungsvorschau ist nicht verfügbar

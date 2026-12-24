@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = শুধুমাত্র অপস�
 shell-opening-the-drive-was-rejected = ড্রাইভ খোলার প্রত্যাখ্যান করা হয়েছিল
 shell-unknown-settings-page = অজানা সেটিংস পৃষ্ঠা
 shell-settings-executable-is-unavailable = সেটিংস অনুপলব্ধ৷
-shell-missing-settings-output = অনুপস্থিত সেটিংস আউটপুট
 shell-settings-launch-was-rejected = সেটিংস খুলতে পারেনি।
 shell-cannot-locate-the-maximize-preview-helper = সর্বাধিক প্রাকদর্শন সহায়িকা সনাক্ত করতে পারে না৷
 shell-maximize-preview-helper-is-unavailable = ম্যাক্সিমাইজ প্রিভিউ হেল্পার অনুপলব্ধ৷

@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Alleen verwisselbare stations worden ge
 shell-opening-the-drive-was-rejected = Openen van het station is geweigerd
 shell-unknown-settings-page = Onbekende pagina in Instellingen
 shell-settings-executable-is-unavailable = Programma Instellingen is niet beschikbaar
-shell-missing-settings-output = Uitvoer voor Instellingen ontbreekt
 shell-settings-launch-was-rejected = Starten van Instellingen is geweigerd
 shell-cannot-locate-the-maximize-preview-helper = Hulpprogramma voor maximaliseervoorbeeld niet gevonden
 shell-maximize-preview-helper-is-unavailable = Hulpprogramma voor maximaliseervoorbeeld is niet beschikbaar

@@ -492,31 +492,6 @@ impl Compositor {
         let store = crate::settings::Store::from_environment()
             .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
         let running = self.running_settings_window(&executable, None).await;
-        let output = self.desktop_output().await.map_err(|_| rejected())?;
-        let name = output["name"]
-            .as_str()
-            .filter(|name| crate::desktop_frame::valid_output(name))
-            .ok_or_else(|| tr("shell-missing-settings-output"))?;
-        let lua = format!(
-            "repl {}\n{}\nreturn string.format('%d %d %d %d',enzui_settings_size({}))",
-            include_str!("../../../config/output-size.lua"),
-            include_str!("../../../config/settings-launch.lua"),
-            serde_json::to_string(name)
-                .map_err(|_| rejected())?
-                .replace(';', "\\059")
-        );
-        let sizes = self
-            .request(&["--batch", &lua])
-            .await
-            .map_err(|_| rejected())?;
-        let sizes = sizes
-            .split_whitespace()
-            .map(str::parse::<u16>)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| rejected())?;
-        let [width, height, max_width, max_height] = sizes.as_slice() else {
-            return Err(rejected());
-        };
         let mut command = Command::new(&executable);
         if let Some(page) = page {
             command.env("ENZUI_SETTINGS_PAGE", page);
@@ -526,10 +501,6 @@ impl Compositor {
         let mut child = command
             .process_group(0)
             .env(crate::native_helper::CHILD_ROLE, "settings")
-            .env("ENZUI_SETTINGS_WIDTH", width.to_string())
-            .env("ENZUI_SETTINGS_HEIGHT", height.to_string())
-            .env("ENZUI_SETTINGS_MAX_WIDTH", max_width.to_string())
-            .env("ENZUI_SETTINGS_MAX_HEIGHT", max_height.to_string())
             .env("ENZUI_SETTINGS_PLUGIN", plugin.unwrap_or(""))
             .env("ENZUI_HYPR_CONTROL_BIN", &self.executable)
             .env("ENZUI_DESKTOP_ROOT", root)

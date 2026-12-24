@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Csak cserélhető meghajtók nyithatók
 shell-opening-the-drive-was-rejected = A meghajtó megnyitása elutasítva
 shell-unknown-settings-page = Ismeretlen Beállítások-oldal
 shell-settings-executable-is-unavailable = A Beállítások programfájlja nem érhető el
-shell-missing-settings-output = Hiányzó Beállítások-kimenet
 shell-settings-launch-was-rejected = A Beállítások indítása elutasítva
 shell-cannot-locate-the-maximize-preview-helper = A teljes méretű előnézet segédprogramja nem található
 shell-maximize-preview-helper-is-unavailable = A teljes méretű előnézet segédprogramja nem érhető el

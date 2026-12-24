@@ -594,7 +594,6 @@ shell-only-removable-drives-are-opened = Solo se abren unidades extraíbles
 shell-opening-the-drive-was-rejected = Se rechazó la apertura de la unidad
 shell-unknown-settings-page = Página de Ajustes desconocida
 shell-settings-executable-is-unavailable = El ejecutable de Ajustes no está disponible
-shell-missing-settings-output = Falta la salida de Ajustes
 shell-settings-launch-was-rejected = Se rechazó el inicio de Ajustes
 shell-cannot-locate-the-maximize-preview-helper = No se encuentra el asistente de vista previa de maximizar
 shell-maximize-preview-helper-is-unavailable = El asistente de vista previa de maximizar no está disponible

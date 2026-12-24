@@ -50,6 +50,17 @@ for _, scale in ipairs({1, 1.25, 1.5, 2}) do
         end
     end
 end
+-- A free desktop reveals a hidden button around its place; a window keeps its own controls there.
+local button = {primary.x + 40, primary.y + 60}
+for _, case in ipairs({{nil, true}, {{at={x=primary.x, y=primary.y}, size={x=400, y=300}}, false}}) do
+    windows[1] = case[1]
+    if windows[1] then windows[1].mapped, windows[1].workspace = true, workspace end
+    enzui_edge_assistant("primary", false, false, 32, 12, false, {0,0,100,100}, {10,10,56,56})
+    sample(button[1], button[2], false, case[2] and "enzui-edge:assistant:enter" or nil)
+    sample(button[1], button[2], true, case[2] and "enzui-edge:assistant:tap" or nil)
+    sample(primary.x + 1, primary.y + 1, true, "enzui-edge:assistant:tap")
+    enzui_edge_assistant(nil)
+end
 enzui_edge_assistant("primary", false, false)
 windows[1] = {mapped=true, workspace=workspace, fullscreen=2}
 sample(primary.x, primary.y, true)

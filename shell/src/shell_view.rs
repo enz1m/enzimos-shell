@@ -76,6 +76,13 @@ impl Shell {
                     ) => Some(Message::Escape(id)),
                     (
                         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
+                            ..
+                        }),
+                        _,
+                    ) => Some(crate::assistant::message(crate::assistant::Message::Tab(id))),
+                    (
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                             key:
                                 key @ iced::keyboard::Key::Named(
                                     iced::keyboard::key::Named::ArrowUp

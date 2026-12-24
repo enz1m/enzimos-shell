@@ -2517,6 +2517,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "shell/assistant_autohide",
+        "shell-assistant-autohide",
+        "ai-window-title",
+        "shell-ai-assistant-button-floating-corner-hover-bar-top-bar"
+    ),
+    entry!(
+        Ai,
         "shell/assistant_corner",
         "shell-assistant-button-corner",
         "ai-window-title",

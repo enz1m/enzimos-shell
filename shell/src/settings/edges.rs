@@ -1,3 +1,4 @@
+use crate::shell_style::ShellStyle;
 use enzimos_shell::i18n::tr;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 
@@ -69,8 +70,8 @@ impl AssistantCorner {
     }
 }
 
-/// Where the Assistant's button lives: floating in its screen corner, shown when
-/// the pointer rests there, or in the bar. Never both.
+/// Where the Assistant's button lives: in its screen corner or in the bar.
+/// Never both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AssistantEntry {
     #[default]
@@ -80,10 +81,11 @@ pub enum AssistantEntry {
 
 impl AssistantEntry {
     pub const ALL: [Self; 2] = [Self::Corner, Self::Bar];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Corner => tr("shell-assistant-entry-corner"),
-            Self::Bar => tr("shell-assistant-entry-bar"),
+    pub fn label(self, style: ShellStyle) -> &'static str {
+        match (self, style) {
+            (Self::Corner, ShellStyle::Frame) => tr("shell-assistant-entry-frame"),
+            (Self::Corner, ShellStyle::Islands) => tr("shell-assistant-entry-corner"),
+            (Self::Bar, _) => tr("shell-assistant-entry-bar"),
         }
     }
 }

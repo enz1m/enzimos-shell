@@ -633,7 +633,10 @@ impl Compositor {
         let active: serde_json::Value =
             serde_json::from_str(&self.request(&["-j", "activewindow"]).await?).unwrap_or_default();
         let class = active["class"].as_str().unwrap_or_default();
-        let desktop = matches!(class, "" | "dev.enzim.Desktop" | "dev.enzim.Sidebar");
+        let desktop = matches!(
+            class,
+            "" | "dev.enzim.Desktop" | "dev.enzim.Sidebar" | "dev.enzim.AssistantTrigger"
+        );
         let popup = matches!(
             class,
             "dev.enzim.QuickSearch"

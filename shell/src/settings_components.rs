@@ -421,8 +421,14 @@ impl SettingsApp {
                 if self.settings.assistant_entry()
                     == enzimos_shell::settings::AssistantEntry::Corner =>
             {
-                tr("shell-assistant-entry-note")
+                tr(match self.settings.shell_style {
+                    enzimos_shell::shell_style::ShellStyle::Frame => {
+                        "shell-assistant-entry-frame-note"
+                    }
+                    enzimos_shell::shell_style::ShellStyle::Islands => "shell-assistant-entry-note",
+                })
             }
+            "shell/assistant_autohide" => tr("shell-assistant-autohide-note"),
             "shell/chrome_color" => tr("shell-chrome-color-note"),
             "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
             "windows/switcher_all_desktops" => tr("shell-switcher-all-desktops-note"),

@@ -181,6 +181,7 @@ impl Store {
                         write_bar_layout(value, &(*layout).clone().with_assistant_shown(true));
                     }
                 }
+                Change::AssistantAutohide(enabled) => value["assistant_autohide"] = enabled.into(),
                 Change::AssistantCloseOnBlur(enabled) => {
                     value["assistant_close_on_blur"] = enabled.into();
                 }

@@ -174,6 +174,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "appearance/islands_sidebar_behavior" => "eye",
         "shell/assistant_enabled" => "ai.assistant",
         "ai/assistant-close" => "panel-top-close",
+        "shell/assistant_autohide" => "eye-off",
         "shell/assistant_corner" => "corner-down-right",
         "shell/assistant_place" => "message-square",
         "shell/assistant_full_height" => "panel-right",

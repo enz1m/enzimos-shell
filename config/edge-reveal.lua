@@ -30,26 +30,40 @@ local function update(name, hit, touch)
         emit(name, hit and "enter" or "leave")
     end
 end
--- A maximized or fullscreen app on the corner's desktop owns that corner: its
--- close button can sit under the zone, so the zone stays inert. On the bar's
--- edge only fullscreen reaches the corner; the bar sits between a maximized
--- window and the screen edge.
-local function corner_owned(assistant)
-    local workspace = hl.get_active_workspace(assistant.output)
+local function app_window(output, matches)
+    local workspace = hl.get_active_workspace(output)
     if not workspace then return false end
     local windows, shell = hl.get_windows(), {}
     for _, window in ipairs(windows) do
         if window.class == "dev.enzim.Desktop" and window.pid then shell[window.pid] = true end
     end
     for _, window in ipairs(windows) do
-        local mode = window.fullscreen or 0
-        if window.mapped and not window.hidden and not window.pinned and not shell[window.pid]
-            and (mode == 2 or mode == 1 and not assistant.on_bar)
-            and window.workspace == workspace then
+        if window.mapped and not window.hidden and not shell[window.pid]
+            and (window.pinned or window.workspace == workspace) and matches(window) then
             return true
         end
     end
     return false
+end
+-- A maximized or fullscreen app on the corner's desktop owns that corner: its
+-- close button can sit under the zone, so the zone stays inert. On the bar's
+-- edge only fullscreen reaches the corner; the bar sits between a maximized
+-- window and the screen edge.
+local function corner_owned(assistant)
+    return app_window(assistant.output, function(window)
+        local mode = window.fullscreen or 0
+        return not window.pinned and (mode == 2 or mode == 1 and not assistant.on_bar)
+    end)
+end
+local function within(r, x, y)
+    return r ~= nil and x >= r[1] and y >= r[2] and x < r[1] + r[3] and y < r[2] + r[4]
+end
+-- Around the button, a window under the contact keeps its own scroll bars and
+-- controls; only the corner itself reveals the button over a window.
+local function free_at(assistant, x, y)
+    return not app_window(assistant.output, function(window)
+        return within({window.at.x, window.at.y, window.size.x, window.size.y}, x, y)
+    end)
 end
 function enzui_edge_sample(x, y, touch)
     local assistant, dock = enzui_edge.assistant, enzui_edge.dock
@@ -61,21 +75,22 @@ function enzui_edge_sample(x, y, touch)
             local dx = assistant.right and w - 1 - ax or ax
             local dy = assistant.bottom and h - 1 - ay or ay
             local reach = touch and assistant.touch_reach or assistant.reach
-            hit = dx * dx + dy * dy < reach * reach and not corner_owned(assistant)
+            hit = dx * dx + dy * dy < reach * reach
+                or within(touch and assistant.rest or assistant.near, ax, ay) and free_at(assistant, x, y)
+            hit = hit and not corner_owned(assistant)
         end
         update("assistant", hit, touch)
     end
     if dock then
         local dx, dy = monitor_at(dock.output, x, y)
-        local r = dock.rect
-        local hit = dx ~= nil and dx >= r[1] and dy >= r[2] and dx < r[1] + r[3] and dy < r[2] + r[4]
+        local hit = dx ~= nil and within(dock.rect, dx, dy)
         update("dock", hit, touch)
     end
 end
-function enzui_edge_assistant(output, right, bottom, reach, touch_reach, on_bar)
+function enzui_edge_assistant(output, right, bottom, reach, touch_reach, on_bar, near, rest)
     local was = enzui_edge.assistant
     enzui_edge.assistant = output and {output=output, right=right, bottom=bottom,
-        reach=reach or 32, touch_reach=touch_reach or 12, on_bar=on_bar == true}
+        reach=reach or 32, touch_reach=touch_reach or 12, on_bar=on_bar == true, near=near, rest=rest}
     if not enzui_edge.assistant then
         if was and enzui_edge.inside.assistant then update("assistant", false, false) end
         enzui_edge.inside.assistant = nil

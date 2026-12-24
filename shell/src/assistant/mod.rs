@@ -19,7 +19,7 @@ mod view;
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::compositor::{
-    Dock, PanelLayout, Spot, Surroundings, TriggerLayout, trigger_layout,
+    Dock, PanelLayout, Spot, Surroundings, TriggerLayout, Zone, trigger_layout,
 };
 use enzimos_shell::settings::{AssistantCorner, AssistantPlace, BarEdge, Change, Metrics};
 use enzui_core::{
@@ -79,6 +79,8 @@ pub(crate) enum Message {
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
     Hover(bool),
+    /// Tab was pressed in this window.
+    Tab(window::Id),
     Corner(enzimos_shell::commands::EdgeContact),
     ShowCornerDue(u64),
     HideDue(u64),
@@ -293,6 +295,12 @@ pub(crate) struct State {
     pub shown: bool,
     hover: bool,
     corner_hover: bool,
+    /// The keyboard is on the button.
+    focused: bool,
+    /// An answer or error came while the panel was closed.
+    unread: bool,
+    /// The wider corner zone of a hidden button is armed.
+    wide_zone: bool,
     corner_serial: u64,
     hide_serial: u64,
     /// A window lies over the resting button.
@@ -622,6 +630,11 @@ impl State {
     pub(crate) fn owns_panel(&self, id: window::Id) -> bool {
         self.panel.as_ref().is_some_and(|pane| pane.window == id)
     }
+    /// The pointer or the keyboard keeps the button shown.
+    fn held(&self) -> bool {
+        self.hover || self.corner_hover || self.focused
+    }
+
     pub(crate) fn owns_trigger(&self, id: window::Id) -> bool {
         self.trigger
             .as_ref()
@@ -1021,7 +1034,12 @@ impl Shell {
                 },
             });
         }
-        (state.shown || !state.covered).then_some(Notice::Rest)
+        let rests = if self.desired_settings.assistant_autohide {
+            state.unread && !state.covered
+        } else {
+            !state.covered
+        };
+        (state.shown || rests).then_some(Notice::Rest)
     }
 
     pub(crate) fn assistant_sync(&mut self) -> Task<ShellMessage> {
@@ -1052,10 +1070,15 @@ impl Shell {
             sides: self.desktop_edges(),
             beside_dock: self.assistant_beside_dock(),
         };
+        let autohide = self.desired_settings.assistant_autohide;
+        let rearm = std::mem::replace(&mut self.assistant.wide_zone, autohide) != autohide;
         if self.assistant.placement == Some(placement)
             || self.assistant.retry.is_some_and(|due| Instant::now() < due)
         {
-            return Task::none();
+            return match &self.assistant.trigger {
+                Some(trigger) if rearm => self.assistant_mapped(trigger.window),
+                _ => Task::none(),
+            };
         }
         self.assistant.retry = None;
         // Only the button follows the dock; an open panel stays.
@@ -1075,6 +1098,7 @@ impl Shell {
         self.assistant.shown = false;
         self.assistant.corner_hover = false;
         self.assistant.hover = false;
+        self.assistant.focused = false;
         if !placement.enabled {
             let trigger = self
                 .assistant
@@ -1102,7 +1126,7 @@ impl Shell {
                 Message::TriggerPlaced(
                     serial,
                     compositor
-                        .place_assistant_trigger(around, placement.corner, false, false)
+                        .place_assistant_trigger(around, placement.corner, None)
                         .await,
                 )
             }),
@@ -1113,11 +1137,11 @@ impl Shell {
         if self.assistant.panel.is_some() || self.assistant.panel_opening {
             return Task::none();
         }
-        if self.assistant.corner_hover || self.assistant.hover || touch {
+        if self.assistant.held() || touch {
             self.assistant.shown = true;
         }
         self.assistant.hide_serial += 1;
-        if !self.assistant.shown || self.assistant.corner_hover || self.assistant.hover {
+        if !self.assistant.shown || self.assistant.held() {
             return Task::none();
         }
         let serial = self.assistant.hide_serial;
@@ -1388,6 +1412,8 @@ impl Shell {
             }
             Message::Hover(on) => {
                 self.assistant.hover = on;
+                // The pointer leaves the keyboard on a button it only passed over.
+                self.assistant.focused &= !on;
                 let sessions = if on && self.assistant.sessions.is_empty() {
                     list()
                 } else {
@@ -1395,6 +1421,12 @@ impl Shell {
                 };
                 Task::batch([sessions, self.assistant_reveal(false)])
             }
+            // A click or a closing panel also leaves the focus here; only Tab uses it.
+            Message::Tab(window) if self.assistant.owns_trigger(window) => {
+                self.assistant.focused = true;
+                self.assistant_reveal(false)
+            }
+            Message::Tab(_) => Task::none(),
             Message::Corner(contact) => {
                 use enzimos_shell::commands::EdgeContact;
                 if matches!(contact, EdgeContact::Covered | EdgeContact::Clear) {
@@ -1435,10 +1467,7 @@ impl Shell {
                 Task::none()
             }
             Message::HideDue(serial) => {
-                if serial == self.assistant.hide_serial
-                    && !self.assistant.hover
-                    && !self.assistant.corner_hover
-                {
+                if serial == self.assistant.hide_serial && !self.assistant.held() {
                     self.assistant.shown = false;
                 }
                 Task::none()
@@ -1859,6 +1888,12 @@ impl Shell {
                     }
                     client::TurnEvent::Finished(result) => {
                         let run = self.assistant.running.take().expect("turn serial matched");
+                        self.assistant.unread = !matches!(&result, Ok(status) if status == "cancelled")
+                            && !self
+                                .assistant
+                                .panel
+                                .as_ref()
+                                .is_some_and(|pane| pane.visible);
                         if matches!(result, Err(client::TurnError::Disconnected(_))) && run.started
                         {
                             self.assistant.interrupted = true;
@@ -2769,6 +2804,7 @@ impl Shell {
         self.assistant.focus_serial += 1;
         self.assistant.shown = false;
         self.assistant.hover = false;
+        self.assistant.unread = false;
         self.assistant.reopen = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
             pane.visible = true;
@@ -2866,9 +2902,16 @@ impl Shell {
         event: &window::Event,
     ) -> Task<ShellMessage> {
         if self.assistant.owns_trigger(id) {
-            if matches!(event, window::Event::Closed) {
-                self.assistant.trigger = None;
-                self.assistant.placement = None;
+            match event {
+                window::Event::Closed => {
+                    self.assistant.trigger = None;
+                    self.assistant.placement = None;
+                }
+                window::Event::Unfocused => {
+                    self.assistant.focused = false;
+                    return self.assistant_reveal(false);
+                }
+                _ => {}
             }
             return Task::none();
         }
@@ -2920,7 +2963,14 @@ impl Shell {
         let compositor = self.compositor.clone();
         let around = self.assistant_surroundings();
         let corner = self.desired_settings.assistant_corner;
-        let hot_zone = self.desired_settings.assistant_corner_hover;
+        let zone = match (
+            self.desired_settings.assistant_corner_hover,
+            self.desired_settings.assistant_autohide,
+        ) {
+            (false, _) => Zone::Off,
+            (true, false) => Zone::Corner,
+            (true, true) => Zone::Button,
+        };
         let spot = self
             .assistant
             .panel
@@ -2941,7 +2991,7 @@ impl Shell {
                 for _ in 0..20 {
                     result = if trigger {
                         compositor
-                            .place_assistant_trigger(around, corner, true, hot_zone)
+                            .place_assistant_trigger(around, corner, Some(zone))
                             .await
                             .map(|_| ())
                     } else {

@@ -25,6 +25,8 @@ pub(super) const CORNER_TOUCH_REACH: f32 = 12.0;
 /// The pointer reach on the bar's own edge, where the bar's end item sits inside
 /// the wider reach and resting on it would reveal the trigger beside it.
 pub(super) const CORNER_BAR_REACH: f32 = 12.0;
+/// How far around a hidden button the pointer reveals it on a free desktop.
+const NEAR: f32 = 40.0;
 
 /// The screen around the Assistant.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +45,16 @@ pub struct Dock {
     pub body: Rectangle,
     /// It stands at the screen's left or right edge.
     pub vertical: bool,
+}
+
+/// Where a resting pointer or a tap reveals the corner button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone {
+    Off,
+    /// Only the screen's corner.
+    Corner,
+    /// The corner, and around the button where no app window lies.
+    Button,
 }
 
 /// Which of the Assistant's surfaces a window holds.
@@ -69,6 +81,9 @@ pub struct TriggerLayout {
     pub radius: f32,
     /// The resting button, output-local.
     pub rest: Rectangle,
+    /// Where the pointer is near the button, clear of the bar, a miniapp rail
+    /// and the dock; output-local.
+    pub near: Rectangle,
 }
 
 /// Where the panel's window sits and how its body is held inside.
@@ -216,6 +231,27 @@ pub fn trigger_layout(
                 };
         }
     }
+    let rest = place(button, side, edge);
+    // A thin frame or gap beside the button belongs to it.
+    let lead = |taken: bool, inset: f32| if taken { 0.0 } else { inset };
+    let beyond = Size::new(
+        lead(
+            around.side(right) > CORNER_REACH || dock.is_some_and(|dock| dock.vertical),
+            side,
+        ),
+        lead(
+            bar_on_edge(around.bar, corner) || dock.is_some_and(|dock| !dock.vertical),
+            edge,
+        ),
+    );
+    let near = place(
+        Size::new(
+            rest.width + beyond.width + NEAR,
+            rest.height + beyond.height + NEAR,
+        ),
+        side - beyond.width,
+        edge - beyond.height,
+    );
     let join = if joined { radius } else { 0.0 };
     let body = Size::new(BUTTON_WIDTH + join, button.height + join);
     let m = crate::reveal::margins(corner.bottom(), attachment);
@@ -233,7 +269,8 @@ pub fn trigger_layout(
         corner,
         joined,
         radius,
-        rest: place(button, side, edge),
+        rest,
+        near,
     }
 }
 
@@ -417,24 +454,33 @@ pub fn panel_layout(
 
 /// The Lua call that arms the corner hover on `output`, or clears it.
 pub(super) fn corner_zone_call(
-    output: Option<&str>,
+    output: &str,
     bar: BarEdge,
-    corner: AssistantCorner,
+    layout: &TriggerLayout,
+    zone: Zone,
 ) -> String {
+    let corner = layout.corner;
     let on_bar = bar_on_edge(bar, corner);
     let reach = if on_bar {
         CORNER_BAR_REACH
     } else {
         CORNER_REACH
     };
-    match output {
-        Some(output) => format!(
-            "enzui_edge_assistant({}, {}, {}, {reach}, {CORNER_TOUCH_REACH}, {on_bar});",
+    let rect = |r: Rectangle| format!("{{{},{},{},{}}}", r.x, r.y, r.width, r.height);
+    let around = if zone == Zone::Button {
+        format!(", {}, {}", rect(layout.near), rect(layout.rest))
+    } else {
+        String::new()
+    };
+    if zone == Zone::Off {
+        "enzui_edge_assistant(nil);".to_owned()
+    } else {
+        format!(
+            "enzui_edge_assistant({}, {}, {}, {reach}, {CORNER_TOUCH_REACH}, {on_bar}{around});",
             serde_json::to_string(output).expect("serializing a string cannot fail"),
             corner.right(),
             corner.bottom(),
-        ),
-        None => "enzui_edge_assistant(nil);".to_owned(),
+        )
     }
 }
 
@@ -475,15 +521,14 @@ impl Compositor {
     }
 
     /// Places the corner trigger: pinned, never focused on opening. Once it is
-    /// `mapped`, also arms the corner hover when `hot_zone` and starts
-    /// reporting windows that cover the resting button; until then, a mapped
-    /// placement is an error.
+    /// mapped, `zone` also arms the corner hover and starts reporting windows
+    /// that cover the resting button; until then, a placement with a zone is
+    /// an error.
     pub async fn place_assistant_trigger(
         &self,
         around: Surroundings,
         corner: AssistantCorner,
-        mapped: bool,
-        hot_zone: bool,
+        zone: Option<Zone>,
     ) -> Result<(String, TriggerLayout), String> {
         let (name, screen, origin_x, origin_y) = self.assistant_screen().await?;
         let layout = trigger_layout(screen, &around, corner);
@@ -495,10 +540,10 @@ impl Compositor {
             origin_x,
             origin_y,
             "no_initial_focus=true,",
-            mapped,
+            zone.is_some(),
         )
         .await?;
-        if mapped {
+        if let Some(zone) = zone {
             let rest = layout.rest;
             let quoted = serde_json::to_string(&name).expect("serializing a string cannot fail");
             let lua = format!(
@@ -506,7 +551,7 @@ impl Compositor {
                 include_str!("../../../config/output-size.lua"),
                 include_str!("../../../config/edge-reveal.lua"),
                 include_str!("../../../config/assistant-policy.lua"),
-                corner_zone_call(hot_zone.then_some(name.as_str()), around.bar, corner),
+                corner_zone_call(&name, around.bar, &layout, zone),
                 std::process::id(),
                 f64::from(rest.x) + origin_x,
                 f64::from(rest.y) + origin_y,

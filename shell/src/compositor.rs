@@ -6,8 +6,8 @@ pub use policy::fitted_toasts;
 mod assistant;
 mod popups;
 pub use assistant::{
-    BUTTON_WIDTH, Dock, FRAME_BUTTON, ISLAND_BUTTON, PanelLayout, Spot, Surroundings, TriggerLayout,
-    panel_layout, trigger_layout,
+    BUTTON_WIDTH, Dock, FRAME_BUTTON, ISLAND_BUTTON, PanelLayout, Spot, Surroundings,
+    TriggerLayout, Zone, panel_layout, trigger_layout,
 };
 mod sidebar;
 #[cfg(test)]

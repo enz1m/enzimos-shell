@@ -581,6 +581,8 @@ impl SettingsApp {
         &'a self,
         body: iced::widget::Column<'a, Message>,
     ) -> iced::widget::Column<'a, Message> {
+        let corner_button = self.settings.assistant_enabled
+            && self.settings.assistant_entry() == enzimos_shell::settings::AssistantEntry::Corner;
         let rows = column![
             self.switch_setting(
                 "shell/assistant_enabled",
@@ -589,31 +591,33 @@ impl SettingsApp {
             ),
             self.dependent(self.settings.assistant_enabled, || self.choice_setting(
                 "shell/assistant_entry",
-                self.settings.assistant_entry().label(),
+                self.settings
+                    .assistant_entry()
+                    .label(self.settings.shell_style),
                 enzimos_shell::settings::AssistantEntry::ALL
                     .into_iter()
                     .map(|entry| (
-                        entry.label().into(),
+                        entry.label(self.settings.shell_style).into(),
                         Message::Change(Change::AssistantEntry(entry))
                     ))
                     .collect(),
             )),
-            self.dependent(
-                self.settings.assistant_enabled
-                    && self.settings.assistant_entry()
-                        == enzimos_shell::settings::AssistantEntry::Corner,
-                || self.choice_setting(
-                    "shell/assistant_corner",
-                    self.settings.assistant_corner.label(),
-                    enzimos_shell::settings::AssistantCorner::ALL
-                        .into_iter()
-                        .map(|corner| (
-                            corner.label().into(),
-                            Message::Change(Change::AssistantCorner(corner))
-                        ))
-                        .collect(),
-                )
-            ),
+            self.dependent(corner_button, || self.switch_setting(
+                "shell/assistant_autohide",
+                self.settings.assistant_autohide,
+                |hide| Message::Change(Change::AssistantAutohide(hide)),
+            )),
+            self.dependent(corner_button, || self.choice_setting(
+                "shell/assistant_corner",
+                self.settings.assistant_corner.label(),
+                enzimos_shell::settings::AssistantCorner::ALL
+                    .into_iter()
+                    .map(|corner| (
+                        corner.label().into(),
+                        Message::Change(Change::AssistantCorner(corner))
+                    ))
+                    .collect(),
+            )),
             self.dependent(self.settings.assistant_enabled, || self.choice_setting(
                 "shell/assistant_place",
                 self.settings.assistant_place.label(),

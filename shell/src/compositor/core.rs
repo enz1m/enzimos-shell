@@ -1295,6 +1295,8 @@ async fn request_socket(socket: &std::path::Path, arguments: &[&str]) -> Result<
         .write_all(request_line(arguments).as_bytes())
         .await
         .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
+    // Marks the end of the request: the kernel can deliver a long one in pieces.
+    let _ = stream.shutdown().await;
     let mut reply = Vec::new();
     stream
         .take(16 << 20)

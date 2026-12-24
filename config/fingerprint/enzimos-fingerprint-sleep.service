@@ -1,0 +1,10 @@
+[Unit]
+Description=Stop the fingerprint service before sleep
+# fprintd cannot close a reader it has suspended. Left running, it refuses every claim after waking.
+Before=sleep.target
+ConditionPathExists=/usr/lib/systemd/system/fprintd.service
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/systemctl stop fprintd.service
+TimeoutStartSec=3s

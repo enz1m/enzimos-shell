@@ -2029,7 +2029,7 @@ fn hyprland_request(request: &[u8]) -> Option<Vec<u8>> {
         .ok()?;
     socket.write_all(request).ok()?;
     let mut reply = Vec::new();
-    socket.take(4096).read_to_end(&mut reply).ok()?;
+    socket.take(256 * 1024).read_to_end(&mut reply).ok()?;
     Some(reply)
 }
 

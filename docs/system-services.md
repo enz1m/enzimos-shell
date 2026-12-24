@@ -178,7 +178,8 @@ and [compositor admission](privileged-clients.md).
 - **Fingerprints** (Settings > Users & Family): fprintd reports the reader and stores
   the enrolled fingers. Polkit requires the user's password for enrollment and
   deletion. The lock screen runs the `enzimos-fingerprint` PAM service in a
-  separate thread from password authentication. A password sign-in or unlock
+  separate thread from password authentication. fprintd is stopped before sleep
+  and starts again on the first attempt after waking. A password sign-in or unlock
   opens a 48-hour window in root-owned boot state. Three unsuccessful matches
   across the lock and greeter close the window until the next password.
   When the Secret Service's default collection is locked, the lock gives the

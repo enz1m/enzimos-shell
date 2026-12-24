@@ -7,12 +7,13 @@ use iced::{Rectangle, Size};
 const PANEL_HEIGHT: f32 = 744.0;
 /// The Ask bar's body.
 const BAR: Size = Size::new(736.0, 720.0);
-/// The resting button's sides; its text widens it.
-pub const ISLAND_BUTTON: f32 = 56.0;
-/// The button that grows out of the frame's corner.
-pub const FRAME_BUTTON: Size = Size::new(58.0, 56.0);
-/// The widest button body, with a chat title or a running step in it.
-pub const BUTTON_WIDTH: f32 = 320.0;
+/// The resting button that grows out of the frame's corner, with the star alone
+/// and with a microphone beside it.
+const FRAME_BUTTON: [Size; 2] = [Size::new(48.0, 44.0), Size::new(84.0, 44.0)];
+/// The widths of a resting button that floats; it is as high as the bar's islands.
+const ISLAND_BUTTON: [f32; 2] = [40.0, 70.0];
+/// The widest button body, with a running step in it.
+pub const BUTTON_WIDTH: f32 = 280.0;
 /// How far the floating button stands in from the frame.
 const BUTTON_INSET: f32 = 12.0;
 /// The space between the Assistant and a dock it has to clear.
@@ -36,6 +37,8 @@ pub struct Surroundings {
     /// What the desktop's left and right edges already take.
     pub sides: (f32, f32),
     pub dock: Option<Dock>,
+    /// The button has a microphone beside its star.
+    pub talk: bool,
 }
 
 /// A dock that stays on screen.
@@ -108,6 +111,14 @@ fn bar_on_edge(bar: BarEdge, corner: AssistantCorner) -> bool {
 }
 
 impl Surroundings {
+    /// The resting button where it floats.
+    fn pill(&self) -> Size {
+        Size::new(
+            ISLAND_BUTTON[usize::from(self.talk)],
+            f32::from(self.metrics.bar),
+        )
+    }
+
     /// What the desktop's top and bottom edges take.
     fn bands(&self) -> (f32, f32) {
         let (bar, free) = match self.metrics.islands {
@@ -180,8 +191,9 @@ pub fn trigger_layout(
         Some(style) => (f32::from(style.side_gap), 0.0),
         None => (edge, BUTTON_INSET),
     };
+    let pill = around.pill();
     // The widest button decides, so its words never open over the dock.
-    let reach = Size::new(BUTTON_WIDTH + floating, ISLAND_BUTTON + floating);
+    let reach = Size::new(BUTTON_WIDTH + floating, pill.height + floating);
     let dock = around
         .dock
         .filter(|dock| dock.body.intersects(&place(reach, side, edge)));
@@ -193,7 +205,7 @@ pub fn trigger_layout(
             } else {
                 Attachment::LeftFrame
             },
-            FRAME_BUTTON,
+            FRAME_BUTTON[usize::from(around.talk)],
             0.0,
             f32::from(around.metrics.radius).min(22.0),
         )
@@ -201,15 +213,15 @@ pub fn trigger_layout(
         (
             Attachment::Island {
                 center: if right {
-                    BUTTON_WIDTH - ISLAND_BUTTON / 2.0
+                    BUTTON_WIDTH - pill.width / 2.0
                 } else {
-                    ISLAND_BUTTON / 2.0
+                    pill.width / 2.0
                 },
-                seed_width: ISLAND_BUTTON,
+                seed_width: pill.width,
             },
-            Size::new(ISLAND_BUTTON, ISLAND_BUTTON),
+            pill,
             floating,
-            ISLAND_BUTTON / 2.0,
+            pill.height / 2.0,
         )
     };
     let (mut side, mut edge) = (side + inset, edge + inset);
@@ -338,11 +350,11 @@ pub fn panel_layout(
                 (
                     Attachment::Island {
                         center: if right {
-                            width - ISLAND_BUTTON / 2.0
+                            width - around.pill().width / 2.0
                         } else {
-                            ISLAND_BUTTON / 2.0
+                            around.pill().width / 2.0
                         },
-                        seed_width: ISLAND_BUTTON,
+                        seed_width: around.pill().width,
                     },
                     Size::new(width, height),
                 )

@@ -175,8 +175,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Morph<'_, Message
             }
         }
         let state = tree.state.downcast_mut::<State>();
-        // The first layout sets the size; only later changes ease.
-        let settled = !self.moving || !std::mem::replace(&mut state.placed, true);
+        // The first layout, or the first after a still time, sets the size;
+        // only later changes ease.
+        let placed = std::mem::replace(&mut state.placed, self.moving);
+        let settled = !self.moving || !placed;
         if settled || self.duration.is_zero() {
             state.to = target;
             state.progress = 1.0;

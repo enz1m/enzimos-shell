@@ -11,6 +11,7 @@ mod card;
 mod client;
 mod history;
 mod models;
+mod motion;
 mod resize;
 mod shortcuts;
 mod transcript;
@@ -78,9 +79,17 @@ pub(crate) enum Message {
     Pin(bool),
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
-    /// The AI was turned on or off.
+    /// The AI or dictation was turned on or off.
     Usable(Usable),
     Hover(bool),
+    /// The pointer is on this part of the button.
+    Point(Part),
+    /// Opens the panel and starts talking to it.
+    Talk,
+    /// The button has said long enough that a turn is done.
+    DoneSeen(u64),
+    /// The button that said this has hidden.
+    ButtonHidden(u64),
     /// Tab was pressed in this window.
     Tab(window::Id),
     Corner(enzimos_shell::commands::EdgeContact),
@@ -168,6 +177,7 @@ struct Placement {
     sides: (u32, u32),
     /// The resting button, when a dock moves it out of its corner.
     beside_dock: Option<Rectangle>,
+    talk: bool,
 }
 
 /// The room the windows leave for the full-height panel.
@@ -178,14 +188,43 @@ pub(crate) struct Reservation {
     width: f32,
 }
 
+/// A part of the resting corner button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    Ask,
+    Talk,
+}
+
 /// What the corner button says; `None` hides it.
 #[derive(Clone, Debug, PartialEq)]
 enum Notice {
-    Rest,
-    Hover { title: Option<String> },
-    Working { step: String, seconds: u64 },
+    /// The star and the microphone, with a word for the one pointed at.
+    Rest(Option<Part>),
+    Working { step: String },
     Waiting { request: String },
+    Done { title: Option<String> },
+    Failed,
 }
+
+impl Default for Notice {
+    fn default() -> Self {
+        Self::Rest(None)
+    }
+}
+
+/// How the last turn ended, until the button has said so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Done,
+    Failed,
+}
+
+/// How long the button says that a turn is done.
+const DONE_SHOWN: Duration = Duration::from_secs(4);
+/// Longer than the button takes to hide.
+const HIDDEN_AFTER: Duration = Duration::from_millis(500);
+/// How long an opening panel may take before the microphone stays off.
+const TALK_WAITS: Duration = Duration::from_secs(5);
 
 /// The last question and answer of a chat picked in the Ask bar's history.
 struct Preview {
@@ -295,6 +334,8 @@ pub(crate) struct State {
     pub trigger: Option<Trigger>,
     /// An AI is set up; without one the Assistant is off.
     pub ai: bool,
+    /// Dictation is on.
+    dictation: bool,
     /// The person wants the Assistant, whether or not it has an AI.
     pub wanted: bool,
     /// The button shows (pointer at the corner or over it).
@@ -303,8 +344,16 @@ pub(crate) struct State {
     corner_hover: bool,
     /// The keyboard is on the button.
     focused: bool,
-    /// An answer or error came while the panel was closed.
-    unread: bool,
+    pointed: Option<Part>,
+    /// How the last turn ended while the panel was closed.
+    outcome: Option<Outcome>,
+    outcome_serial: u64,
+    /// What the button shows, or showed before it hid.
+    said: Notice,
+    leaving: bool,
+    said_serial: u64,
+    /// The microphone starts once the panel can take the words.
+    talk: Option<Instant>,
     /// The wider corner zone of a hidden button is armed.
     wide_zone: bool,
     corner_serial: u64,
@@ -385,6 +434,7 @@ impl State {
     pub(crate) fn new(usable: Usable) -> Self {
         Self {
             ai: usable.ai,
+            dictation: usable.dictation,
             ..Self::default()
         }
     }
@@ -888,7 +938,9 @@ impl Shell {
             } else {
                 iced::Subscription::none()
             },
-            if self.assistant.running.is_some() || self.assistant.model_picker.progress.is_some() {
+            if (self.assistant.running.is_some() && self.assistant.panel.is_some())
+                || self.assistant.model_picker.progress.is_some()
+            {
                 iced::time::every(Duration::from_millis(500)).map(|_| message(Message::Tick))
             } else {
                 iced::Subscription::none()
@@ -927,6 +979,7 @@ impl Shell {
                     body: geometry.body,
                     vertical: geometry.vertical,
                 }),
+            talk: self.assistant_hears(),
         }
     }
 
@@ -1029,31 +1082,62 @@ impl Shell {
                 } else {
                     state.transcript.step()
                 },
-                seconds: state
-                    .now
-                    .unwrap_or(running.since)
-                    .saturating_duration_since(running.since)
-                    .as_secs(),
             });
+        }
+        match state.outcome {
+            Some(Outcome::Done) => {
+                return Some(Notice::Done {
+                    title: (!state.title.is_empty()).then(|| state.title.clone()),
+                });
+            }
+            Some(Outcome::Failed) => return Some(Notice::Failed),
+            None => {}
         }
         if !self.desired_settings.assistant_corner_hover {
             return None;
         }
-        if state.hover {
-            return Some(Notice::Hover {
-                title: if state.session.is_some() && !state.title.is_empty() {
-                    Some(state.title.clone())
-                } else {
-                    state.sessions.first().map(|row| row.title.clone())
-                },
-            });
+        let rests = !self.desired_settings.assistant_autohide && !state.covered;
+        (state.shown || rests).then_some(Notice::Rest(state.pointed.filter(|_| state.hover)))
+    }
+
+    /// Keeps what a hiding button said until it is gone.
+    fn assistant_says(&mut self) -> Task<ShellMessage> {
+        let notice = self.assistant_notice();
+        let state = &mut self.assistant;
+        match notice {
+            Some(notice) => {
+                state.said = notice;
+                state.leaving = false;
+                Task::none()
+            }
+            None if state.leaving || state.said == Notice::Rest(None) => Task::none(),
+            None => {
+                state.leaving = true;
+                state.said_serial += 1;
+                let serial = state.said_serial;
+                perform(async move {
+                    tokio::time::sleep(HIDDEN_AFTER).await;
+                    Message::ButtonHidden(serial)
+                })
+            }
         }
-        let rests = if self.desired_settings.assistant_autohide {
-            state.unread && !state.covered
-        } else {
-            !state.covered
-        };
-        (state.shown || rests).then_some(Notice::Rest)
+    }
+
+    /// Starts the microphone once the panel can take the words.
+    fn assistant_talks(&mut self) -> Task<ShellMessage> {
+        let state = &mut self.assistant;
+        if state.talk.is_some_and(|since| since.elapsed() > TALK_WAITS) {
+            state.talk = None;
+        }
+        let ready = state
+            .panel
+            .as_ref()
+            .is_some_and(|pane| pane.started && pane.visible);
+        if state.talk.is_none() || !ready || state.composer_waiting() {
+            return Task::none();
+        }
+        state.talk = None;
+        Task::done(message(Message::Speak))
     }
 
     pub(crate) fn assistant_sync(&mut self) -> Task<ShellMessage> {
@@ -1061,7 +1145,14 @@ impl Shell {
             self.assistant_place(),
             self.assistant_follow_place(),
             self.assistant_reserve(),
+            self.assistant_says(),
+            self.assistant_talks(),
         ])
+    }
+
+    /// Whether the button offers the microphone.
+    fn assistant_hears(&self) -> bool {
+        self.system.dictation && self.assistant.dictation
     }
 
     fn assistant_beside_dock(&self) -> Option<Rectangle> {
@@ -1083,6 +1174,7 @@ impl Shell {
             bar: self.bar,
             sides: self.desktop_edges(),
             beside_dock: self.assistant_beside_dock(),
+            talk: self.assistant_hears(),
         };
         let autohide = self.desired_settings.assistant_autohide;
         let rearm = std::mem::replace(&mut self.assistant.wide_zone, autohide) != autohide;
@@ -1095,15 +1187,16 @@ impl Shell {
             };
         }
         self.assistant.retry = None;
-        // Only the button follows the dock; an open panel stays.
-        let beside_dock = placement.beside_dock;
-        let dock_only = self
+        // Only the button follows the dock and the microphone; an open panel stays.
+        let (beside_dock, talk) = (placement.beside_dock, placement.talk);
+        let button_only = self
             .assistant
             .placement
             .is_some_and(|before| {
                 placement
                     == Placement {
                         beside_dock,
+                        talk,
                         ..before
                     }
             });
@@ -1113,6 +1206,7 @@ impl Shell {
         self.assistant.corner_hover = false;
         self.assistant.hover = false;
         self.assistant.focused = false;
+        self.assistant.pointed = None;
         if !placement.enabled {
             let trigger = self
                 .assistant
@@ -1129,7 +1223,7 @@ impl Shell {
         let serial = self.assistant.placement_serial;
         let compositor = self.compositor.clone();
         let around = self.assistant_surroundings();
-        let close = if self.assistant.panel.is_some() && !dock_only {
+        let close = if self.assistant.panel.is_some() && !button_only {
             self.force_close_assistant()
         } else {
             Task::none()
@@ -1168,7 +1262,14 @@ impl Shell {
 
     pub(crate) fn assistant_message(&mut self, msg: Message) -> Task<ShellMessage> {
         let before = self.assistant.readiness_key();
+        // With the panel closed only the button tells about a running turn.
+        let told = (self.assistant.panel.is_none()
+            && matches!(msg, Message::Turn(_, client::TurnEvent::Event(_))))
+        .then(|| self.assistant_notice());
         let task = Task::batch([self.assistant_update(msg), self.assistant.read_picture()]);
+        if told.is_some_and(|told| told == self.assistant_notice()) {
+            self.quiet = true;
+        }
         if self.assistant.readiness_key() == before {
             return task;
         }
@@ -1424,7 +1525,8 @@ impl Shell {
                     }
                 }
             }
-            Message::Usable(Usable { ai, .. }) => {
+            Message::Usable(Usable { ai, dictation }) => {
+                self.assistant.dictation = dictation;
                 if std::mem::replace(&mut self.assistant.ai, ai) == ai {
                     return Task::none();
                 }
@@ -1436,14 +1538,40 @@ impl Shell {
             }
             Message::Hover(on) => {
                 self.assistant.hover = on;
+                if !on {
+                    self.assistant.pointed = None;
+                }
                 // The pointer leaves the keyboard on a button it only passed over.
                 self.assistant.focused &= !on;
-                let sessions = if on && self.assistant.sessions.is_empty() {
-                    list()
-                } else {
-                    Task::none()
-                };
-                Task::batch([sessions, self.assistant_reveal(false)])
+                self.assistant_reveal(false)
+            }
+            Message::Point(part) => {
+                self.assistant.pointed = Some(part);
+                Task::none()
+            }
+            Message::Talk => {
+                self.assistant.quick = false;
+                let open = self.open_assistant();
+                let state = &mut self.assistant;
+                if state.panel_opening || state.panel.is_some() {
+                    state.talk = Some(Instant::now());
+                }
+                open
+            }
+            Message::DoneSeen(serial) => {
+                if serial == self.assistant.outcome_serial
+                    && self.assistant.outcome == Some(Outcome::Done)
+                {
+                    self.assistant.outcome = None;
+                }
+                Task::none()
+            }
+            Message::ButtonHidden(serial) => {
+                if self.assistant.leaving && serial == self.assistant.said_serial {
+                    self.assistant.leaving = false;
+                    self.assistant.said = Notice::Rest(None);
+                }
+                Task::none()
             }
             // A click or a closing panel also leaves the focus here; only Tab uses it.
             Message::Tab(window) if self.assistant.owns_trigger(window) => {
@@ -1912,12 +2040,23 @@ impl Shell {
                     }
                     client::TurnEvent::Finished(result) => {
                         let run = self.assistant.running.take().expect("turn serial matched");
-                        self.assistant.unread = !matches!(&result, Ok(status) if status == "cancelled")
-                            && !self
-                                .assistant
-                                .panel
-                                .as_ref()
-                                .is_some_and(|pane| pane.visible);
+                        let seen = self
+                            .assistant
+                            .panel
+                            .as_ref()
+                            .is_some_and(|pane| pane.visible);
+                        self.assistant.outcome = match &result {
+                            _ if seen => None,
+                            Ok(status) if status == "cancelled" => None,
+                            Ok(status) if status != "failed" => Some(Outcome::Done),
+                            _ => Some(Outcome::Failed),
+                        };
+                        self.assistant.outcome_serial += 1;
+                        let serial = self.assistant.outcome_serial;
+                        let done = perform(async move {
+                            tokio::time::sleep(DONE_SHOWN).await;
+                            Message::DoneSeen(serial)
+                        });
                         if matches!(result, Err(client::TurnError::Disconnected(_))) && run.started
                         {
                             self.assistant.interrupted = true;
@@ -1986,7 +2125,7 @@ impl Shell {
                             }
                             _ => Task::none(),
                         };
-                        Task::batch([list(), focus, next])
+                        Task::batch([list(), focus, next, done])
                     }
                 }
             }
@@ -2837,7 +2976,9 @@ impl Shell {
         self.assistant.focus_serial += 1;
         self.assistant.shown = false;
         self.assistant.hover = false;
-        self.assistant.unread = false;
+        self.assistant.outcome = None;
+        self.assistant.pointed = None;
+        self.assistant.now = Some(Instant::now());
         self.assistant.reopen = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
             pane.visible = true;
@@ -2879,6 +3020,7 @@ impl Shell {
         self.assistant.model_picker.close();
         self.assistant.more.state.close(enzui_core::menu_model::CloseCause::Host);
         self.assistant.close_permissions();
+        self.assistant.talk = None;
         self.assistant.panel_opening = false;
         self.assistant.history_action = None;
         self.assistant.history = false;
@@ -2902,6 +3044,7 @@ impl Shell {
         self.assistant.model_picker.close();
         self.assistant.more.state.close(enzui_core::menu_model::CloseCause::Host);
         self.assistant.close_permissions();
+        self.assistant.talk = None;
         self.assistant.panel_opening = false;
         let cancel = self.cancel_assistant_shortcut();
         let Some(pane) = self.assistant.panel.take() else {

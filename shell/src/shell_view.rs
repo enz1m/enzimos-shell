@@ -789,7 +789,9 @@ impl Shell {
                 .get(&id)
                 .or_else(|| self.surface_inputs.get(&id))
         };
-        input.filter(|input| input.has_glass())
+        // The Assistant button has no glass while it hides, but appears in it.
+        let coming = self.assistant.owns_trigger(id);
+        input.filter(|input| input.has_glass() || coming && input.glass_supported())
     }
 
     pub(crate) fn window_ink(&self, id: window::Id) -> Option<f32> {
@@ -1247,9 +1249,7 @@ impl Shell {
         self.desired_settings.assistant_enabled.then(|| {
             enzimos_shell::bar_item::trigger(
                 enz_clickable(
-                    enz_icon("ai.assistant")
-                        .size(f32::from(self.metrics.icon))
-                        .into_element(),
+                    self.assistant_star(f32::from(self.metrics.icon)),
                     crate::assistant::message(crate::assistant::Message::Toggle),
                 ),
                 self.metrics,

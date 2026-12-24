@@ -144,6 +144,7 @@ async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
         bar: BarEdge::Top,
         sides: (8.0, 8.0),
         dock: None,
+        talk: true,
     };
     let spot = Spot::Corner {
         corner: AssistantCorner::BottomRight,
@@ -197,6 +198,7 @@ fn the_corner_button_stays_clear_of_the_dock() {
         bar: BarEdge::Top,
         sides: (8.0, 8.0),
         dock: None,
+        talk: true,
     };
     let corner = AssistantCorner::BottomRight;
     assert!(trigger_layout(screen, &around, corner).joined);

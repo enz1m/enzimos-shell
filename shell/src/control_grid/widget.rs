@@ -761,15 +761,27 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
         if state.drag.is_some() || state.transitioning() {
             return Vec::new();
         }
-        overlay::from_children(
-            &mut self.children,
-            tree,
-            layout,
-            renderer,
-            viewport,
-            translation,
-            window,
-        )
+        // The open area can hold fields with menus of their own.
+        let detail = self
+            .detail
+            .as_mut()
+            .filter(|detail| detail.open)
+            .map(|detail| &mut detail.content);
+        self.children
+            .iter_mut()
+            .chain(detail)
+            .zip(layout.iter_mut(&mut tree.children))
+            .flat_map(|(child, (layout, state))| {
+                child.as_widget_mut().overlay(
+                    state,
+                    layout,
+                    renderer,
+                    viewport,
+                    translation,
+                    window,
+                )
+            })
+            .collect()
     }
 }
 impl<'a, Message: 'a> From<Grid<'a, Message>> for Element<'a, Message> {

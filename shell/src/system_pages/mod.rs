@@ -60,6 +60,8 @@ pub(super) struct State {
     drafts: Vec<Request>,
     layouts: Option<Layouts>,
     layouts_loading: bool,
+    /// No connected touchpad can tell a two-finger press apart.
+    touchpad_buttons_fixed: bool,
     /// The keyboard the sign-in screen reads, once layouts are loaded.
     pub(super) sign_in: Option<enzimos_shell::desktop_preferences::SystemKeyboard>,
     pub(super) sign_in_busy: bool,
@@ -166,6 +168,7 @@ impl State {
             drafts: Vec::new(),
             layouts: None,
             layouts_loading: false,
+            touchpad_buttons_fixed: false,
             sign_in: None,
             sign_in_busy: false,
             sign_in_error: None,
@@ -236,6 +239,7 @@ pub(super) enum Message {
     Request(Request),
     Applied(Result<(), String>),
     Layouts(Vec<(String, String)>, Vec<String>),
+    TouchpadButtons(bool),
     RefreshPanel,
     ShowAllWifi(bool),
     ShowAllVpns(bool),
@@ -652,6 +656,12 @@ impl SettingsApp {
             let remote = self.remote_read(force);
             let mesh = self.mesh_read(force);
             return Task::batch([remote, mesh]);
+        }
+        if self.page == Category::Input {
+            return Task::perform(
+                async { enzimos_shell::controllers::touchpad_buttons_fixed() },
+                |fixed| Parent::System(Message::TouchpadButtons(fixed)),
+            );
         }
         if self.page == Category::Keyboard {
             let layouts = self.read_layouts();
@@ -1272,6 +1282,10 @@ impl SettingsApp {
                 self.system.layouts_loading = false;
                 self.system.layouts = Some((layouts, system));
                 self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
+                Task::none()
+            }
+            Message::TouchpadButtons(fixed) => {
+                self.system.touchpad_buttons_fixed = fixed;
                 Task::none()
             }
             Message::UseLayoutsAtSignIn => {

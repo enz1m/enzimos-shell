@@ -78,7 +78,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     integer(device.scroll,25,300);integer(device.repeat_delay,150,1000);integer(device.repeat_rate,10,80)
     integer(device.zoom,100,800);integer(device.cursor,16,96)
     integer(device.border_color,0,4);integer(device.border_custom,0,0xffffff);integer(device.border_active,0,100);integer(device.border_inactive,0,100)
-    for _,key in ipairs({"accel","left_handed","tap","dwt","gestures"}) do assert(type(device[key])=="boolean","Invalid input switch") end
+    for _,key in ipairs({"accel","left_handed","tap","clickfinger","dwt","gestures"}) do assert(type(device[key])=="boolean","Invalid input switch") end
     assert(type(device.kb_options)=="string" and device.kb_options:match("^[a-z0-9:_,]*$"),"Invalid keyboard option")
     assert(type(device.kb_variant)=="string" and device.kb_variant:match("^[a-zA-Z0-9_,-]*$"),"Invalid keyboard variant")
     assert(type(device.x11_sharp)=="boolean","Invalid X11 scaling")
@@ -102,7 +102,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     local input={follow_mouse=focus,float_switch_override_focus=0,sensitivity=sensitivity,natural_scroll=natural,
         accel_profile=accel,left_handed=device.left_handed,scroll_factor=scroll,
         repeat_delay=device.repeat_delay,repeat_rate=device.repeat_rate,kb_options=kb_options,
-        touchpad={natural_scroll=natural,tap_to_click=device.tap,disable_while_typing=device.dwt,scroll_factor=scroll}}
+        touchpad={natural_scroll=natural,tap_to_click=device.tap,clickfinger_behavior=device.clickfinger,disable_while_typing=device.dwt,scroll_factor=scroll}}
     local has_keyboard_filters, sticky = pcall(hl.get_config, "input.enzui_sticky_keys")
     if has_keyboard_filters and sticky ~= nil then
         input.enzui_sticky_keys = device.sticky_keys == true
@@ -164,7 +164,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     assert(hl.get_config("animations.enabled")==animations and hl.get_config("input.follow_mouse")==focus and hl.get_config("input.float_switch_override_focus")==0,"Window behavior settings were not applied")
     assert(math.abs(hl.get_config("input.sensitivity")-sensitivity)<0.001 and hl.get_config("input.natural_scroll")==natural and hl.get_config("input.touchpad.natural_scroll")==natural,"Pointer settings were not applied")
     assert(hl.get_config("input.accel_profile")==accel and hl.get_config("input.left_handed")==device.left_handed and math.abs(hl.get_config("input.scroll_factor")-scroll)<0.001,"Mouse settings were not applied")
-    assert(hl.get_config("input.touchpad.tap_to_click")==device.tap and hl.get_config("input.touchpad.disable_while_typing")==device.dwt,"Touchpad settings were not applied")
+    assert(hl.get_config("input.touchpad.tap_to_click")==device.tap and hl.get_config("input.touchpad.clickfinger_behavior")==device.clickfinger and hl.get_config("input.touchpad.disable_while_typing")==device.dwt,"Touchpad settings were not applied")
     assert(hl.get_config("input.repeat_delay")==device.repeat_delay and hl.get_config("input.repeat_rate")==device.repeat_rate and hl.get_config("input.kb_options")==kb_options,"Keyboard settings were not applied")
     assert(device.kb_layout=="" or hl.get_config("input.kb_layout")==device.kb_layout,"Keyboard layout was not applied")
     assert(math.abs(hl.get_config("cursor.zoom_factor")-device.zoom/100)<0.001,"Zoom was not applied")

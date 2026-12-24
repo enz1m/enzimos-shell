@@ -161,6 +161,29 @@ fn controller_parent(input: &Path) -> PathBuf {
         .to_owned()
 }
 
+/// Whether every connected touchpad has separate buttons, so the fingers on
+/// it cannot choose which button a press is.
+#[must_use]
+pub fn touchpad_buttons_fixed() -> bool {
+    const SINGLE_BUTTON: usize = 2;
+    let Ok(entries) = std::fs::read_dir("/sys/class/input") else {
+        return false;
+    };
+    let mut found = false;
+    for event in entries.flatten().map(|entry| entry.path()) {
+        let number = read(&event.join("dev"));
+        let udev = std::fs::read_to_string(format!("/run/udev/data/c{number}")).unwrap_or_default();
+        if !udev.lines().any(|line| line == "E:ID_INPUT_TOUCHPAD=1") {
+            continue;
+        }
+        if has_bit(&read(&event.join("device/properties")), SINGLE_BUTTON) {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
 /// The controllers present now, one per physical device.
 #[must_use]
 pub fn list() -> Vec<Controller> {

@@ -1516,6 +1516,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Input,
+        "windows/touchpad_press",
+        "shell-touchpad-press",
+        "shell-touchpad",
+        "shell-touchpad-press-search"
+    ),
+    entry!(
+        Input,
         "windows/disable_while_typing",
         "shell-disable-while-typing",
         "shell-touchpad",

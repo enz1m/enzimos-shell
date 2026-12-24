@@ -24,6 +24,7 @@ pub enum OptionKey {
     LeftHanded,
     ScrollSpeed,
     TapToClick,
+    TouchpadPress,
     DisableWhileTyping,
     RepeatDelay,
     RepeatRate,
@@ -40,7 +41,7 @@ pub enum OptionKey {
     SuperKey,
 }
 impl OptionKey {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::InnerGap,
         Self::OuterGap,
         Self::Border,
@@ -60,6 +61,7 @@ impl OptionKey {
         Self::LeftHanded,
         Self::ScrollSpeed,
         Self::TapToClick,
+        Self::TouchpadPress,
         Self::DisableWhileTyping,
         Self::RepeatDelay,
         Self::RepeatRate,
@@ -96,6 +98,7 @@ impl OptionKey {
             Self::LeftHanded => "left_handed",
             Self::ScrollSpeed => "scroll_speed",
             Self::TapToClick => "tap_to_click",
+            Self::TouchpadPress => "touchpad_press",
             Self::DisableWhileTyping => "disable_while_typing",
             Self::RepeatDelay => "repeat_delay",
             Self::RepeatRate => "repeat_rate",
@@ -125,6 +128,7 @@ impl OptionKey {
             Self::AnimationStyle => (0, 3),
             Self::PointerSpeed => (-100, 100),
             Self::ScrollSpeed => (25, 300),
+            Self::TouchpadPress => (0, TouchpadPress::ALL.len() as i32 - 1),
             Self::RepeatDelay => (150, 1000),
             Self::RepeatRate => (10, 80),
             Self::CapsLock => (0, CapsLock::ALL.len() as i32 - 1),
@@ -187,6 +191,29 @@ impl BorderColor {
             Self::Neutral => tr("shell-border-color-neutral"),
             Self::White => tr("shell-border-color-white"),
             Self::Custom => tr("shell-border-color-custom"),
+        }
+    }
+}
+/// How pressing a touchpad that is one large button makes a right click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchpadPress {
+    /// The fingers on it choose the button: two for right, three for middle.
+    TwoFingers,
+    /// The place of the press chooses the button.
+    Corner,
+}
+impl TouchpadPress {
+    pub const ALL: [Self; 2] = [Self::TwoFingers, Self::Corner];
+    pub fn from_value(value: i32) -> Self {
+        usize::try_from(value)
+            .ok()
+            .and_then(|index| Self::ALL.get(index).copied())
+            .unwrap_or(Self::TwoFingers)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TwoFingers => tr("shell-touchpad-press-two-fingers"),
+            Self::Corner => tr("shell-touchpad-press-corner"),
         }
     }
 }
@@ -354,6 +381,8 @@ pub struct CompositorPreferences {
     pub left_handed: bool,
     pub scroll_speed: u16,
     pub tap_to_click: bool,
+    /// How a press makes a right click (`TouchpadPress`).
+    pub touchpad_press: u8,
     pub disable_while_typing: bool,
     pub repeat_delay: u16,
     pub repeat_rate: u16,
@@ -416,6 +445,7 @@ impl Default for CompositorPreferences {
             left_handed: false,
             scroll_speed: 100,
             tap_to_click: true,
+            touchpad_press: 0,
             disable_while_typing: true,
             repeat_delay: 600,
             repeat_rate: 25,
@@ -496,6 +526,7 @@ impl CompositorPreferences {
             OptionKey::LeftHanded => self.left_handed.into(),
             OptionKey::ScrollSpeed => self.scroll_speed.into(),
             OptionKey::TapToClick => self.tap_to_click.into(),
+            OptionKey::TouchpadPress => self.touchpad_press.into(),
             OptionKey::DisableWhileTyping => self.disable_while_typing.into(),
             OptionKey::RepeatDelay => self.repeat_delay.into(),
             OptionKey::RepeatRate => self.repeat_rate.into(),
@@ -539,6 +570,7 @@ impl CompositorPreferences {
             OptionKey::LeftHanded => self.left_handed = value != 0,
             OptionKey::ScrollSpeed => self.scroll_speed = value as u16,
             OptionKey::TapToClick => self.tap_to_click = value != 0,
+            OptionKey::TouchpadPress => self.touchpad_press = value as u8,
             OptionKey::DisableWhileTyping => self.disable_while_typing = value != 0,
             OptionKey::RepeatDelay => self.repeat_delay = value as u16,
             OptionKey::RepeatRate => self.repeat_rate = value as u16,
@@ -1484,7 +1516,7 @@ impl crate::compositor::Compositor {
             .map(|devices| keyboard_groups(&devices))
             .unwrap_or_default();
         let command = format!(
-            "{}\n{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},switcher_all_desktops={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            "{}\n{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},clickfinger={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},switcher_all_desktops={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
             include_str!("../../config/motion.lua"),
             include_str!("../../config/desktop-preferences.lua"),
             p.gaps_inner,
@@ -1500,6 +1532,7 @@ impl crate::compositor::Compositor {
             p.left_handed,
             p.scroll_speed,
             p.tap_to_click,
+            TouchpadPress::from_value(p.touchpad_press.into()) == TouchpadPress::TwoFingers,
             p.disable_while_typing,
             p.repeat_delay,
             p.repeat_rate,

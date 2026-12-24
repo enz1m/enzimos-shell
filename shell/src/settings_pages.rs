@@ -873,6 +873,34 @@ impl SettingsApp {
                     })
                     .collect(),
             )
+        } else if key == OptionKey::TouchpadPress {
+            use enzimos_shell::desktop_preferences::TouchpadPress;
+            let fixed = self.touchpad_buttons_fixed();
+            let press = TouchpadPress::from_value(value);
+            let note = if fixed {
+                tr("shell-touchpad-press-fixed")
+            } else if press == TouchpadPress::TwoFingers {
+                tr("shell-touchpad-press-note")
+            } else {
+                ""
+            };
+            self.dependent(!fixed, || {
+                self.choice_setting_with_note(
+                    entry.route,
+                    press.label(),
+                    TouchpadPress::ALL
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, press)| {
+                            (
+                                press.label().into(),
+                                Message::Change(Change::Compositor(key, index as i32)),
+                            )
+                        })
+                        .collect(),
+                    note,
+                )
+            })
         } else if key == OptionKey::LeftHanded {
             self.choice_setting(
                 entry.route,

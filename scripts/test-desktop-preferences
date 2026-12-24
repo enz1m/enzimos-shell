@@ -1,6 +1,6 @@
 #!/usr/bin/env lua
 local values, calls, fault, leaves, springs = {}, 0, nil, {}, {}
-local device={border_color=0,border_custom=0x0a84ff,border_active=80,border_inactive=20,scroll=100,repeat_delay=600,repeat_rate=25,zoom=100,cursor=24,accel=true,left_handed=false,tap=true,dwt=true,gestures=false,kb_options="caps:ctrl_modifier,grp:alt_shift_toggle",kb_variant="",kb_layout="",x11_sharp=false,terminal="/usr/bin/enzim-terminal"}
+local device={border_color=0,border_custom=0x0a84ff,border_active=80,border_inactive=20,scroll=100,repeat_delay=600,repeat_rate=25,zoom=100,cursor=24,accel=true,left_handed=false,tap=true,clickfinger=true,dwt=true,gestures=false,kb_options="caps:ctrl_modifier,grp:alt_shift_toggle",kb_variant="",kb_layout="",x11_sharp=false,terminal="/usr/bin/enzim-terminal"}
 local environment,gestures={},{}
 local dispatched,fullscreen={},false
 function enzui_fullscreen_focused() return fullscreen end
@@ -72,6 +72,10 @@ for _,compose in ipairs({"compose:menu,", "compose:rctrl,", "", "compose:ralt,"}
     assert(values.input.kb_options=="lv3:lwin_switch,"..device.kb_options)
 end
 device.kb_options=defaults
+assert(values.input.touchpad.clickfinger_behavior)
+device.clickfinger=false
+assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
+assert(not values.input.touchpad.clickfinger_behavior)
 assert(environment.ENZUI_TERMINAL==device.terminal and environment.XCURSOR_SIZE=="24")
 assert(values.input.repeat_delay==600 and values.cursor.zoom_factor==1 and not values.xwayland.force_zero_scaling)
 assert(not values.input.enzui_sticky_keys and not values.input.enzui_slow_keys and not values.input.enzui_bounce_keys)

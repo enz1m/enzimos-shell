@@ -15,6 +15,9 @@ fn badge(entry: &str) -> String {
 }
 
 impl SettingsApp {
+    pub(crate) fn touchpad_buttons_fixed(&self) -> bool {
+        self.system.touchpad_buttons_fixed
+    }
     pub(super) fn pointer_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -34,6 +37,7 @@ impl SettingsApp {
             column![take("windows/natural_scroll"), take("windows/scroll_speed")].spacing(2);
         let touchpad = column![
             take("windows/tap_to_click"),
+            take("windows/touchpad_press"),
             take("windows/disable_while_typing"),
             take("windows/gestures")
         ]

@@ -205,6 +205,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "windows/natural_scroll" => "arrow-down-up",
         "windows/scroll_speed" => "chevrons-up-down",
         "windows/tap_to_click" => "pointer",
+        "windows/touchpad_press" => "mouse-right",
         "windows/disable_while_typing" => "keyboard-off",
         "windows/gestures" => "hand",
         "windows/repeat_delay" => "timer",

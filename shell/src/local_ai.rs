@@ -863,6 +863,11 @@ pub fn dictation_chosen() -> bool {
                 .is_some_and(|path| path.with_file_name("dictation-enabled").exists()))
 }
 
+/// Whether dictation is allowed, and either chosen or ready to use.
+pub fn dictation_on() -> bool {
+    dictation_enabled() && (dictation_chosen() || streaming_speech_ready())
+}
+
 pub(crate) fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     if !present {

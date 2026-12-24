@@ -479,6 +479,7 @@ impl State {
                 let (task, handle) = Task::run(
                     iced::stream::channel(8, async move |mut output: Sender<Message>| {
                         let result = perform(&run, &mut output).await;
+                        crate::ai_readiness::check(crate::ai_readiness::Ask::All).await;
                         let _ = output.send(Message::Done(serial, result)).await;
                     }),
                     |message| message,

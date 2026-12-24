@@ -256,6 +256,15 @@ fn watch(dir: &Path, flags: inotify::WatchFlags) -> io::Result<AsyncFd<OwnedFd>>
         .map_err(Into::into)
 }
 
+/// Watches for entries of `dir` that are written, replaced or removed.
+pub(crate) fn watch_entries(dir: &Path) -> io::Result<AsyncFd<OwnedFd>> {
+    use inotify::WatchFlags as Flags;
+    watch(
+        dir,
+        Flags::CREATE | Flags::CLOSE_WRITE | Flags::MOVED_TO | Flags::MOVED_FROM | Flags::DELETE,
+    )
+}
+
 // A service restart replaces the runtime directory. Watch its parent only
 // while it is missing, installing the parent watch before checking again.
 async fn listen(dir: &Path) -> io::Result<AsyncFd<OwnedFd>> {
@@ -275,7 +284,7 @@ async fn listen(dir: &Path) -> io::Result<AsyncFd<OwnedFd>> {
     }
 }
 
-async fn wake(fd: &AsyncFd<OwnedFd>) -> io::Result<()> {
+pub(crate) async fn wake(fd: &AsyncFd<OwnedFd>) -> io::Result<()> {
     loop {
         let mut ready = fd.readable().await?;
         if let Ok(result) = ready.try_io(|inner| {

@@ -17,7 +17,7 @@ mod transcript;
 mod view;
 
 use crate::{Message as ShellMessage, Shell};
-use enzimos_shell::ai_readiness::Readiness;
+use enzimos_shell::ai_readiness::{Readiness, Usable};
 use enzimos_shell::compositor::{
     Dock, PanelLayout, Spot, Surroundings, TriggerLayout, Zone, trigger_layout,
 };
@@ -78,6 +78,8 @@ pub(crate) enum Message {
     Pin(bool),
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
+    /// The AI was turned on or off.
+    Usable(Usable),
     Hover(bool),
     /// Tab was pressed in this window.
     Tab(window::Id),
@@ -291,6 +293,10 @@ pub(crate) struct State {
     placement_serial: u64,
     retry: Option<Instant>,
     pub trigger: Option<Trigger>,
+    /// An AI is set up; without one the Assistant is off.
+    pub ai: bool,
+    /// The person wants the Assistant, whether or not it has an AI.
+    pub wanted: bool,
     /// The button shows (pointer at the corner or over it).
     pub shown: bool,
     hover: bool,
@@ -376,6 +382,12 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn new(usable: Usable) -> Self {
+        Self {
+            ai: usable.ai,
+            ..Self::default()
+        }
+    }
     fn fetch(&mut self, id: String) -> Task<ShellMessage> {
         self.approval_busy = true;
         self.fetching = true;
@@ -829,10 +841,12 @@ fn focus_unless_composing(trigger: &'static str) -> Task<ShellMessage> {
 
 impl Shell {
     pub(crate) fn assistant_subscription(&self) -> iced::Subscription<ShellMessage> {
+        let ai = enzimos_shell::ai_readiness::changes().map(|usable| message(Message::Usable(usable)));
         if !self.desired_settings.assistant_enabled {
-            return iced::Subscription::none();
+            return ai;
         }
         iced::Subscription::batch([
+            ai,
             if self.assistant.choosing_approval && self.assistant.panel.is_some() {
                 self.assistant
                     .terminal
@@ -1410,6 +1424,16 @@ impl Shell {
                     }
                 }
             }
+            Message::Usable(Usable { ai, .. }) => {
+                if std::mem::replace(&mut self.assistant.ai, ai) == ai {
+                    return Task::none();
+                }
+                if self.settings_read_busy || self.settings_save_busy {
+                    self.settings_reread = true;
+                    return Task::none();
+                }
+                self.read_settings()
+            }
             Message::Hover(on) => {
                 self.assistant.hover = on;
                 // The pointer leaves the keyboard on a button it only passed over.
@@ -1474,7 +1498,7 @@ impl Shell {
             }
             Message::Toggle => {
                 if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
-                    return Task::none();
+                    return self.assistant_unavailable();
                 }
                 if self
                     .assistant
@@ -1490,7 +1514,7 @@ impl Shell {
             }
             Message::Ask(question) => {
                 if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
-                    return Task::none();
+                    return self.assistant_unavailable();
                 }
                 let visible = self
                     .assistant
@@ -2797,9 +2821,18 @@ impl Shell {
         self.assistant_message(next)
     }
 
+    /// Asked for without an AI, the Assistant offers to set one up.
+    fn assistant_unavailable(&self) -> Task<ShellMessage> {
+        if self.assistant.wanted && !self.assistant.ai && self.chrome_shown() {
+            Task::done(ShellMessage::SettingsPage("ai"))
+        } else {
+            Task::none()
+        }
+    }
+
     pub(crate) fn open_assistant(&mut self) -> Task<ShellMessage> {
         if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
-            return Task::none();
+            return self.assistant_unavailable();
         }
         self.assistant.focus_serial += 1;
         self.assistant.shown = false;

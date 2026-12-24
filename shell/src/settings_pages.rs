@@ -565,7 +565,7 @@ impl SettingsApp {
         super::settings_row(tr("ai-window-title"))
             .icon("panel-right")
             .action(
-                tr(if self.settings.assistant_enabled {
+                tr(if self.settings.assistant_shown(self.assistant_ai) {
                     "shell-on"
                 } else {
                     "shell-off"
@@ -581,15 +581,29 @@ impl SettingsApp {
         &'a self,
         body: iced::widget::Column<'a, Message>,
     ) -> iced::widget::Column<'a, Message> {
-        let corner_button = self.settings.assistant_enabled
+        let on = self.settings.assistant_shown(self.assistant_ai);
+        let needs_ai = (!self.assistant_ai).then(|| {
+            super::settings_row(tr("ai-window-needs-ai"))
+                .subtitle(tr("ai-window-needs-ai-detail"))
+                .subtitle_wrap(true)
+                .icon("cpu")
+                .control(
+                    enz_button(tr("shell-set-up"), Message::Page(Category::Ai))
+                        .kind(ButtonKind::Accent)
+                        .id("assistant-set-up-ai".into())
+                        .into_element(),
+                )
+                .into_element()
+        });
+        let corner_button = on
             && self.settings.assistant_entry() == enzimos_shell::settings::AssistantEntry::Corner;
         let rows = column![
-            self.switch_setting(
+            self.dependent(self.assistant_ai, || self.switch_setting(
                 "shell/assistant_enabled",
-                self.settings.assistant_enabled,
+                on,
                 |enabled| { Message::Change(Change::AssistantEnabled(enabled)) }
-            ),
-            self.dependent(self.settings.assistant_enabled, || self.choice_setting(
+            )),
+            self.dependent(on, || self.choice_setting(
                 "shell/assistant_entry",
                 self.settings
                     .assistant_entry()
@@ -618,7 +632,7 @@ impl SettingsApp {
                     ))
                     .collect(),
             )),
-            self.dependent(self.settings.assistant_enabled, || self.choice_setting(
+            self.dependent(on, || self.choice_setting(
                 "shell/assistant_place",
                 self.settings.assistant_place.label(),
                 enzimos_shell::settings::AssistantPlace::ALL
@@ -631,8 +645,7 @@ impl SettingsApp {
             )),
             // Islands have no frame edge for a full-height panel to meet.
             self.dependent(
-                self.settings.assistant_enabled
-                    && self.settings.assistant_place
+                on && self.settings.assistant_place
                         == enzimos_shell::settings::AssistantPlace::Corner
                     && self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Frame,
                 || self.switch_setting(
@@ -641,7 +654,7 @@ impl SettingsApp {
                     |full| Message::Change(Change::AssistantFullHeight(full))
                 )
             ),
-            self.dependent(self.settings.assistant_enabled, || self
+            self.dependent(on, || self
                 .switch_setting_noted(
                     "ai/assistant-close",
                     self.settings.assistant_close_on_blur,
@@ -650,6 +663,7 @@ impl SettingsApp {
                 )),
         ]
         .spacing(2);
+        let rows = column![needs_ai, rows].spacing(2);
         body.push(
             self.section_card_for("ai/assistant-window", rows)
                 .description(tr(

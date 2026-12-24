@@ -193,6 +193,12 @@ impl Settings {
             super::AssistantEntry::Bar
         }
     }
+    /// Whether the Assistant is on. Nothing in the settings file means nobody
+    /// decided, so it follows `ai`, an AI it can use; a choice to have it off
+    /// stays, and a choice to have it on waits for an AI.
+    pub fn assistant_shown(&self, ai: bool) -> bool {
+        ai && self.assistant_enabled
+    }
     /// Whether the bar shows the Assistant button. The bar item's own
     /// visibility does not count: the entry choice decides.
     pub fn assistant_bar_button(&self) -> bool {

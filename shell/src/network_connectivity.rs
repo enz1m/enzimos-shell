@@ -295,6 +295,29 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
     })
 }
 
+/// Waits until NetworkManager next reports a connection beyond this computer.
+pub async fn connected() {
+    use iced::futures::StreamExt;
+    /// `NM_STATE_CONNECTED_SITE`; only the connection to the internet is above.
+    const CONNECTED: u32 = 60;
+    let found = async {
+        let system = crate::bus::system().await?;
+        let proxy = zbus::Proxy::new(&system, SERVICE, PATH, SERVICE)
+            .await
+            .ok()?;
+        let mut states = proxy.receive_signal("StateChanged").await.ok()?;
+        loop {
+            let state: u32 = states.next().await?.body().deserialize().ok()?;
+            if state >= CONNECTED {
+                return Some(());
+            }
+        }
+    };
+    if found.await.is_none() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Parses `busctl get-property` output (`b true`, `s "http://…"`).
 #[must_use]
 pub fn busctl_value(text: &str) -> Option<String> {

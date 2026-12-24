@@ -658,6 +658,13 @@ impl SettingsApp {
                 {
                     return iced::window::invalidate(iced::window::Invalidation::none());
                 }
+                let models = |inference: &Result<Inference, Failure>| {
+                    inference.as_ref().ok().map(|it| it.models.is_empty())
+                };
+                let ai_changed = state
+                    .inference
+                    .as_ref()
+                    .is_some_and(|before| account_changed || models(before) != models(&inference));
                 state.writing = writing;
                 state.hardware = hardware;
                 state.control = control;
@@ -675,6 +682,9 @@ impl SettingsApp {
                 state.offers = offers;
                 state.inference = Some(inference);
                 state.gateway = Some(gateway);
+                if ai_changed {
+                    return enzimos_shell::ai_readiness::recheck();
+                }
             }
             Message::WritingEnabled(_) | Message::WritingModel(_) => {
                 if !live {

@@ -178,6 +178,8 @@ enum Message {
     Tick,
     /// A file in the settings folder changed.
     FilesChanged,
+    /// Whether an AI is set up that the Assistant can use.
+    AssistantAi(bool),
     Connectivity,
     /// A level, device or audio stream changed outside Settings.
     AudioChanged,
@@ -231,6 +233,7 @@ struct SettingsApp {
     sandbox: sandbox_settings::State,
     removal: Option<removal::State>,
     assistant: assistant_settings::State,
+    assistant_ai: bool,
     local_ai: local_ai_settings::State,
     numeric: numeric::State,
     controls: control_editor::State,
@@ -371,6 +374,7 @@ impl SettingsApp {
             removal: None,
             background: Default::default(),
             assistant: Default::default(),
+            assistant_ai: enzimos_shell::ai_readiness::remembered(),
             local_ai: Default::default(),
             numeric: Default::default(),
             controls: Default::default(),

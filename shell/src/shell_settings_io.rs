@@ -81,6 +81,18 @@ impl Shell {
         .discard()
     }
 
+    /// Settings as they apply now: without an AI the Assistant is off.
+    pub(crate) fn with_assistant(
+        &mut self,
+        result: Result<Settings, String>,
+    ) -> Result<Settings, String> {
+        result.map(|mut settings| {
+            self.assistant.wanted = settings.assistant_enabled;
+            settings.assistant_enabled = settings.assistant_shown(self.assistant.ai);
+            settings
+        })
+    }
+
     pub(crate) fn accept_settings(&mut self, result: Result<Settings, String>) -> Task<Message> {
         self.settings_read = true;
         let settings = match result {

@@ -184,6 +184,7 @@ impl Shell {
                     self.quiet = again.units() == 0;
                     again
                 } else {
+                    let result = self.with_assistant(result);
                     let same = result
                         .as_ref()
                         .is_ok_and(|settings| *settings == self.desired_settings);
@@ -206,6 +207,7 @@ impl Shell {
                 if let Err(error) = &result {
                     self.search.feedback = Some(error.clone());
                 }
+                let result = self.with_assistant(result);
                 let applied = Task::batch([self.accept_settings(result), self.refresh_bar_glass()]);
                 if let Some(change) = self.settings_queue.pop_front() {
                     Task::batch([applied, self.save_setting(change)])

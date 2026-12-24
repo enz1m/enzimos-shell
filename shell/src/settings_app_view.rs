@@ -76,6 +76,7 @@ impl SettingsApp {
                 .map_or_else(Subscription::none, |watch| {
                     watch.subscription().map(|_| Message::FilesChanged)
                 }),
+            enzimos_shell::ai_readiness::changes().map(|usable| Message::AssistantAi(usable.ai)),
             window::close_requests().map(|_| Message::Close),
             window::open_events().map(Message::Opened),
             self.shortcut_capture_subscription(),

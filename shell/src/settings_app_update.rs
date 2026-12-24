@@ -883,6 +883,10 @@ impl SettingsApp {
             }
             Message::FilesChanged if !self.busy && !self.reading => self.read_files(),
             Message::FilesChanged => Task::none(),
+            Message::AssistantAi(ai) => {
+                self.assistant_ai = ai;
+                Task::none()
+            }
             // With the folder watched, the files are read again only as a
             // safety net for a change the watch missed.
             Message::Tick

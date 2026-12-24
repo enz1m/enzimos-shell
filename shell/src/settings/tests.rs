@@ -5,6 +5,23 @@ use super::*;
 use crate::i18n::tr;
 
 #[test]
+fn the_assistant_follows_the_ai_until_someone_decides() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let shown = || {
+        let settings = store.load().unwrap();
+        [false, true].map(|ai| settings.assistant_shown(ai))
+    };
+    // Undecided: on with an AI, and again when an AI comes back.
+    std::fs::write(store.path(), "{}").unwrap();
+    assert_eq!(shown(), [false, true]);
+    store.update(Change::AssistantEnabled(false)).unwrap();
+    assert_eq!(shown(), [false, false]);
+    store.update(Change::AssistantEnabled(true)).unwrap();
+    assert_eq!(shown(), [false, true]);
+}
+
+#[test]
 fn settings_behaviour() {
     {
         let temp = tempfile::tempdir().unwrap();

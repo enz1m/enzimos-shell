@@ -405,7 +405,7 @@ impl Shell {
             dock: Default::default(),
             compositor,
             plugin: Default::default(),
-            assistant: Default::default(),
+            assistant: assistant::State::new(enzimos_shell::ai_readiness::Usable::remembered()),
             controllers: Default::default(),
             controllers_generation: 0,
             notification: Default::default(),

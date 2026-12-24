@@ -300,6 +300,21 @@ pub fn offers_ai(id: &str) -> bool {
     ai_id(id) && ai_provider(id).is_some()
 }
 
+/// Whether any paired server offers its AI.
+#[must_use]
+pub fn any_ai() -> bool {
+    ai_path("")
+        .and_then(|path| std::fs::read_dir(path.parent()?).ok())
+        .is_some_and(|entries| {
+            entries.flatten().any(|entry| {
+                std::path::Path::new(&entry.file_name())
+                    .file_stem()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .is_some_and(offers_ai)
+            })
+        })
+}
+
 fn ai_id(id: &str) -> bool {
     id.strip_prefix("server-")
         .is_some_and(|id| id.len() == 16 && id.bytes().all(|c| c.is_ascii_hexdigit()))

@@ -81,7 +81,7 @@ fn settings_behaviour() {
         layout.set_enabled("builtin.desktops", false).unwrap();
         layout
             .add_default(
-                "plugin:clipboard/history",
+                "plugin:example/status",
                 Section::End,
                 Some("builtin.controls"),
             )

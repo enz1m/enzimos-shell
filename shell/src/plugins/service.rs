@@ -478,11 +478,8 @@ async fn run(
             let result = async {
                 if !defaults_ready {
                     let initialize = store.clone();
-                    tokio::task::spawn_blocking(move || {
-                        initialize.initialize_defaults()?;
-                        initialize.refresh_bundled_clipboard()
-                    })
-                    .await
+                    tokio::task::spawn_blocking(move || initialize.initialize_defaults())
+                        .await
                     .map_err(|_| tr("shell-default-plugin-initialization-stopped").to_owned())??;
                     defaults_ready = true;
                 }

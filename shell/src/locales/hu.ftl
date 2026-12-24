@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Érvénytelen régi dokkonfiguráció
 shell-plugin-state-revision-exhausted = Elfogyott a bővítményállapot-változat
 shell-package-destination-has-no-parent = A csomag céljának nincs szülője
 shell-invalid-default-plugin-marker = Érvénytelen alapértelmezettbővítmény-jelölő
-shell-invalid-bundled-clipboard-manifest = Érvénytelen beépített vágólapjegyzék
-shell-bundled-clipboard-defaults-changed = A beépített vágólap alapértelmezései megváltoztak
 shell-unrequested-plugin-permission-cannot-be-granted = Nem kért bővítményengedély nem adható meg
 shell-installed-plugin-changed-review-the-package-again = A telepített bővítmény megváltozott; tekintse át újra a csomagot
 shell-installed-plugin-limit-reached = Elérte a telepített bővítmények korlátját
@@ -7460,3 +7458,44 @@ ai-account-in-window = Fejezze be a bejelentkezést a megnyílt ablakban.
 ai-account-sign-in-closed = A bejelentkezési ablak bezárult, mielőtt végzett volna.
 ai-account-open-again = Megnyitás újra
 ai-account-temporary-window = Ideiglenes ablak használata
+shell-invalid-clipboard-preferences = Érvénytelen vágólap-beállítások
+shell-clipboard-page-summary = Mit jegyezzen meg az asztal abból, amit másolsz.
+shell-clipboard-history = Vágólapelőzmények
+shell-clipboard-history-note = Csak a memóriában marad meg, és kijelentkezéskor törlődik, a rögzített elemekkel együtt. Amit egy jelszókezelő titkosnak jelöl, soha nem őrződik meg.
+shell-clipboard-save = A másolt tartalom mentése
+shell-clipboard-show-in-bar = A legutóbbi másolat megjelenítése a sávon
+shell-clipboard-keep = Megőrzés ideje
+shell-clipboard-search-history = vágólap előzmények másolt szöveg képek fájlok beillesztés rögzített
+shell-clipboard-search-bar = vágólap előnézet sáv legutóbbi másolat adatvédelem
+shell-clipboard-search-keep = vágólap megőrzés perc elfelejtés idő
+shell-open-clipboard-history = Vágólapelőzmények megnyitása
+shell-clipboard-code = Kód
+shell-clipboard-link = Hivatkozás
+shell-clipboard-picture = Kép
+shell-clipboard-file = Fájl
+shell-clipboard-folder = Mappa
+shell-clipboard-pinned = Rögzítve
+shell-clipboard-empty = Még nem másoltál semmit
+shell-clipboard-empty-note = Itt jelennek meg a másolt szövegek, képek és fájlok. A jelszókezelőből másolt jelszavak soha nem őrződnek meg.
+shell-clipboard-nothing-found = Nincs találat
+shell-clipboard-off = A vágólapelőzmények ki vannak kapcsolva
+shell-clipboard-paused = Szüneteltetve
+shell-clipboard-resume = Folytatás
+shell-clipboard-pause = Szüneteltetés egyelőre
+shell-clipboard-clear = Minden törlése a rögzítettek kivételével
+shell-clipboard-settings = Vágólap-beállítások
+shell-clipboard-paste = Beillesztés
+shell-clipboard-delete = Törlés
+shell-clipboard-too-large = A legutóbbi másolat túl nagy volt a megőrzéshez.
+shell-clipboard-note-copied = Másolva
+shell-clipboard-note-not-pasted = Másolva, de ide nem illeszthető be
+shell-clipboard-note-failed = Nem sikerült a másolás
+shell-clipboard-note-pins-full = Nincs hely több rögzített elemnek. Előbb oldj fel egyet.
+shell-clipboard-characters = { $count ->
+    [one] { $count } karakter
+   *[other] { $count } karakter
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } sor
+   *[other] { $count } sor
+}

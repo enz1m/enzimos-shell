@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Configuración antigua del Dock no válid
 shell-plugin-state-revision-exhausted = Se agotaron las revisiones del estado del complemento
 shell-package-destination-has-no-parent = El destino del paquete no tiene carpeta superior
 shell-invalid-default-plugin-marker = Marcador predeterminado del complemento no válido
-shell-invalid-bundled-clipboard-manifest = Manifiesto del portapapeles incluido no válido
-shell-bundled-clipboard-defaults-changed = Los valores predeterminados del portapapeles incluido cambiaron
 shell-unrequested-plugin-permission-cannot-be-granted = No se puede conceder el permiso de complemento no solicitado
 shell-installed-plugin-changed-review-the-package-again = El complemento instalado cambió; vuelve a revisar el paquete
 shell-installed-plugin-limit-reached = Se alcanzó el límite de complementos instalados
@@ -7459,3 +7457,44 @@ ai-account-in-window = Termina de iniciar sesión en la ventana que se ha abiert
 ai-account-sign-in-closed = La ventana de inicio de sesión se cerró antes de que terminaras.
 ai-account-open-again = Abrir de nuevo
 ai-account-temporary-window = Usar una ventana temporal
+shell-invalid-clipboard-preferences = Ajustes del portapapeles no válidos
+shell-clipboard-page-summary = Lo que el escritorio recuerda de lo que copias.
+shell-clipboard-history = Historial del portapapeles
+shell-clipboard-history-note = Solo se guarda en memoria y desaparece al cerrar sesión, incluidos los elementos fijados. Lo que un gestor de contraseñas marca como secreto nunca se guarda.
+shell-clipboard-save = Guardar lo que copias
+shell-clipboard-show-in-bar = Mostrar la última copia en la barra
+shell-clipboard-keep = Conservar durante
+shell-clipboard-search-history = portapapeles historial copiado texto imágenes archivos pegar fijado
+shell-clipboard-search-bar = portapapeles vista previa barra última copia privacidad
+shell-clipboard-search-keep = portapapeles conservar minutos olvidar tiempo
+shell-open-clipboard-history = Abrir el historial del portapapeles
+shell-clipboard-code = Código
+shell-clipboard-link = Enlace
+shell-clipboard-picture = Imagen
+shell-clipboard-file = Archivo
+shell-clipboard-folder = Carpeta
+shell-clipboard-pinned = Fijado
+shell-clipboard-empty = Aún no has copiado nada
+shell-clipboard-empty-note = Los textos, imágenes y archivos que copies aparecerán aquí. Las contraseñas de un gestor de contraseñas nunca se guardan.
+shell-clipboard-nothing-found = No se ha encontrado nada
+shell-clipboard-off = El historial del portapapeles está desactivado
+shell-clipboard-paused = En pausa
+shell-clipboard-resume = Reanudar
+shell-clipboard-pause = Pausar por ahora
+shell-clipboard-clear = Borrar todo salvo lo fijado
+shell-clipboard-settings = Ajustes del portapapeles
+shell-clipboard-paste = Pegar
+shell-clipboard-delete = Eliminar
+shell-clipboard-too-large = La última copia era demasiado grande para guardarla.
+shell-clipboard-note-copied = Copiado
+shell-clipboard-note-not-pasted = Copiado, pero no se puede pegar aquí
+shell-clipboard-note-failed = No se ha podido copiar
+shell-clipboard-note-pins-full = No caben más elementos fijados. Quita uno primero.
+shell-clipboard-characters = { $count ->
+    [one] { $count } carácter
+   *[other] { $count } caracteres
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } línea
+   *[other] { $count } líneas
+}

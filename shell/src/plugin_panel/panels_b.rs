@@ -1,5 +1,7 @@
 use super::{
-    model::{LayoutRequest, Live, Message, Pane, Target, ThemeClaim},
+    model::{
+        Content, LayoutRequest, Live, Message, Pane, Target, ThemeClaim, clipboard_owner,
+    },
     state::{message, requested_layout},
 };
 use crate::{Message as ShellMessage, Shell, window_settings};
@@ -187,6 +189,7 @@ impl Shell {
                 }
                 self.plugin.live.clear();
                 self.clipboard_clear();
+                let clipboard = self.clipboard_native_sync();
                 self.plugin.notifications.clear();
                 self.plugin.catalog_serial = None;
                 self.dock.search_offer = None;
@@ -194,7 +197,11 @@ impl Shell {
                 self.plugin.gestures.clear();
                 self.plugin.theme = None;
                 self.update_frame();
-                self.force_close_plugin()
+                if self.clipboard_pane().is_some() {
+                    clipboard
+                } else {
+                    Task::batch([clipboard, self.force_close_plugin()])
+                }
             }
             Message::Event(Event::Catalog(serial, dock_offer)) => {
                 if self.plugin.catalog_serial == Some(serial) {
@@ -318,13 +325,15 @@ impl Shell {
                         .find(|e| e.id == pane.element)
                         .and_then(|e| e.panel.as_ref())
                     {
-                        if panel.footer.is_some() != pane.view.footer.is_some()
-                            || panel.entry_list != pane.view.entry_list
-                        {
-                            pane.layout_epoch = pane.layout_epoch.wrapping_add(1);
+                        if let Content::Plugin { view, revision, .. } = &mut pane.content {
+                            if panel.footer.is_some() != view.footer.is_some()
+                                || panel.entry_list != view.entry_list
+                            {
+                                pane.layout_epoch = pane.layout_epoch.wrapping_add(1);
+                            }
+                            *view = Arc::new(panel.clone());
+                            *revision = snapshot.revision;
                         }
-                        pane.view = Arc::new(panel.clone());
-                        pane.revision = snapshot.revision;
                     } else {
                         close = true;
                     }
@@ -420,21 +429,29 @@ impl Shell {
             }
             Message::Toggle(qualified) => {
                 self.cancel_panel_action();
-                let Some((plugin, element)) = qualified
-                    .strip_prefix("plugin:")
-                    .and_then(|s| s.split_once('/'))
-                else {
-                    return Task::none();
+                let target = if qualified == enzimos_shell::bar_layout::CLIPBOARD {
+                    Target {
+                        owner: clipboard_owner(),
+                        element: qualified,
+                        placement: None,
+                    }
+                } else {
+                    let Some((plugin, element)) = qualified
+                        .strip_prefix("plugin:")
+                        .and_then(|s| s.split_once('/'))
+                    else {
+                        return Task::none();
+                    };
+                    let Some(live) = self.plugin.live.get(plugin) else {
+                        return Task::none();
+                    };
+                    Target {
+                        owner: live.owner.clone(),
+                        element: element.to_owned(),
+                        placement: None,
+                    }
                 };
-                let Some(live) = self.plugin.live.get(plugin) else {
-                    return Task::none();
-                };
-                let target = Target {
-                    owner: live.owner.clone(),
-                    element: element.to_owned(),
-                    placement: None,
-                };
-                if self.plugin_target(&target).is_none() {
+                if self.pane_content(&target).is_none() {
                     return Task::none();
                 }
                 if let Some(pane) = self.plugin.pane.as_mut()
@@ -455,8 +472,14 @@ impl Shell {
                     );
                 }
                 let close = self.force_close_plugin();
+                let content = if target.owner == clipboard_owner() {
+                    self.clipboard_panel_opening()
+                } else {
+                    Task::none()
+                };
                 self.plugin.pending = Some(target);
                 Task::batch([
+                    content,
                     close,
                     self.close_controls_for_panel(),
                     self.force_close_overview(),
@@ -471,14 +494,14 @@ impl Shell {
                 if *current != serial {
                     return Task::none();
                 }
-                let Some((_, panel)) = self.plugin_target(target) else {
+                let Some((_, body)) = self.pane_content(target) else {
                     return Task::none();
                 };
-                let Some(anchor) = anchor else {
+                // A shortcut opens the clipboard history without its bar item too.
+                if anchor.is_none() && target.owner != clipboard_owner() {
                     self.plugin.preparing = None;
                     return Task::none();
-                };
-                let body = iced::Size::new(f32::from(panel.width), f32::from(panel.height));
+                }
                 self.plugin
                     .preparing
                     .as_mut()
@@ -491,7 +514,7 @@ impl Shell {
                     left,
                     right,
                     metrics: self.metrics,
-                    anchor: Some(anchor),
+                    anchor,
                     body,
                 };
                 self.plugin.placement_busy = Some(serial);
@@ -512,17 +535,14 @@ impl Shell {
                 if *current != serial {
                     return self.plugin_prepare_next();
                 }
-                let Some((live, panel)) = self.plugin_target(target) else {
+                let Some((content, _)) = self.pane_content(target) else {
                     return Task::none();
                 };
-                let owner = live.owner.clone();
-                let manifest = std::sync::Arc::clone(&live.manifest);
-                let revision = live.snapshot.revision;
+                let owner = target.owner.clone();
                 let element = target.element.clone();
                 let Some((anchor, applied_body)) = target.placement else {
                     return Task::none();
                 };
-                let panel = Arc::new(panel.clone());
                 self.plugin.preparing = None;
                 match result {
                     Ok(geometry) => {
@@ -536,9 +556,7 @@ impl Shell {
                             window: id,
                             owner,
                             element,
-                            manifest,
-                            view: panel,
-                            revision,
+                            content,
                             actual_size: size,
                             geometry,
                             visible: false,
@@ -594,16 +612,21 @@ impl Shell {
                 }
             }
             Message::Inspect(id) => {
-                let Some(owner) = self
+                let Some(pane) = self
                     .plugin
                     .pane
                     .as_ref()
                     .filter(|p| p.window == id && p.visible && !p.resizing)
-                    .map(|p| p.owner.id.clone())
                 else {
                     return Task::none();
                 };
-                self.queue_panel_action(id, crate::plugin_applications::plugin_settings(&owner))
+                let settings = match pane.content {
+                    Content::Clipboard => ShellMessage::SettingsPage("clipboard"),
+                    Content::Plugin { .. } => {
+                        crate::plugin_applications::plugin_settings(&pane.owner.id)
+                    }
+                };
+                self.queue_panel_action(id, settings)
             }
             Message::Close => {
                 self.cancel_panel_action();
@@ -630,7 +653,7 @@ impl Shell {
                 if !self.plugin.pane.as_ref().is_some_and(|p| {
                     p.owner == owner
                         && p.element == element
-                        && p.revision == revision
+                        && p.content.plugin().is_some_and(|(_, _, r)| r == revision)
                         && p.visible
                         && !p.resizing
                 }) {

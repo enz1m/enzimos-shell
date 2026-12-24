@@ -240,6 +240,19 @@ fn directories() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether windows of `class` belong to a terminal.
+#[must_use]
+pub fn is_terminal(class: &str) -> bool {
+    entries().iter().any(|entry| {
+        entry.terminal
+            && (entry.app.id.trim_end_matches(".desktop").eq_ignore_ascii_case(class)
+                || entry
+                    .wm_class
+                    .as_deref()
+                    .is_some_and(|known| known.eq_ignore_ascii_case(class)))
+    })
+}
+
 fn entries() -> Vec<Entry> {
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();

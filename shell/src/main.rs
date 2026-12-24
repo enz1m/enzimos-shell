@@ -12,6 +12,7 @@ mod dock_motion;
 #[path = "plugin_applications/dock_ui.rs"]
 mod dock_ui;
 mod notification_panel;
+mod clipboard_panel;
 mod phone_clipboard;
 mod plugin_applications;
 mod plugin_clipboard;
@@ -107,6 +108,7 @@ struct Shell {
     activities_following: bool,
     activities_swipe: Option<activities::Swipe>,
     emoji: shell_emoji::EmojiPicker,
+    clipboard: clipboard_panel::State,
     writing: shell_writing::WritingTools,
     capture: shell_capture::Capture,
     osk: shell_osk::Osk,
@@ -430,6 +432,7 @@ impl Shell {
             activities_following: false,
             activities_swipe: None,
             emoji: Default::default(),
+            clipboard: Default::default(),
             writing: Default::default(),
             capture: Default::default(),
             osk: Default::default(),
@@ -934,6 +937,7 @@ impl Shell {
             Message::Spread(message) => self.spread_message(message),
             Message::Writing(message) => self.writing_message(message),
             Message::Emoji(message) => self.emoji_message(message),
+            Message::ClipboardPanel(message) => self.clipboard_panel_message(message),
             Message::Capture(message) => self.capture_message(message),
             Message::Osk(message) => self.osk_message(message),
             Message::Clock(message) => self.clock_message(message),

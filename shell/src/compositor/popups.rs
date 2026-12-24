@@ -8,9 +8,25 @@ use super::{
         ToastPlacement,
     },
 };
+use crate::search::WindowTarget;
 use enzimos_shell::i18n::tr;
 
 const TOASTS: &str = "dev.enzim.NotificationToasts";
+/// Windows that ask for a password or a permission.
+const PROMPTS: [&str; 12] = [
+    "dev.enzim.AgentConsent",
+    "dev.enzim.Authentication",
+    "dev.enzim.DictationPermission",
+    "dev.enzim.DriveUnlock",
+    "dev.enzim.KeyringPrompt",
+    "dev.enzim.NetworkSecrets",
+    "dev.enzim.Pinentry",
+    "dev.enzim.PortalAccess",
+    "dev.enzim.PortalDialog",
+    "dev.enzim.SecretPrompter",
+    "dev.enzim.SharePicker",
+    "gcr-prompter",
+];
 
 fn popup_anchor(
     anchor: Option<iced::Rectangle>,
@@ -657,29 +673,67 @@ impl Compositor {
     /// Focuses the app window used most recently on the active desktop,
     /// passing over the shell's own surfaces (the bar, overlays).
     pub async fn focus_previous(&self) -> Result<(), String> {
-        let windows = self.switcher_windows().await?;
-        let Some(entry) = windows.into_iter().next() else {
-            return Ok(());
-        };
-        if !entry
-            .target
-            .address
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric())
-        {
+        match self.switcher_windows().await?.into_iter().next() {
+            Some(entry) => self.focus_exact(&entry.target).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn focus_exact(&self, target: &WindowTarget) -> Result<(), String> {
+        if !target.address.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Err(tr("shell-invalid-window-address").into());
         }
         let lua = format!(
             "local old=hl.get_config(\"cursor.no_warps\");hl.config({{cursor={{no_warps=true}}}});local found=false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.address=={} and w.pid=={} then hl.dispatch(hl.dsp.focus({{window=w}}));found=true end end;hl.config({{cursor={{no_warps=old}}}});return found and \"ok\" or \"missing\"",
-            serde_json::to_string(&entry.target.address)
+            serde_json::to_string(&target.address)
                 .map_err(|_| tr("shell-invalid-window-address"))?,
-            entry.target.pid,
+            target.pid,
         );
         if self.request(&["eval", &lua]).await?.trim() == "ok" {
             Ok(())
         } else {
             Err(tr("shell-the-window-being-typed-into-went-away").into())
         }
+    }
+
+    async fn active_window(&self) -> Option<serde_json::Value> {
+        serde_json::from_str(&self.request(&["-j", "activewindow"]).await.ok()?).ok()
+    }
+
+    /// The window a panel opened now returns to: the one with the keyboard, or the last one
+    /// used on this desktop while a bar or popup of the Shell has it.
+    pub async fn paste_origin(&self) -> Option<WindowTarget> {
+        let active = self.active_window().await.unwrap_or_default();
+        let class = active["class"].as_str().unwrap_or_default();
+        if class == "dev.enzim.AssistantPanel"
+            || !class.is_empty() && !crate::workspaces::is_shell_surface(class)
+        {
+            return crate::search::compositor::target(&active);
+        }
+        let windows = self.switcher_windows().await.ok()?;
+        windows.into_iter().next().map(|entry| entry.target)
+    }
+
+    /// Gives `origin` the keyboard again once a panel has closed. Its class, or `None` when it
+    /// is gone, does not get the keyboard, or asks for a password or a permission.
+    pub async fn return_to(&self, origin: &WindowTarget) -> Option<String> {
+        let mut asked = false;
+        for _ in 0..12 {
+            let active = self.active_window().await.unwrap_or_default();
+            let class = active["class"].as_str().unwrap_or_default();
+            if PROMPTS.contains(&class) {
+                return None;
+            }
+            if active["address"] == origin.address.as_str() && active["pid"] == origin.pid {
+                return Some(class.to_owned());
+            }
+            if class != "dev.enzim.PluginPanel" && !std::mem::replace(&mut asked, true) {
+                self.focus_exact(origin).await.ok()?;
+                continue;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        None
     }
 
     /// Places a shell-owned overlay; Capture always covers the complete output.

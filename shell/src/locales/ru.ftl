@@ -1629,8 +1629,6 @@ shell-invalid-old-dock-configuration = Неверная старая конфи�
 shell-plugin-state-revision-exhausted = Версия состояния плагина исчерпана
 shell-package-destination-has-no-parent = Место назначения пакета не имеет родителя
 shell-invalid-default-plugin-marker = Неверный маркер плагина по умолчанию
-shell-invalid-bundled-clipboard-manifest = Неверный связанный манифест буфера обмена.
-shell-bundled-clipboard-defaults-changed = Изменены настройки буфера обмена по умолчанию
 shell-unrequested-plugin-permission-cannot-be-granted = Незапрошенное разрешение плагина не может быть предоставлено
 shell-installed-plugin-changed-review-the-package-again = Установленный плагин изменен; просмотрите пакет еще раз
 shell-installed-plugin-limit-reached = Достигнут лимит установленных плагинов
@@ -7535,3 +7533,48 @@ ai-account-in-window = Завершите вход в открывшемся о�
 ai-account-sign-in-closed = Окно входа было закрыто до завершения.
 ai-account-open-again = Открыть снова
 ai-account-temporary-window = Использовать временное окно
+shell-invalid-clipboard-preferences = Недопустимые настройки буфера обмена
+shell-clipboard-page-summary = Что рабочий стол помнит из скопированного.
+shell-clipboard-history = История буфера обмена
+shell-clipboard-history-note = Хранится только в памяти и исчезает при выходе из сеанса, включая закреплённые записи. То, что менеджер паролей помечает как секретное, никогда не сохраняется.
+shell-clipboard-save = Сохранять скопированное
+shell-clipboard-show-in-bar = Показывать последнюю копию на панели
+shell-clipboard-keep = Хранить
+shell-clipboard-search-history = буфер обмена история скопированное текст изображения файлы вставить закреплённые
+shell-clipboard-search-bar = буфер обмена просмотр панель последняя копия конфиденциальность
+shell-clipboard-search-keep = буфер обмена хранить минуты забыть время
+shell-open-clipboard-history = Открыть историю буфера обмена
+shell-clipboard-code = Код
+shell-clipboard-link = Ссылка
+shell-clipboard-picture = Изображение
+shell-clipboard-file = Файл
+shell-clipboard-folder = Папка
+shell-clipboard-pinned = Закреплено
+shell-clipboard-empty = Пока ничего не скопировано
+shell-clipboard-empty-note = Здесь появляются скопированные тексты, изображения и файлы. Пароли из менеджера паролей никогда не сохраняются.
+shell-clipboard-nothing-found = Ничего не найдено
+shell-clipboard-off = История буфера обмена отключена
+shell-clipboard-paused = Приостановлено
+shell-clipboard-resume = Возобновить
+shell-clipboard-pause = Приостановить пока
+shell-clipboard-clear = Удалить всё, кроме закреплённого
+shell-clipboard-settings = Настройки буфера обмена
+shell-clipboard-paste = Вставить
+shell-clipboard-delete = Удалить
+shell-clipboard-too-large = Последняя копия слишком велика, чтобы её сохранить.
+shell-clipboard-note-copied = Скопировано
+shell-clipboard-note-not-pasted = Скопировано, но сюда вставить нельзя
+shell-clipboard-note-failed = Не удалось скопировать
+shell-clipboard-note-pins-full = Больше закреплять нельзя. Сначала открепите одну запись.
+shell-clipboard-characters = { $count ->
+    [one] { $count } символ
+    [few] { $count } символа
+    [many] { $count } символов
+   *[other] { $count } символа
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } строка
+    [few] { $count } строки
+    [many] { $count } строк
+   *[other] { $count } строки
+}

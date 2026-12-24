@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = अमान्य पुराना ड
 shell-plugin-state-revision-exhausted = प्लगइन स्थिति संशोधन समाप्त हो गया
 shell-package-destination-has-no-parent = पैकेज गंतव्य का कोई अभिभावक नहीं है
 shell-invalid-default-plugin-marker = अमान्य डिफ़ॉल्ट प्लगइन मार्कर
-shell-invalid-bundled-clipboard-manifest = अमान्य बंडल क्लिपबोर्ड मेनिफेस्ट
-shell-bundled-clipboard-defaults-changed = बंडल क्लिपबोर्ड डिफ़ॉल्ट बदल गए
 shell-unrequested-plugin-permission-cannot-be-granted = बिना अनुरोधित प्लगइन अनुमति नहीं दी जा सकती
 shell-installed-plugin-changed-review-the-package-again = स्थापित प्लगइन बदल गया; पैकेज की दोबारा समीक्षा करें
 shell-installed-plugin-limit-reached = इंस्टॉल किए गए प्लगइन की सीमा पूरी हो गई
@@ -7509,3 +7507,44 @@ ai-account-in-window = खुली हुई विंडो में सा�
 ai-account-sign-in-closed = पूरा होने से पहले साइन-इन विंडो बंद कर दी गई।
 ai-account-open-again = फिर से खोलें
 ai-account-temporary-window = अस्थायी विंडो का उपयोग करें
+shell-invalid-clipboard-preferences = क्लिपबोर्ड की सेटिंग अमान्य हैं
+shell-clipboard-page-summary = आप जो कॉपी करते हैं, उसमें से डेस्कटॉप क्या याद रखता है।
+shell-clipboard-history = क्लिपबोर्ड इतिहास
+shell-clipboard-history-note = यह केवल मेमोरी में रहता है और साइन आउट करने पर मिट जाता है, पिन की गई चीज़ें भी। पासवर्ड मैनेजर जिसे गुप्त बताता है, वह कभी नहीं रखा जाता।
+shell-clipboard-save = कॉपी की गई चीज़ें सहेजें
+shell-clipboard-show-in-bar = सबसे नई कॉपी बार में दिखाएँ
+shell-clipboard-keep = कितनी देर रखें
+shell-clipboard-search-history = क्लिपबोर्ड इतिहास कॉपी टेक्स्ट तस्वीरें फ़ाइलें पेस्ट पिन
+shell-clipboard-search-bar = क्लिपबोर्ड झलक बार नई कॉपी निजता
+shell-clipboard-search-keep = क्लिपबोर्ड रखें मिनट भूलें समय
+shell-open-clipboard-history = क्लिपबोर्ड इतिहास खोलें
+shell-clipboard-code = कोड
+shell-clipboard-link = लिंक
+shell-clipboard-picture = तस्वीर
+shell-clipboard-file = फ़ाइल
+shell-clipboard-folder = फ़ोल्डर
+shell-clipboard-pinned = पिन किया गया
+shell-clipboard-empty = अभी तक कुछ कॉपी नहीं किया गया
+shell-clipboard-empty-note = आपके कॉपी किए गए टेक्स्ट, तस्वीरें और फ़ाइलें यहाँ दिखती हैं। पासवर्ड मैनेजर के पासवर्ड कभी नहीं रखे जाते।
+shell-clipboard-nothing-found = कुछ नहीं मिला
+shell-clipboard-off = क्लिपबोर्ड इतिहास बंद है
+shell-clipboard-paused = रुका हुआ
+shell-clipboard-resume = फिर शुरू करें
+shell-clipboard-pause = अभी के लिए रोकें
+shell-clipboard-clear = पिन की गई चीज़ों को छोड़कर सब मिटाएँ
+shell-clipboard-settings = क्लिपबोर्ड सेटिंग
+shell-clipboard-paste = पेस्ट करें
+shell-clipboard-delete = मिटाएँ
+shell-clipboard-too-large = पिछली कॉपी रखने के लिए बहुत बड़ी थी।
+shell-clipboard-note-copied = कॉपी हो गया
+shell-clipboard-note-not-pasted = कॉपी हो गया, लेकिन यहाँ पेस्ट नहीं किया जा सकता
+shell-clipboard-note-failed = कॉपी नहीं हो सका
+shell-clipboard-note-pins-full = और पिन करने की जगह नहीं है। पहले किसी एक को अनपिन करें।
+shell-clipboard-characters = { $count ->
+    [one] { $count } अक्षर
+   *[other] { $count } अक्षर
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } पंक्ति
+   *[other] { $count } पंक्तियाँ
+}

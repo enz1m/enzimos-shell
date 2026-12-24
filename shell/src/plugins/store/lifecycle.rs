@@ -3,128 +3,74 @@ use super::super::{
     manifest::{Package, Permission},
 };
 use super::{
-    records::{MAX_INSTALLED, Record, Registry, Store},
+    records::{MAX_INSTALLED, Record, Store},
     support::*,
 };
+use crate::{
+    clipboard::preferences::{Change, Preferences},
+    settings,
+};
 use enzimos_shell::i18n::tr;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     collections::BTreeSet,
     fs::{self},
 };
 
 impl Store {
-    /// Seeds the collecting clipboard and optional application dock for new stores.
-    /// Independent markers preserve removal and existing configuration.
+    /// Seeds the optional application dock for new stores. Its marker preserves removal and
+    /// existing configuration.
     pub fn initialize_defaults(&self) -> Result<bool, String> {
         self.locked(|| {
-            let clipboard = self.initialize_clipboard_locked()?;
+            let clipboard = self.retire_clipboard_locked()?;
             let dock = self.initialize_applications_locked()?;
             let dock_upgraded = self.upgrade_applications_locked()?;
             let dock_migrated = self.retire_assistant_pins_locked()?;
             Ok(clipboard || dock || dock_upgraded || dock_migrated)
         })
     }
-    fn initialize_clipboard_locked(&self) -> Result<bool, String> {
-        {
-            let marker = self.root.join("defaults-v1.json");
-            match fs::symlink_metadata(&marker) {
-                Ok(_) => {
-                    let value: Value =
-                        serde_json::from_slice(&bytes(open_regular(&marker, true)?, 128)?)
-                            .map_err(|_| tr("shell-invalid-default-plugin-marker"))?;
-                    if value != json!({"version": 1}) {
-                        return Err(tr("shell-invalid-default-plugin-marker").into());
-                    }
-                    return Ok(false);
-                }
-                Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
-                Err(value) => return Err(error(value)),
-            }
-            let installed = match fs::symlink_metadata(self.root.join("state.json")) {
-                Ok(_) => {
-                    self.registry()?;
-                    false
-                }
-                Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {
-                    let package = bundled_clipboard()?;
-                    let grants = BTreeSet::from([
-                        Permission::Bar,
-                        Permission::Panels,
-                        Permission::ClipboardRead,
-                        Permission::ClipboardWrite,
-                    ]);
-                    if package.manifest().id != "clipboard"
-                        || package.manifest().permissions != grants
-                        || package.manifest().defaults()["collect"] != true
-                    {
-                        return Err(tr("shell-bundled-clipboard-defaults-changed").into());
-                    }
-                    let state = Registry {
-                        serial: 1,
-                        entries: vec![Record {
-                            id: "clipboard".into(),
-                            digest: package.digest(),
-                            enabled: true,
-                            activation: 1,
-                            config_revision: 1,
-                            grants,
-                            config: package.manifest().defaults(),
-                            fault: None,
-                        }],
-                    };
-                    let encoded = encode(&state);
-                    parse(&encoded)?;
-                    if let Some(settings) = &self.settings {
-                        self.catalog(&state, Some(&package))
-                            .reconcile(&settings.load()?.layout, false)?;
-                    }
-                    let path = self.package_path("clipboard", package.digest());
-                    private_directory(
-                        path.parent()
-                            .ok_or_else(|| tr("shell-package-destination-has-no-parent"))?,
-                    )?;
-                    self.persist(&path, package.bytes())?;
-                    self.persist(
-                        &self.root.join("state.json"),
-                        &serde_json::to_vec(&encoded).map_err(error)?,
-                    )?;
-                    true
-                }
-                Err(value) => return Err(error(value)),
-            };
-            self.persist(&marker, br#"{"version":1}"#)?;
-            Ok(installed)
+    /// Stores with this marker once had the clipboard history as a bundled plugin. The Shell
+    /// keeps the history now, with that plugin's settings, or off where it was removed.
+    fn retire_clipboard_locked(&self) -> Result<bool, String> {
+        let marker = self.root.join("defaults-v1.json");
+        if !marker.try_exists().map_err(error)? {
+            return Ok(false);
         }
-    }
-
-    /// Moves an older copy of the bundled clipboard to the one this shell
-    /// carries, keeping its grants, settings and on/off state. A package
-    /// asking for other permissions, or one not older, is left alone.
-    pub fn refresh_bundled_clipboard(&self) -> Result<bool, String> {
-        self.refresh_bundled(&bundled_clipboard()?)
-    }
-    pub(super) fn refresh_bundled(&self, bundled: &Package) -> Result<bool, String> {
-        let registry = self.registry()?;
-        let Some(record) = registry
+        let mut registry = self.registry()?;
+        let retired = registry
             .entries
             .iter()
-            .find(|record| record.id == bundled.manifest().id)
-        else {
-            return Ok(false);
-        };
-        let installed = self.package(record)?;
-        if installed.manifest().permissions != bundled.manifest().permissions
-            || !older(&installed.manifest().version, &bundled.manifest().version)
+            .position(|record| record.id == "clipboard")
+            .map(|index| registry.entries.remove(index));
+        // Without a record, saved preferences come from an earlier run that did not finish.
+        if let Some(settings) = &self.settings
+            && (retired.is_some() || !settings.has_clipboard()?)
         {
-            return Ok(false);
+            let mut preferences = Preferences {
+                enabled: false,
+                ..Default::default()
+            };
+            if let Some(record) = &retired {
+                let config = &record.config;
+                preferences.enabled = record.enabled && config["collect"] != false;
+                preferences.show_in_bar = config["show_preview"] != false;
+                if let Some(minutes) = config["retention_minutes"]
+                    .as_u64()
+                    .and_then(|minutes| u16::try_from(minutes).ok())
+                {
+                    preferences.minutes = minutes;
+                }
+            }
+            settings.update(settings::Change::Clipboard(Change::All(preferences)))?;
         }
-        self.install(
-            bundled,
-            Some(record.digest),
-            record.grants.clone(),
-            record.enabled,
-        )?;
+        if retired.is_some() {
+            registry.serial = registry
+                .serial
+                .checked_add(1)
+                .ok_or_else(|| tr("shell-plugin-state-revision-exhausted"))?;
+            self.persist_application_registry(&registry)?;
+        }
+        fs::remove_file(&marker).map_err(error)?;
         Ok(true)
     }
 
@@ -324,25 +270,4 @@ impl Store {
             Ok(())
         })
     }
-}
-
-fn bundled_clipboard() -> Result<Package, String> {
-    let mut value: Value = serde_json::from_str(include_str!(
-        "../../../../examples/plugins/clipboard/manifest.json"
-    ))
-    .map_err(|_| tr("shell-invalid-bundled-clipboard-manifest"))?;
-    value["program"] = include_str!("../../../../examples/plugins/clipboard/main.py").into();
-    Package::parse(&serde_json::to_vec(&value).map_err(error)?)
-}
-
-/// Whether dotted numeric version `installed` comes before `bundled`; other
-/// version shapes are never replaced.
-fn older(installed: &str, bundled: &str) -> bool {
-    let parts = |version: &str| {
-        version
-            .split('.')
-            .map(|part| part.parse::<u64>().ok())
-            .collect::<Option<Vec<_>>>()
-    };
-    matches!((parts(installed), parts(bundled)), (Some(a), Some(b)) if a < b)
 }

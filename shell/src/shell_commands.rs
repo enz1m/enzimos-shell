@@ -110,6 +110,7 @@ impl Shell {
             Command::WritingTools => self.open_writing_tools(),
             Command::Assistant => self.assistant_message(crate::assistant::Message::Toggle),
             Command::EmojiPicker => self.open_emoji_picker(),
+            Command::Clipboard => self.toggle_clipboard_panel(),
             Command::Record => self.toggle_recording(),
             Command::Capture => self.open_capture(),
             Command::ScreenshotScreen => {

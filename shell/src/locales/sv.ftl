@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Ogiltig gammal dockkonfiguration
 shell-plugin-state-revision-exhausted = Tilläggets tillståndsrevisioner är slut
 shell-package-destination-has-no-parent = Paketets mål har ingen överordnad katalog
 shell-invalid-default-plugin-marker = Ogiltig standardtilläggsmarkör
-shell-invalid-bundled-clipboard-manifest = Ogiltigt manifest för medföljande urklipp
-shell-bundled-clipboard-defaults-changed = Standardvärdena för medföljande urklipp har ändrats
 shell-unrequested-plugin-permission-cannot-be-granted = En tilläggsbehörighet som inte begärts kan inte beviljas
 shell-installed-plugin-changed-review-the-package-again = Det installerade tillägget har ändrats; granska paketet igen
 shell-installed-plugin-limit-reached = Gränsen för installerade tillägg har nåtts
@@ -7460,3 +7458,44 @@ ai-account-in-window = Slutför inloggningen i fönstret som öppnades.
 ai-account-sign-in-closed = Inloggningsfönstret stängdes innan du var klar.
 ai-account-open-again = Öppna igen
 ai-account-temporary-window = Använd ett tillfälligt fönster
+shell-invalid-clipboard-preferences = Ogiltiga inställningar för urklipp
+shell-clipboard-page-summary = Vad skrivbordet minns av det du kopierar.
+shell-clipboard-history = Urklippshistorik
+shell-clipboard-history-note = Finns bara i minnet och försvinner när du loggar ut, även fästa poster. Det en lösenordshanterare märker som hemligt sparas aldrig.
+shell-clipboard-save = Spara det du kopierar
+shell-clipboard-show-in-bar = Visa senaste kopian i fältet
+shell-clipboard-keep = Behåll i
+shell-clipboard-search-history = urklipp historik kopierat text bilder filer klistra in fäst
+shell-clipboard-search-bar = urklipp förhandsvisning fält senaste kopia integritet
+shell-clipboard-search-keep = urklipp behåll minuter glöm tid
+shell-open-clipboard-history = Öppna urklippshistoriken
+shell-clipboard-code = Kod
+shell-clipboard-link = Länk
+shell-clipboard-picture = Bild
+shell-clipboard-file = Fil
+shell-clipboard-folder = Mapp
+shell-clipboard-pinned = Fäst
+shell-clipboard-empty = Inget kopierat än
+shell-clipboard-empty-note = Text, bilder och filer som du kopierar visas här. Lösenord från en lösenordshanterare sparas aldrig.
+shell-clipboard-nothing-found = Inget hittades
+shell-clipboard-off = Urklippshistoriken är av
+shell-clipboard-paused = Pausad
+shell-clipboard-resume = Återuppta
+shell-clipboard-pause = Pausa tills vidare
+shell-clipboard-clear = Rensa allt utom fästa
+shell-clipboard-settings = Inställningar för urklipp
+shell-clipboard-paste = Klistra in
+shell-clipboard-delete = Ta bort
+shell-clipboard-too-large = Den senaste kopian var för stor för att sparas.
+shell-clipboard-note-copied = Kopierat
+shell-clipboard-note-not-pasted = Kopierat, men det går inte att klistra in här
+shell-clipboard-note-failed = Det gick inte att kopiera
+shell-clipboard-note-pins-full = Det finns inte plats för fler fästa poster. Lossa en först.
+shell-clipboard-characters = { $count ->
+    [one] { $count } tecken
+   *[other] { $count } tecken
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } rad
+   *[other] { $count } rader
+}

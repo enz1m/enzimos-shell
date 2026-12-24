@@ -1629,8 +1629,6 @@ shell-invalid-old-dock-configuration = Nieprawidłowa stara konfiguracja doku
 shell-plugin-state-revision-exhausted = Wyczerpano wersje stanu wtyczki
 shell-package-destination-has-no-parent = Miejsce docelowe pakietu nie ma katalogu nadrzędnego
 shell-invalid-default-plugin-marker = Nieprawidłowy znacznik domyślnej wtyczki
-shell-invalid-bundled-clipboard-manifest = Nieprawidłowy manifest dołączonego schowka
-shell-bundled-clipboard-defaults-changed = Domyślne ustawienia dołączonego schowka zmieniły się
 shell-unrequested-plugin-permission-cannot-be-granted = Nie można przyznać uprawnienia, o które wtyczka nie prosiła
 shell-installed-plugin-changed-review-the-package-again = Zainstalowana wtyczka zmieniła się; przejrzyj pakiet ponownie
 shell-installed-plugin-limit-reached = Osiągnięto limit zainstalowanych wtyczek
@@ -7541,3 +7539,48 @@ ai-account-in-window = Dokończ logowanie w otwartym oknie.
 ai-account-sign-in-closed = Okno logowania zamknięto przed zakończeniem.
 ai-account-open-again = Otwórz ponownie
 ai-account-temporary-window = Użyj okna tymczasowego
+shell-invalid-clipboard-preferences = Nieprawidłowe ustawienia schowka
+shell-clipboard-page-summary = Co pulpit pamięta z tego, co kopiujesz.
+shell-clipboard-history = Historia schowka
+shell-clipboard-history-note = Przechowywana tylko w pamięci i usuwana po wylogowaniu, także przypięte wpisy. To, co menedżer haseł oznaczy jako tajne, nigdy nie jest zachowywane.
+shell-clipboard-save = Zapisuj to, co kopiujesz
+shell-clipboard-show-in-bar = Pokazuj ostatnią kopię na pasku
+shell-clipboard-keep = Przechowuj przez
+shell-clipboard-search-history = schowek historia skopiowane tekst obrazy pliki wklej przypięte
+shell-clipboard-search-bar = schowek podgląd pasek ostatnia kopia prywatność
+shell-clipboard-search-keep = schowek przechowuj minuty zapomnij czas
+shell-open-clipboard-history = Otwórz historię schowka
+shell-clipboard-code = Kod
+shell-clipboard-link = Link
+shell-clipboard-picture = Obraz
+shell-clipboard-file = Plik
+shell-clipboard-folder = Folder
+shell-clipboard-pinned = Przypięte
+shell-clipboard-empty = Nic jeszcze nie skopiowano
+shell-clipboard-empty-note = Tutaj pojawiają się skopiowane teksty, obrazy i pliki. Hasła z menedżera haseł nigdy nie są zachowywane.
+shell-clipboard-nothing-found = Nic nie znaleziono
+shell-clipboard-off = Historia schowka jest wyłączona
+shell-clipboard-paused = Wstrzymano
+shell-clipboard-resume = Wznów
+shell-clipboard-pause = Wstrzymaj na razie
+shell-clipboard-clear = Wyczyść wszystko oprócz przypiętych
+shell-clipboard-settings = Ustawienia schowka
+shell-clipboard-paste = Wklej
+shell-clipboard-delete = Usuń
+shell-clipboard-too-large = Ostatnia kopia była zbyt duża, aby ją zachować.
+shell-clipboard-note-copied = Skopiowano
+shell-clipboard-note-not-pasted = Skopiowano, ale nie można tu wkleić
+shell-clipboard-note-failed = Nie udało się skopiować
+shell-clipboard-note-pins-full = Brak miejsca na kolejny przypięty wpis. Najpierw odepnij inny.
+shell-clipboard-characters = { $count ->
+    [one] { $count } znak
+    [few] { $count } znaki
+    [many] { $count } znaków
+   *[other] { $count } znaku
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } wiersz
+    [few] { $count } wiersze
+    [many] { $count } wierszy
+   *[other] { $count } wiersza
+}

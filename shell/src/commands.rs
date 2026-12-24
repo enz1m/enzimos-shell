@@ -20,6 +20,7 @@ pub enum Command {
     SwitchCancel,
     SwitchState,
     EmojiPicker,
+    Clipboard,
     WritingTools,
     Assistant,
     Overview,
@@ -66,7 +67,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 50] = [
+    const ALL: [(Self, &'static str); 51] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -84,6 +85,7 @@ impl Command {
         (Self::SwitchCancel, "switch-cancel"),
         (Self::SwitchState, "switch-state"),
         (Self::EmojiPicker, "emoji-picker"),
+        (Self::Clipboard, "clipboard"),
         (Self::WritingTools, "writing-tools"),
         (Self::Assistant, "assistant"),
         (Self::Overview, "overview"),

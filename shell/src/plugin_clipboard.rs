@@ -3,7 +3,7 @@ use enzimos_shell::i18n::tr;
 use enzimos_shell::plugins::view::Visual;
 use enzimos_shell::{
     clipboard::{
-        content::Kind,
+        content::{Content, Kind},
         history::History,
         session::Target,
         transport::{self, Authority, Command, CommandSender, Event},
@@ -15,8 +15,15 @@ use iced::{
     Subscription, Task,
     futures::{SinkExt, Stream},
 };
-use std::{collections::BTreeMap, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::mpsc;
+
+/// How long after a failed connection the desktop's own history tries again.
+const NATIVE_RETRY: Duration = Duration::from_secs(30);
 
 struct Watcher {
     owner: Owner,
@@ -37,7 +44,39 @@ pub(super) struct State {
     next_request: u64,
     phone: Option<crate::phone_clipboard::Handle>,
     phone_collecting: bool,
-    phone_pending: Option<Arc<enzimos_shell::clipboard::content::Content>>,
+    phone_pending: Option<Arc<Content>>,
+    /// The desktop's own history needs the clipboard, to collect copies or to put one back.
+    native: bool,
+    /// Since when the desktop's own history collects copies.
+    native_since: Option<Instant>,
+    native_retry: Option<Instant>,
+    native_request: Option<u64>,
+}
+impl State {
+    fn unused(&self) -> bool {
+        self.watchers.is_empty() && self.phone.is_none() && !self.native
+    }
+}
+/// How the bar and panel draw copied content.
+pub(super) fn visual(content: &Content) -> Option<Visual> {
+    Some(match &content.kind {
+        Kind::Text => Visual::Glyph("type"),
+        Kind::Link => Visual::Glyph("link"),
+        Kind::Image => Visual::Image(content.image.clone()?),
+        Kind::Files {
+            name,
+            folder,
+            count,
+            ..
+        } if *count == 1 => Visual::File(if *folder {
+            FileIconQuery::directory()
+        } else {
+            FileIconQuery::file_name(name.clone())
+        }),
+        Kind::Files { count, folders, .. } => {
+            Visual::Glyph(if folders == count { "folders" } else { "files" })
+        }
+    })
 }
 #[derive(Clone)]
 pub(super) enum Message {
@@ -126,6 +165,7 @@ impl Shell {
                 .phone
                 .as_ref()
                 .is_some_and(|phone| phone.authority.is_active()))
+            || state.native_since.is_some()
             || state
                 .watchers
                 .values()
@@ -260,24 +300,7 @@ impl Shell {
             .clipboard
             .history
             .get(owner, handle, Instant::now())?;
-        Some(match &content.kind {
-            Kind::Text => Visual::Glyph("type"),
-            Kind::Link => Visual::Glyph("link"),
-            Kind::Image => Visual::Image(content.image.clone()?),
-            Kind::Files {
-                name,
-                folder,
-                count,
-                ..
-            } if *count == 1 => Visual::File(if *folder {
-                FileIconQuery::directory()
-            } else {
-                FileIconQuery::file_name(name.clone())
-            }),
-            Kind::Files { count, folders, .. } => {
-                Visual::Glyph(if folders == count { "folders" } else { "files" })
-            }
-        })
+        visual(&content)
     }
     /// The bar's picture or file icon for an entry; text needs none beside the clipboard glyph.
     pub(super) fn clipboard_bar_visual(&self, owner: &Owner, handle: &str) -> Option<Visual> {
@@ -301,7 +324,7 @@ impl Shell {
         }
         state.history.revoke(owner);
         state.pending.retain(|_, (expected, _)| expected != owner);
-        if state.watchers.is_empty() && state.phone.is_none() {
+        if state.unused() {
             state.target = None;
             state.channel = None;
             state.collection_sent = None;
@@ -344,6 +367,57 @@ impl Shell {
             }
         }
         any
+    }
+    /// Gives the desktop's own history the clipboard while it is on or still holds entries.
+    pub(super) fn clipboard_native_sync(&mut self) -> Task<ShellMessage> {
+        let collect = self.clipboard.collects(self.desired_settings.clipboard);
+        let native = enzimos_shell::desktop_session::mode().managed()
+            && (collect || !self.clipboard.entries.is_empty());
+        let now = Instant::now();
+        let state = &mut self.plugin.clipboard;
+        state.native = native;
+        if !(native && collect) {
+            state.native_since = None;
+        } else if state.native_since.is_none() {
+            state.native_since = Some(now);
+        }
+        if native
+            && state.target.is_none()
+            && state.native_retry.is_none_or(|at| at <= now)
+            && let Some(epoch) = state.epoch.checked_add(1)
+        {
+            state.native_retry = Some(now + NATIVE_RETRY);
+            if let Ok(target) = Target::from_environment() {
+                state.epoch = epoch;
+                state.target = Some(target);
+                state.error = None;
+            }
+        } else if state.unused() {
+            state.target = None;
+            state.native_retry = None;
+            state.channel = None;
+            state.collection_sent = None;
+        }
+        self.clipboard_collect();
+        Task::none()
+    }
+    /// Asks for `content` to go back on the clipboard; the request to expect in the answer.
+    pub(super) fn clipboard_put_back(&mut self, content: Arc<Content>) -> Option<u64> {
+        let authority = Arc::clone(&self.clipboard.authority);
+        let state = &mut self.plugin.clipboard;
+        let request = state.next_request.checked_add(1)?;
+        state
+            .channel
+            .as_ref()?
+            .try_send(Command::Restore {
+                request,
+                content,
+                authority,
+            })
+            .ok()?;
+        state.next_request = request;
+        state.native_request = Some(request);
+        Some(request)
     }
     fn phone_clipboard_restore(&mut self) {
         let state = &mut self.plugin.clipboard;
@@ -388,7 +462,7 @@ impl Shell {
         state.phone_collecting = notice.collecting;
         if state.phone.is_none() {
             state.phone_pending = None;
-            if state.watchers.is_empty() {
+            if state.unused() {
                 state.target = None;
                 state.channel = None;
                 state.collection_sent = None;
@@ -452,6 +526,9 @@ impl Shell {
                 for owner in owners {
                     self.clipboard_provider(owner, serde_json::json!({"provider":"clipboard","event":"unavailable","message":error}));
                 }
+                if let Some(request) = self.plugin.clipboard.native_request.take() {
+                    return self.clipboard_restored(request, &Err(error));
+                }
             }
             Message::Event(_, Event::Ready) => self.clipboard_collect(),
             Message::Event(_, Event::Restored { request, result }) => {
@@ -460,9 +537,20 @@ impl Shell {
                         Ok(()) => self.plugin_reply(owner, id, true, ""),
                         Err(error) => self.plugin_reply(owner, id, false, &error),
                     }
+                } else if self
+                    .plugin
+                    .clipboard
+                    .native_request
+                    .take_if(|native| *native == request)
+                    .is_some()
+                {
+                    return self.clipboard_restored(request, &result);
                 }
             }
             Message::Event(_, Event::Rejected { error, started }) => {
+                if self.clipboard_native_since(started) {
+                    self.clipboard_unrecorded(true);
+                }
                 let owners: Vec<_> = self
                     .plugin
                     .clipboard
@@ -479,6 +567,9 @@ impl Shell {
                 }
             }
             Message::Event(_, Event::Withheld { started }) => {
+                if self.clipboard_native_since(started) {
+                    self.clipboard_unrecorded(false);
+                }
                 let owners: Vec<_> = self
                     .plugin
                     .clipboard
@@ -508,6 +599,11 @@ impl Shell {
                 {
                     phone.publish(text.to_owned());
                 }
+                let native = if self.clipboard_native_since(started) {
+                    self.clipboard_copied(Arc::clone(&content))
+                } else {
+                    Task::none()
+                };
                 self.clipboard_expire();
                 let owners: Vec<_> = self
                     .plugin
@@ -538,16 +634,23 @@ impl Shell {
                         }
                     }
                 }
+                return native;
             }
         }
         Task::none()
+    }
+    fn clipboard_native_since(&self, started: Instant) -> bool {
+        self.plugin
+            .clipboard
+            .native_since
+            .is_some_and(|since| since <= started)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzimos_shell::clipboard::content::{Content, Mime};
+    use enzimos_shell::clipboard::content::Mime;
     use std::os::unix::fs::PermissionsExt;
     fn shell(root: &std::path::Path) -> (Shell, mpsc::Receiver<PluginCommand>) {
         std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();

@@ -255,7 +255,7 @@ impl Store {
         Ok(true)
     }
 
-    fn persist_application_registry(&self, registry: &Registry) -> Result<(), String> {
+    pub(super) fn persist_application_registry(&self, registry: &Registry) -> Result<(), String> {
         let encoded = encode(registry);
         parse(&encoded)?;
         let data = serde_json::to_vec(&encoded).map_err(error)?;

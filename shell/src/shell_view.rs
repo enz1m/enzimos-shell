@@ -116,6 +116,7 @@ impl Shell {
                 },
             ),
             self.plugin_subscription(),
+            self.clipboard_panel_subscription(),
             self.notification_subscription(),
             enzimos_shell::alarms::subscription().map(|notice| {
                 Message::Notification(crate::notification_panel::Message::Alarm(notice))
@@ -1210,6 +1211,9 @@ impl Shell {
                 Some(self.notification_bell())
             }
             "builtin.notifications" => None,
+            "builtin.clipboard" => enzimos_shell::desktop_session::mode()
+                .managed()
+                .then(|| self.clipboard_bar_item(primary)),
             "builtin.assistant" => self.assistant_bar_button(),
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {

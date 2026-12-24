@@ -8,6 +8,7 @@ pub enum Category {
     Windows,
     Search,
     Notifications,
+    Clipboard,
     Capture,
     Network,
     Bluetooth,
@@ -37,12 +38,13 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
         Self::Search,
         Self::Notifications,
+        Self::Clipboard,
         Self::Capture,
         Self::Network,
         Self::Bluetooth,
@@ -86,6 +88,7 @@ impl Category {
             | Self::Windows
             | Self::Search
             | Self::Notifications
+            | Self::Clipboard
             | Self::Capture => Group::Desktop,
             Self::Network | Self::Bluetooth | Self::Phone | Self::Servers | Self::Remote => {
                 Group::Connections
@@ -122,6 +125,7 @@ impl Category {
             Self::Windows => "shell-windows",
             Self::Search => "shell-search",
             Self::Notifications => "shell-notifications",
+            Self::Clipboard => "shell-clipboard",
             Self::Capture => "shell-screenshots",
             Self::Network => "shell-network",
             Self::Bluetooth => "shell-bluetooth",
@@ -166,6 +170,7 @@ impl Category {
             Self::Windows => tr("shell-how-application-windows-are-arranged-drawn-and-focused"),
             Self::Search => tr("shell-quick-search-behavior-sources-and-what-it-remembers"),
             Self::Notifications => tr("shell-delivery-toast-appearance-and-notification-history"),
+            Self::Clipboard => tr("shell-clipboard-page-summary"),
             Self::Capture => tr("shell-screenshot-formats-the-clipboard-and-screen-recording"),
             Self::Network => tr("shell-wi-fi-wired-connections-and-vpns"),
             Self::Bluetooth => tr("shell-the-bluetooth-adapter-and-paired-devices"),
@@ -203,6 +208,7 @@ impl Category {
             Self::Windows => "app-window",
             Self::Search => "search",
             Self::Notifications => "bell",
+            Self::Clipboard => "clipboard",
             Self::Capture => "camera",
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
@@ -238,6 +244,7 @@ impl Category {
             Self::Windows => "windows",
             Self::Search => "quick-search",
             Self::Notifications => "notifications",
+            Self::Clipboard => "clipboard",
             Self::Capture => "capture",
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",

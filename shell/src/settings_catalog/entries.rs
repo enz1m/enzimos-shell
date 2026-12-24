@@ -2593,6 +2593,27 @@ pub static ENTRIES: &[Entry] = &[
         "ai-search-service"
     ),
     entry!(
+        Clipboard,
+        "clipboard/history",
+        "shell-clipboard-save",
+        "shell-clipboard-history",
+        "shell-clipboard-search-history"
+    ),
+    entry!(
+        Clipboard,
+        "clipboard/preview",
+        "shell-clipboard-show-in-bar",
+        "shell-clipboard-history",
+        "shell-clipboard-search-bar"
+    ),
+    entry!(
+        Clipboard,
+        "clipboard/retention",
+        "shell-clipboard-keep",
+        "shell-clipboard-history",
+        "shell-clipboard-search-keep"
+    ),
+    entry!(
         Capture,
         "capture/format",
         "shell-image-format",

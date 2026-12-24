@@ -5,7 +5,9 @@ use raster::{ImageDecoder, ImageFormat, ImageReader, Limits};
 use sha2::{Digest, Sha256};
 use std::{io::Cursor, sync::Arc};
 
-pub const MAX_TRANSFER: usize = 8 * 1024 * 1024;
+pub const MAX_TRANSFER: usize = 16 * 1024 * 1024;
+/// Two 4K screens side by side.
+const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 pub const MAX_TEXT: usize = 1024 * 1024;
 pub const MAX_URI_LIST: usize = 256 * 1024;
 /// Most copied paths whose kind is looked up; larger selections count the rest as files.
@@ -111,15 +113,15 @@ impl Content {
             Mime::Png => {
                 let mut reader = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png);
                 let mut limits = Limits::default();
-                limits.max_image_width = Some(4096);
-                limits.max_image_height = Some(4096);
-                limits.max_alloc = Some(32 * 1024 * 1024);
+                limits.max_image_width = Some(8192);
+                limits.max_image_height = Some(8192);
+                limits.max_alloc = Some(8 * MAX_PIXELS);
                 reader.limits(limits);
                 let decoder = reader
                     .into_decoder()
                     .map_err(|_| tr("shell-invalid-clipboard-image"))?;
                 let (w, h) = decoder.dimensions();
-                if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 4 * 1024 * 1024 {
+                if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
                     return Err(tr("shell-clipboard-image-dimensions-exceed-their-limit").into());
                 }
                 let decoded = raster::DynamicImage::from_decoder(decoder)
@@ -157,6 +159,28 @@ impl Content {
             image,
             image_bytes,
         })
+    }
+    /// The copied local files; none for text and pictures.
+    pub fn paths(&self) -> Vec<std::path::PathBuf> {
+        match self.mime {
+            Mime::Files => file_paths(&self.bytes).unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+    /// The copied picture, at most `side` pixels a side.
+    pub fn picture(&self, side: u32) -> Option<Handle> {
+        if !matches!(self.mime, Mime::Png) {
+            return None;
+        }
+        let picture = raster::load_from_memory_with_format(&self.bytes, ImageFormat::Png).ok()?;
+        let picture = if picture.width().max(picture.height()) > side {
+            picture.thumbnail(side, side)
+        } else {
+            picture
+        }
+        .into_rgba8();
+        let (width, height) = picture.dimensions();
+        Some(Handle::from_rgba(width, height, picture.into_raw()))
     }
     pub fn size(&self) -> usize {
         self.bytes.len() + self.image_bytes

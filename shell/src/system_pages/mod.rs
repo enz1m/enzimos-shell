@@ -523,6 +523,7 @@ impl SettingsApp {
             Category::Windows
                 | Category::Search
                 | Category::Notifications
+                | Category::Clipboard
                 | Category::Capture
                 | Category::Googlebook
                 | Category::Input

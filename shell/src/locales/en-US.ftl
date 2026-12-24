@@ -1626,8 +1626,6 @@ shell-invalid-old-dock-configuration = Invalid old dock configuration
 shell-plugin-state-revision-exhausted = Plugin state revision exhausted
 shell-package-destination-has-no-parent = Package destination has no parent
 shell-invalid-default-plugin-marker = Invalid default plugin marker
-shell-invalid-bundled-clipboard-manifest = Invalid bundled clipboard manifest
-shell-bundled-clipboard-defaults-changed = Bundled clipboard defaults changed
 shell-unrequested-plugin-permission-cannot-be-granted = Unrequested plugin permission cannot be granted
 shell-installed-plugin-changed-review-the-package-again = Installed plugin changed; review the package again
 shell-installed-plugin-limit-reached = Installed plugin limit reached
@@ -7588,3 +7586,44 @@ shell-servers-refused = The server could not finish this. Try again; if it keeps
 shell-servers-unreachable = The server did not answer. Check its address and that it is on this network.
 shell-servers-computer-too-old = This computer needs an update to work with this server. Install it, then try again.
 shell-servers-server-too-old = This server needs an update to work with this computer. Install it from the server's dashboard, then try again.
+shell-invalid-clipboard-preferences = Invalid clipboard settings
+shell-clipboard-page-summary = What the desktop remembers of what you copy.
+shell-clipboard-history = Clipboard history
+shell-clipboard-history-note = Kept in memory only and gone when you sign out, pinned entries too. Copies a password manager marks as secret are never kept.
+shell-clipboard-save = Save what you copy
+shell-clipboard-show-in-bar = Show the latest copy in the bar
+shell-clipboard-keep = Keep for
+shell-clipboard-search-history = clipboard history copied text pictures files paste pinned
+shell-clipboard-search-bar = clipboard preview bar latest copy privacy
+shell-clipboard-search-keep = clipboard keep minutes forget time
+shell-open-clipboard-history = Open clipboard history
+shell-clipboard-code = Code
+shell-clipboard-link = Link
+shell-clipboard-picture = Picture
+shell-clipboard-file = File
+shell-clipboard-folder = Folder
+shell-clipboard-pinned = Pinned
+shell-clipboard-empty = Nothing copied yet
+shell-clipboard-empty-note = Text, pictures and files you copy show up here. Passwords from a password manager are never kept.
+shell-clipboard-nothing-found = Nothing found
+shell-clipboard-off = Clipboard history is off
+shell-clipboard-paused = Paused
+shell-clipboard-resume = Resume
+shell-clipboard-pause = Pause for now
+shell-clipboard-clear = Clear all but pinned
+shell-clipboard-settings = Clipboard settings
+shell-clipboard-paste = Paste
+shell-clipboard-delete = Delete
+shell-clipboard-too-large = The last copy was too large to keep.
+shell-clipboard-note-copied = Copied
+shell-clipboard-note-not-pasted = Copied, but it can't be pasted here
+shell-clipboard-note-failed = It could not be copied
+shell-clipboard-note-pins-full = No room for another pin. Unpin one first.
+shell-clipboard-characters = { $count ->
+    [one] 1 character
+   *[other] { $count } characters
+}
+shell-clipboard-lines = { $count ->
+    [one] 1 line
+   *[other] { $count } lines
+}

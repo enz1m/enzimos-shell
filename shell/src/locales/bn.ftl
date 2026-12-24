@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = অবৈধ পুরানো ডক �
 shell-plugin-state-revision-exhausted = প্লাগইন স্টেট রিভিশন শেষ
 shell-package-destination-has-no-parent = প্যাকেজের গন্তব্যের কোনো অভিভাবক নেই৷
 shell-invalid-default-plugin-marker = অবৈধ ডিফল্ট প্লাগইন মার্কার
-shell-invalid-bundled-clipboard-manifest = অবৈধ বান্ডিল ক্লিপবোর্ড ম্যানিফেস্ট৷
-shell-bundled-clipboard-defaults-changed = বান্ডেল করা ক্লিপবোর্ডের ডিফল্টগুলি পরিবর্তিত হয়েছে৷
 shell-unrequested-plugin-permission-cannot-be-granted = অপ্রত্যাশিত প্লাগইন অনুমতি দেওয়া যাবে না
 shell-installed-plugin-changed-review-the-package-again = ইনস্টল করা প্লাগইন পরিবর্তিত হয়েছে; আবার প্যাকেজ পর্যালোচনা
 shell-installed-plugin-limit-reached = ইনস্টল করা প্লাগইন সীমা পৌঁছেছে
@@ -7509,3 +7507,44 @@ ai-account-in-window = খোলা উইন্ডোতে সাইন-ইন
 ai-account-sign-in-closed = শেষ হওয়ার আগেই সাইন-ইন উইন্ডো বন্ধ করা হয়েছে।
 ai-account-open-again = আবার খুলুন
 ai-account-temporary-window = অস্থায়ী উইন্ডো ব্যবহার করুন
+shell-invalid-clipboard-preferences = ক্লিপবোর্ডের সেটিংস সঠিক নয়
+shell-clipboard-page-summary = আপনি যা কপি করেন তার কতটা ডেস্কটপ মনে রাখে।
+shell-clipboard-history = ক্লিপবোর্ডের ইতিহাস
+shell-clipboard-history-note = শুধু মেমরিতে থাকে এবং সাইন আউট করলে মুছে যায়, পিন করা আইটেমও। পাসওয়ার্ড ম্যানেজার যা গোপন বলে চিহ্নিত করে তা কখনও রাখা হয় না।
+shell-clipboard-save = যা কপি করেন তা সংরক্ষণ করুন
+shell-clipboard-show-in-bar = সর্বশেষ কপি বারে দেখান
+shell-clipboard-keep = যতক্ষণ রাখা হবে
+shell-clipboard-search-history = ক্লিপবোর্ড ইতিহাস কপি লেখা ছবি ফাইল পেস্ট পিন
+shell-clipboard-search-bar = ক্লিপবোর্ড প্রিভিউ বার সর্বশেষ কপি গোপনীয়তা
+shell-clipboard-search-keep = ক্লিপবোর্ড রাখা মিনিট ভুলে যাওয়া সময়
+shell-open-clipboard-history = ক্লিপবোর্ডের ইতিহাস খুলুন
+shell-clipboard-code = কোড
+shell-clipboard-link = লিঙ্ক
+shell-clipboard-picture = ছবি
+shell-clipboard-file = ফাইল
+shell-clipboard-folder = ফোল্ডার
+shell-clipboard-pinned = পিন করা
+shell-clipboard-empty = এখনও কিছু কপি করা হয়নি
+shell-clipboard-empty-note = আপনার কপি করা লেখা, ছবি ও ফাইল এখানে দেখা যাবে। পাসওয়ার্ড ম্যানেজারের পাসওয়ার্ড কখনও রাখা হয় না।
+shell-clipboard-nothing-found = কিছু পাওয়া যায়নি
+shell-clipboard-off = ক্লিপবোর্ডের ইতিহাস বন্ধ আছে
+shell-clipboard-paused = থামানো আছে
+shell-clipboard-resume = আবার শুরু করুন
+shell-clipboard-pause = আপাতত থামান
+shell-clipboard-clear = পিন করা বাদে সব মুছুন
+shell-clipboard-settings = ক্লিপবোর্ডের সেটিংস
+shell-clipboard-paste = পেস্ট করুন
+shell-clipboard-delete = মুছুন
+shell-clipboard-too-large = শেষ কপিটি রাখার পক্ষে খুব বড় ছিল।
+shell-clipboard-note-copied = কপি হয়েছে
+shell-clipboard-note-not-pasted = কপি হয়েছে, কিন্তু এখানে পেস্ট করা যাবে না
+shell-clipboard-note-failed = কপি করা যায়নি
+shell-clipboard-note-pins-full = আর পিন করার জায়গা নেই। আগে একটি আনপিন করুন।
+shell-clipboard-characters = { $count ->
+    [one] { $count }টি অক্ষর
+   *[other] { $count }টি অক্ষর
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count }টি লাইন
+   *[other] { $count }টি লাইন
+}

@@ -4,6 +4,7 @@ use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzimos_shell::{
     chrome_style::Change as ChromeChange,
+    clipboard::preferences::Change as ClipboardChange,
     dock::Change as DockChange,
     googlebook_light_bar::Change as LightBarChange,
     notifications::preferences::Change as NotificationChange,
@@ -91,6 +92,7 @@ impl Spec {
             Change::Capture(enzimos_shell::capture::Change::JpegQuality(_)) => {
                 settings.capture.jpeg_quality.into()
             }
+            Change::Clipboard(ClipboardChange::Minutes(_)) => settings.clipboard.minutes.into(),
             Change::Chrome(ChromeChange::Opacity(_)) => settings.chrome.opacity.into(),
             Change::Chrome(ChromeChange::GlassTint(_)) => {
                 settings.chrome.glass_tint.map_or(self.value, i32::from)
@@ -159,6 +161,9 @@ impl Spec {
             Change::NightLight(enzimos_shell::night_light::Change::Temperature(_)) => {
                 Change::NightLight(enzimos_shell::night_light::Change::Temperature(value as u16))
             }
+            Change::Clipboard(ClipboardChange::Minutes(_)) => {
+                Change::Clipboard(ClipboardChange::Minutes(value as u16))
+            }
             Change::Chrome(ChromeChange::Opacity(_)) => {
                 Change::Chrome(ChromeChange::Opacity(value as u8))
             }
@@ -190,6 +195,7 @@ impl Spec {
         !matches!(
             self.template,
             Change::Search(SearchChange::ClipboardMinutes(_))
+                | Change::Clipboard(_)
                 | Change::Notification(NotificationChange::HistoryMinutes(_))
         )
     }

@@ -11,6 +11,8 @@ mod background;
 mod background_settings;
 #[path = "capture_settings.rs"]
 mod capture_settings;
+#[path = "clipboard_settings.rs"]
+mod clipboard_settings;
 #[path = "settings_components.rs"]
 pub(super) mod components;
 #[path = "control_editor.rs"]

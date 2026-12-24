@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Configuração antiga do Dock inválida
 shell-plugin-state-revision-exhausted = Revisão de estado do plugin esgotada
 shell-package-destination-has-no-parent = O destino do pacote não tem diretório pai
 shell-invalid-default-plugin-marker = Marcador de plugin padrão inválido
-shell-invalid-bundled-clipboard-manifest = Manifesto da área de transferência incluída inválido
-shell-bundled-clipboard-defaults-changed = Os padrões da área de transferência incluída mudaram
 shell-unrequested-plugin-permission-cannot-be-granted = Uma permissão de plugin não solicitada não pode ser concedida
 shell-installed-plugin-changed-review-the-package-again = O plugin instalado mudou; analise o pacote novamente
 shell-installed-plugin-limit-reached = Limite de plugins instalados atingido
@@ -7460,3 +7458,44 @@ ai-account-in-window = Conclua o login na janela que foi aberta.
 ai-account-sign-in-closed = A janela de login foi fechada antes de você terminar.
 ai-account-open-again = Abrir novamente
 ai-account-temporary-window = Usar uma janela temporária
+shell-invalid-clipboard-preferences = Configurações da área de transferência inválidas
+shell-clipboard-page-summary = O que a área de trabalho lembra do que você copia.
+shell-clipboard-history = Histórico da área de transferência
+shell-clipboard-history-note = Fica apenas na memória e some ao sair da sessão, inclusive os itens fixados. O que um gerenciador de senhas marca como secreto nunca é guardado.
+shell-clipboard-save = Salvar o que você copia
+shell-clipboard-show-in-bar = Mostrar a última cópia na barra
+shell-clipboard-keep = Manter por
+shell-clipboard-search-history = área de transferência histórico copiado texto imagens arquivos colar fixado
+shell-clipboard-search-bar = área de transferência prévia barra última cópia privacidade
+shell-clipboard-search-keep = área de transferência manter minutos esquecer tempo
+shell-open-clipboard-history = Abrir o histórico da área de transferência
+shell-clipboard-code = Código
+shell-clipboard-link = Link
+shell-clipboard-picture = Imagem
+shell-clipboard-file = Arquivo
+shell-clipboard-folder = Pasta
+shell-clipboard-pinned = Fixado
+shell-clipboard-empty = Nada copiado ainda
+shell-clipboard-empty-note = Textos, imagens e arquivos que você copia aparecem aqui. Senhas de um gerenciador de senhas nunca são guardadas.
+shell-clipboard-nothing-found = Nada encontrado
+shell-clipboard-off = O histórico da área de transferência está desativado
+shell-clipboard-paused = Em pausa
+shell-clipboard-resume = Retomar
+shell-clipboard-pause = Pausar por enquanto
+shell-clipboard-clear = Limpar tudo, menos os fixados
+shell-clipboard-settings = Configurações da área de transferência
+shell-clipboard-paste = Colar
+shell-clipboard-delete = Excluir
+shell-clipboard-too-large = A última cópia era grande demais para guardar.
+shell-clipboard-note-copied = Copiado
+shell-clipboard-note-not-pasted = Copiado, mas não é possível colar aqui
+shell-clipboard-note-failed = Não foi possível copiar
+shell-clipboard-note-pins-full = Não há espaço para fixar mais um item. Desafixe um primeiro.
+shell-clipboard-characters = { $count ->
+    [one] { $count } caractere
+   *[other] { $count } caracteres
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } linha
+   *[other] { $count } linhas
+}

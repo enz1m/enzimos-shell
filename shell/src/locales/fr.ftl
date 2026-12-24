@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Ancienne configuration du Dock non valide
 shell-plugin-state-revision-exhausted = Révisions d’état du module épuisées
 shell-package-destination-has-no-parent = La destination du paquet n’a pas de dossier parent
 shell-invalid-default-plugin-marker = Marqueur de module par défaut non valide
-shell-invalid-bundled-clipboard-manifest = Manifeste du presse-papiers intégré non valide
-shell-bundled-clipboard-defaults-changed = Les valeurs par défaut du presse-papiers intégré ont changé
 shell-unrequested-plugin-permission-cannot-be-granted = Une autorisation de module non demandée ne peut pas être accordée
 shell-installed-plugin-changed-review-the-package-again = Le module installé a changé ; examinez à nouveau le paquet
 shell-installed-plugin-limit-reached = Limite de modules installés atteinte
@@ -7460,3 +7458,44 @@ ai-account-in-window = Terminez la connexion dans la fenêtre qui s’est ouvert
 ai-account-sign-in-closed = La fenêtre de connexion a été fermée avant la fin.
 ai-account-open-again = Rouvrir
 ai-account-temporary-window = Utiliser une fenêtre temporaire
+shell-invalid-clipboard-preferences = Réglages du presse-papiers non valides
+shell-clipboard-page-summary = Ce que le bureau retient de ce que vous copiez.
+shell-clipboard-history = Historique du presse-papiers
+shell-clipboard-history-note = Gardé uniquement en mémoire et effacé à la fermeture de session, éléments épinglés compris. Ce qu’un gestionnaire de mots de passe marque comme secret n’est jamais gardé.
+shell-clipboard-save = Enregistrer ce que vous copiez
+shell-clipboard-show-in-bar = Afficher la dernière copie dans la barre
+shell-clipboard-keep = Garder pendant
+shell-clipboard-search-history = presse-papiers historique copié texte images fichiers coller épinglé
+shell-clipboard-search-bar = presse-papiers aperçu barre dernière copie confidentialité
+shell-clipboard-search-keep = presse-papiers garder minutes oublier durée
+shell-open-clipboard-history = Ouvrir l’historique du presse-papiers
+shell-clipboard-code = Code
+shell-clipboard-link = Lien
+shell-clipboard-picture = Image
+shell-clipboard-file = Fichier
+shell-clipboard-folder = Dossier
+shell-clipboard-pinned = Épinglé
+shell-clipboard-empty = Rien n’a encore été copié
+shell-clipboard-empty-note = Les textes, images et fichiers que vous copiez apparaissent ici. Les mots de passe d’un gestionnaire de mots de passe ne sont jamais gardés.
+shell-clipboard-nothing-found = Aucun résultat
+shell-clipboard-off = L’historique du presse-papiers est désactivé
+shell-clipboard-paused = En pause
+shell-clipboard-resume = Reprendre
+shell-clipboard-pause = Mettre en pause
+shell-clipboard-clear = Tout effacer sauf les éléments épinglés
+shell-clipboard-settings = Réglages du presse-papiers
+shell-clipboard-paste = Coller
+shell-clipboard-delete = Supprimer
+shell-clipboard-too-large = La dernière copie était trop volumineuse pour être gardée.
+shell-clipboard-note-copied = Copié
+shell-clipboard-note-not-pasted = Copié, mais impossible de coller ici
+shell-clipboard-note-failed = La copie a échoué
+shell-clipboard-note-pins-full = Plus de place pour épingler. Désépinglez d’abord un élément.
+shell-clipboard-characters = { $count ->
+    [one] { $count } caractère
+   *[other] { $count } caractères
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } ligne
+   *[other] { $count } lignes
+}

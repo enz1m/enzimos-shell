@@ -1590,7 +1590,8 @@ impl Shell {
 
 impl Shell {
     fn settings_maintenance(&mut self) -> Task<Message> {
-        let expired = self.clipboard_expire();
+        let native = self.clipboard_native_sync();
+        let expired = self.clipboard_expire() | self.clipboard_forget();
         let search_expired = self.search.clipboard.expire();
         if search_expired {
             self.search_recompute();
@@ -1616,7 +1617,7 @@ impl Shell {
         } else {
             Task::none()
         };
-        Task::batch([settings, self.publish_bar_regions(), outputs])
+        Task::batch([native, settings, self.publish_bar_regions(), outputs])
     }
 
     fn screen_time_tick(&mut self, now: Instant) -> Task<Message> {

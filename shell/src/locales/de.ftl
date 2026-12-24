@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Ungültige alte Dock-Konfiguration
 shell-plugin-state-revision-exhausted = Statusrevisionen des Plugins erschöpft
 shell-package-destination-has-no-parent = Das Paketziel hat keinen übergeordneten Ordner
 shell-invalid-default-plugin-marker = Ungültige Standard-Plugin-Markierung
-shell-invalid-bundled-clipboard-manifest = Ungültiges Manifest der mitgelieferten Zwischenablage
-shell-bundled-clipboard-defaults-changed = Die Standards der mitgelieferten Zwischenablage haben sich geändert
 shell-unrequested-plugin-permission-cannot-be-granted = Eine nicht angeforderte Plugin-Berechtigung kann nicht erteilt werden
 shell-installed-plugin-changed-review-the-package-again = Das installierte Plugin hat sich geändert; prüfen Sie das Paket erneut
 shell-installed-plugin-limit-reached = Grenze für installierte Plugins erreicht
@@ -7460,3 +7458,44 @@ ai-account-in-window = Schließen Sie die Anmeldung im geöffneten Fenster ab.
 ai-account-sign-in-closed = Das Anmeldefenster wurde geschlossen, bevor Sie fertig waren.
 ai-account-open-again = Erneut öffnen
 ai-account-temporary-window = Temporäres Fenster verwenden
+shell-invalid-clipboard-preferences = Ungültige Einstellungen für die Zwischenablage
+shell-clipboard-page-summary = Was sich der Schreibtisch von Kopiertem merkt.
+shell-clipboard-history = Zwischenablageverlauf
+shell-clipboard-history-note = Bleibt nur im Arbeitsspeicher und ist nach dem Abmelden weg, auch angeheftete Einträge. Was ein Passwortmanager als geheim kennzeichnet, wird nie behalten.
+shell-clipboard-save = Kopiertes speichern
+shell-clipboard-show-in-bar = Zuletzt Kopiertes in der Leiste anzeigen
+shell-clipboard-keep = Behalten für
+shell-clipboard-search-history = zwischenablage verlauf kopiert text bilder dateien einfügen angeheftet
+shell-clipboard-search-bar = zwischenablage vorschau leiste zuletzt kopiert privatsphäre
+shell-clipboard-search-keep = zwischenablage behalten minuten vergessen zeit
+shell-open-clipboard-history = Zwischenablageverlauf öffnen
+shell-clipboard-code = Code
+shell-clipboard-link = Link
+shell-clipboard-picture = Bild
+shell-clipboard-file = Datei
+shell-clipboard-folder = Ordner
+shell-clipboard-pinned = Angeheftet
+shell-clipboard-empty = Noch nichts kopiert
+shell-clipboard-empty-note = Kopierte Texte, Bilder und Dateien erscheinen hier. Passwörter aus einem Passwortmanager werden nie behalten.
+shell-clipboard-nothing-found = Nichts gefunden
+shell-clipboard-off = Der Zwischenablageverlauf ist aus
+shell-clipboard-paused = Pausiert
+shell-clipboard-resume = Fortsetzen
+shell-clipboard-pause = Vorerst pausieren
+shell-clipboard-clear = Alles außer Angeheftetem löschen
+shell-clipboard-settings = Einstellungen für die Zwischenablage
+shell-clipboard-paste = Einfügen
+shell-clipboard-delete = Löschen
+shell-clipboard-too-large = Das zuletzt Kopierte war zu groß zum Behalten.
+shell-clipboard-note-copied = Kopiert
+shell-clipboard-note-not-pasted = Kopiert, lässt sich hier aber nicht einfügen
+shell-clipboard-note-failed = Es konnte nicht kopiert werden
+shell-clipboard-note-pins-full = Kein Platz für weitere angeheftete Einträge. Löse zuerst einen.
+shell-clipboard-characters = { $count ->
+    [one] { $count } Zeichen
+   *[other] { $count } Zeichen
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } Zeile
+   *[other] { $count } Zeilen
+}

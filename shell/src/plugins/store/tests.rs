@@ -54,7 +54,7 @@ fn store_behaviour() {
             let mut value: Value =
                 serde_json::from_slice(fixture(&format!("fixture-{i}"), "1").bytes()).unwrap();
             value["elements"] = Value::Array(
-                (0..if i == 7 { 2 } else { 8 })
+                (0..if i == 7 { 1 } else { 8 })
                     .map(|n| json!({"id":format!("entry-{n}"),"section":"end","before":null}))
                     .collect(),
             );
@@ -140,43 +140,6 @@ fn store_behaviour() {
             .unwrap();
         assert_eq!(fs::read(outside).unwrap(), b"unchanged");
         assert!(store.registry().unwrap().entries.is_empty());
-    }
-    {
-        let temp = tempfile::tempdir().unwrap();
-        let store = Store::at(temp.path().join("plugins")).unwrap();
-        let grants = BTreeSet::from([Permission::Bar]);
-        let old = store
-            .install(&fixture("clipboard", "1.3.1"), None, grants.clone(), true)
-            .unwrap();
-        store
-            .configure(old.id(), old.digest(), "count", json!(7))
-            .unwrap();
-        assert!(
-            !store
-                .refresh_bundled(&fixture("clipboard", "1.3.1"))
-                .unwrap()
-        );
-        assert!(
-            store
-                .refresh_bundled(&fixture("clipboard", "1.3.2"))
-                .unwrap()
-        );
-        let record = store.registry().unwrap().entries[0].clone();
-        assert_ne!(record.digest(), old.digest());
-        assert_eq!(store.package(&record).unwrap().manifest().version, "1.3.2");
-        assert!(record.enabled);
-        assert_eq!(record.grants, grants);
-        assert_eq!(record.config["count"], 7);
-        assert!(
-            !store
-                .refresh_bundled(&fixture("clipboard", "1.3.0"))
-                .unwrap()
-        );
-        let mut wider: Value = serde_json::from_slice(fixture("clipboard", "9").bytes()).unwrap();
-        wider["permissions"] = json!(["shell.bar", "shell.panels"]);
-        let wider = Package::parse(&serde_json::to_vec(&wider).unwrap()).unwrap();
-        assert!(!store.refresh_bundled(&wider).unwrap());
-        assert!(!store.refresh_bundled(&fixture("other", "2")).unwrap());
     }
 }
 

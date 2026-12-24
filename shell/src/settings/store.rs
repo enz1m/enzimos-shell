@@ -91,6 +91,10 @@ impl Store {
         parse(&self.document()?)
     }
 
+    pub(crate) fn has_clipboard(&self) -> Result<bool, String> {
+        Ok(self.document()?.get("clipboard").is_some())
+    }
+
     pub(crate) fn legacy_dock(&self) -> Result<Option<serde_json::Value>, String> {
         Ok(self.document()?.get("dock").cloned())
     }
@@ -263,6 +267,9 @@ impl Store {
                 }
                 Change::Capture(ref change) => {
                     crate::capture::Preferences::update_json(value, change.clone())?;
+                }
+                Change::Clipboard(change) => {
+                    crate::clipboard::preferences::Preferences::update_json(value, change)?;
                 }
                 Change::LightBar(change) => {
                     let mut preferences =

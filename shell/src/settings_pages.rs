@@ -1154,6 +1154,7 @@ impl SettingsApp {
             Category::Windows => self.windows_page(body),
             Category::Search => body.push(self.quick_search_settings()),
             Category::Notifications => body.push(self.notification_settings()),
+            Category::Clipboard => self.clipboard_page(body),
             Category::Capture => self.capture_page(body),
             _ => self.system_page(body),
         };

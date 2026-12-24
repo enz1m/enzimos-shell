@@ -168,6 +168,11 @@ pub const SECTIONS: &[Section] = &[
         route: "notifications/applications",
     },
     Section {
+        category: Category::Clipboard,
+        label: "shell-clipboard-history",
+        route: "clipboard/history",
+    },
+    Section {
         category: Category::Capture,
         label: "shell-images",
         route: "capture/format",

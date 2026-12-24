@@ -40,6 +40,7 @@ pub const ACTIONS: &[Action] = actions![
     "notifications", "Show notifications", "System", "SUPER + N";
     "settings", "Open Settings", "System", "SUPER + code:59";
     "emoji", "Emoji picker", "System", "SUPER + code:60";
+    "clipboard", "Open clipboard history", "System", "";
     "assistant", "Assistant", "System", "SUPER + SHIFT + SPACE";
     "writing-tools", "Writing Tools", "System", "SUPER + SHIFT + code:25";
     "sidebar", "Show the sidebar", "System", "SUPER + SHIFT + B";

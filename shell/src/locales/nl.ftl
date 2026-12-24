@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Ongeldige oude dockconfiguratie
 shell-plugin-state-revision-exhausted = Statusrevisies van plugin uitgeput
 shell-package-destination-has-no-parent = Pakketbestemming heeft geen bovenliggende map
 shell-invalid-default-plugin-marker = Ongeldige markering voor standaardplugin
-shell-invalid-bundled-clipboard-manifest = Ongeldig manifest van meegeleverd klembord
-shell-bundled-clipboard-defaults-changed = Standaardwaarden van meegeleverd klembord zijn gewijzigd
 shell-unrequested-plugin-permission-cannot-be-granted = Een niet-aangevraagde pluginmachtiging kan niet worden verleend
 shell-installed-plugin-changed-review-the-package-again = Geïnstalleerde plugin is gewijzigd; controleer het pakket opnieuw
 shell-installed-plugin-limit-reached = Limiet voor geïnstalleerde plugins bereikt
@@ -7460,3 +7458,44 @@ ai-account-in-window = Rond het aanmelden af in het venster dat is geopend.
 ai-account-sign-in-closed = Het aanmeldvenster is gesloten voordat je klaar was.
 ai-account-open-again = Opnieuw openen
 ai-account-temporary-window = Tijdelijk venster gebruiken
+shell-invalid-clipboard-preferences = Ongeldige klembordinstellingen
+shell-clipboard-page-summary = Wat het bureaublad onthoudt van wat je kopieert.
+shell-clipboard-history = Klembordgeschiedenis
+shell-clipboard-history-note = Blijft alleen in het geheugen en verdwijnt als je uitlogt, ook vastgemaakte items. Wat een wachtwoordbeheerder als geheim markeert, wordt nooit bewaard.
+shell-clipboard-save = Bewaren wat je kopieert
+shell-clipboard-show-in-bar = Laatste kopie in de balk tonen
+shell-clipboard-keep = Bewaren gedurende
+shell-clipboard-search-history = klembord geschiedenis gekopieerd tekst afbeeldingen bestanden plakken vastgemaakt
+shell-clipboard-search-bar = klembord voorbeeld balk laatste kopie privacy
+shell-clipboard-search-keep = klembord bewaren minuten vergeten tijd
+shell-open-clipboard-history = Klembordgeschiedenis openen
+shell-clipboard-code = Code
+shell-clipboard-link = Link
+shell-clipboard-picture = Afbeelding
+shell-clipboard-file = Bestand
+shell-clipboard-folder = Map
+shell-clipboard-pinned = Vastgemaakt
+shell-clipboard-empty = Nog niets gekopieerd
+shell-clipboard-empty-note = Tekst, afbeeldingen en bestanden die je kopieert, verschijnen hier. Wachtwoorden uit een wachtwoordbeheerder worden nooit bewaard.
+shell-clipboard-nothing-found = Niets gevonden
+shell-clipboard-off = Klembordgeschiedenis staat uit
+shell-clipboard-paused = Gepauzeerd
+shell-clipboard-resume = Hervatten
+shell-clipboard-pause = Voorlopig pauzeren
+shell-clipboard-clear = Alles wissen behalve vastgemaakt
+shell-clipboard-settings = Klembordinstellingen
+shell-clipboard-paste = Plakken
+shell-clipboard-delete = Verwijderen
+shell-clipboard-too-large = De laatste kopie was te groot om te bewaren.
+shell-clipboard-note-copied = Gekopieerd
+shell-clipboard-note-not-pasted = Gekopieerd, maar plakken kan hier niet
+shell-clipboard-note-failed = Kopiëren is niet gelukt
+shell-clipboard-note-pins-full = Geen plaats om nog iets vast te maken. Maak eerst een item los.
+shell-clipboard-characters = { $count ->
+    [one] { $count } teken
+   *[other] { $count } tekens
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } regel
+   *[other] { $count } regels
+}

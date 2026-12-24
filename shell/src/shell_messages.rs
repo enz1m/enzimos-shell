@@ -52,6 +52,7 @@ pub(super) enum Message {
     Switcher(shell_switcher::SwitcherMessage),
     Spread(window_spread::SpreadMessage),
     Emoji(shell_emoji::EmojiMessage),
+    ClipboardPanel(crate::clipboard_panel::Message),
     Writing(shell_writing::WritingMessage),
     Capture(shell_capture::CaptureMessage),
     Osk(shell_osk::OskMessage),

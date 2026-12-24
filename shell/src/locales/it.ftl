@@ -1625,8 +1625,6 @@ shell-invalid-old-dock-configuration = Vecchia configurazione del dock non valid
 shell-plugin-state-revision-exhausted = Revisione dello stato del plugin esaurita
 shell-package-destination-has-no-parent = La destinazione del pacchetto non ha una cartella superiore
 shell-invalid-default-plugin-marker = Marcatore del plugin predefinito non valido
-shell-invalid-bundled-clipboard-manifest = Manifesto degli appunti incluso non valido
-shell-bundled-clipboard-defaults-changed = I valori predefiniti degli appunti inclusi sono cambiati
 shell-unrequested-plugin-permission-cannot-be-granted = Un permesso del plugin non richiesto non può essere concesso
 shell-installed-plugin-changed-review-the-package-again = Il plugin installato è cambiato; verifica di nuovo il pacchetto
 shell-installed-plugin-limit-reached = Limite di plugin installati raggiunto
@@ -7460,3 +7458,44 @@ ai-account-in-window = Completa l’accesso nella finestra che si è aperta.
 ai-account-sign-in-closed = La finestra di accesso è stata chiusa prima che finissi.
 ai-account-open-again = Riapri
 ai-account-temporary-window = Usa una finestra temporanea
+shell-invalid-clipboard-preferences = Impostazioni degli appunti non valide
+shell-clipboard-page-summary = Cosa ricorda il desktop di ciò che copi.
+shell-clipboard-history = Cronologia degli appunti
+shell-clipboard-history-note = Resta solo in memoria e scompare quando esci, compresi gli elementi fissati. Ciò che un gestore di password segna come segreto non viene mai conservato.
+shell-clipboard-save = Salva ciò che copi
+shell-clipboard-show-in-bar = Mostra l’ultima copia nella barra
+shell-clipboard-keep = Conserva per
+shell-clipboard-search-history = appunti cronologia copiato testo immagini file incolla fissato
+shell-clipboard-search-bar = appunti anteprima barra ultima copia privacy
+shell-clipboard-search-keep = appunti conserva minuti dimentica tempo
+shell-open-clipboard-history = Apri la cronologia degli appunti
+shell-clipboard-code = Codice
+shell-clipboard-link = Link
+shell-clipboard-picture = Immagine
+shell-clipboard-file = File
+shell-clipboard-folder = Cartella
+shell-clipboard-pinned = Fissato
+shell-clipboard-empty = Non hai ancora copiato nulla
+shell-clipboard-empty-note = Testi, immagini e file che copi compaiono qui. Le password di un gestore di password non vengono mai conservate.
+shell-clipboard-nothing-found = Nessun risultato
+shell-clipboard-off = La cronologia degli appunti è disattivata
+shell-clipboard-paused = In pausa
+shell-clipboard-resume = Riprendi
+shell-clipboard-pause = Metti in pausa per ora
+shell-clipboard-clear = Cancella tutto tranne i fissati
+shell-clipboard-settings = Impostazioni degli appunti
+shell-clipboard-paste = Incolla
+shell-clipboard-delete = Elimina
+shell-clipboard-too-large = L’ultima copia era troppo grande per essere conservata.
+shell-clipboard-note-copied = Copiato
+shell-clipboard-note-not-pasted = Copiato, ma qui non si può incollare
+shell-clipboard-note-failed = Copia non riuscita
+shell-clipboard-note-pins-full = Non c’è posto per altri elementi fissati. Prima rimuovine uno.
+shell-clipboard-characters = { $count ->
+    [one] { $count } carattere
+   *[other] { $count } caratteri
+}
+shell-clipboard-lines = { $count ->
+    [one] { $count } riga
+   *[other] { $count } righe
+}

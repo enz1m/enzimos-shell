@@ -134,37 +134,63 @@ pub fn press(key: Named) -> Result<(), String> {
     send(&[key.keysym().to_owned()])
 }
 
+/// A virtual keyboard with its keymap set.
+struct Typing {
+    queue: wayland_client::EventQueue<State>,
+    state: State,
+    keyboard: ZwpVirtualKeyboardV1,
+}
+impl Typing {
+    fn start(map: &str) -> Result<Self, String> {
+        let connection =
+            Connection::connect_to_env().map_err(|_| tr("shell-no-display-server-connection"))?;
+        let mut queue = connection.new_event_queue();
+        let qh = queue.handle();
+        connection.display().get_registry(&qh, ());
+        let mut state = State::default();
+        queue
+            .roundtrip(&mut state)
+            .map_err(|_| tr("shell-the-display-server-stopped-responding"))?;
+        let (Some(seat), Some(manager)) = (state.seat.as_ref(), state.manager.as_ref()) else {
+            return Err(tr("shell-the-compositor-does-not-offer-a-virtual-keyboard").into());
+        };
+        let keyboard = manager.create_virtual_keyboard(seat, &qh, ());
+        let fd = rustix::fs::memfd_create("enzui-keymap", rustix::fs::MemfdFlags::CLOEXEC)
+            .map_err(|_| tr("shell-could-not-prepare-the-keymap"))?;
+        let mut file = std::fs::File::from(fd);
+        file.write_all(map.as_bytes())
+            .and_then(|()| file.write_all(&[0]))
+            .map_err(|_| tr("shell-could-not-prepare-the-keymap"))?;
+        // WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1
+        keyboard.keymap(1, file.as_fd(), (map.len() + 1) as u32);
+        keyboard.modifiers(0, 0, 0, 0);
+        queue
+            .roundtrip(&mut state)
+            .map_err(|_| tr("shell-the-display-server-stopped-responding"))?;
+        Ok(Self {
+            queue,
+            state,
+            keyboard,
+        })
+    }
+    fn sync(&mut self) -> Result<(), String> {
+        self.queue
+            .roundtrip(&mut self.state)
+            .map(|_| ())
+            .map_err(|_| tr("shell-the-display-server-stopped-responding").into())
+    }
+    fn finish(mut self) -> Result<(), String> {
+        self.keyboard.destroy();
+        self.sync()
+    }
+}
+
 fn send(keys: &[String]) -> Result<(), String> {
     let keysyms = distinct(keys);
     if keysyms.is_empty() || keysyms.len() > MAX_CHARS {
         return Err(tr("shell-nothing-to-type").into());
     }
-    let connection =
-        Connection::connect_to_env().map_err(|_| tr("shell-no-display-server-connection"))?;
-    let mut queue = connection.new_event_queue();
-    let qh = queue.handle();
-    connection.display().get_registry(&qh, ());
-    let mut state = State::default();
-    queue
-        .roundtrip(&mut state)
-        .map_err(|_| tr("shell-the-display-server-stopped-responding"))?;
-    let (Some(seat), Some(manager)) = (state.seat.as_ref(), state.manager.as_ref()) else {
-        return Err(tr("shell-the-compositor-does-not-offer-a-virtual-keyboard").into());
-    };
-    let keyboard = manager.create_virtual_keyboard(seat, &qh, ());
-    let map = keymap(&keysyms);
-    let fd = rustix::fs::memfd_create("enzui-keymap", rustix::fs::MemfdFlags::CLOEXEC)
-        .map_err(|_| tr("shell-could-not-prepare-the-keymap"))?;
-    let mut file = std::fs::File::from(fd);
-    file.write_all(map.as_bytes())
-        .and_then(|()| file.write_all(&[0]))
-        .map_err(|_| tr("shell-could-not-prepare-the-keymap"))?;
-    // WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1
-    keyboard.keymap(1, file.as_fd(), (map.len() + 1) as u32);
-    keyboard.modifiers(0, 0, 0, 0);
-    queue
-        .roundtrip(&mut state)
-        .map_err(|_| tr("shell-the-display-server-stopped-responding"))?;
+    let mut typing = Typing::start(&keymap(&keysyms))?;
     let start = std::time::Instant::now();
     for keysym in keys {
         let key = keysyms
@@ -173,15 +199,45 @@ fn send(keys: &[String]) -> Result<(), String> {
             .unwrap_or_default() as u32
             + 1;
         let time = start.elapsed().as_millis() as u32;
-        keyboard.key(time, key, 1);
-        keyboard.key(time + 1, key, 0);
-        queue
-            .roundtrip(&mut state)
-            .map_err(|_| tr("shell-the-display-server-stopped-responding"))?;
+        typing.keyboard.key(time, key, 1);
+        typing.keyboard.key(time + 1, key, 0);
+        typing.sync()?;
     }
-    keyboard.destroy();
-    queue
-        .roundtrip(&mut state)
-        .map_err(|_| tr("shell-the-display-server-stopped-responding"))?;
-    Ok(())
+    typing.finish()
+}
+
+/// Presses the paste shortcut in the focused window, Ctrl+V or Ctrl+Shift+V. Blocking.
+pub fn paste(shift: bool) -> Result<(), String> {
+    const CONTROL_KEY: u32 = 29;
+    const SHIFT_KEY: u32 = 42;
+    const V_KEY: u32 = 47;
+    const SHIFT: u32 = 1;
+    const CONTROL: u32 = 4;
+    // Ordinary key codes and a US layout: X11 apps and terminals read either one.
+    let mut typing = Typing::start(
+        "xkb_keymap {\nxkb_keycodes { include \"evdev+aliases(qwerty)\" };\nxkb_types { include \"complete\" };\nxkb_compat { include \"complete\" };\nxkb_symbols { include \"pc+us+inet(evdev)\" };\n};\n",
+    )?;
+    let start = std::time::Instant::now();
+    let mut held = Vec::from([(CONTROL_KEY, CONTROL)]);
+    if shift {
+        held.push((SHIFT_KEY, SHIFT));
+    }
+    let time = || start.elapsed().as_millis() as u32;
+    let mut modifiers = 0;
+    for (key, modifier) in &held {
+        modifiers |= modifier;
+        typing.keyboard.key(time(), *key, 1);
+        typing.keyboard.modifiers(modifiers, 0, 0, 0);
+    }
+    typing.sync()?;
+    typing.keyboard.key(time(), V_KEY, 1);
+    typing.keyboard.key(time(), V_KEY, 0);
+    typing.sync()?;
+    for (key, modifier) in held.iter().rev() {
+        modifiers &= !modifier;
+        typing.keyboard.key(time(), *key, 0);
+        typing.keyboard.modifiers(modifiers, 0, 0, 0);
+    }
+    typing.sync()?;
+    typing.finish()
 }

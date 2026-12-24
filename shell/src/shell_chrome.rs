@@ -1232,12 +1232,15 @@ impl Shell {
             }
             Message::SystemAction(action) => {
                 if matches!(action, Action::Wifi(_) | Action::Bluetooth(_))
-                    && (!self.system.system_writes || self.control_connections.busy())
+                    && (!self.system.system_writes || self.control_connections.working())
                 {
                     return Task::none();
                 }
                 if self.control_placing && self.control_visible {
                     return Task::none();
+                }
+                if matches!(action, Action::Wifi(_) | Action::Bluetooth(_)) {
+                    self.control_connections.switch_failed(None);
                 }
                 self.confirm = None;
                 self.power_menu = false;
@@ -1355,7 +1358,36 @@ impl Shell {
                 let next = self.system_queue.finish(action.lane());
                 let follow = next.map_or_else(Task::none, |next| self.enqueue_system(next));
                 if let Err(error) = result {
-                    self.notice = Some(error);
+                    use super::control_center::connections;
+                    use enzimos_shell::settings::QuickAction;
+                    let radio = match action {
+                        Action::Wifi(true) => {
+                            Some((QuickAction::Network, "shell-wi-fi-could-not-be-turned-on"))
+                        }
+                        Action::Wifi(false) => {
+                            Some((QuickAction::Network, "shell-wi-fi-could-not-be-turned-off"))
+                        }
+                        Action::Bluetooth(true) => Some((
+                            QuickAction::Bluetooth,
+                            "shell-bluetooth-could-not-be-turned-on",
+                        )),
+                        Action::Bluetooth(false) => Some((
+                            QuickAction::Bluetooth,
+                            "shell-bluetooth-could-not-be-turned-off",
+                        )),
+                        _ => None,
+                    };
+                    if let Some((area, message)) = radio {
+                        eprintln!("enzimos-shell: {action:?}: {error}");
+                        let message = tr(message).to_owned();
+                        if connections::active(self) == Some(area) {
+                            self.control_connections.switch_failed(Some(message));
+                        } else {
+                            self.notice = Some(message);
+                        }
+                    } else {
+                        self.notice = Some(error);
+                    }
                 }
                 // A later completion can supersede the read, but not its obligations.
                 Task::batch([follow, self.refresh_system(Some(action))])
@@ -1420,12 +1452,14 @@ impl Shell {
                     }
                     _ => false,
                 };
+                // Networks are found by a scan once the radio is on.
+                let scan = wifi && snapshot.network.wifi_enabled == Some(true);
                 let platform_changed = self.system.platform != snapshot.platform;
                 self.system = snapshot;
                 let connections = if radio_changed && self.control_details_open {
                     self.control_connections.clear_forms();
                     Task::done(Message::ControlConnections(
-                        super::control_center::connections::Event::Refresh(false),
+                        super::control_center::connections::Event::Refresh(scan),
                     ))
                 } else {
                     Task::none()

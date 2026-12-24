@@ -89,6 +89,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
             state.change_detail(next_detail, next_open);
             state.needs_frame = true;
         }
+        // An open area whose height changes starts moving at the next layout.
+        state.needs_frame |= self
+            .detail
+            .as_ref()
+            .is_some_and(|detail| detail.open && detail.height != state.section_target.height);
         state.detail = next_detail;
         state.detail_open = next_open;
         state.keys.clone_from(&self.keys);

@@ -2,8 +2,10 @@
 //!
 //! A primary-button or touch press that stays within [`MOVE_TOLERANCE`] for
 //! [`HOLD`] publishes the secondary message, and the release that follows is
-//! withheld from the child so its primary action does not also run. While a
-//! press is held, the surface darkens gradually toward the threshold. The Menu
+//! withheld from the child so its primary action does not also run. A finger that
+//! travels further runs neither. While a press is held, the surface darkens
+//! gradually toward the threshold. [`SecondaryPress::on_hold`] gives the held
+//! press an action of its own. The Menu
 //! key or Shift+F10 publishes the same message while a button inside the child
 //! has keyboard focus. Right-click and the assistive-technology action are left
 //! to [`enzui_widgets::context_target`].
@@ -43,8 +45,8 @@ struct State {
     press: Option<Press>,
     // Overlay traversal supplies the content-to-window correction missing from update.
     translation: Vector,
-    // A secondary activation already fired for this press; its release is withheld.
-    fired: Option<Source>,
+    // This press fired a held action or became a scroll; its release is withheld.
+    spent: Option<Source>,
     feedback: f32,
 }
 
@@ -61,6 +63,7 @@ pub fn secondary_press<'a, Message: 'a>(
     SecondaryPress {
         child: child.into(),
         on_secondary: on_secondary.map(|f| Box::new(f) as Box<dyn Fn(Point) -> Message + 'a>),
+        on_hold: None,
         hold: true,
         radius: 0.0,
         ink: Color::BLACK,
@@ -73,13 +76,41 @@ pub fn secondary_press<'a, Message: 'a>(
 pub struct SecondaryPress<'a, Message> {
     child: Element<'a, Message>,
     on_secondary: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_hold: Option<Option<Box<dyn Fn() -> Message + 'a>>>,
     hold: bool,
     radius: f32,
     ink: Color,
     reduced_motion: bool,
 }
 
-impl<Message> SecondaryPress<'_, Message> {
+impl<'a, Message> SecondaryPress<'a, Message> {
+    /// Publish `message` for a held press instead of the secondary message.
+    /// `None` leaves a held press to the child, as an ordinary click.
+    pub fn on_hold(mut self, message: Option<Message>) -> Self
+    where
+        Message: Clone + 'a,
+    {
+        self.on_hold = Some(
+            message
+                .map(|message| Box::new(move || message.clone()) as Box<dyn Fn() -> Message + 'a>),
+        );
+        self
+    }
+
+    fn holds(&self) -> bool {
+        match &self.on_hold {
+            Some(on_hold) => on_hold.is_some(),
+            None => self.on_secondary.is_some(),
+        }
+    }
+
+    fn held(&self, at: Point) -> Option<Message> {
+        match &self.on_hold {
+            Some(on_hold) => on_hold.as_ref().map(|publish| publish()),
+            None => self.on_secondary.as_ref().map(|publish| publish(at)),
+        }
+    }
+
     /// Accept held presses; defaults to true. False keeps only the keyboard path,
     /// for a surface whose child already uses a held press, such as a slider.
     pub fn hold(mut self, hold: bool) -> Self {
@@ -168,7 +199,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
     }
 
     fn frame_interest(&self, tree: &Tree) -> bool {
-        tree.state.downcast_ref::<State>().press.is_some()
+        (self.holds() && tree.state.downcast_ref::<State>().press.is_some())
             || enzui_widgets::frame_routing::interest_opaque(tree)
     }
 
@@ -184,20 +215,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
     ) {
         let bounds = layout.bounds();
         let layout = child_layout(layout, tree);
-        let enabled = self.on_secondary.is_some();
+        let enabled = self.on_secondary.is_some() || self.holds();
         let captured = shell.is_event_captured();
         let state = tree.state.downcast_mut::<State>();
         let mut withheld = None;
         match event {
             Event::Window(window::Event::Unfocused) => {
                 state.press = None;
-                state.fired = None;
+                state.spent = None;
                 state.feedback = 0.0;
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if enabled && self.hold && !captured =>
             {
-                state.fired = None;
+                state.spent = None;
                 state.press = cursor
                     .position_over(bounds)
                     .filter(|point| viewport.contains(*point))
@@ -215,7 +246,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
                     && bounds.contains(*position)
                     && viewport.contains(*position) =>
             {
-                state.fired = None;
+                state.spent = None;
                 state.press = Some(Press {
                     source: Source::Finger(*id),
                     origin: *position,
@@ -238,6 +269,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
                         && press.origin.distance(*position) > MOVE_TOLERANCE
                 }) {
                     state.press = None;
+                    state.spent = Some(Source::Finger(*id));
                     state.feedback = 0.0;
                     shell.request_redraw();
                 }
@@ -251,8 +283,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
                     state.feedback = 0.0;
                     shell.request_redraw();
                 }
-                if state.fired == Some(Source::Mouse) {
-                    state.fired = None;
+                if state.spent == Some(Source::Mouse) {
+                    state.spent = None;
                     withheld = Some((event.clone(), mouse::Cursor::Unavailable));
                 }
             }
@@ -268,8 +300,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
                     state.feedback = 0.0;
                     shell.request_redraw();
                 }
-                if state.fired == Some(Source::Finger(*id)) {
-                    state.fired = None;
+                if state.spent == Some(Source::Finger(*id)) {
+                    state.spent = None;
                     withheld = Some((
                         Event::Touch(touch::Event::FingerLost {
                             id: *id,
@@ -279,15 +311,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
                     ));
                 }
             }
-            Event::Window(window::Event::RedrawRequested(now)) => {
+            Event::Window(window::Event::RedrawRequested(now)) if self.holds() => {
                 if let Some(press) = state.press {
                     let elapsed = now.saturating_duration_since(press.start);
                     if elapsed >= HOLD {
                         state.press = None;
                         state.feedback = 0.0;
-                        state.fired = Some(press.source);
-                        if let Some(on_secondary) = &self.on_secondary {
-                            shell.publish(on_secondary(press.origin + state.translation));
+                        state.spent = Some(press.source);
+                        if let Some(message) = self.held(press.origin + state.translation) {
+                            shell.publish(message);
                         }
                         shell.request_redraw();
                     } else {
@@ -324,7 +356,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SecondaryPress<'_
             event,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 | Event::Touch(touch::Event::FingerPressed { .. })
-        ) && tree.state.downcast_ref::<State>().press.is_some()
+        ) && self.holds()
+            && tree.state.downcast_ref::<State>().press.is_some()
         {
             shell.request_redraw();
         }

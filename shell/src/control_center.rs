@@ -29,6 +29,10 @@ use iced::{
     widget::{column, container, responsive, row},
 };
 
+const DETAIL_PADDING: f32 = 12.0;
+const DETAIL_TOP: f32 = 4.0;
+const DETAIL_TITLE: f32 = control_tile::DETAIL_HEADER + DETAIL_PADDING - DETAIL_TOP;
+
 /// The microphone, camera and screen dots, while any of them is in use.
 pub(crate) fn privacy_dots(shell: &Shell) -> Option<Element<'_, Message>> {
     if !shell.privacy.any() {
@@ -184,13 +188,6 @@ fn network_label(shell: &Shell) -> &'static str {
 }
 fn primary(shell: &Shell, action: QuickAction) -> Message {
     match action {
-        QuickAction::Network if shell.system.network.service_unavailable => {
-            if control_tile::has_disclosure(shell.desired_settings.controls.shape(action)) {
-                Message::ControlDetails(Some(action))
-            } else {
-                Message::SettingsPage("network/wifi")
-            }
-        }
         QuickAction::Network if shell.system.network.wifi_present => {
             if shell.system.network.wifi_enabled == Some(true) {
                 Message::Confirm(Action::Wifi(false))
@@ -199,13 +196,6 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
             }
         }
         QuickAction::Network | QuickAction::Brightness => Message::ControlDetails(Some(action)),
-        QuickAction::Bluetooth if shell.system.bluetooth_service_unavailable => {
-            if control_tile::has_disclosure(shell.desired_settings.controls.shape(action)) {
-                Message::ControlDetails(Some(action))
-            } else {
-                Message::SettingsPage("bluetooth/devices")
-            }
-        }
         QuickAction::Bluetooth => {
             Message::SystemAction(Action::Bluetooth(shell.system.bluetooth != Some(true)))
         }
@@ -230,12 +220,6 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
         ),
         QuickAction::Keyboard if keyboard(shell).is_some_and(|k| k.layouts.len() > 1) => {
             Message::SwitchLayout(None)
-        }
-        // The larger sizes have details to open; the smaller act at once.
-        QuickAction::PowerMode | QuickAction::Keyboard | QuickAction::Drives
-            if control_tile::has_disclosure(shell.desired_settings.controls.shape(action)) =>
-        {
-            Message::ControlDetails(Some(action))
         }
         QuickAction::GameMode => Message::SystemAction(Action::GameMode(
             !shell
@@ -273,6 +257,68 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
             None => Message::RegionInterior,
         },
     }
+}
+/// A control its opened area turns on and off.
+struct Switch {
+    name: &'static str,
+    on: bool,
+    allowed: bool,
+    busy: bool,
+}
+fn switch(shell: &Shell, action: QuickAction) -> Option<Switch> {
+    let system = &shell.system;
+    let radio = |name, on, lane, pending: fn(&Action) -> bool| {
+        let busy = shell.system_queue.busy(lane)
+            || (shell.system_busy && shell.reconcile.iter().any(pending));
+        Switch {
+            name,
+            on,
+            allowed: connections::radio_toggle_allowed(shell) && !busy,
+            busy,
+        }
+    };
+    match action {
+        QuickAction::Network if system.network.wifi_present => {
+            system.network.wifi_enabled.map(|on| {
+                radio(tr("shell-wi-fi"), on, Lane::Network, |action| {
+                    matches!(action, Action::Wifi(_))
+                })
+            })
+        }
+        QuickAction::Bluetooth if !system.bluetooth_service_unavailable => {
+            system.bluetooth.map(|on| {
+                radio(tr("shell-bluetooth"), on, Lane::Bluetooth, |action| {
+                    matches!(action, Action::Bluetooth(_))
+                })
+            })
+        }
+        QuickAction::NightLight => Some(Switch {
+            name: tr("shell-night-light"),
+            on: shell.desired_settings.night_light.enabled,
+            allowed: true,
+            busy: false,
+        }),
+        QuickAction::Volume => system.audio.as_ref().map(|audio| Switch {
+            name: tr("shell-sound"),
+            on: !audio.muted,
+            allowed: true,
+            busy: false,
+        }),
+        _ => None,
+    }
+}
+/// What a held press does on a tile that opens on a click.
+fn held(shell: &Shell, action: QuickAction) -> Option<Message> {
+    let available = match action {
+        QuickAction::PowerMode => shell.system.system_writes && shell.system.power_mode.is_some(),
+        QuickAction::Keyboard => keyboard(shell).is_some_and(|k| k.layouts.len() > 1),
+        QuickAction::Drives => {
+            shell.system.system_writes
+                && shell.system.drives.as_ref().is_some_and(|d| !d.is_empty())
+        }
+        _ => switch(shell, action).is_some_and(|switch| switch.allowed),
+    };
+    available.then(|| primary(shell, action))
 }
 /// The transparent room for a shadow between the panel and its window's edges.
 fn window_margins(shell: &Shell) -> iced::Padding {
@@ -344,22 +390,8 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
     if lane.is_some_and(|lane| shell.system_queue.busy(lane)) {
         info.enabled = false;
     }
-    if (action == QuickAction::Bluetooth && !shell.system.bluetooth_service_unavailable)
-        || (action == QuickAction::Network && shell.system.network.wifi_present)
-    {
-        info.primary_enabled = connections::radio_toggle_allowed(shell);
-    }
     if action == QuickAction::Tiling {
         info.enabled = shell.snapshot.is_some();
-    }
-    if action == QuickAction::Drives
-        && !control_tile::has_disclosure(shell.desired_settings.controls.shape(action))
-    {
-        info.enabled &= shell
-            .system
-            .drives
-            .as_ref()
-            .is_some_and(|drives| !drives.is_empty());
     }
     if action == QuickAction::Keyboard
         && let Some(keyboard) = keyboard(shell)
@@ -373,6 +405,8 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
             }
         };
     }
+    info.opens = details_reachable(shell, action, info.disclosure)
+        && !matches!(action, QuickAction::Volume | QuickAction::Power);
     info
 }
 // A tile whose inline slider already is its detail has nothing further to open.
@@ -387,7 +421,7 @@ pub(super) fn has_details(shell: &Shell, action: QuickAction) -> bool {
     details_reachable(shell, action, info(shell, action).disclosure)
 }
 // Held presses belong to the tile's slider when it shows one.
-fn holds_open_details(shell: &Shell, action: QuickAction) -> bool {
+fn holds_press(shell: &Shell, action: QuickAction) -> bool {
     action != QuickAction::Volume
         && !(control_tile::inline_value(shell.desired_settings.controls.shape(action))
             && value(shell, action).is_some())
@@ -407,7 +441,8 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
         let disclosure_only =
             shell.control_details_open && detail.is_some_and(|owner| owner != action);
         let mut info = info(shell, action);
-        info.primary_enabled &= !disclosure_only;
+        info.primary_enabled &= info.opens || !disclosure_only;
+        let opens = info.opens;
         let shape = shell.desired_settings.controls.shape(action);
         let details = details_reachable(shell, action, info.disclosure);
         let disclosure = details && control_tile::has_disclosure(shape);
@@ -419,7 +454,11 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
                 info.clone(),
                 shape,
                 theme.clone(),
-                primary(shell, action),
+                if info.opens {
+                    Message::ControlDetails(Some(action))
+                } else {
+                    primary(shell, action)
+                },
                 disclosure.then_some(Message::ControlDetails(Some(action))),
                 value(shell, action),
                 false,
@@ -438,16 +477,19 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
                 Message::ControlMenuOpen(action, at)
             }
         };
-        let child = enzimos_shell::secondary_press::secondary_press(
+        let mut child = enzimos_shell::secondary_press::secondary_press(
             child,
             ((details || menu) && secondary_enabled).then_some(open),
         )
-        .hold(holds_open_details(shell, action))
+        .hold(holds_press(shell, action))
         .feedback(
             tile_theme.palette.text,
             enzimos_shell::control_layout::row_height(font) / 2.0,
         )
         .reduced_motion(tile_theme.motion.reduced_motion);
+        if opens {
+            child = child.on_hold(held(shell, action).filter(|_| secondary_enabled));
+        }
         let child: Element<'_, Message> = if details || menu {
             enzui_widgets::enz_context_target(child, open)
                 .enabled((details || menu) && secondary_enabled)
@@ -487,19 +529,86 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
             height: match action {
                 QuickAction::Volume => audio_detail_height(shell),
                 QuickAction::Network => connections::network_detail_height(shell),
-                _ => control_tile::detail_height(action),
+                _ => control_tile::open_height(action),
             },
             header_color: if info(shell, action).active {
                 theme.palette.accent
             } else {
                 theme.palette.surface_alt
             },
-            content: details(shell, action),
+            content: column![detail_header(shell, action), details(shell, action)].into(),
         })),
     )
     .id("control-grid-extent")
     .into()
 }
+/// An opened area's title, with its switch at the end of the same line.
+fn detail_header(shell: &Shell, action: QuickAction) -> Element<'_, Message> {
+    let title = match action {
+        QuickAction::Network if switch(shell, action).is_some() && !connections::wired(shell) => {
+            tr("shell-wi-fi")
+        }
+        QuickAction::Volume => tr("shell-sound"),
+        QuickAction::Power => tr("shell-power"),
+        _ => action.label(),
+    };
+    let mut header = row![
+        enz_text(title)
+            .size_px(f32::from(shell.metrics.text))
+            .weight_rung(enzui_theme::WeightRung::Semibold)
+            .single_line_elided()
+            .width(Length::Fill)
+            .into_element()
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center);
+    let switch = switch(shell, action);
+    if switch.as_ref().is_some_and(|switch| switch.busy) || connections::updating(shell, action) {
+        header = header.push(
+            enzui_widgets::spinner::enz_spinner()
+                .size(14.0)
+                .label(tr("shell-checking"))
+                .into_element(),
+        );
+    }
+    if let Some(switch) = switch {
+        // Beside a wired link the title does not say what the switch turns off.
+        if action == QuickAction::Network && connections::wired(shell) {
+            header = header.push(
+                enz_text(switch.name)
+                    .size_px((f32::from(shell.metrics.text) - 2.0).max(10.0))
+                    .muted_on(
+                        shell
+                            .window_tokens(shell.control_center)
+                            .palette
+                            .surface_alt,
+                    )
+                    .into_element(),
+            );
+        }
+        // It keeps keyboard focus while busy.
+        let message = if switch.busy {
+            Message::RegionInterior
+        } else {
+            primary(shell, action)
+        };
+        header = header.push(
+            enzui_widgets::toggle::enz_toggle(switch.on, "", move |_| message.clone())
+                .size(enzui_widgets::toggle::ToggleSize::Sm)
+                .aria_label(switch.name)
+                .enabled((switch.allowed || switch.busy) && !shell.control_placing)
+                .id(format!("control-{}-switch", action.key()).into())
+                .into_element(),
+        );
+    }
+    // The edges line up with the text and check marks of the rows below.
+    container(header)
+        .padding(iced::Padding::from([0.0, 20.0]).top(8.0))
+        .height(DETAIL_TITLE)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
 fn details(shell: &Shell, action: QuickAction) -> Element<'_, Message> {
     let font = f32::from(shell.metrics.text);
     let p = shell.window_tokens(shell.control_center).palette;
@@ -648,10 +757,46 @@ fn detail_panel<'a>(
     actions: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let _ = shell;
-    let mut body = column![
-        enzui_widgets::scrollable(content.spacing(4).width(Length::Fill)).height(Length::Fill)
+    detail_body(
+        enzui_widgets::scrollable(content.spacing(4).width(Length::Fill))
+            .height(Length::Fill)
+            .into(),
+        actions,
+    )
+}
+
+/// An area whose radio is off: what is off, in place of the list.
+fn off_panel<'a>(
+    shell: &Shell,
+    icon: &'static str,
+    text: &'static str,
+    notes: iced::widget::Column<'a, Message>,
+    actions: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let p = shell.window_tokens(shell.control_center).palette;
+    let off = column![
+        enz_icon(icon)
+            .size(22.0)
+            .tint(p.text_muted_on(p.surface_alt))
+            .into_element(),
+        enz_text(text)
+            .size_px((f32::from(shell.metrics.text) - 1.0).max(10.0))
+            .muted_on(p.surface_alt)
+            .into_element(),
     ]
-    .spacing(8);
+    .spacing(6)
+    .align_x(iced::Alignment::Center);
+    detail_body(
+        column![notes, container(off).center(Length::Fill)].into(),
+        actions,
+    )
+}
+
+fn detail_body<'a>(
+    content: Element<'a, Message>,
+    actions: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut body = column![content].spacing(8);
     if !actions.is_empty() {
         body = body.push(
             row![iced::widget::space().width(Length::Fill)]
@@ -661,7 +806,7 @@ fn detail_panel<'a>(
         );
     }
     container(body)
-        .padding([12, 12])
+        .padding(iced::Padding::new(DETAIL_PADDING).top(DETAIL_TOP))
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -1116,8 +1261,15 @@ pub(super) fn audio_detail_height(shell: &Shell) -> f32 {
     };
     let apps = shell.privacy.apps.len();
     let sections = if apps > 0 { 3.0 } else { 2.0 };
-    let height = 28.0 + sections * 30.0 + devices.max(2) as f32 * 32.0 + apps as f32 * 52.0;
-    height.clamp(200.0, control_tile::detail_height(QuickAction::Volume))
+    let height = control_tile::DETAIL_HEADER
+        + 28.0
+        + sections * 30.0
+        + devices.max(2) as f32 * 32.0
+        + apps as f32 * 52.0;
+    height.clamp(
+        200.0 + control_tile::DETAIL_HEADER,
+        control_tile::open_height(QuickAction::Volume),
+    )
 }
 
 fn audio_devices(shell: &Shell) -> Element<'_, Message> {
@@ -1708,4 +1860,36 @@ impl Shell {
             None => iced::Task::none(),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_click_opens_an_area_and_a_held_press_switches_it() {
+    let mut shell = crate::shell_tests::controls_shell();
+    shell.control_visible = true;
+    shell.system.system_writes = true;
+    shell.system.bluetooth = Some(true);
+    shell.system.network.wifi_present = true;
+    shell.system.network.wifi_enabled = Some(true);
+    for shape in [Shape::Compact, Shape::Pill, Shape::Triple, Shape::Wide] {
+        for action in [QuickAction::Network, QuickAction::Bluetooth] {
+            std::sync::Arc::make_mut(&mut shell.desired_settings.controls).set_shape(action, shape);
+            assert!(info(&shell, action).opens);
+        }
+        assert!(matches!(
+            held(&shell, QuickAction::Network),
+            Some(Message::Confirm(Action::Wifi(false)))
+        ));
+        assert!(matches!(
+            held(&shell, QuickAction::Bluetooth),
+            Some(Message::SystemAction(Action::Bluetooth(false)))
+        ));
+    }
+    assert!(!info(&shell, QuickAction::Tiling).opens);
+    let _ = shell.update(Message::ControlDetails(Some(QuickAction::Bluetooth)));
+    assert!(shell.control_details_open);
+    let _ = shell.update(Message::SystemAction(Action::Bluetooth(false)));
+    assert!(shell.control_details_open);
+    assert!(switch(&shell, QuickAction::Bluetooth).unwrap().busy);
+    assert!(held(&shell, QuickAction::Bluetooth).is_none());
 }

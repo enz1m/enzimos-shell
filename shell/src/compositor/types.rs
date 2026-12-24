@@ -51,7 +51,7 @@ impl ControlContent {
                 height.max(self.grid.height(
                     width,
                     row,
-                    Some((action, crate::control_tile::detail_height(action))),
+                    Some((action, crate::control_tile::open_height(action))),
                 ))
             });
         let minimum = closed + crate::control_layout::ACTIONS_ROW;

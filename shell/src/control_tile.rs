@@ -29,6 +29,8 @@ pub struct Info {
     pub enabled: bool,
     pub primary_enabled: bool,
     pub disclosure: bool,
+    /// Whether a click opens the tile's area rather than acting at once.
+    pub opens: bool,
     /// Detail for the 3-wide size; empty uses `detail`.
     pub medium: String,
     /// Detail for the full-width size; empty uses `medium`.
@@ -487,6 +489,7 @@ impl Info {
             enabled,
             primary_enabled: true,
             disclosure,
+            opens: false,
             medium,
             extra,
             tip: if action == Bluetooth && system.bluetooth == Some(true) {
@@ -676,6 +679,18 @@ pub fn detail_height(action: QuickAction) -> f32 {
         QuickAction::Keyboard => 196.0,
         QuickAction::Drives => 196.0,
         _ => 136.0,
+    }
+}
+
+/// The height the title and switch add above an opened area's content.
+pub const DETAIL_HEADER: f32 = 28.0;
+
+/// The most an opened area takes below its tile, its title included.
+pub fn open_height(action: QuickAction) -> f32 {
+    match action {
+        // These leave room for the title already.
+        QuickAction::Volume | QuickAction::Brightness => detail_height(action),
+        _ => detail_height(action) + DETAIL_HEADER,
     }
 }
 
@@ -972,7 +987,8 @@ pub fn view<'a, Message: Clone + 'a>(
     } else {
         p.text
     };
-    let mut semantics = Semantics::new(if !preview && info.toggle.is_some() {
+    let switches = !preview && !info.opens;
+    let mut semantics = Semantics::new(if switches && info.toggle.is_some() {
         Role::Switch
     } else {
         Role::Button
@@ -983,8 +999,11 @@ pub fn view<'a, Message: Clone + 'a>(
         info.aria_label.unwrap_or(info.title).to_owned()
     })
     .description(info.detail_for(shape).to_owned());
-    if !preview && let Some(active) = info.toggle {
+    if switches && let Some(active) = info.toggle {
         semantics = semantics.toggled(if active { Toggle::True } else { Toggle::False });
+    }
+    if !preview && info.opens {
+        semantics = semantics.expanded(expanded);
     }
     let enabled = preview || (info.enabled && info.primary_enabled);
     if inline_value(shape)

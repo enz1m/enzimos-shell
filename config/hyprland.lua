@@ -170,9 +170,14 @@ hl.window_rule({
     decorate = false, stay_focused = true, dim_around = true,
 })
 
--- Apps of the system restore their own sizes.
+-- Every app, but no panels and dialogs of the desktop itself.
 hl.window_rule({
     name = "desktop-remember-size", match = { class = "negative:^dev[.]enzim[.].*$" },
+    persistent_size = true,
+})
+hl.window_rule({
+    name = "desktop-remember-size-own", match = { class = "^dev[.]enzim[.](Browser|Calculator|Calendar|Clock|Files|Mail|Maps"
+        .. "|Messages|Music|Passwords|Photos|Reader|Record|Remote|Settings|Store|TaskManager|Terminal|Text|Video|Weather)$" },
     persistent_size = true,
 })
 

@@ -714,6 +714,7 @@ impl SettingsApp {
             fields = fields.push(
                 text(WiredField::Password, label, placeholder, &edit.password)
                     .secure(!edit.revealed)
+                    .secret(true)
                     .trailing(
                         enz_toolbar_icon(if edit.revealed { "eye-off" } else { "eye" }, form(Form::WiredReveal))
                             .id("network-wired-reveal".into())
@@ -923,6 +924,7 @@ impl SettingsApp {
             |t| form(Form::JoinPassword(t)),
         )
         .secure(!join.revealed)
+        .secret(true)
         .trailing(
             enz_toolbar_icon(
                 if join.revealed { "eye-off" } else { "eye" },
@@ -1772,6 +1774,7 @@ impl SettingsApp {
                     "network-vpn-manual-secret",
                 )
                 .secure(!revealed)
+                .secret(true)
                 .trailing(
                     enz_toolbar_icon(
                         if revealed { "eye-off" } else { "eye" },

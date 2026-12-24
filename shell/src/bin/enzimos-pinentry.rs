@@ -283,6 +283,7 @@ impl App {
                 Message::Passphrase(SecretText::new(s))
             })
             .secure(!d.revealed)
+            .secret(true)
             .id(PASSPHRASE.into());
             if texts.repeat.is_none() {
                 input = input.on_submit(Message::Submit);
@@ -297,6 +298,7 @@ impl App {
                     Message::Repeat(SecretText::new(s))
                 })
                 .secure(!d.revealed)
+                .secret(true)
                 .id(REPEAT.into())
                 .on_submit(Message::Submit);
                 let mismatch = d.mismatch().then(|| {

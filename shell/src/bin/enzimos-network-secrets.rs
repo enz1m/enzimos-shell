@@ -250,6 +250,7 @@ impl App {
                 Message::Value(index, SecretText::new(text))
             })
             .secure(field.secret && !dialog.revealed)
+            .secret(field.secret)
             .id(field_id(index).into())
             .enabled(!dialog.sent);
             let input = if index == last {

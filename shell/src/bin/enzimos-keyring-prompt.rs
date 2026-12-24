@@ -489,6 +489,7 @@ impl App {
             Message::Input(field, SecretText::new(text))
         })
         .secure(!d.revealed)
+        .secret(true)
         .id(id.into())
         .enabled(!d.checking);
         if submit {

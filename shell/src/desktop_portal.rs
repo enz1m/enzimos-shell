@@ -916,6 +916,19 @@ fn has_quit(app_id: &str) -> bool {
         .any(|unit| unit.file_name().to_string_lossy().starts_with(&sandbox))
 }
 
+/// Whether an app without a window ends or opens one within a moment, so that
+/// there is nothing to ask about it.
+async fn settles(connection: &zbus::Connection, app_id: &str) -> bool {
+    let running = !has_quit(app_id);
+    for _ in 0..8 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if (running && has_quit(app_id)) || app_has_mapped_window(connection, app_id).await {
+            return true;
+        }
+    }
+    false
+}
+
 fn background_result<E>(choice: Result<AccessAnswer, E>) -> u32 {
     match choice {
         Ok(answer) if answer.granted => 1,
@@ -1017,7 +1030,14 @@ impl Background {
         ) {
             return (2, HashMap::new());
         }
+        let settled = tokio::select! {
+            () = cancel.notified() => true,
+            settled = settles(connection, app_id) => settled,
+        };
         let result = loop {
+            if settled {
+                break 2;
+            }
             let had_icon = tokio::select! {
                 biased;
                 () = cancel.notified() => break 2,
@@ -1823,6 +1843,21 @@ mod tests {
             state.known = true;
             state.apps.clear();
         }
+        let pending = call_notify(
+            client.clone(),
+            "/org/freedesktop/portal/desktop/notify/reopened",
+            "dev.enzim.Calendar",
+        );
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        feed_state.lock().unwrap().apps = vec![calendar_row("dev.enzim.Calendar", 1)];
+        let reply = tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .expect("reopened timeout")
+            .expect("reopened join");
+        assert_eq!(notify_result(&reply), 2);
+        assert!(events_rx.try_recv().is_err());
+        feed_state.lock().unwrap().apps.clear();
+
         let mut pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background2",

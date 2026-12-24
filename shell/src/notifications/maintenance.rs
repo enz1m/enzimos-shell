@@ -17,13 +17,14 @@ pub enum Change {
 pub enum Update {
     Damaged(RuntimeDamage),
     Incomplete(Option<RuntimeDamage>),
-    /// `system_copy`: the update went into a copy that lacks later changes.
+    /// `system_copy`: the update went into a copy that lacks later apps.
     RepairRestart {
         system_copy: bool,
     },
     Restart {
         system_copy: bool,
     },
+    ChangesMissing,
     Attention,
     Failed,
     Available {
@@ -43,6 +44,8 @@ pub fn update(view: &Overview) -> Option<Update> {
         } else {
             Update::Restart { system_copy }
         })
+    } else if view.changes_missing {
+        Some(Update::ChangesMissing)
     } else if view.incomplete || view.recovery_required {
         Some(Update::Incomplete(view.damage))
     } else if matches!(view.last, Some(Outcome::Failed(_))) {
@@ -101,8 +104,15 @@ pub fn changes() -> impl iced::futures::Stream<Item = Change> {
         let settings = SystemSettings::from_environment();
         let mut last = None;
         let mut space = Space::default();
+        // The first sign-in after an update of a Googlebook can lack changes.
+        let mut wait = if crate::googlebook_light_bar::googlebook() {
+            5
+        } else {
+            120
+        };
         loop {
-            tokio::time::sleep(Duration::from_secs(120)).await;
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            wait = 120;
             if let Some(Ok(view)) = settings.live_updates().await {
                 let current = update(&view);
                 if current != last {
@@ -144,6 +154,9 @@ mod tests {
             Some(Update::RepairRestart { system_copy: false })
         );
         view.activation = None;
+        view.changes_missing = true;
+        assert_eq!(update(&view), Some(Update::ChangesMissing));
+        view.changes_missing = false;
         view.incomplete = true;
         assert_eq!(update(&view), Some(Update::Incomplete(view.damage)));
         view.incomplete = false;

@@ -794,9 +794,12 @@ impl Service {
                 let previous = match self.update_status {
                     Some(Update::Restart { .. } | Update::RepairRestart { .. }) => UPDATE_RESTART,
                     Some(Update::Damaged(_) | Update::Incomplete(_)) => REVIEW_REPAIR,
-                    Some(Update::Attention | Update::Failed | Update::Available { .. }) => {
-                        UPDATE_ATTENTION
-                    }
+                    Some(
+                        Update::ChangesMissing
+                        | Update::Attention
+                        | Update::Failed
+                        | Update::Available { .. },
+                    ) => UPDATE_ATTENTION,
                     None => match status {
                         Some(Update::Available { .. }) => UPDATE_ATTENTION,
                         _ => LOG_OUT,
@@ -815,6 +818,11 @@ impl Service {
                     Update::Incomplete(damage) => repair_draft(
                         tr("shell-runtime-incomplete"),
                         damage.map_or_else(|| tr("shell-runtime-retry"), |d| d.detail()),
+                    ),
+                    Update::ChangesMissing => settings_draft(
+                        UPDATE_ATTENTION,
+                        tr("shell-live-changes-missing-title").into(),
+                        tr("shell-live-changes-missing-detail").into(),
                     ),
                     Update::Failed => settings_draft(
                         UPDATE_ATTENTION,

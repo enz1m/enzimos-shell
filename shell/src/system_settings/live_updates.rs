@@ -283,7 +283,7 @@ impl LeftBehind {
 }
 
 /// What a restart does after an update: `system_copy` when the update went into
-/// a copy of the system, which lacks every later change.
+/// a copy of the system, which lacks later apps and containers.
 pub fn restart_detail(system_copy: bool) -> &'static str {
     tr(if system_copy {
         "shell-live-restart-system-copy"
@@ -302,6 +302,8 @@ pub struct Overview {
     pub provider: Provider,
     /// The installed boot manager has slots and lacks EFI restore points.
     pub depthcharge: bool,
+    /// This start of an updated system copy lacks changes made before it.
+    pub changes_missing: bool,
     /// Folders a new system copy would lack.
     pub left_behind: Option<LeftBehind>,
     /// Set while the system is still switching from the earlier updater.
@@ -517,6 +519,7 @@ impl Overview {
             runtime_action: action,
             provider: Provider::Managed,
             depthcharge: value["boot_management"] == "depthcharge-android-v4",
+            changes_missing: value["changes_missing"] == true,
             left_behind: LeftBehind::parse(&value["review"]),
             switching: None,
             review: if stale {
@@ -587,6 +590,7 @@ impl Overview {
             runtime_action: None,
             provider: Provider::Host,
             depthcharge: false,
+            changes_missing: false,
             left_behind: None,
             switching: None,
             review: review(&value["review"]),

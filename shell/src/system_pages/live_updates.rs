@@ -147,6 +147,7 @@ impl SettingsApp {
             Update::Restart { .. } | Update::RepairRestart { .. } => {
                 tr("shell-live-restart-title").to_owned()
             }
+            Update::ChangesMissing => tr("shell-live-changes-missing-title").to_owned(),
             _ => tr("shell-updates-need-attention").to_owned(),
         })
     }
@@ -1495,6 +1496,14 @@ impl SettingsApp {
                     .tone(BannerTone::Warning)
                     .into_element(),
             });
+        }
+        if overview.changes_missing {
+            body = body.push(
+                enz_banner(tr("shell-live-changes-missing-title"))
+                    .body(tr("shell-live-changes-missing-detail"))
+                    .tone(BannerTone::Warning)
+                    .into_element(),
+            );
         }
         if overview.preview {
             let preview_point = overview

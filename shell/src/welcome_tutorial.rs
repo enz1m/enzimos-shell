@@ -1,7 +1,7 @@
 //! A short tour after Welcome: only what the desktop doesn't show by itself.
 
 use super::*;
-use enzimos_shell::settings::{AssistantCorner, AssistantEntry};
+use enzimos_shell::settings::AssistantCorner;
 use iced::widget::{Space, column, container, row};
 use std::fmt::Write as _;
 
@@ -183,9 +183,14 @@ impl Svg<'_> {
     }
 }
 
-/// The pointer moves into the Assistant's corner, its button appears and is
-/// clicked, and the panel opens.
-fn assistant_picture(palette: &enzui_theme::Palette, corner: AssistantCorner, bar: bool) -> String {
+/// The pointer moves to the Assistant's button, which appears if it `hides`,
+/// and clicks it, and the panel opens.
+fn assistant_picture(
+    palette: &enzui_theme::Palette,
+    corner: AssistantCorner,
+    bar: bool,
+    hides: bool,
+) -> String {
     let mut svg = Svg {
         palette,
         body: String::new(),
@@ -208,16 +213,16 @@ fn assistant_picture(palette: &enzui_theme::Palette, corner: AssistantCorner, ba
         }
     };
     let below = cy > y + h / 2.0;
+    let away = if hides { 0.0 } else { 1.0 };
     let shown = [
         (0.0, 1.0),
         (0.15, 1.0),
-        (0.2, 0.0),
-        (0.52, 0.0),
+        (0.2, away),
+        (0.52, away),
         (0.58, 1.0),
         (1.0, 1.0),
     ];
     let r = if bar { 9.0 } else { 15.0 };
-    // The corner glow and the button appear when the pointer arrives.
     svg.group(1.0, (0.0, 0.0), &animate("opacity", &shown));
     let _ = write!(
         svg.body,
@@ -727,6 +732,11 @@ pub(super) fn copy<'a>(
 }
 
 impl Welcome {
+    /// Without an AI there is no Assistant to show.
+    pub(super) fn first_card(&self) -> usize {
+        usize::from(!self.assistant_on())
+    }
+
     pub(super) fn tour(&mut self, event: Tour) -> Task<Message> {
         match (event, self.tutorial) {
             (Tour::Next, Some(card)) if card + 1 < CARDS => {
@@ -772,7 +782,12 @@ impl Welcome {
         let text = with_keys(&self.key_labels, key, &chords);
         let (picture, title) = match card {
             0 => (
-                assistant_picture(palette, facts.corner, facts.entry == AssistantEntry::Bar),
+                assistant_picture(
+                    palette,
+                    facts.corner,
+                    facts.entry == AssistantEntry::Bar,
+                    facts.entry == AssistantEntry::Corner && self.settings.assistant_autohide,
+                ),
                 "welcome-tour-assistant-title",
             ),
             1 => (

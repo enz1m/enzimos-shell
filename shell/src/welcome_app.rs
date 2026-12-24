@@ -21,7 +21,7 @@ use enzimos_shell::plugins::{
     store::{Record as PluginRecord, Store as PluginStore},
     worker::runtime_available,
 };
-use enzimos_shell::settings::{BarEdge, Change, Metric, Settings, Store, TextStep};
+use enzimos_shell::settings::{AssistantEntry, BarEdge, Change, Metric, Settings, Store, TextStep};
 use enzimos_shell::shell_style::ShellStyle;
 use enzimos_shell::shortcut_map;
 use enzimos_shell::system_settings::display::{self, Displays};
@@ -57,7 +57,6 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// Pages before Disk unlock, which is added when enrollment is available.
-const STEPS: usize = 9;
 // Matches the Settings display confirmation.
 const SCALE_CONFIRM: Duration = Duration::from_secs(15);
 const PROVIDERS: [(&str, &str); 3] = [
@@ -163,6 +162,9 @@ impl From<PluginRecord> for DockSetting {
 pub(crate) struct Welcome {
     themes: ThemeIntegration,
     wizard: Wizard,
+    steps: Vec<pages::Page>,
+    /// An AI was set up before Welcome opened, beside on-device AI.
+    had_account: bool,
     store: Store,
     settings: Settings,
     keyboard_search: Option<String>,
@@ -231,7 +233,9 @@ impl Welcome {
         let (keyboards, system_layouts) = enzimos_shell::system_settings::keyboard_layouts();
         let app = Self {
             themes,
-            wizard: Wizard::new(STEPS),
+            wizard: Wizard::new(pages::Page::list(false, false).len()),
+            steps: pages::Page::list(false, false),
+            had_account: enzimos_shell::ai_readiness::account_set_up(),
             store: store.clone(),
             settings: Settings::default(),
             keyboards,
@@ -556,6 +560,30 @@ impl Welcome {
         )
     }
 
+    /// Whether the Assistant has an AI with what is chosen here.
+    fn assistant_on(&self) -> bool {
+        self.settings.assistant_enabled
+            && (self.ai
+                || self.had_account
+                || !self.added.is_empty()
+                || self.accounts.signed_in().next().is_some())
+    }
+
+    /// Lists the pages for the choices so far. A page after the accounts
+    /// comes or goes only before the person got there.
+    fn set_steps(&mut self) {
+        let assistant = if self.page() > pages::Page::Accounts {
+            self.steps.contains(&pages::Page::Assistant)
+        } else {
+            self.assistant_on()
+        };
+        let steps = pages::Page::list(assistant, self.disk_unlock.is_some());
+        if steps != self.steps {
+            self.wizard = extended(&self.wizard, steps.len());
+            self.steps = steps;
+        }
+    }
+
     /// The models of `plan` that the choices ask for.
     fn wanted<'a>(&self, plan: &'a Plan) -> Vec<&'a ai_recommended::Item> {
         plan.items
@@ -582,6 +610,12 @@ impl Welcome {
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        self.set_steps();
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Theme(event) => self
                 .themes
@@ -594,7 +628,6 @@ impl Welcome {
             Message::DiskUnlock(disk_unlock::Message::Available(available)) => {
                 if available && self.disk_unlock.is_none() && !self.finishing {
                     self.disk_unlock = Some(disk_unlock::Setup::new());
-                    self.wizard = extended(&self.wizard, STEPS + 1);
                 }
                 Task::none()
             }
@@ -802,7 +835,7 @@ impl Welcome {
             Message::Tick(now) => {
                 self.now = now;
                 match &self.scale {
-                    Some(pending) if now >= pending.deadline => self.update(Message::RevertScale),
+                    Some(pending) if now >= pending.deadline => self.handle(Message::RevertScale),
                     _ => Task::none(),
                 }
             }
@@ -909,7 +942,7 @@ impl Welcome {
             Message::Finished(Ok(())) => {
                 self.finishing = false;
                 self.error = None;
-                self.tutorial = Some(0);
+                self.tutorial = Some(self.first_card());
                 self.reload_for_tour()
             }
             Message::Finished(Err(failure)) => {
@@ -1334,22 +1367,22 @@ fn capture_fixture(mut app: Welcome) -> Welcome {
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
     };
+    let set = |name: &str| std::env::var_os(name).is_some();
     app.capture_fixture = true;
     let mut setup = disk_unlock::Setup::new();
     setup.show_pin();
     app.disk_unlock = Some(setup);
-    app.wizard = extended(&app.wizard, STEPS + 1);
+    app.ai = !set("WELCOME_CAPTURE_NO_AI");
+    app.set_steps();
     for _ in 0..number("WELCOME_CAPTURE_PAGE").unwrap_or(0) {
         app.wizard.advance();
     }
     app.tutorial = number("WELCOME_CAPTURE_TOUR");
-    let set = |name: &str| std::env::var_os(name).is_some();
     app.provider_open = set("WELCOME_CAPTURE_PROVIDER");
     app.accounts.claude = set("WELCOME_CAPTURE_CLAUDE").then_some(0);
     app.offline = set("WELCOME_CAPTURE_OFFLINE");
     app.dictation = set("WELCOME_CAPTURE_DICTATION");
-    app.ai = true;
-    app.ai_choice = Some(true);
+    app.ai_choice = Some(app.ai);
     let item = |id: &str, title: &str, mb: u64, service| Item {
         id: id.into(),
         title: title.into(),

@@ -5,8 +5,9 @@ use enzimos_shell::agent_accounts;
 use enzui_widgets::responsive_grid::{CellFn, enz_responsive_grid};
 use iced::widget::{Space, column, container, row, sensor};
 
-/// Welcome's steps, in order. Disk unlock is added only when available.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Welcome's steps, in order. The Assistant's comes only with an AI for it,
+/// and disk unlock only when available.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Page {
     Screen,
     Layout,
@@ -17,11 +18,12 @@ pub(super) enum Page {
     Keyboard,
     Ai,
     Accounts,
+    Assistant,
     DiskUnlock,
 }
 
 impl Page {
-    pub(super) const ALL: [Self; 10] = [
+    const ALWAYS: [Self; 9] = [
         Self::Screen,
         Self::Layout,
         Self::BarDock,
@@ -31,11 +33,13 @@ impl Page {
         Self::Keyboard,
         Self::Ai,
         Self::Accounts,
-        Self::DiskUnlock,
     ];
 
-    pub(super) fn at(index: usize) -> Self {
-        Self::ALL[index.min(Self::ALL.len() - 1)]
+    pub(super) fn list(assistant: bool, disk_unlock: bool) -> Vec<Self> {
+        let mut pages = Self::ALWAYS.to_vec();
+        pages.extend(assistant.then_some(Self::Assistant));
+        pages.extend(disk_unlock.then_some(Self::DiskUnlock));
+        pages
     }
 
     fn heading(self) -> (&'static str, &'static str) {
@@ -49,6 +53,7 @@ impl Page {
             Self::Keyboard => ("welcome-keyboard-title", "welcome-keyboard-subtitle"),
             Self::Ai => ("welcome-ai-title", "welcome-ai-subtitle"),
             Self::Accounts => ("welcome-accounts-title", "welcome-accounts-detail"),
+            Self::Assistant => ("welcome-assistant-title", "welcome-assistant-subtitle"),
             Self::DiskUnlock => ("welcome-tpm-title", "welcome-tpm-subtitle"),
         }
     }
@@ -128,7 +133,7 @@ impl Welcome {
     }
 
     pub(super) fn page(&self) -> Page {
-        Page::at(self.wizard.current())
+        self.steps[self.wizard.current().min(self.steps.len() - 1)]
     }
 
     /// Supported scale stops and the index of the current scale.
@@ -169,7 +174,10 @@ impl Welcome {
         .layout(ShellLayout::TitlebarContent)
         .titlebar(move || {
             let progress = match self.tutorial {
-                Some(card) => self.dots(card, super::tutorial::CARDS),
+                Some(card) => {
+                    let first = self.first_card();
+                    self.dots(card.saturating_sub(first), super::tutorial::CARDS - first)
+                }
                 None => self.dots(self.wizard.current(), self.pages()),
             };
             enz_title_bar()
@@ -272,6 +280,7 @@ impl Welcome {
             Page::Keyboard => self.keyboard_page(),
             Page::Ai => self.ai_page(),
             Page::Accounts => self.accounts_page(),
+            Page::Assistant => self.assistant_page(),
             Page::DiskUnlock => self.disk_unlock.as_ref().map_or_else(
                 || Space::new().into(),
                 |setup| setup.view(self.live()).map(Message::DiskUnlock),
@@ -930,6 +939,58 @@ impl Welcome {
             page = page.push(self.provider_setting());
         }
         self.may_be_offline(page.into())
+    }
+
+    // ---------- Assistant ----------
+
+    fn assistant_page(&self) -> Element<'_, Message> {
+        let palette = self.themes.theme().palette.clone();
+        let style = self.settings.shell_style;
+        let tiled = self.settings.tiling.unwrap_or(false);
+        let cards = AssistantEntry::ALL.map(|entry| {
+            let mut settings = self.settings.clone();
+            settings.assistant_corner_hover = entry == AssistantEntry::Corner;
+            let corner = entry == AssistantEntry::Corner;
+            let detail = match (corner, style) {
+                (false, _) => tr("welcome-assistant-bar").to_owned(),
+                (true, style) => {
+                    let place = tr(match style {
+                        ShellStyle::Frame => "shell-assistant-entry-frame-note",
+                        ShellStyle::Islands => "shell-assistant-entry-note",
+                    });
+                    if settings.assistant_autohide {
+                        format!("{place} {}", tr("welcome-assistant-appears"))
+                    } else {
+                        place.to_owned()
+                    }
+                }
+            };
+            self.card(
+                format!(
+                    "welcome-assistant-{}",
+                    if corner { "corner" } else { "bar" }
+                ),
+                entry.label(style).to_owned(),
+                self.settings.assistant_entry() == entry,
+                column![
+                    Self::picture(
+                        scene::desktop_with_assistant(
+                            &settings,
+                            &palette,
+                            style,
+                            tiled,
+                            self.dictation,
+                        ),
+                        190.0,
+                    ),
+                    Self::caption(entry.label(style), &detail),
+                ]
+                .spacing(8)
+                .into(),
+                Message::Change(Change::AssistantEntry(entry)),
+            )
+        });
+        Self::level(cards)
     }
 
     fn note(text: &'static str) -> Element<'static, Message> {

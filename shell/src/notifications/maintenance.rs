@@ -17,11 +17,19 @@ pub enum Change {
 pub enum Update {
     Damaged(RuntimeDamage),
     Incomplete(Option<RuntimeDamage>),
-    RepairRestart,
-    Restart,
+    /// `system_copy`: the update went into a copy that lacks later changes.
+    RepairRestart {
+        system_copy: bool,
+    },
+    Restart {
+        system_copy: bool,
+    },
     Attention,
     Failed,
-    Available { count: u64, removals: u64 },
+    Available {
+        count: u64,
+        removals: u64,
+    },
 }
 
 /// Choose the same notice for an immediate desktop change and a periodic refresh.
@@ -29,10 +37,11 @@ pub fn update(view: &Overview) -> Option<Update> {
     if view.running || view.preview || view.switching.is_some() {
         None
     } else if view.restart_required() {
+        let system_copy = view.depthcharge;
         Some(if view.repair_pending {
-            Update::RepairRestart
+            Update::RepairRestart { system_copy }
         } else {
-            Update::Restart
+            Update::Restart { system_copy }
         })
     } else if view.incomplete || view.recovery_required {
         Some(Update::Incomplete(view.damage))
@@ -126,11 +135,14 @@ mod tests {
     fn only_a_finished_healthy_update_can_offer_restart() {
         let mut view = Overview::host(&serde_json::Value::Null);
         view.activation = Some(Activation::Restart(vec![]));
-        assert_eq!(update(&view), Some(Update::Restart));
+        assert_eq!(update(&view), Some(Update::Restart { system_copy: false }));
         view.damage = Some(RuntimeDamage::Desktop);
-        assert_eq!(update(&view), Some(Update::Restart));
+        assert_eq!(update(&view), Some(Update::Restart { system_copy: false }));
         view.repair_pending = true;
-        assert_eq!(update(&view), Some(Update::RepairRestart));
+        assert_eq!(
+            update(&view),
+            Some(Update::RepairRestart { system_copy: false })
+        );
         view.activation = None;
         view.incomplete = true;
         assert_eq!(update(&view), Some(Update::Incomplete(view.damage)));

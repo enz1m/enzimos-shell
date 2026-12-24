@@ -792,7 +792,7 @@ impl Service {
                 }
                 use super::maintenance::Update;
                 let previous = match self.update_status {
-                    Some(Update::Restart | Update::RepairRestart) => UPDATE_RESTART,
+                    Some(Update::Restart { .. } | Update::RepairRestart { .. }) => UPDATE_RESTART,
                     Some(Update::Damaged(_) | Update::Incomplete(_)) => REVIEW_REPAIR,
                     Some(Update::Attention | Update::Failed | Update::Available { .. }) => {
                         UPDATE_ATTENTION
@@ -803,9 +803,9 @@ impl Service {
                     },
                 };
                 let draft = status.map(|change| match change {
-                    Update::Restart => update_draft(true),
-                    Update::RepairRestart => {
-                        let mut draft = update_draft(true);
+                    Update::Restart { system_copy } => restart_draft(system_copy),
+                    Update::RepairRestart { system_copy } => {
+                        let mut draft = restart_draft(system_copy);
                         draft.summary = tr("shell-runtime-restart").into();
                         draft
                     }
@@ -1449,6 +1449,12 @@ fn settings_draft(key: &str, summary: String, body: String) -> Draft {
         button("default", "shell-open-settings"),
         button(key, "shell-open-settings"),
     ];
+    draft
+}
+
+fn restart_draft(system_copy: bool) -> Draft {
+    let mut draft = update_draft(true);
+    draft.body = crate::system_settings::live_updates::restart_detail(system_copy).into();
     draft
 }
 

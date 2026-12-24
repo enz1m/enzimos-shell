@@ -485,7 +485,7 @@ impl SettingsApp {
                     rows = rows.push(
                         crate::settings_app::settings_row(tr("shell-live-restart-title"))
                             .icon("rotate-ccw")
-                            .subtitle(tr("shell-live-restart-detail"))
+                            .subtitle(self.live_restart_detail())
                             .subtitle_wrap(true)
                             .control(
                                 enz_button(tr("shell-restart-now"), Parent::System(Message::Reboot))

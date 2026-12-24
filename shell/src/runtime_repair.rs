@@ -3,7 +3,10 @@ use enzimos_shell::{
     system_dialog,
     system_settings::{
         SystemSettings,
-        live_updates::{Activation, Installed, Overview, Package, Provider, Review, RuntimeDamage},
+        live_updates::{
+            Activation, Installed, Overview, Package, Provider, Review, RuntimeDamage,
+            restart_detail,
+        },
     },
 };
 use enzui_core::file_tree_watch::DirectoryWatchService;
@@ -56,6 +59,8 @@ enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
     RestartRequired,
+    /// The repaired system is a copy that lacks later changes.
+    RestartSystemCopy,
     SignOutRequired,
     Repaired,
     Verified,
@@ -130,7 +135,11 @@ fn repairing_title(damage: RuntimeDamage) -> &'static str {
 
 fn plan(view: Overview) -> PlanOutcome {
     if view.restart_required() {
-        return PlanOutcome::Complete(Outcome::RestartRequired);
+        return PlanOutcome::Complete(if view.depthcharge {
+            Outcome::RestartSystemCopy
+        } else {
+            Outcome::RestartRequired
+        });
     }
     if view.recovery_required
         || view.interrupted
@@ -287,11 +296,12 @@ async fn check(allow_metered: bool) -> PlanOutcome {
 async fn apply(expected: String) -> Result<Outcome, ApplyStop> {
     let settings = SystemSettings::from_environment();
     let view = read(&settings).await.map_err(ApplyStop::Error)?;
+    let system_copy = view.depthcharge;
     let current = reread_for_apply(view, &expected)?;
     let sign_out = matches!(current.predicted, Some(Activation::SignOut(_)));
     let mut pending = None;
     let result = settings
-        .live_install(Provider::Managed, &expected, |_| {}, &mut pending)
+        .live_install(Provider::Managed, &expected, None, |_| {}, &mut pending)
         .await;
     let installed = if let Some(request) = pending {
         read(&settings)
@@ -309,7 +319,10 @@ async fn apply(expected: String) -> Result<Outcome, ApplyStop> {
             retryable: true,
         })
     })?;
-    Ok(installed_outcome(installed, sign_out))
+    Ok(match installed_outcome(installed, sign_out) {
+        Outcome::RestartRequired if system_copy => Outcome::RestartSystemCopy,
+        outcome => outcome,
+    })
 }
 
 fn appearance_from(
@@ -747,7 +760,7 @@ impl Prompt {
                 palette.tone_warning_fg,
                 tr("shell-runtime-review").into(),
             ),
-            Phase::Complete(Outcome::RestartRequired) => (
+            Phase::Complete(Outcome::RestartRequired | Outcome::RestartSystemCopy) => (
                 "refresh-cw",
                 palette.accent,
                 tr("shell-runtime-restart").into(),
@@ -941,11 +954,11 @@ impl Prompt {
 
             Phase::Complete(outcome) => {
                 let (bg, icon, tint, detail) = match outcome {
-                    Outcome::RestartRequired => (
+                    Outcome::RestartRequired | Outcome::RestartSystemCopy => (
                         palette.accent_soft,
                         "refresh-cw",
                         palette.accent,
-                        tr("shell-live-restart-detail"),
+                        restart_detail(*outcome == Outcome::RestartSystemCopy),
                     ),
                     Outcome::SignOutRequired => (
                         palette.success_soft,
@@ -1133,7 +1146,7 @@ fn format_cli_plan(plan: &Plan) -> (String, String) {
 
 fn format_cli_outcome(outcome: Outcome) -> String {
     match outcome {
-        Outcome::RestartRequired => tr("shell-runtime-restart").into(),
+        Outcome::RestartRequired | Outcome::RestartSystemCopy => tr("shell-runtime-restart").into(),
         Outcome::SignOutRequired => format!(
             "{}\n{}",
             tr("shell-runtime-repaired"),

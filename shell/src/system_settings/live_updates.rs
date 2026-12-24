@@ -251,6 +251,48 @@ impl RuntimeDamage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftBehind {
+    /// At most `LeftBehind::NAMED`; the digest covers all of them.
+    pub folders: Vec<String>,
+    pub sha256: String,
+}
+
+impl LeftBehind {
+    const NAMED: usize = 32;
+
+    fn parse(review: &Value) -> Option<Self> {
+        Some(Self {
+            sha256: text(&review["left_behind_sha256"], 64)?,
+            folders: review["left_behind"]
+                .as_array()?
+                .iter()
+                .take(Self::NAMED)
+                .filter_map(|folder| text(folder, 4096))
+                .collect(),
+        })
+    }
+
+    pub fn names(&self) -> String {
+        let more = if self.folders.len() == Self::NAMED {
+            ", …"
+        } else {
+            ""
+        };
+        format!("{}{more}", self.folders.join(", "))
+    }
+}
+
+/// What a restart does after an update: `system_copy` when the update went into
+/// a copy of the system, which lacks every later change.
+pub fn restart_detail(system_copy: bool) -> &'static str {
+    tr(if system_copy {
+        "shell-live-restart-system-copy"
+    } else {
+        "shell-live-restart-detail"
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
     pub damage: Option<RuntimeDamage>,
     pub incomplete: bool,
@@ -258,6 +300,10 @@ pub struct Overview {
     pub repair_pending: bool,
     pub runtime_action: Option<&'static str>,
     pub provider: Provider,
+    /// The installed boot manager has slots and lacks EFI restore points.
+    pub depthcharge: bool,
+    /// Folders a new system copy would lack.
+    pub left_behind: Option<LeftBehind>,
     /// Set while the system is still switching from the earlier updater.
     pub switching: Option<Switching>,
     pub review: Review,
@@ -470,6 +516,8 @@ impl Overview {
             repair_pending: value["repair_pending"] == true,
             runtime_action: action,
             provider: Provider::Managed,
+            depthcharge: value["boot_management"] == "depthcharge-android-v4",
+            left_behind: LeftBehind::parse(&value["review"]),
             switching: None,
             review: if stale {
                 Review::NotChecked
@@ -538,6 +586,8 @@ impl Overview {
             repair_pending: false,
             runtime_action: None,
             provider: Provider::Host,
+            depthcharge: false,
+            left_behind: None,
             switching: None,
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
@@ -596,6 +646,8 @@ fn failure_key(raw: &str) -> Option<&'static str> {
     let has = |phrases: &[&str]| phrases.iter().any(|phrase| raw.contains(phrase));
     Some(if raw.contains("restart to finish the previous update") {
         "shell-live-failed-restart-first"
+    } else if raw.contains("update-leaves-data-behind") {
+        "shell-live-failed-leaves-data"
     } else if raw.contains("retention") {
         "shell-live-failed-retention"
     } else if raw.contains("update-efi-space-insufficient") {
@@ -827,6 +879,7 @@ impl SystemSettings {
         &self,
         provider: Provider,
         review_sha256: &str,
+        leave_behind: Option<&str>,
         mut on_phase: impl FnMut(UpdateJobPhase),
         pending: &mut Option<enzimos::PendingInstall>,
     ) -> Result<Installed, String> {
@@ -836,7 +889,10 @@ impl SystemSettings {
         }
         let result = match provider {
             Provider::Managed => {
-                let selection = json!({"review_sha256": review_sha256});
+                let mut selection = json!({"review_sha256": review_sha256});
+                if let Some(folders) = leave_behind {
+                    selection["left_behind_sha256"] = folders.into();
+                }
                 match self
                     .live_run_observed(
                         APPLY,

@@ -3,7 +3,7 @@ use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::enzimos::PendingInstall;
 use enzimos_shell::system_settings::live_updates::{
     Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
-    Switching, failure_message,
+    Switching, failure_message, restart_detail,
 };
 use enzimos_shell::system_settings::{SetupWork, update_blocker};
 use enzimos_shell::tr;
@@ -31,6 +31,7 @@ pub(super) struct LiveUpdates {
     expanded: Option<String>,
     confirm_keep: Option<String>,
     confirm_prune: bool,
+    confirm_leave: bool,
     /// A restore or repair action that is running.
     working: Option<String>,
     notice: Option<Result<String, String>>,
@@ -52,7 +53,9 @@ pub(in crate::settings_app) enum LiveMessage {
     Checked(Result<(), String>),
     Waiting(SetupWork),
     RetryCheck,
-    Install(String),
+    /// The reviewed update, and the folders someone agreed to leave behind.
+    Install(String, Option<String>),
+    KeepFolders,
     Phase(UpdateJobPhase),
     Installed(Result<Installed, String>, Option<PendingInstall>),
     ShowPackages(bool),
@@ -141,7 +144,9 @@ impl SettingsApp {
             Update::Available { count, .. } if count > 0 => {
                 tr!("shell-live-available-title", "count" => count)
             }
-            Update::Restart | Update::RepairRestart => tr("shell-live-restart-title").to_owned(),
+            Update::Restart { .. } | Update::RepairRestart { .. } => {
+                tr("shell-live-restart-title").to_owned()
+            }
             _ => tr("shell-updates-need-attention").to_owned(),
         })
     }
@@ -203,7 +208,7 @@ impl SettingsApp {
             message,
             LiveMessage::Check
                 | LiveMessage::DownloadMetered
-                | LiveMessage::Install(_)
+                | LiveMessage::Install(..)
                 | LiveMessage::Try(_)
                 | LiveMessage::KeepConfirmed(_)
                 | LiveMessage::Confirm(_)
@@ -214,7 +219,7 @@ impl SettingsApp {
         );
         if matches!(
             message,
-            LiveMessage::Check | LiveMessage::DownloadMetered | LiveMessage::Install(_)
+            LiveMessage::Check | LiveMessage::DownloadMetered | LiveMessage::Install(..)
         ) && matches!(&self.system.live.overview,Some(Ok(Some(view))) if view.recovery_required)
         {
             return Task::none();
@@ -301,6 +306,7 @@ impl SettingsApp {
             LiveMessage::Check => {
                 let allow_metered = metered_updates || state.download_metered;
                 state.checking = true;
+                state.confirm_leave = false;
                 state.check_error = None;
                 state.outcome = None;
                 state.notice = None;
@@ -348,7 +354,17 @@ impl SettingsApp {
                 state.check_error = result.err();
                 self.live_read(true)
             }
-            LiveMessage::Install(review) => {
+            LiveMessage::Install(_, None) if matches!(&state.overview, Some(Ok(Some(view))) if view.left_behind.is_some()) =>
+            {
+                state.confirm_leave = true;
+                Task::none()
+            }
+            LiveMessage::KeepFolders => {
+                state.confirm_leave = false;
+                Task::none()
+            }
+            LiveMessage::Install(review, folders) => {
+                state.confirm_leave = false;
                 state.install = Some(UpdateJobPhase::AwaitingApproval);
                 state.outcome = None;
                 state.notice = None;
@@ -361,6 +377,7 @@ impl SettingsApp {
                             .live_install(
                                 provider,
                                 &review,
+                                folders.as_deref(),
                                 |phase| {
                                     let _ = events.try_send(LiveMessage::Phase(phase));
                                 },
@@ -565,6 +582,12 @@ impl SettingsApp {
         }
     }
 
+    pub(super) fn live_restart_detail(&self) -> &'static str {
+        restart_detail(
+            matches!(&self.system.live.overview, Some(Ok(Some(view))) if view.depthcharge),
+        )
+    }
+
     /// The switch from the earlier updater, before live updates are available.
     fn switching_row<'a>(&'a self, switching: Switching) -> Element<'a, Parent> {
         let state = &self.system.live;
@@ -626,7 +649,7 @@ impl SettingsApp {
                 .into_element()
         };
         let retry = || match &available {
-            Some(review) => wrap(LiveMessage::Install(review.clone())),
+            Some(review) => wrap(LiveMessage::Install(review.clone(), None)),
             None => wrap(LiveMessage::Check),
         };
         let (title, subtitle, control): (String, String, Option<Element<'a, Parent>>) =
@@ -753,7 +776,7 @@ impl SettingsApp {
             } else if matches!(state.outcome, Some(Ok(Installed::AppliedRestart))) {
                 (
                     tr("shell-live-restart-title").into(),
-                    tr("shell-live-restart-detail").into(),
+                    restart_detail(overview.depthcharge).into(),
                     Some(primary(
                         tr("shell-restart-now"),
                         Parent::System(Message::Reboot),
@@ -773,7 +796,11 @@ impl SettingsApp {
                         "shell-live-restart-title"
                     })
                     .into(),
-                    format!("{words} {}", tr("shell-live-failed-restart-first")),
+                    if overview.depthcharge {
+                        restart_detail(true).to_owned()
+                    } else {
+                        format!("{words} {}", tr("shell-live-failed-restart-first"))
+                    },
                     Some(primary(
                         tr("shell-restart-now"),
                         Parent::System(Message::Reboot),
@@ -944,8 +971,8 @@ impl SettingsApp {
                                 overview.runtime_action.unwrap_or("shell-install-updates")
                             },
                         ),
-                        wrap(LiveMessage::Install(review_sha256.clone())),
-                        writes,
+                        wrap(LiveMessage::Install(review_sha256.clone(), None)),
+                        writes && !(state.confirm_leave && overview.left_behind.is_some()),
                     )),
                 )
             } else if let Review::Metered {
@@ -1339,6 +1366,48 @@ impl SettingsApp {
             self.mark_setting("updates/install", self.live_status_row(overview))
         ]
         .spacing(2);
+        if let Review::Available { review_sha256, .. } = &overview.review
+            && let Some(left) = overview
+                .left_behind
+                .as_ref()
+                .filter(|_| state.confirm_leave)
+        {
+            updates = updates
+                .push(
+                    crate::settings_app::settings_row(tr("shell-live-leave-behind-title"))
+                        .subtitle(tr!("shell-live-leave-behind-detail", "folders" => left.names()))
+                        .subtitle_wrap(true)
+                        .icon("triangle-alert")
+                        .into_element(),
+                )
+                .push(
+                    row![
+                        Space::new().width(iced::Length::Fill),
+                        enz_button(
+                            tr("shell-live-leave-behind-accept"),
+                            wrap(LiveMessage::Install(
+                                review_sha256.clone(),
+                                Some(left.sha256.clone())
+                            ))
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id("live-leave-accept".into())
+                        .enabled(writes && !state.busy() && !overview.running)
+                        .into_element(),
+                        enz_button(
+                            tr("shell-live-leave-behind-refuse"),
+                            wrap(LiveMessage::KeepFolders)
+                        )
+                        .kind(ButtonKind::Primary)
+                        .size(ButtonSize::Sm)
+                        .id("live-leave-refuse".into())
+                        .into_element(),
+                    ]
+                    .spacing(8)
+                    .padding([4, 12]),
+                );
+        }
         // An update replaced Settings itself; services that check their
         // caller's installed executable refuse this process until it restarts.
         if enzimos_shell::system_settings::live_updates::executable_replaced() {
@@ -1480,7 +1549,7 @@ impl SettingsApp {
             );
         }
         body = body.push(card.into_element());
-        if overview.provider == Provider::Managed {
+        if overview.provider == Provider::Managed && !overview.depthcharge {
             let mut points = column![].spacing(2);
             if state.confirm_prune && overview.removable_points > 0 && !overview.preview {
                 points = points.push(
@@ -1728,6 +1797,24 @@ mod tests {
                 .iter()
                 .any(|label| label.contains(tr("shell-live-stage-downloading")))
         );
+    }
+
+    #[tokio::test]
+    async fn folders_are_left_behind_only_after_a_second_choice() {
+        let (mut app, _directory) = app();
+        let view = Overview::managed(&json!({"schema":1,"mode":"managed","preview":false,
+            "boot_management":"depthcharge-android-v4","status":{"interrupted":false},"points":[],
+            "review":{"status":"available","count":1,"removal_count":0,
+                "review_sha256":"a".repeat(64),"left_behind":["/var/lib/docker"],
+                "left_behind_sha256":"b".repeat(64)}}))
+        .unwrap();
+        app.system.live.overview = Some(Ok(Some(view)));
+        let _ = app.live_message(LiveMessage::Install("a".repeat(64), None));
+        assert!(app.system.live.confirm_leave && app.system.live.install.is_none());
+        let _ = app.live_message(LiveMessage::KeepFolders);
+        assert!(!app.system.live.confirm_leave && app.system.live.install.is_none());
+        let _ = app.live_message(LiveMessage::Install("a".repeat(64), Some("b".repeat(64))));
+        assert!(app.system.live.install.is_some());
     }
 
     #[test]

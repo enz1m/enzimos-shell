@@ -117,8 +117,11 @@ fn app_desktop(cgroup: &str, uid: u32, environment: &[u8], own: &[u8]) -> bool {
     if unified.next().is_some() {
         return false;
     }
-    let prefix = format!("/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/");
-    let Some(unit) = path.strip_prefix(&prefix) else {
+    let prefix = format!("/user.slice/user-{uid}.slice/user@{uid}.service/");
+    let Some(unit) = path
+        .strip_prefix(&prefix)
+        .and_then(crate::window_feed::unit_in_app_slice)
+    else {
         return false;
     };
     if unit.len() > 255
@@ -495,6 +498,8 @@ mod tests {
             assert!(app_desktop(group, 1000, desktop, desktop));
             let background = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/enzimos-phone-link.service";
             assert!(app_desktop(background, 1000, desktop, desktop));
+            let own_slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-dev.enzim.Files.slice/app-enzui-dev.enzim.Files-7f3a.scope";
+            assert!(app_desktop(own_slice, 1000, desktop, desktop));
             assert!(app_desktop(
                 &format!("1:net_cls:/\n{background}\n"),
                 1000,

@@ -900,19 +900,24 @@ async fn icon_gone(
 
 /// Whether no sandbox of the app is left.
 fn has_quit(app_id: &str) -> bool {
-    let Some(units) = std::fs::read_to_string("/proc/self/cgroup")
+    let Some(apps) = std::fs::read_to_string("/proc/self/cgroup")
         .ok()
         .and_then(|own| {
             let path = own.lines().find_map(|line| line.strip_prefix("0::/"))?;
             let (manager, _) = path.split_once(".service/")?;
-            std::fs::read_dir(format!("/sys/fs/cgroup/{manager}.service/app.slice")).ok()
+            Some(PathBuf::from(format!(
+                "/sys/fs/cgroup/{manager}.service/app.slice"
+            )))
         })
+        .filter(|apps| apps.is_dir())
     else {
         return false;
     };
-    let sandbox = format!("app-flatpak-{app_id}-");
-    !units
-        .flatten()
+    let sandbox = format!("app-flatpak-{}-", app_id.replace('-', "\\x2d"));
+    ![apps.join(crate::window_feed::app_slice(app_id)), apps]
+        .iter()
+        .filter_map(|slice| std::fs::read_dir(slice).ok())
+        .flat_map(Iterator::flatten)
         .any(|unit| unit.file_name().to_string_lossy().starts_with(&sandbox))
 }
 

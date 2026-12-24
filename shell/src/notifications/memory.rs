@@ -214,12 +214,25 @@ fn inventory() -> BTreeMap<u32, String> {
     let uid = rustix::process::getuid().as_raw();
     let mut groups = BTreeMap::new();
     let base = format!("/user.slice/user-{uid}.slice/user@{uid}.service");
-    for slice in [
+    let mut slices = [
         "app.slice",
         "background.slice",
         "session.slice",
         "enzimos.slice/enzimos-ai.slice",
-    ] {
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // systemd may keep an app's units in a slice of its own.
+    if let Ok(apps) = fs::read_dir(format!("/sys/fs/cgroup{base}/app.slice")) {
+        slices.extend(
+            apps.flatten()
+                .filter_map(|app| app.file_name().into_string().ok())
+                .filter(|app| app.starts_with("app-") && app.ends_with(".slice"))
+                .take(256)
+                .map(|app| format!("app.slice/{app}")),
+        );
+    }
+    for slice in slices {
         let dir = format!("/sys/fs/cgroup{base}/{slice}");
         let Ok(units) = fs::read_dir(dir) else {
             continue;

@@ -286,7 +286,7 @@ pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value
         Some(true) => Ok(reply["result"].clone()),
         _ => Err(match reply["error"].as_str() {
             Some("prompt-too-long") => TurnError::PromptTooLong.text(),
-            Some(error) => enzimos_shell::agent_accounts::error(error).unwrap_or_else(
+            Some(error) => agent_harness::turn_error(error).unwrap_or_else(
                 || tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()),
             ),
             None => tr("shell-the-assistant-refused-the-request").to_owned(),

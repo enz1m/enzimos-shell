@@ -255,6 +255,8 @@ pub enum Shape {
     Rail {
         right: bool,
         frame: f32,
+        /// It ends partway down the edge, one radius above its window's end.
+        short: bool,
     },
     FloatingRail {
         right: bool,
@@ -347,6 +349,8 @@ impl JoinEdge {
 /// A surface that extends the frame into the desktop.
 pub struct FrameJoin {
     pub edge: JoinEdge,
+    /// A surface at the side also rests on the frame's bottom edge.
+    pub on_bottom: bool,
     pub bounds: Rectangle,
     pub radius: f32,
     pub color: Color,
@@ -358,6 +362,7 @@ impl FrameJoin {
     pub fn draw(&self, renderer: &mut iced::Renderer, viewport: Rectangle) {
         let Self {
             edge,
+            on_bottom,
             bounds,
             radius,
             color,
@@ -372,11 +377,19 @@ impl FrameJoin {
             JoinEdge::Left => corners.left(0.0),
             JoinEdge::Right => corners.right(0.0),
         };
+        let mut shoulders = edge.shoulders(bounds, radius);
+        let corners = if on_bottom {
+            let bottom = JoinEdge::Bottom.shoulders(bounds, radius);
+            shoulders[1] = bottom[usize::from(matches!(edge, JoinEdge::Left))];
+            corners.bottom(0.0)
+        } else {
+            corners
+        };
         draw_join_shadow(edge, bounds, color, shadow_level, renderer);
         if solid {
             draw_fill(bounds, corners, color, iced::Shadow::default(), renderer);
         }
-        for (bounds, right, bottom) in edge.shoulders(bounds, radius) {
+        for (bounds, right, bottom) in shoulders {
             draw_corner(bounds, right, bottom, color, renderer, viewport);
         }
     }
@@ -797,18 +810,35 @@ impl Reveal {
                 f.clip = rect(x, 0.0, width, size.height);
                 f.fills.push((f.clip, r.min(width / 2.0).into()));
             }
-            Shape::Rail { right, frame } => {
+            Shape::Rail {
+                right,
+                frame,
+                short,
+            } => {
                 let width = size.width - r;
                 let d = ((width - frame).max(0.0) * p).round() + frame;
                 f.extended = d > frame;
                 let x = if right { size.width - d } else { 0.0 };
                 let edge = if right { x - r } else { d };
                 f.translation = Vector::new(if right { width - d } else { d - width }, 0.0);
-                f.clip = rect(x, 0.0, d, size.height);
-                f.fills.push((f.clip, border::Radius::default()));
+                let height = if short { size.height - r } else { size.height };
+                f.clip = rect(x, 0.0, d, height);
                 f.corners.push((rect(edge, 0.0, r, r), right, false));
-                f.corners
-                    .push((rect(edge, size.height - r, r, r), right, true));
+                if short {
+                    let r = r.min((d - frame) / 2.0);
+                    let corner = border::Radius::default();
+                    let corner = if right {
+                        corner.bottom_left(r)
+                    } else {
+                        corner.bottom_right(r)
+                    };
+                    f.fills.push((f.clip, corner));
+                    let x = if right { size.width - frame - r } else { frame };
+                    f.corners.push((rect(x, height, r, r), right, false));
+                } else {
+                    f.fills.push((f.clip, border::Radius::default()));
+                    f.corners.push((rect(edge, height - r, r, r), right, true));
+                }
             }
         }
         f

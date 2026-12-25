@@ -2831,6 +2831,8 @@ impl Shell {
         } else {
             radius
         };
+        let on_bottom = g.framed && shares_sidebar;
+        let radius = if on_bottom { radius.bottom(0.0) } else { radius };
         let mask = if self.dock.menu.is_some() {
             enzimos_shell::desktop_glass::InputMask::Full
         } else {
@@ -2874,6 +2876,7 @@ impl Shell {
                                 Position::Top => JoinEdge::Top,
                                 _ => JoinEdge::Bottom,
                             },
+                            on_bottom,
                             bounds,
                             radius: g.radius,
                             color: self

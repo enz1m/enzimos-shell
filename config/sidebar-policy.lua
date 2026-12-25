@@ -119,7 +119,7 @@ local function geometry(entry,anchor)
     local count=math.max(1,#entries+(has_error and 1 or 0))
     local rail_h=h-metrics.bar-metrics.frame
     if s.dock_shares_edge then
-        rail_h=math.min(math.floor(rail_h/2),math.max(96,16+count*slot+(count-1)*6))
+        rail_h=math.min(math.floor(rail_h/2),math.max(96,16+count*slot+(count-1)*6)+metrics.radius)
     end
     local group_top=8+(s.dock_shares_edge and 0 or math.max(0,(rail_h-16-count*slot-(count-1)*6)/2))
     local anchor=anchor or (m.y+top+group_top+(index-1)*(slot+6)+slot/2)
@@ -257,17 +257,20 @@ local function sync_rail_input()
     end
 end
 local function place_chrome(g)
+    -- The Shell resizes the rail window a moment later, which can bring back an older size
+    -- and move its top edge. Keep the fast tick for a second to correct that at once.
+    if s.rail_height~=g.rail_h then s.rail_height=g.rail_h;s.settle_ticks=25 end
     sync_rail_input()
     for _,w in ipairs(hl.get_windows())do
         if w.mapped and w.pid==s.owner and w.monitor and w.monitor.name==s.output then
-            local x,y
-            if w.class=="dev.enzim.Sidebar" then x,y=g.surface_x,g.canvas_y or g.rail_y
+            local x,y,width,height
+            if w.class=="dev.enzim.Sidebar" then
+                x,y,width,height=g.surface_x,g.canvas_y or g.rail_y,g.surface_w,g.canvas_h or g.rail_h
             elseif w.class=="dev.enzim.SidebarPane" or w.class=="dev.enzim.SidebarBacking" then
-                x,y=g.pane_x,g.pane_y
-                -- Size the backing explicitly because the compositor ignores floating resize
-                -- requests.
-                if w.size.x~=g.pane_w or w.size.y~=g.pane_h then checked(hl.dsp.window.resize({window=w,x=g.pane_w,y=g.pane_h})) end
+                x,y,width,height=g.pane_x,g.pane_y,g.pane_w,g.pane_h
             end
+            -- Size these explicitly because the compositor ignores floating resize requests.
+            if x and (math.abs(w.size.x-width)>=1 or math.abs(w.size.y-height)>=1) then checked(hl.dsp.window.resize({window=w,x=width,y=height})) end
             if x and (w.at.x~=x or w.at.y~=y) then checked(hl.dsp.window.move({window=w,x=x,y=y})) end
             if s.reveal and w.class=="dev.enzim.Sidebar" then checked(hl.dsp.window.alter_zorder({window=w,mode="top"})) end
         end
@@ -777,7 +780,9 @@ end
 local tick_once
 function enzui_sidebar_tick()
     tick_once()
-    local next=sidebar_busy() and FAST_TICK or IDLE_TICK
+    local settling=(s.settle_ticks or 0)>0
+    if settling then s.settle_ticks=s.settle_ticks-1 end
+    local next=(settling or sidebar_busy()) and FAST_TICK or IDLE_TICK
     s.tick_ms=next
     if enzui_sidebar_timer then enzui_sidebar_timer:set_timeout(next) end
 end
@@ -1009,6 +1014,7 @@ function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,p
         end
     end
     assert(geometry(),"Sidebar output unavailable")
+    enzui_sidebar_wake()
     emit();return {ok=true}
 end
 function enzui_sidebar_snapshot()

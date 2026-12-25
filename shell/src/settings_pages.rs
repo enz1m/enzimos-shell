@@ -333,15 +333,19 @@ impl SettingsApp {
         };
         let material = self.choice_setting(
             "shell/material",
-            if self.settings.panel_glass == 0 {
-                tr("shell-material-solid")
-            } else {
-                tr("shell-frosted-glass-2")
+            match self.settings.panel_glass {
+                0 => tr("shell-material-solid"),
+                2 => tr("shell-glass"),
+                _ => tr("shell-frosted-glass-2"),
             },
             vec![
                 (
                     tr("shell-material-solid").into(),
                     Message::Change(Change::PanelGlass(0)),
+                ),
+                (
+                    tr("shell-glass").into(),
+                    Message::Change(Change::PanelGlass(2)),
                 ),
                 (
                     tr("shell-frosted-glass-2").into(),

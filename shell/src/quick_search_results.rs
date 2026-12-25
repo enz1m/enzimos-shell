@@ -556,7 +556,8 @@ impl Shell {
     /// The results above the foot, in `height`.
     pub(super) fn search_results(&self, height: f32) -> Element<'_, ShellMessage> {
         let state = &self.search;
-        let palette = self.window_tokens(state.window).palette;
+        let tokens = self.window_tokens(state.window);
+        let palette = &tokens.palette;
         let model = &state.model;
         let listed = state.listed();
         let mut rows: Vec<(String, Element<'_, ShellMessage>)> = Vec::new();
@@ -622,12 +623,11 @@ impl Shell {
         let (content, _) = self.results_extent();
         enzui_widgets::scroll_fade_edge::scroll_fade_edges(
             scroll,
-            enzui_widgets::scroll_fade_edge::ScrollFadeEdges {
-                top: state.results_offset > 0.5,
-                bottom: state.results_offset + height + 1.0 < content,
-                left: false,
-                right: false,
-            },
+            super::view::list_fade(
+                &tokens,
+                state.results_offset > 0.5,
+                state.results_offset + height + 1.0 < content,
+            ),
         )
         .width(FADE)
         .color(match state.window.filter(|_| state.island.is_some()) {

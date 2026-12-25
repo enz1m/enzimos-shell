@@ -27,7 +27,7 @@
   },
   "iced": {
     "url": "https://github.com/enz1m/enzim-iced.git",
-    "revision": "899c4c39dcea772218b33ccd6952b5e6be385b72",
+    "revision": "04f31d4cd3311dc6a442a949f26bb7212ab6c067",
     "destination": "vendor/iced"
   },
   "winit": {

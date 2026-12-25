@@ -23,13 +23,21 @@ impl Shell {
         let state = &self.search;
         let composing = state.preedit.is_some();
         let expanded = self.search_expanded();
-        let palette = self.window_tokens(state.window).palette;
+        let tokens = self.window_tokens(state.window);
+        let glass = tokens.backdrop();
+        let palette = tokens.palette;
         let mut input_palette = palette.clone();
         // The launcher is one search surface; its always-focused input needs no inner ring.
         input_palette.focus_ring = iced::Color::TRANSPARENT;
         input_palette.field_border = iced::Color::TRANSPARENT;
         input_palette.field_border_strong = iced::Color::TRANSPARENT;
-        input_palette.field = over(palette.surface, palette.overlay_hover());
+        // On glass the surface is a see-through wash, which mixing would turn solid.
+        if glass.is_none() {
+            input_palette.field = over(palette.surface, palette.overlay_hover());
+        } else if glass == Some(enzui_theme::MaterialStyle::FlatFrosted) && !palette.is_dark() {
+            // White on white frost would not show.
+            input_palette.field = palette.overlay_hover();
+        }
         let input_radius = (f32::from(self.metrics.radius) - 6.0).max(8.0);
         let size = state
             .surface_size
@@ -431,6 +439,21 @@ impl Shell {
                 ..Default::default()
             })
             .into()
+    }
+}
+
+/// The ends where a cut list fades out: none on glass, which has no colour to
+/// fade into and would show a band.
+pub(super) fn list_fade(
+    tokens: &enzui_theme::EnzTheme,
+    top: bool,
+    bottom: bool,
+) -> enzui_widgets::scroll_fade_edge::ScrollFadeEdges {
+    let glass = tokens.backdrop().is_some();
+    enzui_widgets::scroll_fade_edge::ScrollFadeEdges {
+        top: top && !glass,
+        bottom: bottom && !glass,
+        ..Default::default()
     }
 }
 

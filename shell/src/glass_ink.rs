@@ -1,6 +1,6 @@
 //! Adaptive glass ink using framework luminance thresholds, dwell timing and crossfades.
 
-use enzui_theme::{GlassInk, MaterialStyle};
+use enzui_theme::{EnzTheme, GlassInk, MaterialStyle};
 use iced::{Color, Rectangle};
 use std::time::{Duration, Instant};
 
@@ -125,11 +125,39 @@ impl AdaptiveInk {
 /// Returns the style's light-to-dark ink mix; unmeasured adaptive styles return `None`.
 pub fn ink(style: MaterialStyle, adaptive: Option<&AdaptiveInk>) -> Option<f32> {
     match style.ink() {
+        // The panels' clear glass is light or dark with the theme, as its ink is.
+        _ if style == MaterialStyle::Clear => None,
         GlassInk::Adaptive => adaptive.and_then(AdaptiveInk::ink),
         GlassInk::Light => Some(1.0),
         GlassInk::Dark => Some(0.0),
         GlassInk::Theme => None,
     }
+}
+
+/// Adapts `theme` to glass of `style`, in its own ink unless one is given.
+pub fn tokens(theme: &EnzTheme, style: MaterialStyle, light_ink: Option<f32>) -> EnzTheme {
+    let mut theme = match light_ink {
+        Some(ink) => theme.on_material_ink(style, ink),
+        None => theme.on_material(style),
+    };
+    let palette = &mut theme.palette;
+    match style {
+        // Clear glass shows its backdrop too well for fainter text.
+        MaterialStyle::Clear => {
+            if !palette.is_dark() {
+                palette.text = Color::from_rgb8(0x10, 0x10, 0x12);
+            }
+            palette.text_muted = palette.text;
+            palette.text_subtle = palette.text;
+        }
+        // Dark frost takes on some of a bright backdrop.
+        MaterialStyle::FlatFrosted if palette.is_dark() => {
+            palette.text_muted = palette.text.scale_alpha(0.92);
+            palette.text_subtle = palette.text_muted;
+        }
+        _ => {}
+    }
+    theme
 }
 
 /// Returns content theme and glass tint matching the selected foreground ink.
@@ -141,7 +169,15 @@ pub fn look(
     let palette = enzui_widgets::theme_lookup::palette(theme);
     let own = style.surface_color(&palette);
     match light_ink {
-        None => (enzui_widgets::theme_lookup::on_material(theme, style), own),
+        None => {
+            let theme = EnzTheme::from_iced(theme)
+                .filter(|theme| theme.backdrop().is_none())
+                .map_or_else(
+                    || theme.clone(),
+                    |theme| tokens(&theme, style, None).iced_theme(),
+                );
+            (theme, own)
+        }
         Some(t) => {
             let (dark, light) = if palette.is_dark() {
                 (own, enzui_theme::Palette::light().surface_elevated)

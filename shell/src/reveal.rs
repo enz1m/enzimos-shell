@@ -56,7 +56,6 @@ pub fn shadow_level(level: u8) -> &'static str {
         _ => "shell-large",
     })
 }
-/// Applies framework reduced-motion settling to glass optics.
 /// The person's adjustments to every glass material: its tint, blur and
 /// how far its rim bends the backdrop (`chrome_style`). `None` keeps the
 /// material's own.
@@ -66,7 +65,7 @@ pub struct GlassTweaks {
     pub tint: Option<f32>,
     /// Blur sigma, in logical pixels.
     pub blur: Option<f32>,
-    /// Rim refraction, `0..=1` of a full lens.
+    /// Refraction, `0..=1` of a full lens, or of clear glass's own.
     pub bending: Option<f32>,
     /// Rim light, `0..=1`.
     pub highlight: Option<f32>,
@@ -78,6 +77,8 @@ impl GlassTweaks {
         if tokens.is_opaque() {
             return tokens;
         }
+        // Clear glass has no rim: its whole face bends the backdrop.
+        let whole = tokens.bevel_width <= 0.0 && tokens.refraction > 0.0;
         if let Some(tint) = self.tint {
             tokens.tint_opacity = tint.clamp(0.0, 0.95);
         }
@@ -86,10 +87,14 @@ impl GlassTweaks {
         }
         if let Some(bending) = self.bending {
             let bending = bending.clamp(0.0, 1.0);
-            tokens.refraction = bending;
+            tokens.refraction = if whole {
+                bending * tokens.refraction
+            } else {
+                bending
+            };
             // A flat material has no rim to bend through: give it the
             // regular glass's.
-            if bending > 0.0 {
+            if bending > 0.0 && !whole {
                 if tokens.bevel_width <= 0.0 {
                     tokens.bevel_width = 24.0;
                 }
@@ -100,11 +105,16 @@ impl GlassTweaks {
             }
         }
         if let Some(highlight) = self.highlight {
-            tokens.highlight = highlight.clamp(0.0, 1.0);
+            tokens.highlight = highlight.clamp(if whole { tokens.highlight } else { 0.0 }, 1.0);
         }
         if self.still {
             tokens.refraction = 0.0;
             tokens.dispersion = 0.0;
+        }
+        // Unbent, the backdrop would be readable behind the panel's text.
+        if whole && tokens.refraction <= 0.0 {
+            tokens.blur_sigma = tokens.blur_sigma.max(12.0);
+            tokens.color_diffusion = 0.0;
         }
         tokens
     }
@@ -134,12 +144,14 @@ pub fn set_glass_tweaks(tweaks: GlassTweaks) -> bool {
     changed
 }
 
+/// Applies framework reduced-motion settling to glass optics. Clear glass
+/// takes it with [`GlassTweaks`], which knows what to show instead.
 pub fn glass_tokens(
     style: enzui_theme::MaterialStyle,
     reduced_motion: bool,
 ) -> enzui_theme::MaterialTokens {
     let tokens = style.tokens();
-    if reduced_motion {
+    if reduced_motion && style != enzui_theme::MaterialStyle::Clear {
         enzui_theme::MaterialTokens {
             refraction: 0.0,
             dispersion: 0.0,
@@ -175,6 +187,7 @@ pub const PANEL_MATERIALS: [(&str, Option<enzui_theme::MaterialStyle>); 7] = [
     // An even frosted tint without refraction, darkening or
     // colour fringes, so panels read cleanly over light and dark wallpaper.
     ("Glass", Some(enzui_theme::MaterialStyle::FlatFrosted)),
+    // Flat glass that bends all of its backdrop like a liquid.
     ("Clear", Some(enzui_theme::MaterialStyle::Clear)),
     ("Frosted", Some(enzui_theme::MaterialStyle::Frosted)),
     ("Regular", Some(enzui_theme::MaterialStyle::Regular)),

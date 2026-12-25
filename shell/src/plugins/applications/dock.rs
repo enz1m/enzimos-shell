@@ -116,8 +116,8 @@ impl Material {
         use enzui_theme::MaterialStyle;
         match self {
             Self::Panels => panels,
-            Self::Glass => Some(MaterialStyle::FlatFrosted),
-            Self::Frosted => Some(MaterialStyle::Frosted),
+            Self::Glass => Some(MaterialStyle::Clear),
+            Self::Frosted => Some(MaterialStyle::FlatFrosted),
             Self::Solid => None,
         }
     }

@@ -51,7 +51,11 @@ impl Shell {
             enz_text(text)
                 .size_px(scaled(12.0))
                 .weight_rung(enzui_theme::WeightRung::Medium)
-                .muted_on(self.tokens().palette.surface_elevated)
+                .muted_on(
+                    self.window_tokens(self.search.window)
+                        .palette
+                        .surface_elevated,
+                )
                 .no_wrap()
                 .into_element(),
         )
@@ -168,7 +172,7 @@ impl Shell {
     }
 
     fn launcher_tile<'a>(&'a self, item: &'a Item) -> Element<'a, ShellMessage> {
-        let palette = self.tokens().palette;
+        let palette = self.window_tokens(self.search.window).palette;
         column![
             container(picture(item, launcher::ICON, palette.text_muted))
                 .center_x(Length::Fill)
@@ -287,7 +291,7 @@ impl Shell {
     }
 
     fn launcher_recent(&self, layout: &Layout) -> Element<'_, ShellMessage> {
-        let palette = self.tokens().palette;
+        let palette = self.window_tokens(self.search.window).palette;
         let files = &self.search.launcher.places.recent[..layout.recent];
         let rows = files.chunks(2).enumerate().map(|(line, pair)| {
             let mut cells = row![].spacing(launcher::GAP);
@@ -336,7 +340,7 @@ impl Shell {
     }
 
     fn launcher_places(&self, layout: &Layout) -> Element<'_, ShellMessage> {
-        let palette = self.tokens().palette;
+        let palette = self.window_tokens(self.search.window).palette;
         let folders = &self.search.launcher.places.folders[..layout.places];
         let places = row(folders.iter().enumerate().map(|(index, item)| {
             let content = column![
@@ -365,7 +369,8 @@ impl Shell {
     /// The launcher under the search field.
     pub(super) fn search_launcher_view(&self) -> Element<'_, ShellMessage> {
         let state = &self.search;
-        let palette = self.window_tokens(state.window).palette;
+        let tokens = self.window_tokens(state.window);
+        let palette = &tokens.palette;
         let layout = self.launcher_layout();
         let apps: Element<'_, ShellMessage> = if layout.apps == 0 {
             container(
@@ -439,12 +444,7 @@ impl Shell {
             };
             let scroll = enzui_widgets::scroll_fade_edge::scroll_fade_edges(
                 scroll,
-                enzui_widgets::scroll_fade_edge::ScrollFadeEdges {
-                    top: state.launcher.offset > 0.5,
-                    bottom: below || !layout.all,
-                    left: false,
-                    right: false,
-                },
+                super::view::list_fade(&tokens, state.launcher.offset > 0.5, below || !layout.all),
             )
             .width(fade)
             .color(color);

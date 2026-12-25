@@ -669,7 +669,7 @@ static int filterReduction(float sigma) { return sigma >= 8.F ? 4 : sigma >= 4.F
 static GLuint filterCopy(Target& full, Target& small, int cw, int ch, float sigma, int& reduced) {
     const int reduction = filterReduction(sigma);
     if (reduction == 1) {
-        full.ensure(cw, ch);
+        full.ensure(gl.source.w, gl.source.h);
         filterPass(gl.source, gl.scratch, cw, ch, sigma, true);
         filterPass(gl.scratch, full, cw, ch, sigma, false);
         return full.texture;
@@ -767,6 +767,11 @@ static float displacementAt(const Region& r, float inside) {
 static float maxDisplacement(const Region& r) {
     if (shortHalf(r.w, r.h) <= 0)
         return 0.F;
+    if (r.t.bevel_width <= 0 && r.t.refraction > 0 && r.t.optical_depth > 0) {
+        // Liquid glass, whose folds are lower on a thin surface, as in its shader.
+        const float thin = std::clamp(shortHalf(r.w, r.h) / 110.F, 0.3F, 1.F);
+        return r.t.refraction * opticalDepth(r) * thin * (1.F + std::max(0.F, r.t.dispersion));
+    }
     const float rim = bevelWidth(r);
     const float fringe = CHROMA_PER_DISPERSION * std::max(0.F, r.t.dispersion);
     if (rim <= 0) {

@@ -819,10 +819,9 @@ impl Shell {
             id.and_then(|id| self.glass_style(id)),
             id.and_then(|id| self.glass_surface(id).map(|_| id)),
         ) {
-            (Some(style), Some(id)) => match self.window_ink(id) {
-                Some(ink) => tokens.on_material_ink(style, ink),
-                None => tokens.on_material(style),
-            },
+            (Some(style), Some(id)) => {
+                enzimos_shell::glass_ink::tokens(&tokens, style, self.window_ink(id))
+            }
             _ => tokens,
         }
     }

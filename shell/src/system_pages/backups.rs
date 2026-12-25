@@ -70,7 +70,7 @@ struct RetentionForm {
 #[derive(Clone, Debug)]
 enum Outcome {
     Restored(Restored),
-    Copied(bool),
+    Copied,
     Snapshot(u64),
     Kept,
     Failed(String),
@@ -99,8 +99,8 @@ pub(in crate::settings_app) enum BackupsMessage {
     CleanupDetails(bool),
     ApplyRetention,
     RetentionApplied(Result<(), String>),
-    Move(String, bool),
-    Moved(bool, Result<(), String>),
+    CopyToShare(String),
+    CopiedToShare(Result<(), String>),
     ShowFolder(std::path::PathBuf),
     OpenSystemRecovery,
     Dismiss,
@@ -484,22 +484,22 @@ impl SettingsApp {
                     }
                 }
             }
-            BackupsMessage::Move(point, to_share) => {
+            BackupsMessage::CopyToShare(point) => {
                 if state.working.is_some() {
                     return Task::none();
                 }
                 state.outcome = None;
                 state.working = Some(point.clone());
                 return Task::perform(
-                    async move { backend.move_point(&point, to_share).await },
-                    move |result| send(BackupsMessage::Moved(to_share, result)),
+                    async move { backend.copy_to_share(&point).await },
+                    |result| send(BackupsMessage::CopiedToShare(result)),
                 );
             }
-            BackupsMessage::Moved(to_share, result) => {
+            BackupsMessage::CopiedToShare(result) => {
                 state.working = None;
                 state.outcome_on = "backups/points";
                 state.outcome = Some(match result {
-                    Ok(()) => Outcome::Copied(to_share),
+                    Ok(()) => Outcome::Copied,
                     Err(error) => Outcome::Failed(error),
                 });
                 return self.read_system(true);

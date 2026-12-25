@@ -2862,7 +2862,6 @@ shell-version-number = संस्करण { $arg0 }
 shell-update-enzimos = अद्यतनenzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = नेटवर्क शेयर पर कॉपी करें
-shell-bring-back = वापस लाना
 shell-restore = पुनर्स्थापित करना…
 shell-the-chosen-backup = चुना हुआ बैकअप
 shell-its-place-in-your-home-folder = इसका स्थान आपके होम फ़ोल्डर में है
@@ -2890,7 +2889,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = हाथ से लिया गया कम से कम एक स्नैपशॉट रखें और कुल मिलाकर 1 से 1000 के बीच समयबद्ध स्नैपशॉट रखें।
 shell-show-in-files = फ़ाइलों में दिखाएँ
 shell-the-backup-was-copied-to-the-network-share = बैकअप को नेटवर्क शेयर में कॉपी किया गया था
-shell-the-backup-was-brought-back-to-this-computer = बैकअप को इस कंप्यूटर पर वापस लाया गया
 shell-what-is-kept-was-changed = जो रखा था वह बदल दिया गया
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = यह अगली सफ़ाई से लागू होता है; अब रखा कुछ भी नहीं हटाया गया।
 shell-that-did-not-finish = वह ख़त्म नहीं हुआ

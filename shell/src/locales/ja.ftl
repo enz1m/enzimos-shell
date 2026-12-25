@@ -2860,7 +2860,6 @@ shell-version-number = バージョン { $arg0 }
 shell-update-enzimos = enzimOS を更新
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = ネットワーク共有にコピーする
-shell-bring-back = 持ち帰る
 shell-restore = 復元する…
 shell-the-chosen-backup = 選択したバックアップ
 shell-its-place-in-your-home-folder = ホームフォルダー内の場所
@@ -2888,7 +2887,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = 手動で撮影したスナップショットを少なくとも 1 つ、時間を計ったスナップショットを合計 1 ～ 1000 個保持します。
 shell-show-in-files = ファイルに表示
 shell-the-backup-was-copied-to-the-network-share = バックアップはネットワーク共有にコピーされました
-shell-the-backup-was-brought-back-to-this-computer = バックアップがこのコンピュータに戻されました
 shell-what-is-kept-was-changed = 保持されているものが変更されました
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = これは次回のクリーンアップから適用されます。現在保持されているものは何も削除されませんでした。
 shell-that-did-not-finish = それは終わらなかった

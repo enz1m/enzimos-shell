@@ -2862,7 +2862,6 @@ shell-version-number = সংস্করণ { $arg0 }
 shell-update-enzimos = আপডেট enzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = নেটওয়ার্ক শেয়ারে কপি করুন
-shell-bring-back = ফিরিয়ে আনুন
 shell-restore = পুনরুদ্ধার করুন...
 shell-the-chosen-backup = নির্বাচিত ব্যাকআপ
 shell-its-place-in-your-home-folder = আপনার হোম ফোল্ডারে এর স্থান
@@ -2890,7 +2889,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = হাতে নেওয়া কমপক্ষে একটি স্ন্যাপশট রাখুন, এবং সব মিলিয়ে 1 থেকে 1000 টাইমডের মধ্যে।
 shell-show-in-files = ফাইলে দেখান
 shell-the-backup-was-copied-to-the-network-share = নেটওয়ার্ক শেয়ারে ব্যাকআপ কপি করা হয়েছে
-shell-the-backup-was-brought-back-to-this-computer = এই কম্পিউটারে ব্যাকআপ ফিরিয়ে আনা হয়েছে৷
 shell-what-is-kept-was-changed = যা রাখা হয়েছে তা পরিবর্তন করা হয়েছে
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = এটি পরবর্তী পরিষ্কার থেকে প্রযোজ্য; এখন রাখা কিছুই সরানো হয়নি।
 shell-that-did-not-finish = সেটাও শেষ হয়নি

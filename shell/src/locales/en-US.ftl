@@ -2863,7 +2863,6 @@ shell-version-number = Version { $arg0 }
 shell-update-enzimos = Update enzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = Copy to the network share
-shell-bring-back = Bring back
 shell-restore = Restore…
 shell-the-chosen-backup = the chosen backup
 shell-its-place-in-your-home-folder = Its place in your home folder
@@ -2891,7 +2890,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = Keep at least one snapshot taken by hand, and between 1 and 1000 timed ones in all.
 shell-show-in-files = Show in Files
 shell-the-backup-was-copied-to-the-network-share = The backup was copied to the network share
-shell-the-backup-was-brought-back-to-this-computer = The backup was brought back to this computer
 shell-what-is-kept-was-changed = What is kept was changed
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = It applies from the next cleanup; nothing kept now was removed.
 shell-that-did-not-finish = That did not finish

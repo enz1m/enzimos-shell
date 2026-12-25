@@ -2860,7 +2860,6 @@ shell-version-number = Versi { $arg0 }
 shell-update-enzimos = Perbarui enzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = Salin ke jaringan berbagi
-shell-bring-back = Mengembalikan
 shell-restore = Memulihkan…
 shell-the-chosen-backup = cadangan yang dipilih
 shell-its-place-in-your-home-folder = Tempatnya di folder rumah Anda
@@ -2888,7 +2887,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = Simpan setidaknya satu foto yang diambil dengan tangan, dan antara 1 hingga 1000 foto yang dihitung waktunya secara keseluruhan.
 shell-show-in-files = Tampilkan di File
 shell-the-backup-was-copied-to-the-network-share = Cadangan disalin ke jaringan berbagi
-shell-the-backup-was-brought-back-to-this-computer = Cadangan dibawa kembali ke komputer ini
 shell-what-is-kept-was-changed = Apa yang disimpan telah diubah
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = Ini berlaku mulai pembersihan berikutnya; tidak ada yang disimpan sekarang telah dihapus.
 shell-that-did-not-finish = Itu belum selesai

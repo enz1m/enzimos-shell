@@ -372,7 +372,7 @@ impl SettingsApp {
                 actions = actions.push(
                     enz_toolbar_icon(
                         "cloud-upload",
-                        send(BackupsMessage::Move(point.id.clone(), true)),
+                        send(BackupsMessage::CopyToShare(point.id.clone())),
                     )
                     .aria_label(tr("shell-copy-to-the-network-share"))
                     .tooltip(tr("shell-copy-to-the-network-share"))
@@ -381,37 +381,23 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            if point.place == Place::Remote && !safety.share_only() {
-                actions = actions.push(
-                    enz_button(
-                        tr("shell-bring-back"),
-                        send(BackupsMessage::Move(point.id.clone(), false)),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(format!("backup-retrieve-{id}").into())
-                    .enabled(writes && !busy)
-                    .into_element(),
-                );
-            } else {
-                actions = actions.push(
-                    enz_button(
-                        tr("shell-restore"),
-                        send(BackupsMessage::OpenRestore(point.id.clone())),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(format!("backup-restore-{id}").into())
-                    .enabled(
-                        writes
-                            && !busy
-                            && point.complete
-                            && !form_open
-                            && safety.offers("own-file-restore"),
-                    )
-                    .into_element(),
-                );
-            }
+            actions = actions.push(
+                enz_button(
+                    tr("shell-restore"),
+                    send(BackupsMessage::OpenRestore(point.id.clone())),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(format!("backup-restore-{id}").into())
+                .enabled(
+                    writes
+                        && !busy
+                        && point.complete
+                        && !form_open
+                        && safety.offers("own-file-restore"),
+                )
+                .into_element(),
+            );
         }
         crate::settings_app::settings_row(when(&point.time, now))
             .subtitle(subtitle)
@@ -760,8 +746,7 @@ impl SettingsApp {
                 })
                 .action_text(tr("shell-show-in-files"))
                 .on_action(send(BackupsMessage::ShowFolder(item.folder.clone()))),
-            Outcome::Copied(true) => enz_banner(tr("shell-the-backup-was-copied-to-the-network-share")).tone(BannerTone::Success),
-            Outcome::Copied(false) => enz_banner(tr("shell-the-backup-was-brought-back-to-this-computer")).tone(BannerTone::Success),
+            Outcome::Copied => enz_banner(tr("shell-the-backup-was-copied-to-the-network-share")).tone(BannerTone::Success),
             Outcome::Snapshot(number) => enz_banner(tr!("shell-snapshot-of-your-home-folder-was-taken", "arg0" => format!("{:}", number))).tone(BannerTone::Success),
             Outcome::Kept => enz_banner(tr("shell-what-is-kept-was-changed"))
                 .tone(BannerTone::Success)

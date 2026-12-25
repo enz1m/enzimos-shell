@@ -647,7 +647,7 @@ pub(super) fn set_backup_retention(policy: backups::BackupRetention) {
     with(|s| s.safety.backup_retention = Some(policy));
 }
 
-pub(super) fn move_point(id: &str, to_share: bool) {
+pub(super) fn copy_to_share(id: &str) {
     with(|s| {
         if let Some(point) = s
             .safety
@@ -656,12 +656,7 @@ pub(super) fn move_point(id: &str, to_share: bool) {
             .flatten()
             .find(|point| point.id == id)
         {
-            point.place = match (point.place, to_share) {
-                (backups::Place::Local, true) | (backups::Place::Remote, false) => {
-                    backups::Place::Both
-                }
-                (place, _) => place,
-            };
+            point.place = backups::Place::Both;
         }
     });
 }

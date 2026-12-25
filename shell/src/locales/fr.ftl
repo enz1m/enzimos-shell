@@ -2862,7 +2862,6 @@ shell-version-number = Version { $arg0 }
 shell-update-enzimos = Mettre à jour enzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = Copier vers le partage réseau
-shell-bring-back = Rapatrier
 shell-restore = Restaurer…
 shell-the-chosen-backup = la sauvegarde choisie
 shell-its-place-in-your-home-folder = Son emplacement dans votre dossier personnel
@@ -2890,7 +2889,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = Conservez au moins un instantané pris manuellement, et entre 1 et 1000 instantanés programmés au total.
 shell-show-in-files = Afficher dans Fichiers
 shell-the-backup-was-copied-to-the-network-share = La sauvegarde a été copiée vers le partage réseau
-shell-the-backup-was-brought-back-to-this-computer = La sauvegarde a été rapatriée sur cet ordinateur
 shell-what-is-kept-was-changed = Les éléments conservés ont été modifiés
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = Cela s’applique à partir du prochain nettoyage ; rien de ce qui est conservé maintenant n’a été supprimé.
 shell-that-did-not-finish = L’opération ne s’est pas terminée

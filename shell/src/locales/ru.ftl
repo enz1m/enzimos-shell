@@ -2866,7 +2866,6 @@ shell-version-number = Версия { $arg0 }
 shell-update-enzimos = Обновить enzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = Скопировать в сетевую папку
-shell-bring-back = Верни
 shell-restore = Восстановить…
 shell-the-chosen-backup = выбранная резервная копия
 shell-its-place-in-your-home-folder = Его место в вашей домашней папке
@@ -2894,7 +2893,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = Сохраняйте хотя бы один снимок, сделанный вручную, а всего от 1 до 1000 синхронизированных снимков.
 shell-show-in-files = Показать в файлах
 shell-the-backup-was-copied-to-the-network-share = Резервная копия скопирована в общую сетевую папку.
-shell-the-backup-was-brought-back-to-this-computer = Резервная копия была возвращена на этот компьютер.
 shell-what-is-kept-was-changed = То, что сохранилось, было изменено
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = Оно применяется после следующей очистки; ничего из сохранившегося сейчас не было удалено.
 shell-that-did-not-finish = Это не закончилось

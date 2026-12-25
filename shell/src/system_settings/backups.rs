@@ -521,9 +521,8 @@ impl SystemSettings {
             .map(drop)
             .map_err(|refusal| refusal.message())
     }
-    /// Copies a recovery point to the network share (`to_share`), or brings
-    /// one kept only there back to this computer's repository.
-    pub async fn move_point(&self, point: &str, to_share: bool) -> Result<(), String> {
+    /// Copies a recovery point to the network share.
+    pub async fn copy_to_share(&self, point: &str) -> Result<(), String> {
         if !self.writes_allowed {
             return Err(tr("shell-system-changes-are-off-in-this-preview").into());
         }
@@ -532,7 +531,7 @@ impl SystemSettings {
         }
         if self.demo {
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            demo::move_point(point, to_share);
+            demo::copy_to_share(point);
             return Ok(());
         }
         let backend = self
@@ -540,26 +539,16 @@ impl SystemSettings {
             .await
             .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
         let hours = Duration::from_secs(3 * 3600);
-        let result = if to_share {
-            backend
-                .run(
-                    22,
-                    "remote-replicate",
-                    Some(json!({"snapshot": point})),
-                    hours,
-                )
-                .await
-        } else {
-            backend
-                .run(
-                    23,
-                    "remote-retrieve",
-                    Some(json!({"id": restore_id(), "snapshot": point})),
-                    hours,
-                )
-                .await
-        };
-        result.map(drop).map_err(|refusal| refusal.message())
+        backend
+            .run(
+                22,
+                "remote-replicate",
+                Some(json!({"snapshot": point})),
+                hours,
+            )
+            .await
+            .map(drop)
+            .map_err(|refusal| refusal.message())
     }
 }
 

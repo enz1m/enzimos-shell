@@ -2862,7 +2862,6 @@ shell-version-number = Versie { $arg0 }
 shell-update-enzimos = enzimOS bijwerken
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = Kopiëren naar de netwerkshare
-shell-bring-back = Terughalen
 shell-restore = Herstellen…
 shell-the-chosen-backup = de gekozen back-up
 shell-its-place-in-your-home-folder = De plaats ervan in uw persoonlijke map
@@ -2890,7 +2889,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = Bewaar minstens één handmatig gemaakte momentopname, en in totaal tussen 1 en 1000 geplande.
 shell-show-in-files = Tonen in Bestanden
 shell-the-backup-was-copied-to-the-network-share = De back-up is naar de netwerkshare gekopieerd
-shell-the-backup-was-brought-back-to-this-computer = De back-up is teruggehaald naar deze computer
 shell-what-is-kept-was-changed = Wat bewaard wordt, is gewijzigd
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = Het geldt vanaf het volgende opruimen; er is niets verwijderd van wat nu bewaard is.
 shell-that-did-not-finish = Dat is niet voltooid

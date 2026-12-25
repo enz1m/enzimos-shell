@@ -2862,7 +2862,6 @@ shell-version-number = { $arg0 } verzió
 shell-update-enzimos = enzimOS frissítése
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = Másolás a hálózati megosztásra
-shell-bring-back = Visszahozás
 shell-restore = Visszaállítás…
 shell-the-chosen-backup = a kiválasztott biztonsági mentés
 shell-its-place-in-your-home-folder = A helye a saját mappájában
@@ -2890,7 +2889,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = Tartson meg legalább egy kézzel készített pillanatképet, és összesen 1–1000 időzítettet.
 shell-show-in-files = Megjelenítés a Fájlokban
 shell-the-backup-was-copied-to-the-network-share = A biztonsági mentés a hálózati megosztásra másolva
-shell-the-backup-was-brought-back-to-this-computer = A biztonsági mentés visszakerült erre a számítógépre
 shell-what-is-kept-was-changed = A megőrzési beállítások megváltoztak
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = A következő tisztítástól érvényes; a most megőrzöttek közül semmi sem lett eltávolítva.
 shell-that-did-not-finish = Ez nem fejeződött be

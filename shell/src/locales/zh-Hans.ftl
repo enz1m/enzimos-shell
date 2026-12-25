@@ -2860,7 +2860,6 @@ shell-version-number = 版本 { $arg0 }
 shell-update-enzimos = 更新enzimOS
 shell-enzimos-section = enzimOS
 shell-copy-to-the-network-share = 复制到网络共享
-shell-bring-back = 带回来
 shell-restore = 恢复…
 shell-the-chosen-backup = 所选的备份
 shell-its-place-in-your-home-folder = 它在您的主目录中的位置
@@ -2888,7 +2887,6 @@ shell-fewer-applies-at-the-next-cleanup-and-can-remove-older-ones-then-nothing-i
 shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i = 至少保留一张手动拍摄的快照，总共保留 1 到 1000 张定时快照。
 shell-show-in-files = 在文件中显示
 shell-the-backup-was-copied-to-the-network-share = 备份已复制到网络共享
-shell-the-backup-was-brought-back-to-this-computer = 备份已带回这台电脑
 shell-what-is-kept-was-changed = 保留的内容已更改
 shell-it-applies-from-the-next-cleanup-nothing-kept-now-was-removed = 从下次清理开始生效；现在保留的一切都没有被删除。
 shell-that-did-not-finish = 那没有完成

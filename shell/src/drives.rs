@@ -16,6 +16,7 @@ const UDISKS: &str = "org.freedesktop.UDisks2";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
+const JOB: &str = "org.freedesktop.UDisks2.Job";
 
 /// An eject still running after this shows a notification until it is done.
 const QUICK_EJECT: std::time::Duration = std::time::Duration::from_secs(1);
@@ -823,6 +824,42 @@ pub struct Mounted {
     backing: Option<String>,
 }
 
+/// The physical drive behind a block device, or the device itself without one.
+fn drive_of(objects: &HashMap<OwnedObjectPath, Interfaces>, path: &str) -> String {
+    let property = |path: &str, key| {
+        objects
+            .iter()
+            .find(|(object, _)| object.as_str() == path)
+            .and_then(|(_, interfaces)| get::<OwnedObjectPath>(interfaces.get(BLOCK)?, key))
+            .filter(|found| found.as_str() != "/")
+            .map(|found| found.to_string())
+    };
+    let device = property(path, "CryptoBackingDevice").unwrap_or_else(|| path.to_owned());
+    property(&device, "Drive").unwrap_or(device)
+}
+
+/// The drives being ejected here or by another program. UDisks2 drops the mount
+/// point at once and keeps the unmount job until everything is written out.
+fn ejecting_drives(objects: &HashMap<OwnedObjectPath, Interfaces>) -> Vec<String> {
+    let jobs = objects
+        .values()
+        .filter_map(|interfaces| interfaces.get(JOB))
+        .filter(|job| {
+            get::<String>(job, "Operation").is_some_and(|operation| {
+                ["filesystem-unmount", "drive-eject"].contains(&operation.as_str())
+            })
+        })
+        .filter_map(|job| get::<Vec<OwnedObjectPath>>(job, "Objects"))
+        .flatten()
+        .map(|path| path.to_string());
+    let here = EJECTING.lock().map(|paths| paths.clone());
+    here.unwrap_or_default()
+        .into_iter()
+        .chain(jobs)
+        .map(|path| drive_of(objects, &path))
+        .collect()
+}
+
 /// The removable drives connected now, by name; `None` without UDisks2.
 pub async fn mounted() -> Option<Vec<Mounted>> {
     use std::os::unix::ffi::OsStringExt;
@@ -837,6 +874,7 @@ pub async fn mounted() -> Option<Vec<Mounted>> {
     .ok()?;
     let objects: HashMap<OwnedObjectPath, Interfaces> =
         manager.call("GetManagedObjects", &()).await.ok()?;
+    let ejecting = ejecting_drives(&objects);
     let mut found: Vec<Mounted> = objects
         .iter()
         .filter_map(|(path, interfaces)| {
@@ -864,9 +902,7 @@ pub async fn mounted() -> Option<Vec<Mounted>> {
                 .filter(|path| path.as_str() != "/")
                 .map(|path| path.to_string());
             Some(Mounted {
-                ejecting: EJECTING
-                    .lock()
-                    .is_ok_and(|ejecting| ejecting.contains(&volume.path)),
+                ejecting: ejecting.contains(&drive_of(&objects, &volume.path)),
                 path: volume.path,
                 label: volume.label,
                 mount,
@@ -1089,5 +1125,57 @@ pub async fn unlock(path: &str, passphrase: &SecretText) -> Result<(String, Path
             let _ = encrypted.call::<_, _, ()>("Lock", &(options(),)).await;
             Err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zbus::zvariant::{ObjectPath, Value};
+
+    #[test]
+    fn a_running_unmount_covers_every_partition_of_its_drive() {
+        fn object(path: &str) -> Value<'_> {
+            Value::from(ObjectPath::try_from(path).unwrap())
+        }
+        fn entry(
+            path: &str,
+            interface: &str,
+            properties: Vec<(&str, Value<'_>)>,
+        ) -> (OwnedObjectPath, Interfaces) {
+            let properties = properties
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value.try_to_owned().unwrap()))
+                .collect();
+            (
+                OwnedObjectPath::try_from(path).unwrap(),
+                HashMap::from([(interface.to_owned(), properties)]),
+            )
+        }
+        let objects = HashMap::from([
+            entry("/b/sdb1", BLOCK, vec![("Drive", object("/d/stick"))]),
+            entry("/b/sdb2", BLOCK, vec![("Drive", object("/d/stick"))]),
+            entry(
+                "/b/dm0",
+                BLOCK,
+                vec![("CryptoBackingDevice", object("/b/sdb2"))],
+            ),
+            entry("/b/sdc1", BLOCK, vec![("Drive", object("/d/other"))]),
+            entry(
+                "/j/1",
+                JOB,
+                vec![
+                    ("Operation", Value::from("filesystem-unmount")),
+                    (
+                        "Objects",
+                        Value::from(vec![ObjectPath::try_from("/b/sdb1").unwrap()]),
+                    ),
+                ],
+            ),
+        ]);
+        let ejecting = ejecting_drives(&objects);
+        let busy = |path| ejecting.contains(&drive_of(&objects, path));
+        assert!(busy("/b/sdb1") && busy("/b/sdb2") && busy("/b/dm0"));
+        assert!(!busy("/b/sdc1"));
     }
 }

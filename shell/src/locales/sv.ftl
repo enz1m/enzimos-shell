@@ -5258,7 +5258,6 @@ shell-phone-permission-clipboard = Delat urklipp
 shell-phone-permission-notifications = Telefonaviseringar och svar
 shell-phone-permission-control = Fjärrinmatning och andra skärm
 shell-phone-permission-video = Telefonskärm och kamera
-shell-phone-permission-sms = Åtkomst till textmeddelanden
 shell-phone-restart = Starta om Phone Link
 shell-phone-end-session = Avsluta session
 shell-phone-choose-files = Välj filer…

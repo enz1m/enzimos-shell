@@ -5258,7 +5258,6 @@ shell-phone-permission-clipboard = Appunti condivisi
 shell-phone-permission-notifications = Notifiche del telefono e risposte
 shell-phone-permission-control = Input remoto e secondo schermo
 shell-phone-permission-video = Schermo e fotocamera del telefono
-shell-phone-permission-sms = Accesso agli SMS
 shell-phone-restart = Riavvia Phone Link
 shell-phone-end-session = Termina la sessione
 shell-phone-choose-files = Scegli i file…

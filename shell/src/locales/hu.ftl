@@ -5258,7 +5258,6 @@ shell-phone-permission-clipboard = Megosztott vágólap
 shell-phone-permission-notifications = Telefonos értesítések és válaszok
 shell-phone-permission-control = Távoli bevitel és második kijelző
 shell-phone-permission-video = Telefon képernyője és kamerája
-shell-phone-permission-sms = Hozzáférés a szöveges üzenetekhez
 shell-phone-restart = Phone Link újraindítása
 shell-phone-end-session = Munkamenet befejezése
 shell-phone-choose-files = Fájlok kiválasztása…

@@ -5304,7 +5304,6 @@ shell-phone-permission-clipboard = Shared clipboard
 shell-phone-permission-notifications = Phone notifications and replies
 shell-phone-permission-control = Remote input and second display
 shell-phone-permission-video = Phone screen and camera
-shell-phone-permission-sms = Text message access
 shell-phone-restart = Restart Phone Link
 shell-phone-end-session = End session
 shell-phone-choose-files = Choose files…

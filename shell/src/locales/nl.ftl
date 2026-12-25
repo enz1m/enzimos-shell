@@ -5258,7 +5258,6 @@ shell-phone-permission-clipboard = Gedeeld klembord
 shell-phone-permission-notifications = Telefoonmeldingen en antwoorden
 shell-phone-permission-control = Externe invoer en tweede scherm
 shell-phone-permission-video = Telefoonscherm en camera
-shell-phone-permission-sms = Toegang tot sms-berichten
 shell-phone-restart = Phone Link opnieuw starten
 shell-phone-end-session = Sessie beëindigen
 shell-phone-choose-files = Bestanden kiezen…

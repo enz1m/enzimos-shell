@@ -5292,7 +5292,6 @@ shell-phone-permission-clipboard = साझा क्लिपबोर्ड
 shell-phone-permission-notifications = फ़ोन सूचनाएं और उत्तर
 shell-phone-permission-control = रिमोट इनपुट और दूसरा डिस्प्ले
 shell-phone-permission-video = फ़ोन स्क्रीन और कैमरा
-shell-phone-permission-sms = पाठ संदेश पहुंच
 shell-phone-restart = फ़ोन लिंक पुनः प्रारंभ करें
 shell-phone-end-session = सत्र समाप्त
 shell-phone-choose-files = फ़ाइलें चुनें...

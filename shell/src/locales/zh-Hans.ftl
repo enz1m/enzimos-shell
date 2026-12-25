@@ -5290,7 +5290,6 @@ shell-phone-permission-clipboard = 共享剪贴板
 shell-phone-permission-notifications = 电话通知和回复
 shell-phone-permission-control = 远程输入和第二个显示器
 shell-phone-permission-video = 手机屏幕和摄像头
-shell-phone-permission-sms = 短信访问
 shell-phone-restart = 重启手机链接
 shell-phone-end-session = 结束会话
 shell-phone-choose-files = 选择文件…

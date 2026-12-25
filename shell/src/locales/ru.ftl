@@ -5296,7 +5296,6 @@ shell-phone-permission-clipboard = Общий буфер обмена
 shell-phone-permission-notifications = Уведомления и ответы на телефоне
 shell-phone-permission-control = Удаленный вход и второй дисплей
 shell-phone-permission-video = Экран телефона и камера
-shell-phone-permission-sms = Доступ к текстовым сообщениям
 shell-phone-restart = Перезапустить телефонную ссылку
 shell-phone-end-session = Завершить сеанс
 shell-phone-choose-files = Выбрать файлы…

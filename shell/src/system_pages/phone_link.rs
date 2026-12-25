@@ -931,7 +931,6 @@ impl SettingsApp {
             ),
             ("app_streaming", "shell-phone-permission-streaming", "cast"),
             ("phone_video", "shell-phone-permission-video", "camera"),
-            ("sms", "shell-phone-permission-sms", "message-square"),
         ] {
             if !device.permissions.contains_key(key) {
                 continue;

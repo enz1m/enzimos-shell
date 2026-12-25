@@ -5258,7 +5258,6 @@ shell-phone-permission-clipboard = Gemeinsame Zwischenablage
 shell-phone-permission-notifications = Telefonbenachrichtigungen und Antworten
 shell-phone-permission-control = Ferneingabe und zweiter Bildschirm
 shell-phone-permission-video = Telefonbildschirm und Kamera
-shell-phone-permission-sms = Zugriff auf Textnachrichten
 shell-phone-restart = Phone Link neu starten
 shell-phone-end-session = Sitzung beenden
 shell-phone-choose-files = Dateien auswählen …

@@ -5298,7 +5298,6 @@ shell-phone-permission-clipboard = Wspólny schowek
 shell-phone-permission-notifications = Powiadomienia z telefonu i odpowiedzi
 shell-phone-permission-control = Zdalne wprowadzanie i drugi ekran
 shell-phone-permission-video = Ekran i kamera telefonu
-shell-phone-permission-sms = Dostęp do wiadomości SMS
 shell-phone-restart = Uruchom ponownie Phone Link
 shell-phone-end-session = Zakończ sesję
 shell-phone-choose-files = Wybierz pliki…

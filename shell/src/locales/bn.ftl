@@ -5292,7 +5292,6 @@ shell-phone-permission-clipboard = শেয়ার করা ক্লিপ�
 shell-phone-permission-notifications = ফোন বিজ্ঞপ্তি এবং উত্তর
 shell-phone-permission-control = দূরবর্তী ইনপুট এবং দ্বিতীয় প্রদর্শন
 shell-phone-permission-video = ফোনের স্ক্রিন এবং ক্যামেরা
-shell-phone-permission-sms = পাঠ্য বার্তা অ্যাক্সেস
 shell-phone-restart = ফোন লিঙ্ক রিস্টার্ট করুন
 shell-phone-end-session = সেশন শেষ করুন
 shell-phone-choose-files = ফাইল নির্বাচন করুন...

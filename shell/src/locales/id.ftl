@@ -5290,7 +5290,6 @@ shell-phone-permission-clipboard = Papan klip bersama
 shell-phone-permission-notifications = Notifikasi dan balasan telepon
 shell-phone-permission-control = Input jarak jauh dan tampilan kedua
 shell-phone-permission-video = Layar ponsel dan kamera
-shell-phone-permission-sms = Akses pesan teks
 shell-phone-restart = Mulai ulang Tautan Telepon
 shell-phone-end-session = Akhiri sesi
 shell-phone-choose-files = Pilih file…

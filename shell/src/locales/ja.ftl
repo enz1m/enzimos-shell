@@ -5290,7 +5290,6 @@ shell-phone-permission-clipboard = 共有クリップボード
 shell-phone-permission-notifications = 電話の通知と応答
 shell-phone-permission-control = リモート入力とセカンドディスプレイ
 shell-phone-permission-video = 携帯電話の画面とカメラ
-shell-phone-permission-sms = テキストメッセージへのアクセス
 shell-phone-restart = 電話リンクを再起動する
 shell-phone-end-session = セッションを終了する
 shell-phone-choose-files = ファイルを選択してください…

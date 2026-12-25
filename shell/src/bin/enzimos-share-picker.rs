@@ -57,6 +57,7 @@ enum Message {
     Drawn(Option<(String, Region)>),
     Remember(bool),
     AfterRestart(bool),
+    Input(bool),
     Theme(Box<ThemeEvent>),
     Share,
     Cancel,
@@ -82,6 +83,7 @@ struct App {
     drawing: bool,
     remember: bool,
     after_restart: bool,
+    input: bool,
     gate: ArmGate,
     window_id: Option<window::Id>,
     themes: ThemeIntegration,
@@ -178,6 +180,7 @@ impl App {
             window: None,
             drawing: false,
             after_restart: false,
+            input: true,
             gate: ArmGate::default(),
             window_id: Some(id),
             themes,
@@ -266,6 +269,7 @@ impl App {
                     self.remember = true;
                 }
             }
+            Message::Input(checked) => self.input = checked,
             Message::Share => {
                 if self.can_share()
                     && let Some(selection) = self.selection()
@@ -275,6 +279,7 @@ impl App {
                         self.remember,
                         self.after_restart,
                         self.request.offer_persist,
+                        self.request.offer_input && self.input,
                     );
                     self.reply.send(&line);
                 }
@@ -565,7 +570,21 @@ impl App {
             let persistable = self.tab != Tab::Windows;
             let keeps_after_restart =
                 self.request.offer_persist && self.after_restart && persistable;
-            let mut grants = column![
+            let mut grants = column![].spacing(8);
+            if self.request.offer_input {
+                grants = grants.push(
+                    enz_checkbox(
+                        self.input,
+                        tr("shell-share-picker-input"),
+                        Message::Input,
+                    )
+                    .description(tr("shell-share-picker-input-detail"))
+                    .wrap(true)
+                    .id("share-input".into())
+                    .into_element(),
+                );
+            }
+            grants = grants.push(
                 enz_checkbox(
                     self.remember,
                     tr("shell-share-picker-remember"),
@@ -576,8 +595,7 @@ impl App {
                 .enabled(!keeps_after_restart)
                 .id("share-remember".into())
                 .into_element(),
-            ]
-            .spacing(8);
+            );
             if self.request.offer_persist {
                 grants = grants.push(
                     enz_checkbox(

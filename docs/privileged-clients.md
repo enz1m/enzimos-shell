@@ -26,6 +26,7 @@ and binary tree. Portal service-instance attestation is separate from executable
 | Input method | Input method and virtual keyboard | Startup-approved executable inode (`ENZUI_IME_EXES`: Fcitx5) |
 | Dictation | Commit text into the focused text-input-v3 field | Startup-approved executable inode (`ENZUI_TEXT_COMMIT_EXES`: Dictation) |
 | Recorder | Keep the application ID whose window captures leave out | Uninjected startup-approved executable inode (`ENZUI_RECORDER_EXES`: Studio's system Flatpak) |
+| Recorder clicks | Presses and scrolls of its own recording | The recorder route, running only root-owned code; the share question's answer from the approved portal |
 | Root grants | Named capture/input | Matching UID and exact/subtree `/system.slice/…` cgroup from a protected public grant |
 | Explicit preview dev tools | Capture, input, input method, input capture and control | Startup-approved executable inode; QA only |
 
@@ -36,6 +37,13 @@ The capture family includes `zwlr_screencopy_manager_v1`,
 `zwlr_virtual_pointer_manager_v1` and `zwp_virtual_keyboard_manager_v1`.
 Input method is `zwp_input_method_manager_v2`. Input capture is
 `hyprland_input_capture_manager_v1`.
+
+Clicks use `enzui_recorder_v1`. The recorder names its portal session, and the
+portal confirms that session through `enzui_recorder_consent_v1` once the person
+left the line in the share question ticked. The compositor sends time, place,
+button and scroll distance of the shared source, and nothing for the lock
+screen, questions, on-screen keyboards, protected windows or while a password is
+being entered.
 
 Dictation uses `enzui_text_commit_v1` to send text through the compositor's
 text-input relay while Fcitx5 holds the input-method seat. An IME binding

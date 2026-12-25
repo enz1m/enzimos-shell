@@ -22,6 +22,7 @@ static void init(HANDLE handle) {
           std::pair{"bar_regions", setBarRegions}, std::pair{"bar_regions_state", barRegionsState}, std::pair{"input_at", inputAt}, std::pair{"panel_frame", panelFrame}, std::pair{"rail_frames", railFrames}, std::pair{"chrome_accent", setChromeAccent},
           std::pair{"rail", setRail}, std::pair{"rail_state", railState},
           std::pair{"icon_drop", takeIconDrop}, std::pair{"cancel_icon_drop", cancelIconDrop}, std::pair{"icon_feedback", beginIconFeedback}, std::pair{"dock_travel", dockTravel}, std::pair{"spring_rest", springRest}, std::pair{"drag_active", pinDragActive}, std::pair{"drag_drop", pinDragDrop}, std::pair{"drag_state", pinDragState}, std::pair{"touch_handle", touchHandle},
+          std::pair{"assistant_edge", assistantEdge},
           std::pair{"tiling_mode", tilingMode}, std::pair{"place_tile", placeTile},
           std::pair{"fullscreen_area", setWorkAreaViewport}, std::pair{"rail_context", railContext},
           std::pair{"anchor_panel", anchorPanel}, std::pair{"panel_state", panelState},
@@ -387,7 +388,7 @@ static void exit(HANDLE handle) {
     g_pHyprRenderer->currentPass().removeAllOfType("EnzSidebarIconFeedback");
     g_pHyprRenderer->currentPass().removeAllOfType("EnzControlShape");
     for (const auto *name :
-         {"version", "configure", "search_dim", "overview_backdrop", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "dock_travel", "spring_rest", "drag_active", "drag_drop", "drag_state", "touch_handle", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
+         {"version", "configure", "search_dim", "overview_backdrop", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "dock_travel", "spring_rest", "drag_active", "drag_drop", "drag_state", "touch_handle", "assistant_edge", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
           "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "workspace_swipe", "settle_spread_opacity", "wallpaper_transition_state", "finish", "counters", "surface_state", "chrome_accent"})
         HyprlandAPI::removeLuaFunction(handle, "enzui_sidebar_scene", name);
     bar.reset();

@@ -74,9 +74,85 @@ static bool releaseChrome() {
     updateChromeCursor();
     return true;
 }
+struct AssistantSwipe {
+    int32_t id;
+    Vector2D start;
+    WP<ITouch> device;
+    bool claimed = false;
+};
+static std::optional<AssistantSwipe> assistantSwipe;
+static std::string assistantOutput;
+static bool assistantRight = false;
+static CHyprSignalListener swipeCancel;
+
+static int assistantEdge(lua_State* L) {
+    const auto name = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    const bool right = lua_toboolean(L, 2);
+    if (assistantSwipe && !assistantSwipe->claimed && (assistantOutput != name || assistantRight != right))
+        assistantSwipe.reset();
+    assistantOutput = name;
+    assistantRight = right;
+    return 0;
+}
+
+static bool assistantAvailable() {
+    static auto lock = static_cast<decltype(g_pSessionLockManager)*>(dlsym(RTLD_DEFAULT, "g_pSessionLockManager"));
+    static auto data = static_cast<decltype(PROTO::data)*>(dlsym(RTLD_DEFAULT, "_ZN10NProtocols4dataE"));
+    return output && output->m_name == assistantOutput && ownerAlive() && lock && *lock && !(*lock)->isSessionLocked() &&
+           !fullscreenOnOutput() && !g_layoutManager->dragController()->target() && !(data && *data && (*data)->dndActive());
+}
+
+static void startAssistantSwipe(const ITouch::SDownEvent& event, Vector2D point) {
+    const auto local = point - output->m_position;
+    const auto edge = assistantRight ? output->m_size.x - local.x : local.x;
+    if (edge > 16 || local.y < std::max<double>(16.0, output->m_reservedArea.top()) ||
+        output->m_size.y - local.y < std::max<double>(16.0, output->m_reservedArea.bottom()) ||
+        !g_pInputManager->m_heldTouches.empty() || chromeTouch || railPoint(point) || !assistantAvailable())
+        return;
+    assistantSwipe = {event.touchID, point, event.device};
+    swipeCancel = event.device->m_touchEvents.cancel.listen([](const auto&) { assistantSwipe.reset(); });
+}
+
+static bool moveAssistantSwipe(const ITouch::SMotionEvent& event) {
+    if (!assistantSwipe || assistantSwipe->id != event.touchID)
+        return false;
+    auto& contact = *assistantSwipe;
+    if (contact.claimed)
+        return true;
+    const auto device = contact.device.lock();
+    const auto& held = g_pInputManager->m_heldTouches;
+    const auto& focus = g_pInputManager->m_touchData;
+    // Wallpaper has no input surface. A client cancellation ends all its contacts.
+    const bool client = !held.empty();
+    const bool protectedTouch = client && (held.size() != 1 || !held.contains({device.get(), contact.id}) ||
+        (focus.touchFocusWindow && focus.touchFocusWindow->backend().pid() == ownerPid) ||
+        (focus.touchFocusLS && focus.touchFocusLS->m_layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP));
+    if (!device || !assistantAvailable() || (nativeSwipe() && nativeSwipe()->isGestureInProgress()) ||
+        CHyprTitleBarDecoration::ownsContact({device.get(), contact.id}) || protectedTouch) {
+        assistantSwipe.reset();
+        return false;
+    }
+    const auto delta = output->m_position + event.pos * output->m_size - contact.start;
+    const auto inward = assistantRight ? -delta.x : delta.x;
+    if (std::abs(delta.y) > std::max(8.0, inward) || inward < -8) {
+        assistantSwipe.reset();
+        return false;
+    }
+    if (inward < 40)
+        return false;
+    contact.claimed = true;
+    if (client)
+        g_pInputManager->onTouchCancel({event.timeMs, event.touchID}, device);
+    IPC::Socket2::sock()->postEvent({.event = "custom", .data = "enzui-edge:assistant:tap"});
+    return true;
+}
+
 static void listenChromeTouch() {
     auto& touch = Event::bus()->m_events.input.touch;
     touchDownListener = touch.down.listen([](const ITouch::SDownEvent& event, Event::SCallbackInfo& info) {
+        const bool another = assistantSwipe && assistantSwipe->device;
+        if (assistantSwipe && (!assistantSwipe->claimed || !another))
+            assistantSwipe.reset();
         if (info.cancelled || !output || g_layoutManager->dragController()->target())
             return;
         const auto named = State::monitorState()->query().name(event.device->m_boundOutput).run();
@@ -85,13 +161,20 @@ static void listenChromeTouch() {
             return;
         const auto point = monitor->m_position + event.pos * monitor->m_size;
         const auto part = touchedChrome(point);
-        if (!part)
+        if (!part) {
+            if (!another)
+                startAssistantSwipe(event, point);
             return;
+        }
         chromeTouch = {event.touchID, monitor, point, *part == ChromePart::Grip, false};
         info.cancelled = true;
         damageChrome();
     });
     touchMotionListener = touch.motion.listen([](const ITouch::SMotionEvent& event, Event::SCallbackInfo& info) {
+        if (!info.cancelled && moveAssistantSwipe(event)) {
+            info.cancelled = true;
+            return;
+        }
         if (!chromeTouch || chromeTouch->id != event.touchID)
             return;
         info.cancelled = true;
@@ -110,6 +193,10 @@ static void listenChromeTouch() {
             drag->mouseMove(point);
     });
     touchUpListener = touch.up.listen([](const ITouch::SUpEvent& event, Event::SCallbackInfo& info) {
+        if (assistantSwipe && assistantSwipe->id == event.touchID) {
+            info.cancelled |= assistantSwipe->claimed;
+            assistantSwipe.reset();
+        }
         if (endChromeTouch(event.touchID)) info.cancelled = true;
     });
     touchCancelListener = touch.cancel.listen([](const ITouch::SCancelEvent& event, Event::SCallbackInfo& info) {
@@ -125,6 +212,9 @@ static void listenChromeTouch() {
     });
 }
 static void forgetChromeTouch() {
+    swipeCancel.reset();
+    assistantSwipe.reset();
+    assistantOutput.clear();
     for (auto* listener : {&touchDownListener, &touchMotionListener, &touchUpListener, &touchCancelListener, &penTipListener, &penProximityListener})
         listener->reset();
     chromeTouch.reset();

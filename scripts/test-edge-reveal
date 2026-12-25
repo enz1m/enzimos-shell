@@ -30,11 +30,16 @@ local function sample(x, y, touch, expected)
         ("at (%s, %s), touch=%s, expected %s, got %s"):format(x, y, tostring(touch), tostring(expected), table.concat(events, ", ")))
 end
 
+local side, screen
+hl.plugin = {enzui_sidebar_scene = {assistant_edge = function(output, right)
+    screen, side = output, right
+end}}
 for _, scale in ipairs({1, 1.25, 1.5, 2}) do
     primary.scale = scale
     for _, right in ipairs({false, true}) do
         for _, bottom in ipairs({false, true}) do
             enzui_edge_assistant("primary", right, bottom)
+            assert(screen == "primary" and side == right)
             local x = primary.x + (right and enzui_output_w(primary) - 1 or 0)
             local y = primary.y + (bottom and enzui_output_h(primary) - 1 or 0)
             local across, along = right and -1 or 1, bottom and -1 or 1
@@ -66,6 +71,7 @@ windows[1] = {mapped=true, workspace=workspace, fullscreen=2}
 sample(primary.x, primary.y, true)
 windows[1] = nil
 enzui_edge_assistant(nil)
+assert(screen == nil)
 
 local w, h = enzui_output_w(primary), enzui_output_h(primary)
 for _, edge in ipairs({

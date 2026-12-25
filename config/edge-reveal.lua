@@ -88,6 +88,8 @@ function enzui_edge_sample(x, y, touch)
     end
 end
 function enzui_edge_assistant(output, right, bottom, reach, touch_reach, on_bar, near, rest)
+    local scene = hl.plugin and hl.plugin.enzui_sidebar_scene
+    if scene and scene.assistant_edge then scene.assistant_edge(output, right) end
     local was = enzui_edge.assistant
     enzui_edge.assistant = output and {output=output, right=right, bottom=bottom,
         reach=reach or 32, touch_reach=touch_reach or 12, on_bar=on_bar == true, near=near, rest=rest}

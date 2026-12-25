@@ -248,6 +248,10 @@ pub fn pinned_from(files_app: &str, gtk: &str) -> Vec<Place> {
 
 /// Pinned folders that exist and are not already a standard place.
 pub fn pinned(standard: &[Place]) -> Vec<Place> {
+    pin_candidates(standard).into_iter().filter(|place| place.path.is_dir()).collect()
+}
+
+pub fn pin_candidates(standard: &[Place]) -> Vec<Place> {
     let home = home();
     let config = config_home(&home);
     pinned_from(
@@ -255,7 +259,7 @@ pub fn pinned(standard: &[Place]) -> Vec<Place> {
         &read_bounded(&config.join("gtk-3.0/bookmarks")),
     )
     .into_iter()
-    .filter(|place| place.path.is_dir() && !standard.iter().any(|s| s.path == place.path))
+    .filter(|place| !standard.iter().any(|s| s.path == place.path))
     .collect()
 }
 
@@ -351,12 +355,15 @@ pub fn recent_from(xbel: &str) -> Vec<(PathBuf, String)> {
 
 /// Recently used files that still exist.
 pub fn recent() -> Vec<PathBuf> {
+    recent_paths().into_iter().filter(|path| path.is_file()).collect()
+}
+
+pub fn recent_paths() -> Vec<PathBuf> {
     recent_from(&read_bounded(
         &data_home(&home()).join("recently-used.xbel"),
     ))
     .into_iter()
     .map(|(path, _)| path)
-    .filter(|path| path.is_file())
     .collect()
 }
 

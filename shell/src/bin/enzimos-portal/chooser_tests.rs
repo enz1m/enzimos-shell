@@ -303,3 +303,19 @@ fn access_prompts_wait_for_the_one_on_screen() {
     assert!(!third.try_recv().unwrap().granted);
     assert!(app.consents.is_empty());
 }
+
+#[test]
+fn stalled_mount_does_not_hide_other_places() {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let mut paths = vec![PathBuf::from("/proc/pending"); 6];
+    paths.extend([PathBuf::from("/second"), PathBuf::from("/third")]);
+    let found = available(paths.clone(), move |path| {
+        if path == Path::new("/proc/pending") {
+            let _ = wait.lock().unwrap().recv();
+        }
+        Some(path)
+    });
+    drop(release);
+    assert_eq!(found, paths[6..]);
+}

@@ -725,9 +725,8 @@ impl Dialog {
         };
         self.drop_question();
         let id = self.question_id;
-        let lane = path.parent().unwrap_or(&path).to_path_buf();
         let task = off_thread(
-            lane,
+            path.clone(),
             move || {
                 if path.is_dir() {
                     Typed::Folder(path)
@@ -996,7 +995,7 @@ fn read_places(window: window::Id) -> Task<Message> {
     };
     Task::batch([
         places("standard", || Places::Standard(places::user_folders())),
-        places("pinned", || Places::Pinned(places::pinned(&places::user_folders()))),
+        places("pinned", pinned_folders),
         places("devices", || Places::Devices(places::devices())),
         places("clock", || {
             let settings = enzimos_shell::settings::Store::from_environment()
@@ -1045,6 +1044,157 @@ fn read_only(path: &Path) -> String {
     tr!("shell-is-read-only", "arg0" => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
+fn mount_points() -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let info = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+    let mut mounts: Vec<_> = info
+        .split(|&b| b == b'\n')
+        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
+        .map(|mut field| {
+            let mut path = Vec::new();
+            while let Some((&byte, rest)) = field.split_first() {
+                field = rest;
+                if byte == b'\\'
+                    && let [a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7', tail @ ..] = field
+                {
+                    path.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
+                    field = tail;
+                } else {
+                    path.push(byte);
+                }
+            }
+            PathBuf::from(std::ffi::OsStr::from_bytes(&path))
+        })
+        .collect();
+    mounts.sort_unstable_by_key(|path| std::cmp::Reverse(path.as_os_str().len()));
+    mounts
+}
+
+// A stat on a disconnected mount can wait indefinitely. Share one worker
+// per mount across dialogs and discard queued work after its deadline.
+fn on_mount(mount: PathBuf, deadline: std::time::Instant, work: impl FnOnce() + Send + 'static) {
+    use std::sync::{LazyLock, PoisonError};
+    type Jobs = VecDeque<(std::time::Instant, Box<dyn FnOnce() + Send>)>;
+    static QUEUES: LazyLock<Mutex<HashMap<PathBuf, Jobs>>> = LazyLock::new(Mutex::default);
+
+    let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(queue) = queues.get_mut(&mount) {
+        queue.retain(|(until, _)| *until > std::time::Instant::now());
+        queue.push_back((deadline, Box::new(work)));
+        return;
+    }
+    queues.insert(mount.clone(), Jobs::new());
+    std::thread::spawn(move || {
+        work();
+        loop {
+            let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some((until, next)) = queues.get_mut(&mount).and_then(VecDeque::pop_front) else {
+                queues.remove(&mount);
+                return;
+            };
+            drop(queues);
+            if until > std::time::Instant::now() {
+                next();
+            }
+        }
+    });
+}
+
+/// Runs `probe` on the mount `path` leads to. Links are read on the mount
+/// that holds them, so a link onto a stalled mount holds up only that mount.
+fn probe_at(
+    path: PathBuf,
+    links: usize,
+    mounts: Arc<Vec<PathBuf>>,
+    deadline: std::time::Instant,
+    probe: Box<dyn FnOnce() + Send>,
+) {
+    let mount = mounts.iter().find(|m| path.starts_with(m)).cloned().unwrap_or_default();
+    on_mount(mount.clone(), deadline, move || {
+        let mut at = mount.clone();
+        let mut rest = path.strip_prefix(&mount).unwrap_or(&path).components();
+        while let Some(part) = rest.next() {
+            let folder = at.clone();
+            at.push(part);
+            if let Ok(target) = std::fs::read_link(&at) {
+                if links > 0 {
+                    let mut next = PathBuf::new();
+                    for part in folder.join(target).join(rest.as_path()).components() {
+                        match part {
+                            std::path::Component::ParentDir => {
+                                next.pop();
+                            }
+                            part => next.push(part),
+                        }
+                    }
+                    probe_at(next, links - 1, mounts, deadline, probe);
+                }
+                return;
+            }
+        }
+        probe();
+    });
+}
+
+fn available<T: Send + 'static>(
+    paths: Vec<PathBuf>,
+    probe: impl Fn(PathBuf) -> Option<T> + Send + Sync + 'static,
+) -> Vec<T> {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let mounts = Arc::new(mount_points());
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let probe = Arc::new(probe);
+    let (tx, rx) = mpsc::channel();
+    for (index, path) in paths.into_iter().enumerate() {
+        let (probe, tx) = (Arc::clone(&probe), tx.clone());
+        let work = {
+            let path = path.clone();
+            move || {
+                if let Some(value) = probe(path) {
+                    let _ = tx.send((index, value));
+                }
+            }
+        };
+        probe_at(path, 16, Arc::clone(&mounts), deadline, Box::new(work));
+    }
+    drop(tx);
+    let mut found = Vec::new();
+    while let Ok(item) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        found.push(item);
+    }
+    found.sort_unstable_by_key(|(index, _)| *index);
+    found.into_iter().map(|(_, item)| item).collect()
+}
+
+fn pinned_folders() -> Places {
+    let mut pins = places::pin_candidates(&places::user_folders());
+    let paths = pins.iter().map(|place| place.path.clone()).collect();
+    let invalid = available(paths, |path| match std::fs::metadata(&path) {
+        Ok(meta) => (!meta.is_dir()).then_some(path),
+        Err(error) => {
+            use std::io::ErrorKind::{NotADirectory, NotFound};
+            matches!(error.kind(), NotFound | NotADirectory).then_some(path)
+        }
+    });
+    pins.retain(|place| !invalid.contains(&place.path));
+    Places::Pinned(pins)
+}
+
+struct EntryInfo {
+    path: PathBuf,
+    link: std::fs::Metadata,
+    target: Option<std::fs::Metadata>,
+}
+
+fn entry_info(path: PathBuf) -> Option<EntryInfo> {
+    let link = std::fs::symlink_metadata(&path).ok()?;
+    let target = link.is_symlink().then(|| std::fs::metadata(&path).ok()).flatten();
+    Some(EntryInfo { path, link, target })
+}
+
 fn read_listing(
     mut model: FileBrowserModel,
     mut folders: Vec<PathBuf>,
@@ -1060,24 +1210,22 @@ fn read_listing(
     };
     let folder = folders.swap_remove(index);
     let mut locked = HashSet::new();
-    let paths: Box<dyn Iterator<Item = PathBuf>> = if recent {
-        Box::new(places::recent().into_iter())
+    let paths: Box<dyn Iterator<Item = EntryInfo>> = if recent {
+        Box::new(available(places::recent_paths(), |path| {
+            let info = entry_info(path)?;
+            info.target.as_ref().unwrap_or(&info.link).is_file().then_some(info)
+        }).into_iter())
     } else {
         Box::new(
             std::fs::read_dir(&folder)
                 .map_err(|err| err.kind())?
-                .filter_map(|entry| entry.ok().map(|entry| entry.path())),
+                .filter_map(|entry| entry_info(entry.ok()?.path())),
         )
     };
     let table = FileTypeTable::host();
     let entries = paths
-        .filter_map(|path| {
+        .filter_map(|EntryInfo { path, link, target }| {
             let name = path.file_name()?.to_string_lossy().into_owned();
-            let link = std::fs::symlink_metadata(&path).ok()?;
-            let target = link
-                .is_symlink()
-                .then(|| std::fs::metadata(&path).ok())
-                .flatten();
             let metadata = target.as_ref().unwrap_or(&link);
             let mut entry = if metadata.is_dir() {
                 FileEntry::directory(path, name)

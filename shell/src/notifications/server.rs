@@ -795,7 +795,7 @@ impl Service {
                     Some(Update::Restart { .. } | Update::RepairRestart { .. }) => UPDATE_RESTART,
                     Some(Update::Damaged(_) | Update::Incomplete(_)) => REVIEW_REPAIR,
                     Some(
-                        Update::ChangesMissing
+                        Update::ChangesMissing { .. }
                         | Update::Attention
                         | Update::Failed
                         | Update::Available { .. },
@@ -819,10 +819,15 @@ impl Service {
                         tr("shell-runtime-incomplete"),
                         damage.map_or_else(|| tr("shell-runtime-retry"), |d| d.detail()),
                     ),
-                    Update::ChangesMissing => settings_draft(
+                    Update::ChangesMissing { folders } => settings_draft(
                         UPDATE_ATTENTION,
                         tr("shell-live-changes-missing-title").into(),
-                        tr("shell-live-changes-missing-detail").into(),
+                        tr(if folders {
+                            "shell-review-update"
+                        } else {
+                            "shell-live-changes-missing-detail"
+                        })
+                        .into(),
                     ),
                     Update::Failed => settings_draft(
                         UPDATE_ATTENTION,

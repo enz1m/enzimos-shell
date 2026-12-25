@@ -24,7 +24,9 @@ pub enum Update {
     Restart {
         system_copy: bool,
     },
-    ChangesMissing,
+    ChangesMissing {
+        folders: bool,
+    },
     Attention,
     Failed,
     Available {
@@ -45,7 +47,9 @@ pub fn update(view: &Overview) -> Option<Update> {
             Update::Restart { system_copy }
         })
     } else if view.changes_missing {
-        Some(Update::ChangesMissing)
+        Some(Update::ChangesMissing {
+            folders: !view.missing_folders.is_empty(),
+        })
     } else if view.incomplete || view.recovery_required {
         Some(Update::Incomplete(view.damage))
     } else if matches!(view.last, Some(Outcome::Failed(_))) {
@@ -155,7 +159,10 @@ mod tests {
         );
         view.activation = None;
         view.changes_missing = true;
-        assert_eq!(update(&view), Some(Update::ChangesMissing));
+        assert_eq!(
+            update(&view),
+            Some(Update::ChangesMissing { folders: false })
+        );
         view.changes_missing = false;
         view.incomplete = true;
         assert_eq!(update(&view), Some(Update::Incomplete(view.damage)));

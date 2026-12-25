@@ -301,7 +301,7 @@ async fn apply(expected: String) -> Result<Outcome, ApplyStop> {
     let sign_out = matches!(current.predicted, Some(Activation::SignOut(_)));
     let mut pending = None;
     let result = settings
-        .live_install(Provider::Managed, &expected, None, |_| {}, &mut pending)
+        .live_install(Provider::Managed, &expected, |_| {}, &mut pending)
         .await;
     let installed = if let Some(request) = pending {
         read(&settings)

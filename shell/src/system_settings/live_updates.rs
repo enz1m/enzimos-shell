@@ -250,40 +250,8 @@ impl RuntimeDamage {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LeftBehind {
-    /// At most `LeftBehind::NAMED`; the digest covers all of them.
-    pub folders: Vec<String>,
-    pub sha256: String,
-}
-
-impl LeftBehind {
-    const NAMED: usize = 32;
-
-    fn parse(review: &Value) -> Option<Self> {
-        Some(Self {
-            sha256: text(&review["left_behind_sha256"], 64)?,
-            folders: review["left_behind"]
-                .as_array()?
-                .iter()
-                .take(Self::NAMED)
-                .filter_map(|folder| text(folder, 4096))
-                .collect(),
-        })
-    }
-
-    pub fn names(&self) -> String {
-        let more = if self.folders.len() == Self::NAMED {
-            ", …"
-        } else {
-            ""
-        };
-        format!("{}{more}", self.folders.join(", "))
-    }
-}
-
 /// What a restart does after an update: `system_copy` when the update went into
-/// a copy of the system, which lacks later apps and containers.
+/// a copy of the system, which lacks later apps.
 pub fn restart_detail(system_copy: bool) -> &'static str {
     tr(if system_copy {
         "shell-live-restart-system-copy"
@@ -304,8 +272,8 @@ pub struct Overview {
     pub depthcharge: bool,
     /// This start of an updated system copy lacks changes made before it.
     pub changes_missing: bool,
-    /// Folders a new system copy would lack.
-    pub left_behind: Option<LeftBehind>,
+    /// The folders with data among them.
+    pub missing_folders: Vec<String>,
     /// Set while the system is still switching from the earlier updater.
     pub switching: Option<Switching>,
     pub review: Review,
@@ -415,6 +383,16 @@ fn boot_id() -> Option<String> {
 }
 
 impl Overview {
+    /// What to say when changes are missing after an update.
+    pub fn missing_detail(&self) -> String {
+        if self.missing_folders.is_empty() {
+            tr("shell-live-changes-missing-detail").to_owned()
+        } else {
+            crate::tr!("shell-live-changes-missing-folders",
+                "folders" => self.missing_folders.join(", "))
+        }
+    }
+
     /// Fills in the version each package to be installed replaces, from Pacman's
     /// local database.
     pub fn read_installed(&mut self, database: &std::path::Path) {
@@ -520,7 +498,13 @@ impl Overview {
             provider: Provider::Managed,
             depthcharge: value["boot_management"] == "depthcharge-android-v4",
             changes_missing: value["changes_missing"] == true,
-            left_behind: LeftBehind::parse(&value["review"]),
+            missing_folders: value["missing_folders"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(32)
+                .filter_map(|folder| text(folder, 4096))
+                .collect(),
             switching: None,
             review: if stale {
                 Review::NotChecked
@@ -591,7 +575,7 @@ impl Overview {
             provider: Provider::Host,
             depthcharge: false,
             changes_missing: false,
-            left_behind: None,
+            missing_folders: Vec::new(),
             switching: None,
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
@@ -650,8 +634,6 @@ fn failure_key(raw: &str) -> Option<&'static str> {
     let has = |phrases: &[&str]| phrases.iter().any(|phrase| raw.contains(phrase));
     Some(if raw.contains("restart to finish the previous update") {
         "shell-live-failed-restart-first"
-    } else if raw.contains("update-leaves-data-behind") {
-        "shell-live-failed-leaves-data"
     } else if raw.contains("retention") {
         "shell-live-failed-retention"
     } else if raw.contains("update-efi-space-insufficient") {
@@ -883,7 +865,6 @@ impl SystemSettings {
         &self,
         provider: Provider,
         review_sha256: &str,
-        leave_behind: Option<&str>,
         mut on_phase: impl FnMut(UpdateJobPhase),
         pending: &mut Option<enzimos::PendingInstall>,
     ) -> Result<Installed, String> {
@@ -893,10 +874,7 @@ impl SystemSettings {
         }
         let result = match provider {
             Provider::Managed => {
-                let mut selection = json!({"review_sha256": review_sha256});
-                if let Some(folders) = leave_behind {
-                    selection["left_behind_sha256"] = folders.into();
-                }
+                let selection = json!({"review_sha256": review_sha256});
                 match self
                     .live_run_observed(
                         APPLY,

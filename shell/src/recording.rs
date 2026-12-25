@@ -541,6 +541,22 @@ fn arguments(
         Codec::Vp9 => &["b=0", "deadline=realtime", "cpu-used=8", "row-mt=1"],
         Codec::Av1 => &["preset=10"],
     };
+    // Match the RGB conversion to the encoder tags. The default conversion
+    // can put limited-range samples in a stream marked full range.
+    args.extend([
+        "-F".into(),
+        "scale=in_range=full:out_range=tv:out_color_matrix=bt709".into(),
+        "-x".into(),
+        "yuv420p".into(),
+    ]);
+    for param in [
+        "color_range=tv",
+        "colorspace=bt709",
+        "color_primaries=bt709",
+        "color_trc=iec61966-2-1",
+    ] {
+        args.extend(["-p".into(), param.into()]);
+    }
     for param in speed {
         args.extend(["-p".into(), (*param).into()]);
     }

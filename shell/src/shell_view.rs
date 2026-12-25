@@ -180,6 +180,8 @@ impl Shell {
         } else {
             Subscription::none()
         };
+        let phones = enzimos_shell::phone_link::views()
+            .map(|views| Message::Live(crate::shell_activity::LiveMessage::Phones(views)));
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
         if mode.nested() || remote {
@@ -201,7 +203,8 @@ impl Shell {
                 } else {
                     Subscription::none()
                 };
-            return Subscription::batch([idle, dock, stay_awake, recording]);
+            let phones = if remote { Subscription::none() } else { phones };
+            return Subscription::batch([idle, dock, stay_awake, recording, phones]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
@@ -224,6 +227,7 @@ impl Shell {
             enzimos_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
             enzimos_shell::privacy::subscription().map(Message::Privacy),
+            phones,
             recording,
         ])
     }

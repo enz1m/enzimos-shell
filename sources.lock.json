@@ -47,7 +47,7 @@
   },
   "phone_link_client": {
     "url": "https://github.com/enz1m/enzimos-phone-link.git",
-    "revision": "615e048c4c57af793effa0b9bb0dff3d9f8891f8",
+    "revision": "cbf9bdc8e3dcd65800fd74be6c2df86e2b108a36",
     "destination": "vendor/phone-link"
   }
 }

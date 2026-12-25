@@ -1,7 +1,8 @@
 //! What is going on right now: beside the clock, and in the panel under it.
 //!
 //! One thing gets words and the others are rings. A recording always keeps its
-//! red dot and time, and something that ends says so before the rest.
+//! red dot and time, a phone that sees or controls the computer always has its
+//! name and Stop, and something that ends says so before the rest.
 
 use super::view::{Look, PANEL_WIDTH, divider, figure_text, symbol};
 use super::{ActivityMessage, Message, Shell, activity_trigger, percent};
@@ -12,6 +13,7 @@ use enzimos_shell::bar_layout::Section;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::media::{Player, Status};
 use enzimos_shell::notifications::model::Notification;
+use enzimos_shell::phone_link::{self, View, ViewKind};
 use enzimos_shell::recording::elapsed_text;
 use enzimos_shell::tr;
 use enzui_core::semantics::{Role, Semantics};
@@ -26,6 +28,7 @@ use enzui_widgets::semantics_container::SemanticsContainer;
 use enzui_widgets::text::enz_text;
 use iced::widget::{column, container, mouse_area, row, space, stack};
 use iced::{Alignment, Border, Color, Element, Length, Task};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 const CLOCK: &str = "builtin.clock";
@@ -41,14 +44,17 @@ const SPEAKS: Duration = Duration::from_secs(10);
 const RING_STEPS: u32 = 48;
 const SECOND: Duration = Duration::from_secs(1);
 const PANEL_RING: f32 = 32.0;
+/// The most that the label of a row takes, beside its value.
+const LABEL: f32 = 180.0;
 /// Between the player and the rows under it.
 const PLAYER_GAP: f32 = 18.0;
 
 /// The timer that the alarm service runs, also while Clock is closed.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Live {
     timer: Option<Countdown>,
     time_up: bool,
+    phones: Vec<View>,
 }
 
 #[derive(Clone, Debug)]
@@ -57,6 +63,9 @@ pub(crate) enum LiveMessage {
     StopTimer,
     /// Answers the timer that rings; `true` for one more minute.
     TimeUp(bool),
+    Phones(Vec<View>),
+    /// Ends these views of phones.
+    StopPhones(Vec<String>),
 }
 
 enum What<'a> {
@@ -239,16 +248,16 @@ impl Shell {
         items
     }
 
-    /// Whether the first has words. A recording has its own, so only news and
-    /// a call have some beside it.
+    /// Whether the first has words. A recording and a phone have their own, so
+    /// only news and a call have some beside them.
     fn live_speaks(&self, items: &[Item<'_>]) -> bool {
-        items
-            .first()
-            .is_some_and(|item| item.speaks || item.on_call() || self.recording.is_none())
+        items.first().is_some_and(|item| {
+            item.speaks || item.on_call() || self.recording.is_none() && self.live.phones.is_empty()
+        })
     }
 
     pub(crate) fn has_live_items(&self) -> bool {
-        self.recording.is_some() || !self.live_items().is_empty()
+        self.recording.is_some() || !self.live.phones.is_empty() || !self.live_items().is_empty()
     }
 
     /// Whether the bar shows the clock, which what is going on stands beside.
@@ -288,6 +297,14 @@ impl Shell {
                     Answer::Dismiss
                 },
             ),
+            LiveMessage::Phones(views) => {
+                self.live.phones = views;
+                return self.sync_activity_panel();
+            }
+            LiveMessage::StopPhones(views) => {
+                self.quiet = true;
+                return Task::future(phone_link::stop_views(views)).discard();
+            }
         }
         self.quiet = true;
         Task::none()
@@ -526,6 +543,7 @@ impl Shell {
         if !items.first().is_some_and(Item::on_call) {
             part = part.push(recording.take());
         }
+        part = part.push(self.phone_indicator(&look));
         let in_words = usize::from(self.live_speaks(&items));
         if let Some(first) = items.first() {
             let size = f32::from(self.metrics.icon) + 7.0;
@@ -565,6 +583,7 @@ impl Shell {
                 mouse_area(activity_trigger(
                     shown.into(),
                     self.metrics,
+                    "bar-activity",
                     tr!("shell-live-open", "items" => names.join("; ")),
                 ))
                 .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
@@ -579,6 +598,56 @@ impl Shell {
             }
         }
         part.push(recording).into()
+    }
+
+    /// Who sees or controls the computer from a phone, and the way to end that.
+    fn phone_indicator(&self, look: &Look) -> Option<Element<'_, Message>> {
+        use crate::notification_panel::Message as Panel;
+        let phones = &self.live.phones;
+        let first = &phones.first()?.device_name;
+        let names: BTreeSet<_> = phones.iter().map(|view| &view.device_name).collect();
+        let words = if names.len() > 1 {
+            tr!("shell-shared-with-phones", "count" => names.len())
+        } else {
+            tr!("shell-shared-with-phone", "phone" => first.clone())
+        };
+        let room = if self.bar_size.width < NARROW {
+            NARROW_WORDS
+        } else {
+            WORDS
+        };
+        let shown = row![
+            recording_dot(self.tokens().palette.destructive),
+            container(
+                enz_text(words.clone())
+                    .size_px(look.text)
+                    .weight_rung(WeightRung::Medium)
+                    .color(look.fg)
+                    .single_line_elided()
+                    .into_element()
+            )
+            .width(Length::Shrink.max(room)),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center);
+        let trigger = mouse_area(activity_trigger(
+            shown.into(),
+            self.metrics,
+            "bar-phones",
+            tr!("shell-live-open", "items" => words),
+        ))
+        .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
+        .on_exit(Message::Notification(Panel::ActivityTriggerHover(false)));
+        let stop = stop_phones_button(phones.iter().map(|view| view.id.clone()).collect());
+        let end = f32::from(self.metrics.bar_padding(4));
+        Some(
+            row![
+                trigger,
+                container(stop).padding(iced::Padding::default().right(end))
+            ]
+            .align_y(Alignment::Center)
+            .into(),
+        )
     }
 
     /// What is going on, in a bar without the clock.
@@ -671,16 +740,12 @@ impl Shell {
         let items = self.live_items();
         let m = self.panel_metrics();
         let music = items.iter().any(|item| matches!(item.what, What::Music(_)));
-        let rows = items.len() + usize::from(self.recording.is_some()) - usize::from(music);
+        let extra = usize::from(self.recording.is_some()) + self.live.phones.len();
+        let rows = items.len() + extra - usize::from(music);
         let player = match (music, rows > 0) {
             (true, true) => self.player_height() + PLAYER_GAP,
             (true, false) => self.player_height(),
             _ => 0.0,
-        };
-        let recording = if self.recording.is_some() {
-            self.live_row_height()
-        } else {
-            0.0
         };
         let items_height: f32 = items
             .iter()
@@ -699,7 +764,7 @@ impl Shell {
         let height = 2.0 * m.inset
             + player
             + header
-            + recording
+            + extra as f32 * self.live_row_height()
             + items_height
             + rows.saturating_sub(1) as f32;
         iced::Size::new(
@@ -712,7 +777,7 @@ impl Shell {
     fn live_row<'a>(
         &self,
         ring: Element<'a, Message>,
-        label: &'static str,
+        label: &str,
         value: Option<String>,
         buttons: Vec<Element<'a, Message>>,
         look: &Look,
@@ -722,20 +787,35 @@ impl Shell {
             .fold(label.to_owned(), |all, value| format!("{all}, {value}"));
         let mut content = row![
             container(ring).center(PANEL_RING),
-            enz_text(label)
-                .size_px(look.text)
-                .weight_rung(WeightRung::Semibold)
-                .color(look.fg)
-                .single_line_elided()
-                .width(Length::Fill)
-                .into_element(),
+            container(
+                enz_text(label.to_owned())
+                    .size_px(look.text)
+                    .weight_rung(WeightRung::Semibold)
+                    .color(look.fg)
+                    .single_line_elided()
+                    .into_element(),
+            )
+            .width(if value.is_some() {
+                Length::Shrink.max(LABEL)
+            } else {
+                Length::Fill
+            }),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         if let Some(value) = value {
             content = content.push(
-                container(figure_text(value, look.text, look.muted))
-                    .padding(iced::Padding::default().right(6.0)),
+                container(
+                    enz_text(value)
+                        .size_px(look.text)
+                        .weight_rung(WeightRung::Medium)
+                        .tabular_figures(true)
+                        .color(look.muted)
+                        .single_line_elided()
+                        .into_element(),
+                )
+                .align_right(Length::Fill)
+                .padding(iced::Padding::default().right(6.0)),
             );
         }
         let content = buttons.into_iter().fold(content, iced::widget::Row::push);
@@ -866,12 +946,29 @@ impl Shell {
                 ),
             });
         }
+        // A call comes before the recording and the phones.
+        let calls = items
+            .iter()
+            .rposition(Item::on_call)
+            .map_or(0, |last| last + 1);
+        for view in self.live.phones.iter().rev() {
+            let icon = enz_icon("smartphone").size(20.0).tint(look.fg);
+            rows.insert(
+                calls,
+                self.live_row(
+                    icon.into_element(),
+                    match view.kind {
+                        ViewKind::Desktop => tr("shell-phone-whole-desktop"),
+                        ViewKind::Control => tr("shell-phone-keyboard-pointer"),
+                        ViewKind::App => view.app_name.as_deref().unwrap_or_else(|| tr("shell-app")),
+                    },
+                    Some(view.device_name.clone()),
+                    vec![stop_phones_button(vec![view.id.clone()])],
+                    &look,
+                ),
+            );
+        }
         if let Some(recording) = &self.recording {
-            // A call comes before the recording.
-            let calls = items
-                .iter()
-                .rposition(Item::on_call)
-                .map_or(0, |last| last + 1);
             rows.insert(
                 calls,
                 self.live_row(
@@ -937,6 +1034,19 @@ impl Shell {
             .height(Length::Fill)
             .into()
     }
+}
+
+fn stop_phones_button<'a>(views: Vec<String>) -> Element<'a, Message> {
+    let id = format!("live-stop-phone:{}", views.join(","));
+    enz_button(
+        tr("shell-stop"),
+        Message::Live(LiveMessage::StopPhones(views)),
+    )
+    .kind(ButtonKind::Secondary)
+    .size(ButtonSize::Sm)
+    .aria_label(tr("shell-stop-sharing"))
+    .id(id.into())
+    .into_element()
 }
 
 pub(crate) fn recording_dot<'a>(danger: Color) -> Element<'a, Message> {

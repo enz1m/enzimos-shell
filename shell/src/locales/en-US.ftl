@@ -7376,6 +7376,10 @@ shell-app-does-not-answer = This app is not answering.
 
 shell-live-title = What is going on
 shell-live-open = { $items }. Show what is going on
+shell-shared-with-phone = Shared with { $phone }
+shell-shared-with-phones = Shared with { $count } phones
+shell-phone-whole-desktop = Whole desktop
+shell-phone-keyboard-pointer = Keyboard and pointer
 shell-live-timer = Timer
 shell-live-recording = Recording the screen
 shell-live-one-more-minute = 1 more minute

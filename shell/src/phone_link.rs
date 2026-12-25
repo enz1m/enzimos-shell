@@ -1,10 +1,13 @@
 //! Phone companion control in the current user's graphical session.
 
+use crate::notifications::memory;
 use crate::system_controls::SystemControls;
 use enzimos_phone_client::{ControlRequest, Reply};
+use iced::futures::{SinkExt, channel::mpsc};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use std::{fmt, path::Path, time::Duration};
+use std::{fmt, os::fd::OwnedFd, path::Path, time::Duration};
+use tokio::io::unix::AsyncFd;
 
 pub use enzimos_phone_client::ControlRequest as Request;
 
@@ -42,6 +45,23 @@ pub struct Session {
     pub device_name: Option<String>,
     #[serde(default)]
     pub streaming: bool,
+}
+
+/// What a phone sees or controls on this computer now.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct View {
+    pub id: String,
+    pub kind: ViewKind,
+    pub device_name: String,
+    pub app_name: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewKind {
+    Desktop,
+    Control,
+    App,
 }
 
 #[derive(Clone, Default)]
@@ -185,6 +205,103 @@ pub async fn open_apps() -> Vec<String> {
         .collect()
 }
 
+/// Every change to what phones see or control here.
+pub fn views() -> iced::Subscription<Vec<View>> {
+    iced::Subscription::run(|| {
+        iced::stream::channel(4, async |output| {
+            if let Some(path) = enzimos_phone_client::socket_path() {
+                follow_views(&path, output).await;
+            }
+        })
+    })
+}
+
+async fn follow_views(path: &Path, mut output: mpsc::Sender<Vec<View>>) {
+    let mut shown = Vec::new();
+    loop {
+        let started = host_starts(path);
+        if let Ok(mut events) = enzimos_phone_client::watch(path).await {
+            while let Ok(event) = events.next().await {
+                if !matches!(event.as_str(), "watching" | "resync" | "views_changed") {
+                    continue;
+                }
+                let Ok(views) = current_views(path).await else {
+                    break;
+                };
+                if views != shown {
+                    shown.clone_from(&views);
+                    if output.send(views).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        } else {
+            if !std::mem::take(&mut shown).is_empty() && output.send(Vec::new()).await.is_err() {
+                return;
+            }
+            match started {
+                Ok(started) if memory::wake(&started).await.is_ok() => {}
+                _ => tokio::time::sleep(Duration::from_secs(30)).await,
+            }
+        }
+        // The host creates its socket a moment before it answers there.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// Wakes when something appears where the host puts its socket.
+fn host_starts(path: &Path) -> std::io::Result<AsyncFd<OwnedFd>> {
+    let folder = path.parent().unwrap_or(path);
+    memory::watch_entries(folder)
+        .or_else(|_| memory::watch_entries(folder.parent().unwrap_or(folder)))
+}
+
+async fn current_views(path: &Path) -> Result<Vec<View>, String> {
+    let reply = enzimos_phone_client::request(path, &ControlRequest::Sessions)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut views = decode_views(&reply.0)?;
+    for view in &mut views {
+        view.device_name = crate::network_connectivity::shown_name(&view.device_name)
+            .unwrap_or_else(|| crate::i18n::tr("shell-phone-link-short").to_owned());
+    }
+    Ok(views)
+}
+
+/// A host from before views existed answers without them.
+fn decode_views(reply: &Value) -> Result<Vec<View>, String> {
+    if reply.get("views").is_none() {
+        return Ok(Vec::new());
+    }
+    decode_list(reply, "views")
+}
+
+/// Ends every one of these views. An app with unsaved work stays open, which a
+/// notification says.
+pub async fn stop_views(ids: Vec<String>) {
+    let stopped = ids
+        .into_iter()
+        .map(|session_id| command(Request::SessionStop { session_id }));
+    for error in iced::futures::future::join_all(stopped)
+        .await
+        .into_iter()
+        .filter_map(Result::err)
+    {
+        let title = crate::i18n::tr("shell-phone-link");
+        let notice = crate::battery_warnings::post_notification(
+            title,
+            "dev.enzim.PhoneLink",
+            "device",
+            title.to_owned(),
+            error,
+            false,
+        );
+        if let Err(error) = notice.await {
+            eprintln!("enzimos-shell: Phone Link: {error}");
+        }
+    }
+}
+
 pub async fn set_running(enabled: bool) -> Result<(), String> {
     if !can_control_service() {
         return Err("Phone Link service changes require an installed enzimOS session".into());
@@ -243,4 +360,26 @@ pub async fn set_running(enabled: bool) -> Result<(), String> {
     .await
     .map_err(|_| "Phone Link service did not respond".to_owned())??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn views_say_what_a_phone_sees() {
+        let reply = json!({"ok": true, "views": [
+            {"id": "text-1", "kind": "app", "device_id": "a", "device_name": "Phone", "app_name": "Text"},
+            {"id": "desktop:a", "kind": "desktop", "device_id": "a", "device_name": "Phone"},
+        ]});
+        let views = decode_views(&reply).unwrap();
+        assert_eq!(views[0].app_name.as_deref(), Some("Text"));
+        assert_eq!(views[1].kind, ViewKind::Desktop);
+        assert!(
+            decode_views(&json!({"ok": true, "sessions": []}))
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

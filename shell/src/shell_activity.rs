@@ -304,6 +304,7 @@ impl Shell {
 fn activity_trigger<'a>(
     content: Element<'a, Message>,
     metrics: enzimos_shell::settings::Metrics,
+    id: &'static str,
     label: String,
 ) -> Element<'a, Message> {
     let content = container(content)
@@ -320,7 +321,7 @@ fn activity_trigger<'a>(
     )
     .padding(0)
     .aria_label(label)
-    .id("bar-activity".into())
+    .id(id.into())
     .into_element()
 }
 

@@ -7511,3 +7511,4 @@ shell-restore-write-failed = Het kon niet in uw persoonlijke map worden geschrev
 shell-restore-source-stopped = De back-up antwoordt niet meer. Controleer de schijf of het netwerk en probeer het opnieuw. Er is niets aan uw persoonlijke map toegevoegd.
 shell-restore-source-unreadable = De back-up kon niet worden gelezen. Controleer de schijf of het netwerk en probeer het opnieuw. Er is niets aan uw persoonlijke map toegevoegd.
 shell-restore-failed = Het herstellen is onderbroken. Er is niets aan uw persoonlijke map toegevoegd. Probeer het opnieuw.
+shell-backup-copy-failed = Het kopiëren naar { $server } is mislukt. Deze back-up staat alleen op { $drive }.

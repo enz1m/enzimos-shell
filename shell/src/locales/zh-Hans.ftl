@@ -7541,3 +7541,4 @@ shell-restore-write-failed = 无法写入您的主目录。没有添加任何内
 shell-restore-source-stopped = 备份停止响应。请检查驱动器或网络后重试。没有向您的主目录添加任何内容。
 shell-restore-source-unreadable = 无法读取备份。请检查驱动器或网络后重试。没有向您的主目录添加任何内容。
 shell-restore-failed = 恢复被中断。没有向您的主目录添加任何内容。请重试。
+shell-backup-copy-failed = 复制到 { $server } 失败。此备份仅保存在 { $drive } 上。

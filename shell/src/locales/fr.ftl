@@ -7511,3 +7511,4 @@ shell-restore-write-failed = L’écriture dans votre dossier personnel a échou
 shell-restore-source-stopped = La sauvegarde ne répond plus. Vérifiez le disque ou le réseau et réessayez. Rien n’a été ajouté à votre dossier personnel.
 shell-restore-source-unreadable = La sauvegarde n’a pas pu être lue. Vérifiez le disque ou le réseau et réessayez. Rien n’a été ajouté à votre dossier personnel.
 shell-restore-failed = La restauration a été interrompue. Rien n’a été ajouté à votre dossier personnel. Réessayez.
+shell-backup-copy-failed = La copie vers { $server } a échoué. Cette sauvegarde se trouve uniquement sur { $drive }.

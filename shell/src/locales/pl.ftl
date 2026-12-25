@@ -7596,3 +7596,4 @@ shell-restore-write-failed = Nie udało się zapisać w folderze domowym. Nic ni
 shell-restore-source-stopped = Kopia zapasowa przestała odpowiadać. Sprawdź dysk lub sieć i spróbuj ponownie. Nic nie dodano do folderu domowego.
 shell-restore-source-unreadable = Nie udało się odczytać kopii zapasowej. Sprawdź dysk lub sieć i spróbuj ponownie. Nic nie dodano do folderu domowego.
 shell-restore-failed = Przywracanie zostało przerwane. Nic nie dodano do folderu domowego. Spróbuj ponownie.
+shell-backup-copy-failed = Kopiowanie na { $server } nie powiodło się. Ta kopia zapasowa jest tylko na: { $drive }.

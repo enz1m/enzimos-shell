@@ -911,6 +911,8 @@ fn demo_safety() -> enzimos::Safety {
                 },
         ),
         run_code: None,
+        // ENZUI_DEMO_BACKUP_COPY_FAILED=1: the copy to the share failed.
+        copy_failed: std::env::var_os("ENZUI_DEMO_BACKUP_COPY_FAILED").is_some(),
         repository_measured: Some(212_000_000_000),
         budget_over: false,
         pending_removals: 1,

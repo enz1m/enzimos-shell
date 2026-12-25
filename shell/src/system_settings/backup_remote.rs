@@ -100,6 +100,14 @@ impl RemoteShare {
             self.location.clone()
         }
     }
+    /// The name of the NAS or the paired server.
+    pub fn server_name(&self) -> &str {
+        if self.server.is_empty() {
+            &self.host
+        } else {
+            &self.server
+        }
+    }
     /// The user as the share sees it: `DOMAIN\user` with a domain.
     pub fn account(&self) -> String {
         if self.domain.is_empty() {

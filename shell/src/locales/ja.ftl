@@ -7541,3 +7541,4 @@ shell-restore-write-failed = ホームフォルダーに書き込めませんで
 shell-restore-source-stopped = バックアップが応答しなくなりました。ドライブまたはネットワークを確認して、もう一度お試しください。ホームフォルダーには何も追加されていません。
 shell-restore-source-unreadable = バックアップを読み取れませんでした。ドライブまたはネットワークを確認して、もう一度お試しください。ホームフォルダーには何も追加されていません。
 shell-restore-failed = 復元が中断されました。ホームフォルダーには何も追加されていません。もう一度お試しください。
+shell-backup-copy-failed = { $server } へのコピーに失敗しました。このバックアップは { $drive } にのみあります。

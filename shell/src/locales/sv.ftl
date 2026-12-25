@@ -7511,3 +7511,4 @@ shell-restore-write-failed = Det gick inte att skriva till din hemmapp. Ingentin
 shell-restore-source-stopped = Säkerhetskopian slutade svara. Kontrollera enheten eller nätverket och försök igen. Ingenting lades till i din hemmapp.
 shell-restore-source-unreadable = Säkerhetskopian kunde inte läsas. Kontrollera enheten eller nätverket och försök igen. Ingenting lades till i din hemmapp.
 shell-restore-failed = Återställningen avbröts. Ingenting lades till i din hemmapp. Försök igen.
+shell-backup-copy-failed = Kopieringen till { $server } misslyckades. Den här säkerhetskopian finns bara på { $drive }.

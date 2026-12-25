@@ -7511,3 +7511,4 @@ shell-restore-write-failed = Es konnte nicht in Ihren persönlichen Ordner gesch
 shell-restore-source-stopped = Die Sicherung antwortet nicht mehr. Prüfen Sie das Laufwerk oder das Netzwerk und versuchen Sie es erneut. Ihrem persönlichen Ordner wurde nichts hinzugefügt.
 shell-restore-source-unreadable = Die Sicherung konnte nicht gelesen werden. Prüfen Sie das Laufwerk oder das Netzwerk und versuchen Sie es erneut. Ihrem persönlichen Ordner wurde nichts hinzugefügt.
 shell-restore-failed = Die Wiederherstellung wurde unterbrochen. Ihrem persönlichen Ordner wurde nichts hinzugefügt. Versuchen Sie es erneut.
+shell-backup-copy-failed = Die Kopie auf { $server } ist fehlgeschlagen. Diese Sicherung gibt es nur auf: { $drive }.

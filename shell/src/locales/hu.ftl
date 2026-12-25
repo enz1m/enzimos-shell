@@ -7511,3 +7511,4 @@ shell-restore-write-failed = Nem sikerült a saját mappájába írni. Semmi sem
 shell-restore-source-stopped = A biztonsági mentés nem válaszol tovább. Ellenőrizze a meghajtót vagy a hálózatot, és próbálja újra. Semmi sem került a saját mappájába.
 shell-restore-source-unreadable = A biztonsági mentés nem olvasható. Ellenőrizze a meghajtót vagy a hálózatot, és próbálja újra. Semmi sem került a saját mappájába.
 shell-restore-failed = A visszaállítás megszakadt. Semmi sem került a saját mappájába. Próbálja újra.
+shell-backup-copy-failed = A másolás ide nem sikerült: { $server }. Ez a biztonsági mentés csak itt található: { $drive }.

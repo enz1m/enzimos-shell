@@ -1194,6 +1194,8 @@ pub struct Safety {
     pub run_since: Option<i64>,
     pub last_success: Option<i64>,
     pub run_code: Option<String>,
+    /// The last copy to the share or server failed.
+    pub copy_failed: bool,
     /// A backup running now, whoever started it.
     pub running: Option<crate::backup_activity::Running>,
     /// Where backups are written: `drive`, `share`, or `None` when neither is
@@ -1340,6 +1342,10 @@ impl Safety {
                 .get("recovery_save_exclude_uuid")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            copy_failed: backups
+                .pointer("/remote_copy/state")
+                .and_then(Value::as_str)
+                == Some("failed"),
             run_code: backups
                 .pointer("/run/code")
                 .and_then(Value::as_str)

@@ -74,7 +74,9 @@ impl SettingsApp {
                 Some((tr("shell-working"), BadgeTone::Accent)),
             )
         } else if let Some(last) = &safety.last_backup {
-            let where_ = if safety.share_only() {
+            let where_ = if safety.share_only() && safety.remote.to_server() {
+                safety.remote.server_name().to_owned()
+            } else if safety.share_only() {
                 tr!("shell-share-on-server", "arg0" => safety.remote.share.clone(), "arg1" => safety.remote.server.clone())
             } else {
                 safety
@@ -90,6 +92,12 @@ impl SettingsApp {
                 _ => String::new(),
             };
             match last.state.as_str() {
+                "completed" if safety.copy_failed && !safety.share_only() => (
+                    "shield-alert",
+                    tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
+                    tr!("shell-backup-copy-failed", "drive" => where_, "server" => safety.remote.server_name().to_owned()),
+                    Some((tr("shell-check"), BadgeTone::Warning)),
+                ),
                 "completed" => (
                     "shield-check",
                     tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),

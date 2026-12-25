@@ -216,7 +216,7 @@ static bool shellAppId(std::string_view id) {
             std::ranges::all_of(id.substr(stem.size()), [](char c) { return c >= '0' && c <= '9'; }))
             return true;
     }
-    static constexpr std::array<std::string_view, 41> NAMES = {
+    static constexpr std::array<std::string_view, 42> NAMES = {
         "AgentConsent",  "AssistantPanel",    "AssistantTrigger", "Authentication",     "Capture",        "ClipboardPreview",
         "ControlCenter", "Desktop",           "DevTools",         "Dictation",          "DictationPermission",
         "Dock",          "DriveUnlock",       "EmojiPicker",      "FileChooser",        "GlassSample",    "Keyboard",
@@ -224,7 +224,7 @@ static bool shellAppId(std::string_view id) {
         "Osd",           "Pinentry",          "PluginPanel",      "PortalAccess",       "PortalDialog",   "PortalPrint",
         "QuickSearch",   "RemotePlaceholder", "Settings",         "SharePicker",        "Shortcuts",      "Sidebar",
         "SidebarBacking", "SidebarPane",      "Switcher",         "Welcome",            "WindowSpread",   "WorkspaceOverview",
-        "WritingTools",
+        "WritingTools",  "ClipboardPicker",
     };
     return std::ranges::find(NAMES, id) != NAMES.end();
 }

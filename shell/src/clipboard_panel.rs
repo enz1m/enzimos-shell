@@ -19,6 +19,7 @@ use iced::{
 };
 use std::{rc::Rc, sync::Arc, time::Duration, time::Instant};
 
+pub(crate) mod picker;
 mod view;
 
 const BODY: Size = Size::new(576.0, 438.0);
@@ -72,6 +73,7 @@ pub(crate) struct State {
     /// The window that had the keyboard when the panel was asked for.
     origin: Option<WindowTarget>,
     handover: Option<Handover>,
+    pub(crate) picker: picker::Picker,
 }
 impl Default for State {
     fn default() -> Self {
@@ -95,6 +97,7 @@ impl Default for State {
             by_touch: false,
             origin: None,
             handover: None,
+            picker: Default::default(),
         }
     }
 }

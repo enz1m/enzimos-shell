@@ -273,7 +273,10 @@ impl Shell {
             Task::none()
         };
         self.reconcile_stay_awake();
-        let clipboard = self.clipboard_native_sync();
+        let clipboard = Task::batch([
+            self.clipboard_native_sync(),
+            self.sync_clipboard_picker(false),
+        ]);
         if self.clipboard_forget() {
             self.clipboard.entries.current = None;
         }

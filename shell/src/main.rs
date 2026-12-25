@@ -938,6 +938,7 @@ impl Shell {
             Message::Writing(message) => self.writing_message(message),
             Message::Emoji(message) => self.emoji_message(message),
             Message::ClipboardPanel(message) => self.clipboard_panel_message(message),
+            Message::ClipboardPicker(message) => self.clipboard_picker_message(message),
             Message::Capture(message) => self.capture_message(message),
             Message::Osk(message) => self.osk_message(message),
             Message::Clock(message) => self.clock_message(message),

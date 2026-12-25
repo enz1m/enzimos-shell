@@ -595,6 +595,103 @@ fn entry_row<'a>(
     .into()
 }
 
+pub(super) fn picker_row_height(open: bool) -> f32 {
+    if open {
+        px(60.0).max(60.0)
+    } else {
+        px(36.0).max(36.0)
+    }
+}
+/// A copy in the list at the pointer; `open` shows more of it. `named` replaces what it is
+/// and when it was copied.
+pub(super) fn picker_row<'a>(
+    entry: Option<&Entry>,
+    named: Option<&'static str>,
+    open: bool,
+    text: f32,
+    backdrop: Color,
+    id: String,
+    press: ShellMessage,
+) -> Element<'a, ShellMessage> {
+    let about = named.map_or_else(
+        || {
+            entry.map_or_else(String::new, |entry| {
+                format!("{}, {}", kind(entry), age(entry))
+            })
+        },
+        str::to_owned,
+    );
+    let title = entry.map_or_else(|| about.clone(), title);
+    let label = format!("{title}. {about}");
+    // A long text shows its second line instead of what it is.
+    let long = open
+        && named.is_none()
+        && entry.is_some_and(|entry| !entry.text().is_empty())
+        && title.chars().count() > 36;
+    let mark = if open { 34.0 } else { 22.0 };
+    let icon = match entry {
+        Some(entry) => glyph(entry, mark, backdrop),
+        None => container(
+            enz_icon("type")
+                .size((mark * 0.68).round())
+                .tint_theme_subtle_on(backdrop)
+                .into_element(),
+        )
+        .center(Length::Fixed(mark))
+        .into(),
+    };
+    let title = if long {
+        enz_text(title.chars().take(160).collect::<String>())
+            .wrapping(Wrapping::WordOrGlyph)
+            .ellipsis(Ellipsis::End)
+    } else {
+        single_line(title)
+    };
+    let mut words = column![
+        title
+            .size_px(text)
+            .weight_rung(if open {
+                WeightRung::Medium
+            } else {
+                WeightRung::Regular
+            })
+            .width(Length::Fill)
+            .into_element()
+    ]
+    .width(Length::Fill);
+    if long {
+        words = words.height((text * 2.7).ceil());
+    } else if open && entry.is_some() {
+        words = words.push(
+            single_line(about)
+                .size_px(px(12.0))
+                .muted_on(backdrop)
+                .width(Length::Fill)
+                .into_element(),
+        );
+    }
+    let mut line = row![container(icon).center_x(34.0), words]
+        .spacing(8)
+        .align_y(Align::Center);
+    if entry.is_some_and(|entry| entry.pinned) {
+        line = line.push(
+            enz_icon("pin")
+                .size(13.0)
+                .tint_theme_subtle_on(backdrop)
+                .into_element(),
+        );
+    }
+    enz_list_row_surface(line, press)
+        .selected(open)
+        .label(label)
+        .id(id.into())
+        .row_height(picker_row_height(open))
+        .outer_gutter(0.0)
+        .content_padding(7.0)
+        .embedded(true)
+        .into_element()
+}
+
 /// The whole copy, as large as the preview allows.
 fn content<'a>(
     entry: &Entry,

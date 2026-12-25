@@ -293,6 +293,7 @@ const SHELL_CLASSES: &[&[u8]] = &[
     b"dev.enzim.AssistantPanel",
     b"dev.enzim.AssistantTrigger",
     b"dev.enzim.Capture",
+    b"dev.enzim.ClipboardPicker",
     b"dev.enzim.ClipboardPreview",
     b"dev.enzim.ControlCenter",
     b"dev.enzim.Dictation",

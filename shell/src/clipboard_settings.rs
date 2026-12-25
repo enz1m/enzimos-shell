@@ -30,6 +30,14 @@ impl SettingsApp {
                     |minutes| change(Clipboard::Minutes(minutes as u16)),
                 )
             }),
+            self.dependent(clipboard.enabled, || {
+                self.switch_setting_noted(
+                    "clipboard/middle-click",
+                    clipboard.middle_click,
+                    tr("shell-clipboard-middle-click-note"),
+                    |on| change(Clipboard::MiddleClick(on)),
+                )
+            }),
         ]
         .spacing(2);
         body.push(

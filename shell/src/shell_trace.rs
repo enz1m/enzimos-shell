@@ -31,6 +31,7 @@ impl Message {
             Self::Spread(..) => "Spread",
             Self::Emoji(..) => "Emoji",
             Self::ClipboardPanel(..) => "ClipboardPanel",
+            Self::ClipboardPicker(..) => "ClipboardPicker",
             Self::Writing(..) => "Writing",
             Self::Capture(..) => "Capture",
             Self::Osk(..) => "Osk",

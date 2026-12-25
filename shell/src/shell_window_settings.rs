@@ -50,6 +50,7 @@ pub(super) fn window_settings(app_id: &str, width: f32, height: f32) -> window::
                     | "dev.enzim.NotificationCenter"
                     | "dev.enzim.NotificationToasts"
                     | "dev.enzim.Osd"
+                    | "dev.enzim.ClipboardPicker"
                     | "dev.enzim.ClipboardPreview"
                     | "dev.enzim.Dictation"
                     | "dev.enzim.Switcher"

@@ -2614,6 +2614,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-clipboard-search-keep"
     ),
     entry!(
+        Clipboard,
+        "clipboard/middle-click",
+        "shell-clipboard-middle-click",
+        "shell-clipboard-history",
+        "shell-clipboard-search-middle-click"
+    ),
+    entry!(
         Capture,
         "capture/format",
         "shell-image-format",

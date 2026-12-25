@@ -19,6 +19,9 @@ impl Shell {
             Event::AssistantEdge(contact) => {
                 crate::assistant::message(crate::assistant::Message::Corner(contact))
             }
+            Event::MiddleClickPaste(click) => {
+                Message::ClipboardPicker(crate::clipboard_panel::picker::Message::Asked(click))
+            }
             Event::DockEdge(contact) => {
                 crate::dock_ui::message(crate::dock_ui::Event::Edge(contact))
             }

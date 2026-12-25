@@ -13,7 +13,7 @@ local shell_classes = {
     ["dev.enzim.AssistantPanel"]=true, ["dev.enzim.AssistantTrigger"]=true,
     ["dev.enzim.Dictation"]=true, ["dev.enzim.DictationPermission"]=true,
     ["dev.enzim.NotificationCenter"]=true, ["dev.enzim.NotificationToasts"]=true,
-    ["dev.enzim.WritingTools"]=true, ["dev.enzim.EmojiPicker"]=true, ["dev.enzim.Keyboard"]=true, ["dev.enzim.Shortcuts"]=true, ["dev.enzim.Osd"]=true, ["dev.enzim.ClipboardPreview"]=true, ["dev.enzim.Capture"]=true,
+    ["dev.enzim.WritingTools"]=true, ["dev.enzim.EmojiPicker"]=true, ["dev.enzim.Keyboard"]=true, ["dev.enzim.Shortcuts"]=true, ["dev.enzim.Osd"]=true, ["dev.enzim.ClipboardPicker"]=true, ["dev.enzim.ClipboardPreview"]=true, ["dev.enzim.Capture"]=true,
 }
 -- A maximized or fullscreen window blocks input to the windows stacked below it
 -- until one of them is raised; the switcher lists and raises those windows too.

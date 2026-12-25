@@ -186,6 +186,9 @@ pub enum Event {
     SpreadPosition(i64, i64, i32),
     AssistantEdge(EdgeContact),
     DockEdge(EdgeContact),
+    /// A middle click asked for the selected text; the compositor waits for the answer to
+    /// this number.
+    MiddleClickPaste(u32),
 }
 
 impl Event {
@@ -211,6 +214,11 @@ impl Event {
                 "dock" => Some(Self::DockEdge(contact)),
                 _ => None,
             };
+        }
+        if let Some(click) = text.strip_prefix("middleclickpaste>>") {
+            return Some(Self::MiddleClickPaste(
+                click.split(',').next()?.parse().ok()?,
+            ));
         }
         if let Some(position) = text.strip_prefix("custom>>enzui-spread:") {
             let mut fields = position.split(':');

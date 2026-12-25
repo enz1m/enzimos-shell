@@ -117,6 +117,7 @@ impl Shell {
             ),
             self.plugin_subscription(),
             self.clipboard_panel_subscription(),
+            self.clipboard_picker_subscription(),
             self.notification_subscription(),
             enzimos_shell::alarms::subscription().map(|notice| {
                 Message::Notification(crate::notification_panel::Message::Alarm(notice))
@@ -619,6 +620,9 @@ impl Shell {
         if let Some(view) = self.writing_view(id) {
             return view;
         }
+        if let Some(view) = self.clipboard_picker_view(id) {
+            return view;
+        }
         if let Some(view) = self.emoji_view(id) {
             return view;
         }
@@ -955,6 +959,7 @@ impl Shell {
                     || self.owns_switcher(id)
                     || self.emoji.owns(id)
                     || self.writing.owns(id)
+                    || self.clipboard.picker.owns(id)
                     || self.osk.owns(id) =>
             {
                 self.surface_globals.get_or_insert_with(|| input.globals());

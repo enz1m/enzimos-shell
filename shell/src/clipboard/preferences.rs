@@ -12,6 +12,8 @@ pub struct Preferences {
     pub show_in_bar: bool,
     /// Minutes an entry stays unless it is pinned.
     pub minutes: u16,
+    /// A middle click in a text field opens the latest copies at the pointer.
+    pub middle_click: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -19,6 +21,7 @@ impl Default for Preferences {
             enabled: true,
             show_in_bar: true,
             minutes: 60,
+            middle_click: false,
         }
     }
 }
@@ -28,6 +31,7 @@ pub enum Change {
     Enabled(bool),
     ShowInBar(bool),
     Minutes(u16),
+    MiddleClick(bool),
     /// Every value at once, for settings kept elsewhere before.
     All(Preferences),
 }
@@ -51,6 +55,7 @@ impl Preferences {
         match change {
             Change::Enabled(on) => self.enabled = on,
             Change::ShowInBar(on) => self.show_in_bar = on,
+            Change::MiddleClick(on) => self.middle_click = on,
             Change::Minutes(minutes) => self.minutes = minutes,
             Change::All(all) => *self = all,
         }

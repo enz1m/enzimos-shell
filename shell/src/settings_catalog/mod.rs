@@ -298,6 +298,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "clipboard/history" => "clipboard",
         "clipboard/preview" => "panel-top",
         "clipboard/retention" => "timer",
+        "clipboard/middle-click" => "mouse-pointer-click",
         "capture/save" => "folder",
         "capture/format" => "image",
         "capture/jpeg_quality" => "sliders-horizontal",

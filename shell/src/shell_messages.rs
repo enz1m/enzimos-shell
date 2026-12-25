@@ -53,6 +53,7 @@ pub(super) enum Message {
     Spread(window_spread::SpreadMessage),
     Emoji(shell_emoji::EmojiMessage),
     ClipboardPanel(crate::clipboard_panel::Message),
+    ClipboardPicker(crate::clipboard_panel::picker::Message),
     Writing(shell_writing::WritingMessage),
     Capture(shell_capture::CaptureMessage),
     Osk(shell_osk::OskMessage),

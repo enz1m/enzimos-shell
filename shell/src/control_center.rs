@@ -248,7 +248,7 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
             drives
                 .iter()
                 .find(|d| d.mount.is_some())
-                .or_else(|| drives.first())
+                .or_else(|| drives.iter().find(|d| !d.ejecting))
         }) {
             Some(drive) => match &drive.mount {
                 Some(mount) => Message::Drive(enzimos_shell::drives::Event::Open(mount.clone())),
@@ -1039,6 +1039,7 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                 }
                 Some(drives) => {
                     for (index, drive) in drives.iter().enumerate() {
+                        let writes = writes && !drive.ejecting;
                         let action: Element<'_, Message> = match &drive.mount {
                             Some(mount) => enz_toolbar_icon(
                                 "folder-open",
@@ -1068,7 +1069,14 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                                             .single_line_elided()
                                             .into_element(),
                                         enz_text(drive.mount.as_ref().map_or_else(
-                                            || { tr("shell-not-mounted").to_owned() },
+                                            || {
+                                                tr(if drive.ejecting {
+                                                    "shell-drive-do-not-unplug-yet"
+                                                } else {
+                                                    "shell-not-mounted"
+                                                })
+                                                .to_owned()
+                                            },
                                             |mount| mount.display().to_string()
                                         ))
                                         .size_px((font - 2.0).max(10.0))

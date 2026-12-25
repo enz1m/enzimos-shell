@@ -437,6 +437,7 @@ impl Info {
                     .join(", "),
                 Some([drive]) => match &drive.mount {
                     Some(mount) => format!("{} · {}", drive.label, mount.display()),
+                    None if drive.ejecting => tr("shell-drive-do-not-unplug-yet").into(),
                     None => {
                         tr!("shell-not-mounted-2", "arg0" => drive.label.clone())
                     }

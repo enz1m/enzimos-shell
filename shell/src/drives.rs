@@ -9,6 +9,7 @@ use enzimos_shell::tr;
 use iced::futures::StreamExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const UDISKS: &str = "org.freedesktop.UDisks2";
@@ -18,6 +19,31 @@ const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
 
 /// An eject still running after this shows a notification until it is done.
 const QUICK_EJECT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The drives this process is ejecting, by object path.
+static EJECTING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Keeps a drive in [`EJECTING`] for as long as it lives.
+struct Writing(String);
+
+impl Writing {
+    fn begin(path: &str) -> Self {
+        if let Ok(mut ejecting) = EJECTING.lock() {
+            ejecting.push(path.to_owned());
+        }
+        Self(path.to_owned())
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        if let Ok(mut ejecting) = EJECTING.lock()
+            && let Some(index) = ejecting.iter().position(|path| *path == self.0)
+        {
+            ejecting.swap_remove(index);
+        }
+    }
+}
 
 type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 
@@ -564,8 +590,12 @@ impl Ejecting {
     ) -> Self {
         let (system, path) = (system.clone(), path.to_owned());
         let backing = backing.map(str::to_owned);
+        let writing = Writing::begin(&path);
         Self {
-            task: tokio::spawn(async move { eject(&system, &path, backing.as_deref()).await }),
+            task: tokio::spawn(async move {
+                let _writing = writing;
+                eject(&system, &path, backing.as_deref()).await
+            }),
             session: session.clone(),
             label: label.to_owned(),
         }
@@ -788,6 +818,8 @@ pub struct Mounted {
     pub label: String,
     /// `None`: connected but not mounted.
     pub mount: Option<PathBuf>,
+    /// Being ejected; it may be unmounted already while the rest is written out.
+    pub ejecting: bool,
     backing: Option<String>,
 }
 
@@ -832,6 +864,9 @@ pub async fn mounted() -> Option<Vec<Mounted>> {
                 .filter(|path| path.as_str() != "/")
                 .map(|path| path.to_string());
             Some(Mounted {
+                ejecting: EJECTING
+                    .lock()
+                    .is_ok_and(|ejecting| ejecting.contains(&volume.path)),
                 path: volume.path,
                 label: volume.label,
                 mount,

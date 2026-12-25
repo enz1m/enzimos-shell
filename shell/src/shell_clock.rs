@@ -33,19 +33,20 @@ pub(crate) enum ClockMessage {
     OpenCalendar,
 }
 
-/// Moves the clock to a new time zone when it is set, not at the next minute.
+/// Moves the clock when a new time zone is set and when the computer wakes,
+/// not at the next minute. The timer for that minute stands still during sleep.
 pub(crate) fn time_zone_subscription() -> iced::Subscription<Message> {
     iced::Subscription::run(|| {
         iced::stream::channel(1, async |mut output| {
             loop {
-                let _: Option<()> = follow_time_zone(&mut output).await;
+                let _: Option<()> = follow_clock_changes(&mut output).await;
                 tokio::time::sleep(std::time::Duration::from_secs(10)).await;
             }
         })
     })
 }
 
-async fn follow_time_zone(
+async fn follow_clock_changes(
     output: &mut iced::futures::channel::mpsc::Sender<Message>,
 ) -> Option<()> {
     use iced::futures::{SinkExt, StreamExt};
@@ -62,10 +63,32 @@ async fn follow_time_zone(
     let mut changes = zbus::MessageStream::for_match_rule(rule, &system, Some(4))
         .await
         .ok()?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.login1")
+        .ok()?
+        .interface("org.freedesktop.login1.Manager")
+        .ok()?
+        .member("PrepareForSleep")
+        .ok()?
+        .build();
+    let mut sleeps = zbus::MessageStream::for_match_rule(rule, &system, Some(4))
+        .await
+        .ok()?;
     loop {
-        changes.next().await?.ok()?;
-        // chrono rereads the local zone at most once a second.
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        tokio::select! {
+            change = changes.next() => {
+                change?.ok()?;
+                // chrono rereads the local zone at most once a second.
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            sleep = sleeps.next() => {
+                let falling_asleep: bool = sleep?.ok()?.body().deserialize().ok()?;
+                if falling_asleep {
+                    continue;
+                }
+            }
+        }
         output.send(Message::Tick).await.ok()?;
     }
 }

@@ -32,6 +32,20 @@ pub enum AppTarget {
         identity: catalogue::FileIdentity,
     },
 }
+
+impl AppTarget {
+    pub(crate) fn desktop_id(&self) -> String {
+        match self {
+            Self::Prepared(id) if id == "enzimos-settings" => "dev.enzim.Settings".into(),
+            Self::Prepared(id) => crate::catalog::desktop_id(id).unwrap_or(id).into(),
+            Self::Desktop { path, .. } => {
+                let stem = path.file_stem().unwrap_or_default();
+                stem.to_string_lossy().into_owned()
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowTarget {
     pub address: String,

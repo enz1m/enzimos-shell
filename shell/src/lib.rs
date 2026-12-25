@@ -119,6 +119,7 @@ pub mod osk_letters;
 mod panel_geometry;
 pub mod panel_style;
 pub mod parental;
+mod phone_app;
 pub mod phone_link;
 pub mod platform;
 pub mod plugins;

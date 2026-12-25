@@ -988,6 +988,12 @@ impl Compositor {
         focus_existing: bool,
     ) -> Result<(), String> {
         drop(session::Target::from_environment()?.connect()?);
+        if let Target::App(app) = &target
+            && let Some(open) = crate::phone_app::find(&app.desktop_id()).await
+        {
+            open.offer(self.clone(), root.to_owned(), app.clone());
+            return Ok(());
+        }
         let mut command = tokio::process::Command::new("/usr/bin/gio");
         match target {
             Target::App(AppTarget::Prepared(id)) => {

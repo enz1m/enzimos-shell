@@ -262,10 +262,14 @@ async fn current_views(path: &Path) -> Result<Vec<View>, String> {
         .map_err(|error| error.to_string())?;
     let mut views = decode_views(&reply.0)?;
     for view in &mut views {
-        view.device_name = crate::network_connectivity::shown_name(&view.device_name)
-            .unwrap_or_else(|| crate::i18n::tr("shell-phone-link-short").to_owned());
+        view.device_name = shown_phone(&view.device_name);
     }
     Ok(views)
+}
+
+pub(crate) fn shown_phone(name: &str) -> String {
+    crate::network_connectivity::shown_name(name)
+        .unwrap_or_else(|| crate::i18n::tr("shell-phone-link-short").to_owned())
 }
 
 /// A host from before views existed answers without them.
@@ -287,18 +291,23 @@ pub async fn stop_views(ids: Vec<String>) {
         .into_iter()
         .filter_map(Result::err)
     {
-        let title = crate::i18n::tr("shell-phone-link");
-        let notice = crate::battery_warnings::post_notification(
-            title,
-            "dev.enzim.PhoneLink",
-            "device",
-            title.to_owned(),
-            error,
-            false,
-        );
-        if let Err(error) = notice.await {
-            eprintln!("enzimos-shell: Phone Link: {error}");
-        }
+        report(error).await;
+    }
+}
+
+/// Shows why something that was asked of a phone did not happen.
+pub(crate) async fn report(error: String) {
+    let title = crate::i18n::tr("shell-phone-link");
+    let notice = crate::battery_warnings::post_notification(
+        title,
+        "dev.enzim.PhoneLink",
+        "device",
+        title.to_owned(),
+        error,
+        false,
+    );
+    if let Err(error) = notice.await {
+        eprintln!("enzimos-shell: Phone Link: {error}");
     }
 }
 

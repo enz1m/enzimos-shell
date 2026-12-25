@@ -499,7 +499,7 @@ pub fn resolve(typed: &str, folder: &Path, home: &Path) -> Option<PathBuf> {
 }
 
 /// Why a new folder cannot have this name, if it cannot.
-pub fn folder_name_problem(name: &str, folder: &Path) -> Option<&'static str> {
+pub fn folder_name_problem(name: &str, taken: impl Fn(&str) -> bool) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() {
         Some(tr("shell-type-a-name-for-the-new-folder"))
@@ -507,7 +507,7 @@ pub fn folder_name_problem(name: &str, folder: &Path) -> Option<&'static str> {
         Some(tr("shell-folder-names-can-t-contain-slashes"))
     } else if name.len() > 255 {
         Some(tr("shell-this-name-is-too-long"))
-    } else if folder.join(name).symlink_metadata().is_ok() {
+    } else if taken(name) {
         Some(tr("shell-something-with-this-name-is-already-here"))
     } else {
         None

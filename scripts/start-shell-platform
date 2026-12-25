@@ -1151,6 +1151,7 @@ def control_binary(config):
 
 
 PHONE_LINK_HOST = "/usr/libexec/enzimos-phone-link/phone-link-signaling"
+RECORDER = "/var/lib/flatpak/app/dev.enzim.Studio/current/active/files/bin/enzim-studio"
 
 
 def privileged_clients(binaries, dev_tools=None):
@@ -1160,6 +1161,7 @@ def privileged_clients(binaries, dev_tools=None):
     and hyprpicker it starts itself, screen sharing and, after its own dialog,
     remote control), Settings, Welcome, the keyring dialog and the Phone Link host for
     compositor control, Fcitx5 as input method, Dictation for text commits,
+    Studio for controls that captures leave out,
     and tools named explicitly for disposable previews."""
     remote = str((binaries / "xdg-desktop-portal-enzimos-remote").resolve())
     values = {"ENZUI_PRIVILEGED_CLIENTS": "enforce", "ENZUI_SHELL_EXE": str((binaries / "enzimos-shell").resolve()),
@@ -1170,7 +1172,8 @@ def privileged_clients(binaries, dev_tools=None):
               "ENZUI_CONTROL_EXES": ":".join([*(str((binaries / name).resolve()) for name in ("enzimos-settings", "enzimos-welcome", "enzimos-keyring-prompt")),
                                               PHONE_LINK_HOST]),
               "ENZUI_IME_EXES": "/usr/bin/fcitx5",
-              "ENZUI_TEXT_COMMIT_EXES": "/usr/bin/enzimos-dictation"}
+              "ENZUI_TEXT_COMMIT_EXES": "/usr/bin/enzimos-dictation",
+              "ENZUI_RECORDER_EXES": RECORDER}
     if dev_tools:
         values["ENZUI_DEV_PRIVILEGED_EXES"] = dev_tools
     return values

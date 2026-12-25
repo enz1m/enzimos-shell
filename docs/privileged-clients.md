@@ -25,6 +25,7 @@ and binary tree. Portal service-instance attestation is separate from executable
 | Portal helpers | Capture | Approved helper inode and an uninjected approved portal parent |
 | Input method | Input method and virtual keyboard | Startup-approved executable inode (`ENZUI_IME_EXES`: Fcitx5) |
 | Dictation | Commit text into the focused text-input-v3 field | Startup-approved executable inode (`ENZUI_TEXT_COMMIT_EXES`: Dictation) |
+| Recorder | Keep the application ID whose window captures leave out | Uninjected startup-approved executable inode (`ENZUI_RECORDER_EXES`: Studio's system Flatpak) |
 | Root grants | Named capture/input | Matching UID and exact/subtree `/system.slice/…` cgroup from a protected public grant |
 | Explicit preview dev tools | Capture, input, input method, input capture and control | Startup-approved executable inode; QA only |
 

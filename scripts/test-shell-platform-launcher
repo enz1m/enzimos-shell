@@ -1121,6 +1121,7 @@ class PlatformTests(unittest.TestCase):
                                                                    "/usr/libexec/enzimos-phone-link/phone-link-signaling"])
         self.assertEqual(values["ENZUI_IME_EXES"], "/usr/bin/fcitx5")
         self.assertEqual(values["ENZUI_TEXT_COMMIT_EXES"], "/usr/bin/enzimos-dictation")
+        self.assertEqual(values["ENZUI_RECORDER_EXES"], "/var/lib/flatpak/app/dev.enzim.Studio/current/active/files/bin/enzim-studio")
         self.assertEqual(platform.privileged_clients(self.root, "/usr/bin/env")["ENZUI_DEV_PRIVILEGED_EXES"], "/usr/bin/env")
         for bad in ["env", "/nonexistent/tool", "/usr/bin/env:relative", "/usr/bin/e nv"]:
             with self.assertRaises(argparse.ArgumentTypeError):

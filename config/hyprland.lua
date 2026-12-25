@@ -170,6 +170,14 @@ hl.window_rule({
     decorate = false, stay_focused = true, dim_around = true,
 })
 
+-- The recorder's controls: pinned above everything, and captures show what lies beneath them.
+hl.window_rule({
+    name = "desktop-recorder-controls", match = { class = "^dev[.]enzim[.]Studio[.]Control$" },
+    float = true, pin = true, outside_captures = true, border_size = 0, rounding = 16,
+    move = "((monitor_w-window_w)/2) (monitor_h-window_h-24)",
+    decorate = false, no_anim = true, no_initial_focus = true,
+})
+
 -- Every app, but no panels and dialogs of the desktop itself.
 hl.window_rule({
     name = "desktop-remember-size", match = { class = "negative:^dev[.]enzim[.].*$" },

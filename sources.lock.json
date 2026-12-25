@@ -41,7 +41,7 @@
   },
   "remote_desktop_portal": {
     "url": "https://github.com/enz1m/enzim-xdg-desktop-portal-hyprland.git",
-    "revision": "3eff3e233ae0d14de9da000add555421b17f42bc",
+    "revision": "14e203892d62adea69fb39d97333160dfa835f40",
     "upstream_revision": "0e832b50ecc49d4bae01a29845c1b3fafc5c5c99",
     "destination": "vendor/xdg-desktop-portal-hyprland"
   },

@@ -95,11 +95,23 @@ static int assistantEdge(lua_State* L) {
     return 0;
 }
 
+// The hidden button keeps its window, with an empty input region.
+static bool assistantShowing() {
+    return std::ranges::any_of(Desktop::windowState()->windows(), [](const auto& w) {
+        if (!w->mapped() || w->isHidden() || w->backend().pid() != ownerPid)
+            return false;
+        const auto& name = w->backend().metadata().appID;
+        const auto surface = w->backend().surface();
+        return name == "dev.enzim.AssistantPanel" || (name == "dev.enzim.AssistantTrigger" && surface &&
+            !surface->m_current.inputIsInfinite && !surface->m_current.input.empty());
+    });
+}
+
 static bool assistantAvailable() {
     static auto lock = static_cast<decltype(g_pSessionLockManager)*>(dlsym(RTLD_DEFAULT, "g_pSessionLockManager"));
     static auto data = static_cast<decltype(PROTO::data)*>(dlsym(RTLD_DEFAULT, "_ZN10NProtocols4dataE"));
     return output && output->m_name == assistantOutput && ownerAlive() && lock && *lock && !(*lock)->isSessionLocked() &&
-           !fullscreenOnOutput() && !g_layoutManager->dragController()->target() && !(data && *data && (*data)->dndActive());
+           !fullscreenOnOutput() && !assistantShowing() && !g_layoutManager->dragController()->target() && !(data && *data && (*data)->dndActive());
 }
 
 static void startAssistantSwipe(const ITouch::SDownEvent& event, Vector2D point) {
@@ -150,7 +162,7 @@ static bool moveAssistantSwipe(const ITouch::SMotionEvent& event) {
 static void listenChromeTouch() {
     auto& touch = Event::bus()->m_events.input.touch;
     touchDownListener = touch.down.listen([](const ITouch::SDownEvent& event, Event::SCallbackInfo& info) {
-        const bool another = assistantSwipe && assistantSwipe->device;
+        const bool another = assistantSwipe && assistantSwipe->device && assistantSwipe->id != event.touchID;
         if (assistantSwipe && (!assistantSwipe->claimed || !another))
             assistantSwipe.reset();
         if (info.cancelled || !output || g_layoutManager->dragController()->target())

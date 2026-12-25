@@ -363,8 +363,9 @@ impl SettingsApp {
             subtitle = tr!("shell-incomplete", "arg0" => subtitle.clone());
         }
         let id = point.id.get(..12).unwrap_or(&point.id);
+        let form_open = (state.restore.as_ref()).is_some_and(|form| form.point == point.id);
         let mut actions = row![].spacing(6).align_y(iced::Alignment::Center);
-        if state.working.as_deref() == Some(point.id.as_str()) {
+        if state.working.as_deref() == Some(point.id.as_str()) && !form_open {
             actions = actions.push(self.status_badge(tr("shell-working"), BadgeTone::Accent));
         } else {
             if safety.remote_configured && point.place == Place::Local {
@@ -405,10 +406,8 @@ impl SettingsApp {
                         writes
                             && !busy
                             && point.complete
-                            && state
-                                .restore
-                                .as_ref()
-                                .is_none_or(|form| form.point != point.id),
+                            && !form_open
+                            && safety.offers("own-file-restore"),
                     )
                     .into_element(),
                 );
@@ -477,55 +476,70 @@ impl SettingsApp {
         &'a self,
         opener: Element<'a, Parent>,
         form: &'a RestoreForm,
-        safety: &Safety,
     ) -> Element<'a, Parent> {
         let working = self.system.backups.working.is_some();
-        let kind = enz_view_switcher(
-            vec![
-                SwitcherPage::new("file", tr("shell-a-file")),
-                SwitcherPage::new("folder", tr("shell-a-folder")),
-            ],
-            usize::from(form.folder),
-            |index| send(BackupsMessage::Folder(index == 1)),
-        )
-        .aria_label(tr("shell-restore-2"))
-        .tab_id_prefix("backup-restore-kind")
-        .into_element();
         let mut field = enz_text_field(
             enzimos_shell::i18n::current().text("shell-its-place-in-your-home-folder"),
-            if form.folder {
-                "Pictures/Holiday 2026"
-            } else {
-                "Documents/report.odt"
-            },
+            "Documents/report.odt",
             &form.path,
             |text| send(BackupsMessage::Path(text)),
         )
         .on_submit(send(BackupsMessage::Restore))
-        .id("backup-restore-path".into());
+        .id("backup-restore-path".into())
+        .enabled(!form.running);
         if let Some(error) = &form.error {
             field = field.error(error.as_str());
         }
-        let field = field.into_element();
-        let single = !form.folder && safety.offers("own-file-restore");
+        let caption = match &form.review {
+            Some(plan) => {
+                let place = &plan.place;
+                let mut text = if place.moved {
+                    tr!("shell-restore-to-home-instead", "folder" => place.original.clone(), "name" => place.name.clone())
+                } else if place.original.is_empty() {
+                    tr!("shell-restore-to-home", "name" => place.name.clone())
+                } else {
+                    tr!("shell-restore-to-folder", "folder" => place.original.clone(), "name" => place.name.clone())
+                };
+                if let Some(bytes) = plan.bytes {
+                    text = format!("{} · {text}", super::super::developer::size_text(bytes));
+                }
+                text
+            }
+            None => tr("shell-restore-hint").into(),
+        };
+        let mut content = column![field.into_element(), self.caption(caption)].spacing(6);
+        if form.running {
+            let progress = form.progress;
+            let fraction = progress.map_or(0.0, |now| now.bytes as f32 / now.total.max(1) as f32);
+            content = content
+                .push(enzui_widgets::progress_bar::enz_progress_bar(
+                    fraction.clamp(0.0, 1.0),
+                ))
+                .push(self.caption(match progress {
+                    Some(now) => tr!("shell-of",
+                        "arg0" => super::super::developer::size_text(now.bytes),
+                        "arg1" => super::super::developer::size_text(now.total)),
+                    None => tr("shell-finding-it-in-the-backup").into(),
+                }));
+        }
         let label = match (working, &form.review) {
-            (true, Some(_) | None) if !single => tr("shell-restoring"),
             (true, None) => tr("shell-checking"),
             (true, Some(_)) => tr("shell-restoring"),
-            (false, None) if single => tr("shell-continue"),
-            (false, _) => tr("shell-restore-2"),
+            (false, None) => tr("shell-continue"),
+            (false, Some(_)) => tr("shell-restore-2"),
         };
-        let caption = match (&form.review, form.folder, single) {
-            (Some(plan), _, _) => tr!("shell-it-arrives-as-in-your-home-folder-nothing-is-overwritten-an-administra", "arg0" => plan.filename.clone()),
-            (None, true, _) => tr("shell-the-folder-is-saved-as-one-archive-file-in-your-home-folder-at-most-4096-ite").into(),
-            (None, false, true) => tr("shell-the-file-arrives-as-a-new-file-in-your-home-folder-so-nothing-is-overwritten").into(),
-            (None, false, false) => tr("shell-the-file-arrives-as-a-new-file-in-your-home-folder-nothing-is-overwritten-an").into(),
+        let leave = if form.running {
+            enz_button(tr("shell-stop"), send(BackupsMessage::StopRestore))
+                .id("backup-restore-stop".into())
+                .enabled(!form.stopping)
+        } else {
+            enz_button(tr("shell-cancel"), send(BackupsMessage::CloseRestore))
+                .id("backups-restore-cancel".into())
+                .enabled(!working)
         };
-        RowForm::new(opener, column![kind, field, self.caption(caption)])
+        RowForm::new(opener, content)
             .buttons(
-                enz_button(tr("shell-cancel"), send(BackupsMessage::CloseRestore))
-                    .id("backups-restore-cancel".into())
-                    .enabled(!working),
+                leave,
                 enz_button(label, send(BackupsMessage::Restore))
                     .id("backup-restore-go".into())
                     .enabled(!working && !form.path.trim().is_empty() && self.system_writes()),
@@ -735,20 +749,17 @@ impl SettingsApp {
             .as_ref()
             .filter(|_| state.outcome_on == card)?;
         let banner = match outcome {
-            Outcome::Restored(name, true) => enz_banner(tr!("shell-the-folder-was-saved-as-one-archive-file", "arg0" => name.clone()))
+            Outcome::Restored(item) => enz_banner(tr!("shell-restore-done", "name" => item.name.clone()))
                 .tone(BannerTone::Success)
-                .body(tr("shell-it-is-a-tar-archive-in-your-home-folder-open-it-in-files-to-take-out-what-yo"))
-                .action_text(tr("shell-show-in-files"))
-                .on_action(send(BackupsMessage::ShowHome)),
-            Outcome::Restored(name, false) => enz_banner(tr!("shell-restored-as-in-your-home-folder", "arg0" => name.clone()))
-                .tone(BannerTone::Success)
-                .body(if name.ends_with(".bin") {
-                    tr("shell-rename-it-to-use-it-the-file-you-have-now-was-not-replaced")
+                .body(if item.moved {
+                    tr!("shell-restore-done-home-instead", "folder" => item.original.clone())
+                } else if item.original.is_empty() {
+                    tr("shell-restore-done-home").into()
                 } else {
-                    tr("shell-it-keeps-its-type-so-it-opens-like-the-original-the-file-you-have-now-was-no")
+                    tr!("shell-restore-done-folder", "folder" => item.original.clone())
                 })
                 .action_text(tr("shell-show-in-files"))
-                .on_action(send(BackupsMessage::ShowHome)),
+                .on_action(send(BackupsMessage::ShowFolder(item.folder.clone()))),
             Outcome::Copied(true) => enz_banner(tr("shell-the-backup-was-copied-to-the-network-share")).tone(BannerTone::Success),
             Outcome::Copied(false) => enz_banner(tr("shell-the-backup-was-brought-back-to-this-computer")).tone(BannerTone::Success),
             Outcome::Snapshot(number) => enz_banner(tr!("shell-snapshot-of-your-home-folder-was-taken", "arg0" => format!("{:}", number))).tone(BannerTone::Success),
@@ -1127,7 +1138,7 @@ impl SettingsApp {
             && !points.iter().any(|point| point.id == form.point)
         {
             let row = self.info_row("archive", tr("shell-the-chosen-backup"), "");
-            rows = rows.push(self.restore_form(row, form, safety));
+            rows = rows.push(self.restore_form(row, form));
         }
         if points.is_empty() {
             rows = rows.push(self.mark_setting(
@@ -1152,7 +1163,7 @@ impl SettingsApp {
             }
             let row = self.point_row(point, safety, now);
             let row = match form {
-                Some(form) => self.restore_form(row, form, safety),
+                Some(form) => self.restore_form(row, form),
                 None => row,
             };
             rows = rows.push(if index == 0 {

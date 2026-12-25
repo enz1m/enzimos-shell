@@ -1314,14 +1314,20 @@ impl SystemSettings {
                     if review.is_none()
                         || plan.reply["rolling_review_sha256"].as_str() == review =>
                 {
-                    backend.finish_observed(&plan, hours, on_update_phase).await
+                    backend
+                        .finish_observed(&plan, hours, on_update_phase, |_| {})
+                        .await
                 }
                 Ok(_) => Err(enzimos::Refusal::Code("job-plan-changed".into())),
                 Err(error) => Err(error),
             }
         } else if matches!(job, LongJob::RetryRecovery | LongJob::RecoverUpdate) {
             match backend.plan(schema, operation, None).await {
-                Ok(plan) => backend.finish_observed(&plan, hours, on_update_phase).await,
+                Ok(plan) => {
+                    backend
+                        .finish_observed(&plan, hours, on_update_phase, |_| {})
+                        .await
+                }
                 Err(error) => Err(error),
             }
         } else {

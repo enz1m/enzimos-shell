@@ -100,6 +100,18 @@ pub fn code_message(code: &str) -> &'static str {
         "backup-destination-absent" => {
             tr("shell-the-backup-drive-is-not-connected-connect-it-and-try-again")
         }
+        "restore-stopped" => tr("shell-restore-stopped"),
+        "restore-not-in-backup" => tr("shell-restore-not-in-backup"),
+        "restore-kind-unsupported" => tr("shell-restore-kind-unsupported"),
+        "restore-home-unsupported" => {
+            tr("shell-restoring-works-for-accounts-whose-home-folder-is-in-home")
+        }
+        "restore-disk-full" => tr("shell-restore-disk-full"),
+        "restore-damaged" => tr("shell-restore-damaged"),
+        "restore-write-failed" => tr("shell-restore-write-failed"),
+        "restore-source-stopped" => tr("shell-restore-source-stopped"),
+        "restore-source-unreadable" => tr("shell-restore-source-unreadable"),
+        "restore-helper-lost" | "restore-failed" => tr("shell-restore-failed"),
         "service-busy" | "job-store-busy" => {
             tr("shell-enzimos-is-busy-with-another-change-try-again-in-a-moment")
         }
@@ -426,7 +438,20 @@ impl Backend {
     /// Submits a plan (the one step that asks an administrator) and follows
     /// it to its end.
     pub async fn finish(&self, planned: &Planned, patience: Duration) -> Result<Value, Refusal> {
-        self.finish_observed(planned, patience, |_| {}).await
+        self.finish_observed(planned, patience, |_| {}, |_| {})
+            .await
+    }
+    /// Asks a running job to stop; `finish` then returns how it ended.
+    pub async fn stop(&self, planned: &Planned) -> Result<(), Refusal> {
+        let body = operation_body(
+            planned.schema,
+            &planned.operation,
+            "cancel",
+            &planned.id,
+            Some(&planned.digest),
+            planned.selection.as_ref(),
+        );
+        self.call("Operation", Some(body)).await.map(drop)
     }
 
     pub(super) async fn finish_observed(
@@ -434,6 +459,7 @@ impl Backend {
         planned: &Planned,
         patience: Duration,
         mut on_phase: impl FnMut(super::UpdateJobPhase),
+        mut on_state: impl FnMut(&Value),
     ) -> Result<Value, Refusal> {
         let step = |action: &str, plan: Option<&str>| {
             operation_body(
@@ -477,6 +503,7 @@ impl Backend {
         let mut wait = Duration::from_secs(1);
         let mut admitted = false;
         loop {
+            on_state(&state);
             match state.get("state").and_then(Value::as_str) {
                 Some("completed") => {
                     return Ok(state.get("result").cloned().unwrap_or(Value::Null));

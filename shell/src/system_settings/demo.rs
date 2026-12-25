@@ -757,6 +757,54 @@ pub(super) fn remote_share_remove() -> Result<(), String> {
     Ok(())
 }
 
+static RESTORE_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sample restore: a name with "missing" is not in the backup, and a path
+/// below "Old" has lost its folder.
+pub(super) fn restore_plan(home: &std::path::Path, source: &str) -> Option<backups::RestorePlan> {
+    let path = source.splitn(5, '/').nth(4)?;
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    if name.contains("missing") {
+        return None;
+    }
+    let restored = match name.rsplit_once('.') {
+        Some((stem, kind)) => format!("{stem} (restored).{kind}"),
+        None => format!("{name} (restored)"),
+    };
+    let place = if folder == "Old" { "" } else { folder };
+    let bytes = name.contains('.').then_some(4_500_000_000_u64);
+    let review =
+        serde_json::json!({"name":restored,"original":folder,"folder":place,"bytes":bytes});
+    backups::RestorePlan::reviewed(home, &review, None)
+}
+
+pub(super) async fn restore(
+    plan: backups::RestorePlan,
+    mut progress: impl FnMut(backups::RestoreProgress),
+) -> Result<backups::Restored, String> {
+    use std::sync::atomic::Ordering;
+    RESTORE_STOPPED.store(false, Ordering::Relaxed);
+    let total = plan.bytes.unwrap_or(1_200_000_000);
+    for step in 0..24 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if RESTORE_STOPPED.load(Ordering::Relaxed) {
+            return Err(enzimos::Refusal::Code("restore-stopped".into()).message());
+        }
+        progress(backups::RestoreProgress {
+            bytes: total / 24 * step,
+            total,
+        });
+    }
+    if plan.place.name.contains("full") {
+        return Err(enzimos::Refusal::Code("restore-disk-full".into()).message());
+    }
+    Ok(plan.place)
+}
+
+pub(super) fn stop_restore() {
+    RESTORE_STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn demo_safety() -> enzimos::Safety {
     use backups::{LastBackup, Place, Point, Snapshot, SnapshotKind};
     let ago = |hours: i64| {

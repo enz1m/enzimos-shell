@@ -820,7 +820,7 @@ impl SystemSettings {
                 other => other.message(),
             })?;
         backend
-            .finish_observed(&planned, Duration::from_secs(4 * 3600), on_phase)
+            .finish_observed(&planned, Duration::from_secs(4 * 3600), on_phase, |_| {})
             .await
             .map_err(|refusal| {
                 if let enzimos::Refusal::UncertainUpdate(request) = &refusal {

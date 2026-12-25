@@ -7,8 +7,8 @@ use enzimos_shell::tr;
 mod setup;
 mod share;
 use enzimos_shell::system_settings::backups::{
-    BackupPreset, BackupRetention, Cleanup, CleanupState, Place, Point, RestorePlan, Retention,
-    Snapshot, SnapshotKind, restore_id,
+    BackupPreset, BackupRetention, Cleanup, CleanupState, Place, Point, RestorePlan,
+    RestoreProgress, Restored, Retention, Snapshot, SnapshotKind, restore_id,
 };
 use enzimos_shell::system_settings::{
     Backed, LongJob,
@@ -52,9 +52,12 @@ pub(super) struct Backups {
 struct RestoreForm {
     point: String,
     path: String,
-    folder: bool,
     error: Option<String>,
     review: Option<RestorePlan>,
+    /// Approved or waiting for the approval.
+    running: bool,
+    progress: Option<RestoreProgress>,
+    stopping: bool,
     id: String,
 }
 
@@ -66,7 +69,7 @@ struct RetentionForm {
 
 #[derive(Clone, Debug)]
 enum Outcome {
-    Restored(String, bool),
+    Restored(Restored),
     Copied(bool),
     Snapshot(u64),
     Kept,
@@ -80,11 +83,13 @@ pub(in crate::settings_app) enum BackupsMessage {
     AllPoints(bool),
     OpenRestore(String),
     Path(String),
-    Folder(bool),
     CloseRestore,
     Restore,
     Planned(Result<RestorePlan, String>),
-    Restored(Result<String, String>),
+    RestoreProgress(RestoreProgress),
+    StopRestore,
+    RestoreStopSent,
+    Restored(Result<Restored, String>),
     SnapshotNow,
     SnapshotTaken(Result<u64, String>),
     EditRetention(Option<bool>),
@@ -96,7 +101,7 @@ pub(in crate::settings_app) enum BackupsMessage {
     RetentionApplied(Result<(), String>),
     Move(String, bool),
     Moved(bool, Result<(), String>),
-    ShowHome,
+    ShowFolder(std::path::PathBuf),
     OpenSystemRecovery,
     Dismiss,
     RecoveryDeliver(enzimos_shell::system_settings::backup_recovery::Delivery),
@@ -287,8 +292,7 @@ impl SettingsApp {
         };
         let safety = matches!(
             message,
-            BackupsMessage::Restore
-                | BackupsMessage::RecoveryDeliver(_)
+            BackupsMessage::RecoveryDeliver(_)
                 | BackupsMessage::EditRetention(Some(_))
                 | BackupsMessage::ApplyRetention
         )
@@ -371,22 +375,21 @@ impl SettingsApp {
                 state.restore = Some(RestoreForm {
                     point,
                     path: String::new(),
-                    folder: false,
                     error: None,
                     review: None,
+                    running: false,
+                    progress: None,
+                    stopping: false,
                     id: restore_id(),
                 });
             }
             BackupsMessage::Path(text) => {
-                if let Some(form) = state.restore.as_mut() {
-                    form.path = text.chars().take(1024).collect();
+                // What is being looked up or restored stays what is shown.
+                if let Some(form) = state.restore.as_mut()
+                    && state.working.is_none()
+                {
+                    form.path = text.chars().take(4096).collect();
                     form.error = None;
-                    form.review = None;
-                }
-            }
-            BackupsMessage::Folder(on) => {
-                if let Some(form) = state.restore.as_mut() {
-                    form.folder = on;
                     form.review = None;
                 }
             }
@@ -408,32 +411,48 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.working = Some(form.point.clone());
-                // One approval for the whole restore where the backend offers
-                // it; folders still go through the three reviewed steps.
-                let single = !form.folder && offers("own-file-restore");
-                if single {
-                    if let Some(plan) = form.review.take() {
-                        return Task::perform(
-                            async move { backend.finish_own_restore(plan).await },
-                            |result| send(BackupsMessage::Restored(result)),
-                        );
-                    }
-                    let (point, path, id) =
-                        (form.point.clone(), form.path.clone(), form.id.clone());
-                    return Task::perform(
-                        async move { backend.plan_own_restore(&point, &path, &id).await },
-                        |result| send(BackupsMessage::Planned(result)),
-                    );
+                if let Some(plan) = form.review.clone() {
+                    use iced::futures::SinkExt;
+                    form.running = true;
+                    return Task::stream(iced::stream::channel(1, async move |mut output| {
+                        let mut progress = output.clone();
+                        let result = backend
+                            .finish_restore(plan, |now| {
+                                // A full channel only skips this one update.
+                                let _ = progress.try_send(BackupsMessage::RestoreProgress(now));
+                            })
+                            .await;
+                        let _ = output.send(BackupsMessage::Restored(result)).await;
+                    }))
+                    .map(send);
                 }
-                let (point, path, folder) = (form.point.clone(), form.path.clone(), form.folder);
+                let (point, path, id) = (form.point.clone(), form.path.clone(), form.id.clone());
                 return Task::perform(
-                    async move {
-                        backend
-                            .restore_from_backup(&point, &path, folder, &restore_id())
-                            .await
-                    },
-                    |result| send(BackupsMessage::Restored(result)),
+                    async move { backend.plan_restore(&point, &path, &id).await },
+                    |result| send(BackupsMessage::Planned(result)),
                 );
+            }
+            BackupsMessage::RestoreProgress(now) => {
+                if let Some(form) = state.restore.as_mut() {
+                    form.progress = Some(now);
+                }
+            }
+            BackupsMessage::StopRestore => {
+                if let Some(form) = state.restore.as_mut().filter(|form| !form.stopping)
+                    && let Some(plan) = form.review.clone()
+                {
+                    form.stopping = true;
+                    return Task::perform(async move { backend.stop_restore(plan).await }, |()| {
+                        send(BackupsMessage::RestoreStopSent)
+                    });
+                }
+            }
+            // A restore that goes on, because the request was lost, can be
+            // stopped again.
+            BackupsMessage::RestoreStopSent => {
+                if let Some(form) = state.restore.as_mut() {
+                    form.stopping = false;
+                }
             }
             BackupsMessage::Planned(result) => {
                 state.working = None;
@@ -448,11 +467,21 @@ impl SettingsApp {
                 state.working = None;
                 state.outcome_on = "backups/points";
                 match result {
-                    Ok(name) => {
-                        let folder = state.restore.take().is_some_and(|form| form.folder);
-                        state.outcome = Some(Outcome::Restored(name, folder));
+                    Ok(restored) => {
+                        state.restore = None;
+                        state.outcome = Some(Outcome::Restored(restored));
                     }
-                    Err(error) => state.outcome = Some(Outcome::Failed(error)),
+                    Err(error) => {
+                        // The name may be taken by now, so it is looked up again.
+                        if let Some(form) = state.restore.as_mut() {
+                            form.id = restore_id();
+                            form.review = None;
+                            form.running = false;
+                            form.progress = None;
+                            form.stopping = false;
+                        }
+                        state.outcome = Some(Outcome::Failed(error));
+                    }
                 }
             }
             BackupsMessage::Move(point, to_share) => {
@@ -488,12 +517,11 @@ impl SettingsApp {
                     );
                 }
             }
-            BackupsMessage::ShowHome => {
-                let home = std::env::var_os("HOME").unwrap_or_default();
+            BackupsMessage::ShowFolder(folder) => {
                 return Task::perform(
                     async move {
                         let _ = tokio::process::Command::new("xdg-open")
-                            .arg(home)
+                            .arg(folder)
                             .stdin(std::process::Stdio::null())
                             .stdout(std::process::Stdio::null())
                             .stderr(std::process::Stdio::null())

@@ -2,7 +2,6 @@
 //! Missing backend queries or fields remain unavailable rather than becoming empty results.
 
 use enzimos_shell::i18n::tr;
-use enzimos_shell::tr;
 mod retention;
 pub use retention::{BackupPreset, BackupRetention, Cleanup, CleanupState};
 
@@ -113,12 +112,70 @@ impl Retention {
     }
 }
 
-/// A single-approval restore planned by the backend: the review to show
-/// before an administrator approves it.
+/// Where one restored item goes, as names to show and a path to open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restored {
+    /// The new item's name.
+    pub name: String,
+    /// The folder the backup has it in, below the home folder; empty for the
+    /// home folder itself.
+    pub original: String,
+    /// It goes to the home folder because the original folder is gone.
+    pub moved: bool,
+    /// The folder that has it now.
+    pub folder: std::path::PathBuf,
+}
+impl Restored {
+    fn from_json(home: &std::path::Path, value: &Value) -> Option<Self> {
+        use std::os::unix::ffi::OsStringExt;
+        let field = |key: &str| value.get(key).and_then(Value::as_str).and_then(decoded);
+        let name = field("name").filter(|name| !name.is_empty())?;
+        let (original, folder) = (field("original")?, field("folder")?);
+        let place = std::path::PathBuf::from(std::ffi::OsString::from_vec(folder.clone()));
+        if place
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return None;
+        }
+        Some(Self {
+            name: String::from_utf8_lossy(&name).into_owned(),
+            moved: original != folder,
+            original: String::from_utf8_lossy(&original).into_owned(),
+            folder: home.join(place),
+        })
+    }
+}
+
+/// A restore the backend planned: what to show before an administrator
+/// approves it.
 #[derive(Clone, Debug)]
 pub struct RestorePlan {
-    pub filename: String,
+    pub place: Restored,
+    /// Unknown for a folder until the restore has listed it.
+    pub bytes: Option<u64>,
     planned: Option<enzimos::Planned>,
+}
+
+impl RestorePlan {
+    pub(super) fn reviewed(
+        home: &std::path::Path,
+        review: &Value,
+        planned: Option<enzimos::Planned>,
+    ) -> Option<Self> {
+        Some(Self {
+            place: Restored::from_json(home, review)?,
+            bytes: review["bytes"].as_u64(),
+            planned,
+        })
+    }
+}
+
+/// How far a running restore is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestoreProgress {
+    pub bytes: u64,
+    pub total: u64,
 }
 
 const LISTED: usize = 100;
@@ -246,31 +303,49 @@ pub fn source_path(home: &std::path::Path, typed: &str) -> Result<String, &'stat
             "shell-type-the-file-or-folder-s-place-in-your-home-folder-like-documents-report-od",
         ));
     }
-    let parts: Vec<&str> = typed.split('/').collect();
-    if parts
-        .iter()
-        .any(|part| part.is_empty() || *part == "." || *part == ".." || *part == ".snapshots")
-    {
+    if typed.split('/').any(|part| matches!(part, "" | "." | "..")) {
         return Err(tr(
             "shell-use-a-plain-path-inside-your-home-folder-without-or",
         ));
     }
-    if !parts.iter().all(|part| {
-        part.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_. -".contains(c))
-    }) {
-        return Err(tr(
-            "shell-this-path-has-characters-the-restore-service-does-not-accept-yet",
-        ));
-    }
-    let path = format!("/backup-source/home/{user}/{typed}");
-    if path.len() > 1024 {
+    let path = format!("/backup-source/home/{user}/{}", encoded(typed));
+    if path.len() > 4096 {
         return Err(tr("shell-this-path-is-too-long"));
     }
     Ok(path)
 }
 
-/// A fresh identifier for the export and grant of one restore.
+/// `%` and control characters as `%XX`, like the backend writes paths.
+fn encoded(text: &str) -> String {
+    use std::fmt::Write;
+    let mut path = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '%' || c.is_control() {
+            for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                let _ = write!(path, "%{byte:02X}");
+            }
+        } else {
+            path.push(c);
+        }
+    }
+    path
+}
+
+/// The bytes of a path the backend wrote with `%XX`.
+fn decoded(text: &str) -> Option<Vec<u8>> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        let code = part
+            .get(..2)
+            .filter(|code| code.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        bytes.push(u8::from_str_radix(code, 16).ok()?);
+        bytes.extend_from_slice(&part.as_bytes()[2..]);
+    }
+    Some(bytes)
+}
+
+/// A fresh identifier for one restore.
 pub fn restore_id() -> String {
     format!(
         "settings-{}",
@@ -278,94 +353,12 @@ pub fn restore_id() -> String {
     )
 }
 
-fn own_uid() -> Option<u32> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata("/proc/self").ok().map(|meta| meta.uid())
-}
-
 const STEP: Duration = Duration::from_secs(600);
 
 impl SystemSettings {
-    /// Restores to a new private home file through separately reviewed export, grant and
-    /// delivery jobs.
-    pub async fn restore_from_backup(
-        &self,
-        point: &str,
-        path: &str,
-        folder: bool,
-        id: &str,
-    ) -> Result<String, String> {
-        if !self.writes_allowed {
-            return Err(tr("shell-system-changes-are-off-in-this-preview").into());
-        }
-        if !full_id(point) {
-            return Err(tr("shell-that-recovery-point-is-not-known").into());
-        }
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| tr("shell-your-home-folder-is-not-known"))?;
-        let source = source_path(&home, path).map_err(String::from)?;
-        if self.demo {
-            tokio::time::sleep(Duration::from_millis(1800)).await;
-            return Ok(format!("enzimos-restored-{id}.bin"));
-        }
-        let backend = self
-            .enzimos()
-            .await
-            .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
-        let uid = own_uid().ok_or_else(|| tr("shell-your-account-is-not-known"))?;
-        let (schema, export) = if folder {
-            (24, "tree-restore-export")
-        } else {
-            (19, "file-restore-export")
-        };
-        let stage = |step: &str, refusal: enzimos::Refusal| {
-            if refusal.is_uncertain() {
-                tr!("shell-may-or-may-not-have-finished-nothing-more-was-done-check-your-home-fol", "arg0" => step.to_owned())
-            } else {
-                tr!("shell-did-not-happen", "arg0" => step.to_owned(), "arg1" => refusal.message())
-            }
-        };
-        backend
-            .run(
-                schema,
-                export,
-                Some(json!({"id": id, "snapshot": point, "path": source})),
-                STEP,
-            )
-            .await
-            .map_err(|r| stage(tr("shell-finding-it-in-the-backup"), r))?;
-        let grant = backend
-            .run(
-                20,
-                "file-restore-grant",
-                Some(json!({"id": id, "export": id, "uid": uid})),
-                STEP,
-            )
-            .await
-            .map_err(|r| stage(tr("shell-allowing-your-account-to-receive-it"), r))?;
-        let digest = grant
-            .get("grant_sha256")
-            .and_then(Value::as_str)
-            .filter(|d| d.len() == 64)
-            .ok_or_else(|| enzimos::Refusal::Invalid.message())?;
-        let delivered = backend
-            .run(
-                21,
-                "file-restore-deliver",
-                Some(json!({"id": id, "grant_sha256": digest})),
-                STEP,
-            )
-            .await
-            .map_err(|r| stage(tr("shell-copying-it-into-your-home-folder"), r))?;
-        Ok(delivered
-            .get("filename")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("enzimos-restored-{id}.bin"), str::to_owned))
-    }
-    /// Plans restoring one file with `own-file-restore` (schema 29): the
-    /// backend names the new file, which is shown before anything is asked.
-    pub async fn plan_own_restore(
+    /// Plans restoring one file or folder: the backend says where it goes and
+    /// under which name, before anything is asked.
+    pub async fn plan_restore(
         &self,
         point: &str,
         path: &str,
@@ -383,58 +376,77 @@ impl SystemSettings {
         let source = source_path(&home, path).map_err(String::from)?;
         if self.demo {
             tokio::time::sleep(Duration::from_millis(600)).await;
-            let name = source.rsplit('/').next().unwrap_or("file");
-            let (stem, ext) = name
-                .rsplit_once('.')
-                .map_or((name, String::new()), |(stem, ext)| {
-                    (stem, format!(".{ext}"))
-                });
-            return Ok(RestorePlan {
-                filename: format!(
-                    "{stem} (restored {}){ext}",
-                    id.get(id.len().saturating_sub(12)..)
-                        .ok_or_else(|| tr("shell-invalid-restore-identifier"))?
-                ),
-                planned: None,
-            });
+            return demo::restore_plan(&home, &source)
+                .ok_or_else(|| enzimos::Refusal::Code("restore-not-in-backup".into()).message());
         }
         let backend = self
             .enzimos()
             .await
             .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
         let planned = backend
-            .plan(29, "own-file-restore", Some(json!({"id": id, "snapshot": point, "path": source})))
+            .plan(
+                29,
+                "own-file-restore",
+                Some(json!({"id": id, "snapshot": point, "path": source})),
+            )
             .await
-            .map_err(|refusal| tr!("shell-it-could-not-be-found-in-that-backup", "arg0" => refusal.message()))?;
-        let filename = planned
-            .reply
-            .pointer("/review/filename")
-            .and_then(Value::as_str)
-            .filter(|name| !name.is_empty() && !name.contains('/') && name.len() <= 255)
-            .ok_or_else(|| enzimos::Refusal::Invalid.message())?
-            .to_owned();
-        Ok(RestorePlan {
-            filename,
-            planned: Some(planned),
-        })
+            .map_err(|refusal| refusal.message())?;
+        RestorePlan::reviewed(&home, &planned.reply["review"], Some(planned.clone()))
+            .ok_or_else(|| enzimos::Refusal::Invalid.message())
     }
-    /// Runs a reviewed restore: one administrator approval covers finding,
-    /// granting and copying the file. Returns the new file's name.
-    pub async fn finish_own_restore(&self, plan: RestorePlan) -> Result<String, String> {
+    /// Runs a reviewed restore after one administrator approval.
+    pub async fn finish_restore(
+        &self,
+        plan: RestorePlan,
+        mut progress: impl FnMut(RestoreProgress),
+    ) -> Result<Restored, String> {
         let Some(planned) = plan.planned else {
-            tokio::time::sleep(Duration::from_millis(1500)).await;
-            return Ok(plan.filename);
+            return demo::restore(plan, progress).await;
         };
         let backend = self
             .enzimos()
             .await
             .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
-        match backend.finish(&planned, STEP).await {
-            Ok(result) => Ok(result.get("filename").and_then(Value::as_str).map_or(plan.filename, str::to_owned)),
-            Err(refusal) if refusal.is_uncertain() => {
-                Err(tr("shell-the-restore-may-or-may-not-have-finished-nothing-more-was-done-check-your-ho").into())
-            }
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        // The backend gives up on a drive or share that stops answering.
+        let patience = Duration::from_secs(7 * 24 * 3600);
+        let result = backend
+            .finish_observed(
+                &planned,
+                patience,
+                |_| {},
+                |state| {
+                    let count = |key: &str| state["live"][key].as_u64();
+                    if let (Some(bytes), Some(total)) = (count("bytes"), count("total_bytes")) {
+                        progress(RestoreProgress { bytes, total });
+                    }
+                },
+            )
+            .await;
+        match result {
+            Ok(result) => match result["code"].as_str() {
+                Some(code) => Err(enzimos::Refusal::Code(code.into()).message()),
+                None => Restored::from_json(&home, &result)
+                    .ok_or_else(|| enzimos::Refusal::Invalid.message()),
+            },
+            Err(refusal) if refusal.is_uncertain() => Err(tr(
+                "shell-the-restore-may-or-may-not-have-finished-nothing-more-was-done-check-your-ho",
+            )
+            .into()),
             Err(refusal) => Err(refusal.message()),
+        }
+    }
+    /// Stops a running restore; `finish_restore` then returns.
+    pub async fn stop_restore(&self, plan: RestorePlan) {
+        match plan.planned {
+            None => demo::stop_restore(),
+            Some(planned) => {
+                if let Some(backend) = self.enzimos().await {
+                    let _ = backend.stop(&planned).await;
+                }
+            }
         }
     }
     /// Takes a snapshot of the home folder now; returns its number.
@@ -555,6 +567,24 @@ impl SystemSettings {
 mod tests {
     use super::*;
 
+    #[test]
+    fn any_name_can_be_asked_for_and_shown() {
+        let home = std::path::Path::new("/home/anna");
+        assert_eq!(
+            source_path(home, "~/Képek/100% é.jpg").unwrap(),
+            "/backup-source/home/anna/Képek/100%25 é.jpg"
+        );
+        assert!(source_path(home, "Documents/../../b").is_err());
+        let place = Restored::from_json(
+            home,
+            &json!({"name": "a%25%FF", "original": "Old", "folder": ""}),
+        )
+        .unwrap();
+        assert_eq!(
+            (place.name.as_str(), place.moved, place.folder.as_path()),
+            ("a%\u{fffd}", true, home)
+        );
+    }
     #[test]
     fn restore_ids_are_safe_backend_ids() {
         let id = restore_id();

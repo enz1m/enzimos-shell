@@ -655,6 +655,7 @@ impl Access {
         let chooser = &self.chooser;
         let id = chooser.next_id();
         let bounded = |text: &str, limit: usize| text.chars().take(limit).collect::<String>();
+        let title = named_title(title, app_id).await;
         let request = AccessRequest {
             id,
             app_id: bounded(app_id, 255),
@@ -663,7 +664,7 @@ impl Access {
                 .get("modal")
                 .and_then(|v| bool::try_from(v).ok())
                 .unwrap_or(true),
-            title: AccessText::Caller(bounded(title, 200)),
+            title: AccessText::Caller(bounded(&title, 200)),
             subtitle: AccessText::Caller(bounded(subtitle, 400)),
             body: AccessText::Caller(bounded(body, 1000)),
             grant_label: text(&options, "grant_label").map_or_else(
@@ -721,6 +722,19 @@ impl Access {
         }
         Ok((0, results))
     }
+}
+
+/// The title with the app's name in place of its ID.
+async fn named_title(title: &str, app_id: &str) -> String {
+    if !valid_app_id(app_id) || !title.contains(app_id) {
+        return title.to_owned();
+    }
+    let id = app_id.to_owned();
+    tokio::task::spawn_blocking(move || crate::search::catalogue::name_for_app_id(&id))
+        .await
+        .ok()
+        .flatten()
+        .map_or_else(|| title.to_owned(), |name| title.replace(app_id, &name))
 }
 
 /// Whether `id` is a Flatpak application ID: two or more dot-separated

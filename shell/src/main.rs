@@ -1014,8 +1014,9 @@ impl Shell {
                         Vec::new()
                     }
                 };
-                // Coalesce crash-loop notifications.
-                Task::batch(fresh.into_iter().rev().take(3).map(|report| {
+                // Coalesce crash-loop notifications. AI workers stay in Settings only.
+                let shown = fresh.into_iter().rev().filter(|report| !report.ai_worker());
+                Task::batch(shown.take(3).map(|report| {
                     Task::perform(
                         async move { enzimos_shell::crash_reports::notify(&report).await },
                         Message::CrashNotified,

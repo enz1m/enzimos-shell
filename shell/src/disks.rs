@@ -423,17 +423,21 @@ where
     )
     .await
     .map_err(|_| tr("shell-disks-service-unavailable").to_owned())?;
-    match tokio::time::timeout(
-        CHANGE,
-        proxy.call_with_flags::<_, B, R>(
-            method,
-            zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
-            body,
-        ),
-    )
-    .await
-    {
+    let reply = proxy.call_with_flags::<_, B, R>(
+        method,
+        zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
+        body,
+    );
+    // Reading through a large disk takes hours, and UDisks goes on without us.
+    let checking = matches!(method, "Check" | "Repair");
+    let reply = if checking {
+        Ok(reply.await)
+    } else {
+        tokio::time::timeout(CHANGE, reply).await
+    };
+    match reply {
         Err(_) => Err(tr("shell-the-change-took-too-long-nothing-was-confirmed").into()),
+        Ok(Err(error)) if checking && lost(&error) => Err(tr("shell-disks-check-lost").into()),
         Ok(Ok(Some(reply))) => Ok(reply),
         Ok(Ok(None)) => Err(tr("shell-disks-change-failed").into()),
         Ok(Err(zbus::Error::MethodError(name, message, _))) => Err(explain(
@@ -441,6 +445,16 @@ where
             message.as_deref().unwrap_or_default(),
         )),
         Ok(Err(_)) => Err(tr("shell-disks-change-failed").into()),
+    }
+}
+
+/// The answer went missing, which says nothing about the work itself.
+fn lost(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::MethodError(name, _, _) => {
+            name.as_str() == "org.freedesktop.DBus.Error.NoReply"
+        }
+        _ => true,
     }
 }
 

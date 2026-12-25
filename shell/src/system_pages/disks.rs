@@ -563,6 +563,9 @@ impl SettingsApp {
                     .into_element(),
             );
         }
+        if matches!(form, Form::Check { .. }) {
+            rows = rows.push(self.caption(tr("shell-disks-check-duration")));
+        }
         if let Some(error) = &state.error {
             rows = rows.push(
                 enz_banner(error.clone())

@@ -1,6 +1,6 @@
 use super::{
     policy::{
-        attached_y, bottom_panel_anchor, control_geometry, even_height, launcher_rule_selection,
+        attached_y, panel_anchor, control_geometry, even_height, launcher_rule_selection,
         notification_toast_height, popup_layout, shadowed,
     },
     types::{
@@ -258,7 +258,7 @@ impl Compositor {
         let pid = std::process::id();
         let absolute_x = x + output["x"].as_f64().ok_or("Missing output origin")? as f32;
         let absolute_y = y + output["y"].as_f64().ok_or("Missing output origin")?;
-        let anchor = bottom_panel_anchor(edge, pid, absolute_x, absolute_y, width, height);
+        let anchor = panel_anchor(edge, pid, absolute_x, absolute_y, width, height);
         let lua = format!(
             "{}\n{lua}\nfor _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class==\"dev.enzim.ControlCenter\" then enzui_move_popup_to_output(w,{monitor});{anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
             include_str!("../../../config/control-center.lua"),
@@ -482,10 +482,10 @@ impl Compositor {
         };
         let resize = if resize_existing {
             // The scene anchors only panels it owns, and pop-ups are not one.
-            let anchor = if toasts {
+            let anchor = if toasts || bar != crate::settings::BarEdge::Bottom {
                 String::new()
             } else {
-                bottom_panel_anchor(
+                panel_anchor(
                     bar,
                     std::process::id(),
                     x + output["x"].as_f64().ok_or("Missing output origin")? as f32,

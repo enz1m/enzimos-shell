@@ -134,7 +134,7 @@ pub(super) fn popup_horizontal(
     ))
 }
 
-pub(super) fn bottom_panel_anchor(
+pub(super) fn panel_anchor(
     edge: crate::settings::BarEdge,
     pid: u32,
     x: f32,
@@ -142,11 +142,9 @@ pub(super) fn bottom_panel_anchor(
     width: f32,
     height: f32,
 ) -> String {
-    if edge != crate::settings::BarEdge::Bottom {
-        return String::new();
-    }
+    let bottom = edge == crate::settings::BarEdge::Bottom;
     format!(
-        "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene;if scene and type(scene.anchor_panel)==\"function\" and scene.owner_alive({pid}) then assert(scene.anchor_panel(w.address,{pid},{x},{y},{width},{height}),\"Panel anchor rejected\") end;"
+        "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene;if scene and type(scene.anchor_panel)==\"function\" and scene.owner_alive({pid}) then assert(scene.anchor_panel(w.address,{pid},{x},{y},{width},{height},{bottom}),\"Panel anchor rejected\") end;"
     )
 }
 

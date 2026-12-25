@@ -1359,7 +1359,7 @@ impl SystemSettings {
             // A backup refused before it captured anything ends `uncertain`
             // in the job ledger; its run status says why.
             Err(enzimos::Refusal::Uncertain) if job == LongJob::BackupNow => {
-                let recorded = backend.query("backups").await.ok().and_then(|status| {
+                let recorded = backend.slow_query("backups").await.ok().and_then(|status| {
                     let run = &status["run"];
                     (run["state"] == "failed"
                         && run["at"]

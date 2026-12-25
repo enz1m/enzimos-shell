@@ -3645,6 +3645,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = Perubahan itu dibatalkan.
 shell-the-enzimos-system-service-is-not-available = Layanan sistem enzimOS tidak tersedia.
 shell-the-enzimos-system-service-took-too-long = Layanan sistem enzimOS terlalu lama menjawab. Coba lagi sebentar lagi.
+shell-the-backup-place-did-not-answer = Tempat cadangan tidak menjawab.
 shell-the-change-is-still-running-check-again-in-a-while = Perubahan masih berjalan. Periksa lagi sebentar lagi.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Sistem tidak dapat mempersiapkan perubahan ini. Tidak ada yang berubah.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Layanan sistem enzimOS mengirimkan jawaban Pengaturan tidak mengerti.

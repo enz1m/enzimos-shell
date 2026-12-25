@@ -3632,6 +3632,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = A módosítás megszakítva.
 shell-the-enzimos-system-service-is-not-available = Az enzimOS rendszerszolgáltatása nem érhető el.
 shell-the-enzimos-system-service-took-too-long = Az enzimOS rendszerszolgáltatása túl sokáig nem válaszolt. Próbálja újra egy kis idő múlva.
+shell-the-backup-place-did-not-answer = A biztonsági mentés helye nem válaszolt.
 shell-the-change-is-still-running-check-again-in-a-while = A módosítás még fut. Nézzen vissza egy kis idő múlva.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = A rendszer nem tudta előkészíteni ezt a módosítást. Semmi sem változott.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Az enzimOS rendszerszolgáltatása olyan választ küldött, amelyet a Beállítások nem ért.

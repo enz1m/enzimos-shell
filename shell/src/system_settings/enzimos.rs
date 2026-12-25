@@ -192,6 +192,17 @@ fn operation_body(
     body.to_string()
 }
 
+/// The names a backend release lists under `key` in its capabilities.
+pub(super) fn names(capabilities: &Value, key: &str) -> Vec<String> {
+    capabilities[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct Backend {
     connection: zbus::Connection,
@@ -273,20 +284,11 @@ impl Backend {
             .await
             .ok_or(Refusal::TimedOut)?
     }
-    /// The queries this backend release answers.
-    pub async fn queries(&self) -> Vec<String> {
-        self.capabilities()
+    /// The capabilities, with time for a backend that is still starting.
+    pub async fn slow_capabilities(&self) -> Result<Value, Refusal> {
+        tokio::time::timeout(crate::bus::SLOW_READ, self.call("GetCapabilities", None))
             .await
-            .ok()
-            .and_then(|caps| caps.get("queries").and_then(Value::as_array).cloned())
-            .map(|names| {
-                names
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default()
+            .map_err(|_| Refusal::TimedOut)?
     }
     /// A read-only status query; returns its `result`.
     pub async fn query(&self, name: &str) -> Result<Value, Refusal> {
@@ -362,15 +364,7 @@ impl Backend {
     pub async fn operations(&self) -> Vec<String> {
         self.capabilities()
             .await
-            .ok()
-            .and_then(|caps| caps.get("operations").and_then(Value::as_array).cloned())
-            .map(|names| {
-                names
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
+            .map(|caps| names(&caps, "operations"))
             .unwrap_or_default()
     }
     /// Runs one change to its end and returns the job's `result`.

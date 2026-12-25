@@ -3649,6 +3649,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = The change was cancelled.
 shell-the-enzimos-system-service-is-not-available = The enzimOS system service is not available.
 shell-the-enzimos-system-service-took-too-long = The enzimOS system service took too long to answer. Try again in a moment.
+shell-the-backup-place-did-not-answer = The backup place did not answer.
 shell-the-change-is-still-running-check-again-in-a-while = The change is still running. Check again in a while.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = The system could not prepare this change. Nothing was changed.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = The enzimOS system service sent an answer Settings does not understand.

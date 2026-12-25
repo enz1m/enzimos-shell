@@ -1781,6 +1781,18 @@ mod job_tests {
                 .is_some_and(|safety| safety.points.is_some()),
             "a refresh keeps the list on screen"
         );
+
+        let _ = app.system_message(listed());
+        let _ = app.system_message(Message::Backups(backups::BackupsMessage::Listed(Lists {
+            points: Some(Err("no answer".into())),
+            candidates: None,
+        })));
+        let _ = app.system_message(Message::Backups(backups::BackupsMessage::ReadAgain));
+        assert!(app.system.backups.listing, "trying again reads the list");
+        assert!(
+            app.safety_now()
+                .is_some_and(|safety| safety.points_error.is_none())
+        );
     }
 
     #[test]

@@ -1080,23 +1080,25 @@ impl SystemSettings {
         let Some(backend) = self.enzimos().await else {
             return Backed::Missing;
         };
+        let capabilities = match backend.slow_capabilities().await {
+            Ok(capabilities) => capabilities,
+            Err(refusal) => return Backed::Refused(refusal.message()),
+        };
         // Lists only from releases that offer them; a failed list leaves that part out.
+        let offered = enzimos::names(&capabilities, "queries");
+        let offered = |name: &str| offered.iter().any(|query| query == name);
         let snapshots = async {
-            let queries = backend.queries().await;
-            let offered = |name: &str| queries.iter().any(|query| query == name);
-            let snapshots = if offered("snapshots") {
+            if offered("snapshots") {
                 backend.slow_query("snapshots").await.ok()
             } else {
                 None
-            };
-            (snapshots, offered("backup-points"))
+            }
         };
-        let (history, backups, (snapshots, lists_points), operations, capabilities) = tokio::join!(
+        // The backup status opens the drive when it is mounted.
+        let (history, backups, snapshots) = tokio::join!(
             backend.slow_query("history"),
-            backend.query("backups"),
+            backend.slow_query("backups"),
             snapshots,
-            backend.operations(),
-            backend.capabilities()
         );
         let mut safety = match (history, backups) {
             (Ok(history), Ok(backups)) => enzimos::Safety::from_json(&history, &backups),
@@ -1106,27 +1108,23 @@ impl SystemSettings {
             },
             (_, Err(refusal)) => return Backed::Refused(refusal.message()),
         };
-        safety.operations = operations;
-        let capabilities = capabilities.ok();
-        safety.setup_available = capabilities
-            .as_ref()
-            .is_some_and(super::backup_setup::available);
+        safety.operations = enzimos::names(&capabilities, "operations");
+        safety.setup_available = super::backup_setup::available(&capabilities);
         safety.lists_candidates = safety.setup_available && !safety.local_configured;
-        safety.recovery_available = capabilities.as_ref().is_some_and(|caps| {
-            caps.pointer("/backup_recovery/schema")
-                .and_then(serde_json::Value::as_u64)
-                == Some(1)
-                && caps
-                    .pointer("/backup_recovery/export")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("BackupRecoveryExport(s)->sh")
-                && caps
-                    .pointer("/backup_recovery/confirm")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("BackupRecoveryConfirm(s)->s")
-        });
+        safety.recovery_available = capabilities
+            .pointer("/backup_recovery/schema")
+            .and_then(serde_json::Value::as_u64)
+            == Some(1)
+            && capabilities
+                .pointer("/backup_recovery/export")
+                .and_then(serde_json::Value::as_str)
+                == Some("BackupRecoveryExport(s)->sh")
+            && capabilities
+                .pointer("/backup_recovery/confirm")
+                .and_then(serde_json::Value::as_str)
+                == Some("BackupRecoveryConfirm(s)->s");
         safety.lists = snapshots.map(|value| super::backups::snapshots(&value));
-        safety.lists_points = lists_points;
+        safety.lists_points = offered("backup-points");
         Backed::Ready(safety)
     }
     /// The lists that open drives, which can take much longer than the page.
@@ -1145,7 +1143,12 @@ impl SystemSettings {
             Some(
                 listed
                     .map(|value| super::backups::points(&value))
-                    .map_err(|refusal| refusal.message()),
+                    .map_err(|refusal| match refusal {
+                        enzimos::Refusal::TimedOut => {
+                            tr("shell-the-backup-place-did-not-answer").into()
+                        }
+                        refusal => refusal.message(),
+                    }),
             )
         };
         let candidates = async {

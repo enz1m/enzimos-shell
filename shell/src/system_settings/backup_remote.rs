@@ -388,7 +388,7 @@ impl SystemSettings {
     }
     /// The network destination System1 copies backups to, if one is set up.
     pub async fn backup_remote(&self) -> Option<RemoteShare> {
-        let status = self.enzimos().await?.query("backups").await.ok()?;
+        let status = self.enzimos().await?.slow_query("backups").await.ok()?;
         Some(RemoteShare::from_json(&status["remote"])).filter(RemoteShare::configured)
     }
     pub async fn remote_share_test(&self) -> Result<Tested, String> {

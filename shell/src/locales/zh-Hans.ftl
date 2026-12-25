@@ -3645,6 +3645,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = 变更被取消。
 shell-the-enzimos-system-service-is-not-available = enzimOS 系统服务不可用。
 shell-the-enzimos-system-service-took-too-long = enzimOS 系统服务响应时间过长。请稍后再试。
+shell-the-backup-place-did-not-answer = 备份位置没有响应。
 shell-the-change-is-still-running-check-again-in-a-while = 变更仍在进行中。过一会儿再检查一下。
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = 系统无法准备此更改。一切都没有改变。
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = enzimOS 系统服务发送了一个应答“设置不明白”。

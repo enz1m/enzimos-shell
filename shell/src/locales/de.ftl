@@ -3632,6 +3632,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = Die Änderung wurde abgebrochen.
 shell-the-enzimos-system-service-is-not-available = Der Systemdienst von enzimOS ist nicht verfügbar.
 shell-the-enzimos-system-service-took-too-long = Der Systemdienst von enzimOS hat zu lange für die Antwort gebraucht. Versuchen Sie es gleich noch einmal.
+shell-the-backup-place-did-not-answer = Der Sicherungsort hat nicht geantwortet.
 shell-the-change-is-still-running-check-again-in-a-while = Die Änderung läuft noch. Prüfen Sie es in einer Weile erneut.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Das System konnte diese Änderung nicht vorbereiten. Nichts wurde geändert.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Der Systemdienst von enzimOS hat eine Antwort gesendet, die die Einstellungen nicht verstehen.

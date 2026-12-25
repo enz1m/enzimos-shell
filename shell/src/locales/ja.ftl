@@ -3645,6 +3645,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = 変更はキャンセルされました。
 shell-the-enzimos-system-service-is-not-available = enzimOS システム サービスは利用できません。
 shell-the-enzimos-system-service-took-too-long = enzimOS システム サービスの応答に時間がかかりすぎました。しばらくしてからもう一度お試しください。
+shell-the-backup-place-did-not-answer = バックアップの保存先が応答しませんでした。
 shell-the-change-is-still-running-check-again-in-a-while = 変更はまだ実行中です。しばらくしてからもう一度確認してください。
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = システムはこの変更を準備できませんでした。何も変わりませんでした。
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = enzimOS システム サービスは、設定が理解できないという回答を送信しました。

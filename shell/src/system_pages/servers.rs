@@ -153,7 +153,7 @@ async fn set_backups(
     }
     let setup = async {
         let status = match backend.enzimos().await {
-            Some(client) => client.query("backups").await.ok(),
+            Some(client) => client.slow_query("backups").await.ok(),
             None => None,
         };
         if !status.is_some_and(|s| s["local_configured"] == true) {

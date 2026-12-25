@@ -107,6 +107,7 @@ pub(in crate::settings_app) enum BackupsMessage {
     Share(share::ShareMessage),
     RunningChecked(Option<serde_json::Value>),
     Listed(Lists),
+    ReadAgain,
 }
 
 /// Opens the network share set-up for a Files location.
@@ -270,6 +271,16 @@ impl SettingsApp {
                 };
             }
             BackupsMessage::Listed(lists) => return self.backups_listed(lists),
+            BackupsMessage::ReadAgain => {
+                if let Some(Reading::Safety(Backed::Ready(safety))) =
+                    self.system.readings.get_mut(&Panel::Safety)
+                {
+                    safety.points_error = None;
+                    return self.read_backup_lists();
+                }
+                self.system.readings.remove(&Panel::Safety);
+                return self.read_system(true);
+            }
             BackupsMessage::Setup(message) => return self.backup_setup_message(message),
             BackupsMessage::Share(message) => return self.backup_share_message(message),
             message => message,
@@ -290,6 +301,7 @@ impl SettingsApp {
             BackupsMessage::Setup(_)
             | BackupsMessage::Share(_)
             | BackupsMessage::Listed(_)
+            | BackupsMessage::ReadAgain
             | BackupsMessage::RunningChecked(_) => unreachable!(),
             BackupsMessage::RecoveryDeliver(delivery) => {
                 if state.recovery_busy {

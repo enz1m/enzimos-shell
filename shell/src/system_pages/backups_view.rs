@@ -1074,16 +1074,42 @@ impl SettingsApp {
             .into_element()
     }
 
+    pub(in crate::settings_app) fn backups_unread_row<'a>(
+        &self,
+        icon: &'a str,
+        title: &'static str,
+        error: String,
+    ) -> Element<'a, Parent> {
+        crate::settings_app::settings_row(title)
+            .subtitle(error)
+            .subtitle_wrap(true)
+            .icon(icon)
+            .control(
+                enz_button(tr("shell-try-again"), send(BackupsMessage::ReadAgain))
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id("backups-read-again".into())
+                    .into_element(),
+            )
+            .into_element()
+    }
+
     fn restore_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
         let now = chrono::Local::now();
         let Some(points) = &safety.points else {
-            let row = if safety.lists_points && safety.points_error.is_none() {
+            let row = if let Some(error) = &safety.points_error {
+                self.backups_unread_row(
+                    "archive",
+                    tr("shell-backups-could-not-be-read"),
+                    error.clone(),
+                )
+            } else if safety.lists_points {
                 self.loading_row()
             } else {
                 self.info_row(
                     "archive",
-                    if safety.points_error.is_some() { tr("shell-backups-could-not-be-read") } else { tr("shell-backup-browsing-is-not-available") },
-                    safety.points_error.as_deref().unwrap_or_else(|| tr("shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not")),
+                    tr("shell-backup-browsing-is-not-available"),
+                    tr("shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not"),
                 )
             };
             return self

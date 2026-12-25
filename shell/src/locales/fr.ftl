@@ -3632,6 +3632,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = La modification a été annulée.
 shell-the-enzimos-system-service-is-not-available = Le service système d’enzimOS n’est pas disponible.
 shell-the-enzimos-system-service-took-too-long = Le service système d’enzimOS a mis trop de temps à répondre. Réessayez dans un instant.
+shell-the-backup-place-did-not-answer = L’emplacement de sauvegarde n’a pas répondu.
 shell-the-change-is-still-running-check-again-in-a-while = La modification est toujours en cours. Vérifiez à nouveau dans un moment.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Le système n’a pas pu préparer cette modification. Rien n’a été modifié.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Le service système d’enzimOS a envoyé une réponse que les Paramètres ne comprennent pas.

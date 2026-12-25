@@ -3632,6 +3632,7 @@ shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-st
 shell-the-change-was-cancelled = Ändringen avbröts.
 shell-the-enzimos-system-service-is-not-available = enzimOS-systemtjänsten är inte tillgänglig.
 shell-the-enzimos-system-service-took-too-long = enzimOS-systemtjänsten tog för lång tid på sig att svara. Försök igen om en stund.
+shell-the-backup-place-did-not-answer = Platsen för säkerhetskopior svarade inte.
 shell-the-change-is-still-running-check-again-in-a-while = Ändringen pågår fortfarande. Kontrollera igen om en stund.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Systemet kunde inte förbereda ändringen. Ingenting ändrades.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = enzimOS-systemtjänsten skickade ett svar som Inställningar inte förstår.

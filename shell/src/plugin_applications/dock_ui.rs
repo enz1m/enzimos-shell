@@ -2876,7 +2876,7 @@ impl Shell {
                                 Position::Top => JoinEdge::Top,
                                 _ => JoinEdge::Bottom,
                             },
-                            on_bottom,
+                            on_bottom: on_bottom.then(|| self.metrics.radius.into()),
                             bounds,
                             radius: g.radius,
                             color: self

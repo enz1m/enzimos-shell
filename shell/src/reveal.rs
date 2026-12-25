@@ -349,8 +349,9 @@ impl JoinEdge {
 /// A surface that extends the frame into the desktop.
 pub struct FrameJoin {
     pub edge: JoinEdge,
-    /// A surface at the side also rests on the frame's bottom edge.
-    pub on_bottom: bool,
+    /// The radius of the frame's own corner, for a surface at the side that also rests on
+    /// the frame's bottom edge.
+    pub on_bottom: Option<f32>,
     pub bounds: Rectangle,
     pub radius: f32,
     pub color: Color,
@@ -378,7 +379,7 @@ impl FrameJoin {
             JoinEdge::Right => corners.right(0.0),
         };
         let mut shoulders = edge.shoulders(bounds, radius);
-        let corners = if on_bottom {
+        let corners = if on_bottom.is_some() {
             let bottom = JoinEdge::Bottom.shoulders(bounds, radius);
             shoulders[1] = bottom[usize::from(matches!(edge, JoinEdge::Left))];
             corners.bottom(0.0)
@@ -387,12 +388,41 @@ impl FrameJoin {
         };
         draw_join_shadow(edge, bounds, color, shadow_level, renderer);
         if solid {
-            draw_fill(bounds, corners, color, iced::Shadow::default(), renderer);
+            let fill = |renderer: &mut iced::Renderer| {
+                draw_fill(bounds, corners, color, iced::Shadow::default(), renderer);
+            };
+            match on_bottom {
+                Some(radius) if color.a < 1.0 => {
+                    let right = matches!(edge, JoinEdge::Right);
+                    in_frame_opening(bounds, right, true, radius, renderer, fill);
+                }
+                _ => fill(renderer),
+            }
         }
         for (bounds, right, bottom) in shoulders {
             draw_corner(bounds, right, bottom, color, renderer, viewport);
         }
     }
+}
+
+/// Draws a surface in the named corner of the frame's opening. The frame paints its edge and
+/// rounded corners itself, so a see-through surface reaching over them would show twice there.
+fn in_frame_opening(
+    surface: Rectangle,
+    right: bool,
+    bottom: bool,
+    radius: f32,
+    renderer: &mut iced::Renderer,
+    draw: impl FnOnce(&mut iced::Renderer),
+) {
+    let room = 2.0 * radius;
+    let opening = rect(
+        if right { surface.x - room } else { surface.x },
+        if bottom { surface.y - room } else { surface.y },
+        surface.width + room,
+        surface.height + room,
+    );
+    renderer.with_layer_rounded(opening, radius.into(), draw);
 }
 
 fn draw_fill(
@@ -876,20 +906,34 @@ impl Reveal {
                 draw_join_shadow(edge, bounds + offset, self.color, panel.level, renderer);
             }
         }
-        for (index, &(bounds, radius)) in frame.fills.iter().enumerate() {
-            if bounds.width > 0.0 && bounds.height > 0.0 {
-                draw_fill(
-                    bounds + offset,
-                    radius,
-                    self.color,
-                    if index == 0 {
-                        shadow
-                    } else {
-                        iced::Shadow::default()
-                    },
-                    renderer,
-                );
+        let fills = |renderer: &mut iced::Renderer| {
+            for (index, &(bounds, radius)) in frame.fills.iter().enumerate() {
+                if bounds.width > 0.0 && bounds.height > 0.0 {
+                    draw_fill(
+                        bounds + offset,
+                        radius,
+                        self.color,
+                        if index == 0 {
+                            shadow
+                        } else {
+                            iced::Shadow::default()
+                        },
+                        renderer,
+                    );
+                }
             }
+        };
+        match self.shape {
+            Shape::Rail {
+                right,
+                frame: edge,
+                short: true,
+            } if self.color.a < 1.0 => {
+                let body = frame.clip + offset;
+                let beside = Vector::new(if right { -edge } else { edge }, 0.0);
+                in_frame_opening(body + beside, right, false, self.radius, renderer, fills);
+            }
+            _ => fills(renderer),
         }
         for &(bounds, right, bottom) in &frame.corners {
             draw_corner(

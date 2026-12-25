@@ -15,7 +15,7 @@
   },
   "aquamarine": {
     "url": "https://github.com/enz1m/enzim-aquamarine.git",
-    "revision": "adbcb6c0d7d3b2a7420b7b7014d1526d511ae11d",
+    "revision": "b764cddb0846aaa9ca9452a732c4822738e62dda",
     "destination": "vendor/aquamarine",
     "variants": {
       "headless-render-node": "e0eaba6cde8d1ae7c74a50677b629fa401128990"

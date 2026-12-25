@@ -143,15 +143,19 @@ impl Renderer {
         let _ = self.child.kill().await;
     }
 
-    async fn start() -> Result<Self, Box<dyn std::error::Error>> {
+    async fn start(display: Option<&str>) -> Result<Self, Box<dyn std::error::Error>> {
         let (parent, child) = UnixStream::pair()?;
         parent.set_nonblocking(true)?;
-        let child =
-            tokio::process::Command::new(crate::dialog_process::installed("enzimos-portal")?)
-                .arg("--dialog")
-                .stdin(Stdio::from(OwnedFd::from(child)))
-                .kill_on_drop(true)
-                .spawn()?;
+        let mut command =
+            tokio::process::Command::new(crate::dialog_process::installed("enzimos-portal")?);
+        if let Some(display) = display {
+            command.env("WAYLAND_DISPLAY", display);
+        }
+        let child = command
+            .arg("--dialog")
+            .stdin(Stdio::from(OwnedFd::from(child)))
+            .kill_on_drop(true)
+            .spawn()?;
         let (queue, rx) = mpsc::unbounded_channel();
         let (tx, replies) = mpsc::unbounded_channel();
         let builder =
@@ -248,6 +252,22 @@ async fn render(mut incoming: mpsc::UnboundedReceiver<Event>) {
         let Ok(data) = serde_json::to_vec(&display) else {
             continue;
         };
+        BUSY.store(true, std::sync::atomic::Ordering::Release);
+        if let Display::Files(request) = &display
+            && let Some(phone) = phone_display::showing(&request.parent).await
+        {
+            match Renderer::start(Some(&phone)).await {
+                Ok(mut child) => {
+                    child.pending.extend(pending.map(|tx| (0, tx)));
+                    if child.queue.send((0, data)).is_ok() {
+                        old_queues.push(child.queue.downgrade());
+                        draining.spawn(child.drain());
+                    }
+                }
+                Err(error) => eprintln!("enzimos-portal: could not start renderer: {error}"),
+            }
+            continue;
+        }
         if pending.is_none() {
             // Close, theme and choice updates must also reach existing windows.
             old_queues.retain(|queue| {
@@ -265,8 +285,7 @@ async fn render(mut incoming: mpsc::UnboundedReceiver<Event>) {
             draining.spawn(old.drain());
         }
         if renderer.is_none() {
-            BUSY.store(true, std::sync::atomic::Ordering::Release);
-            match Renderer::start().await {
+            match Renderer::start(None).await {
                 Ok(child) => renderer = Some(child),
                 Err(error) => {
                     eprintln!("enzimos-portal: could not start renderer: {error}");

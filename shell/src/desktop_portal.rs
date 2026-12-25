@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 mod access_peer;
+mod phone_display;
 pub mod renderer;
 pub mod scan;
 

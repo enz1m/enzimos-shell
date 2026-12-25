@@ -1452,9 +1452,9 @@ fn main() -> iced::Result {
         eprintln!("enzimos-shell: could not retire the Assistant default: {error}");
     }
     if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
-        && let Err(error) = enzimos_shell::default_apps::widen_video_choice()
+        && let Err(error) = enzimos_shell::default_apps::widen_media_choices()
     {
-        eprintln!("enzimos-shell: could not extend the video player choice: {error}");
+        eprintln!("enzimos-shell: could not extend media player choices: {error}");
     }
     // Nested previews leave the host session's polkit agent in control.
     if !enzimos_shell::desktop_session::mode().nested()

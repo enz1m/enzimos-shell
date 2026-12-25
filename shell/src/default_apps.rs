@@ -61,13 +61,7 @@ impl Kind {
             ],
             Self::Mail => &["x-scheme-handler/mailto"],
             Self::Calendar => &["text/calendar"],
-            Self::Music => &[
-                "audio/mpeg",
-                "audio/flac",
-                "audio/ogg",
-                "audio/x-wav",
-                "audio/mp4",
-            ],
+            Self::Music => MUSIC_TYPES,
             Self::Video => VIDEO_TYPES,
             Self::Photos => &["image/jpeg", "image/png", "image/gif", "image/webp"],
             Self::Files => &["inode/directory"],
@@ -77,6 +71,29 @@ impl Kind {
         }
     }
 }
+
+const MUSIC_TYPES: &[&str] = &[
+    "audio/mpeg",
+    "audio/flac",
+    "audio/x-flac",
+    "audio/mp4",
+    "audio/ogg",
+    "audio/opus",
+    "audio/x-opus+ogg",
+    "audio/vnd.wave",
+    "audio/x-wav",
+    "audio/wav",
+    "audio/aac",
+    "audio/x-ms-wma",
+];
+
+const EARLIER_MUSIC_TYPES: &[&str] = &[
+    "audio/mpeg",
+    "audio/flac",
+    "audio/ogg",
+    "audio/x-wav",
+    "audio/mp4",
+];
 
 // Every video type the shipped system list defaults to Video, the most common first.
 const VIDEO_TYPES: &[&str] = &[
@@ -938,15 +955,13 @@ fn retired_association(id: &str) -> bool {
     id.trim() == RETIRED_ASSISTANT_DESKTOP_ID
 }
 
-/// Extends a video player chosen in Settings for only the four common video
-/// types to every other video type (blocking), so the system list cannot open
-/// those in Video instead. Types the user set elsewhere stay as they are.
-pub fn widen_video_choice() -> std::io::Result<()> {
+/// Extend earlier Settings choices without replacing individual file associations.
+pub fn widen_media_choices() -> std::io::Result<()> {
     let _ = migrate_legacy_mimeapps();
-    own_list().map_or(Ok(()), |path| widen_video_choice_in(&path, &path))
+    own_list().map_or(Ok(()), |path| widen_media_choices_in(&path))
 }
 
-fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std::io::Result<()> {
+fn widen_media_choices_in(path: &std::path::Path) -> std::io::Result<()> {
     use enzui_core::atomic_state::save_atomic_raw;
     use std::{fs, io::ErrorKind};
 
@@ -959,25 +974,29 @@ fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std:
     let _lock = brief_lock(path)?;
     let current = fs::read_to_string(path)?;
     let chosen = default_entries(&current);
-    let mut earlier = EARLIER_VIDEO_TYPES.iter().map(|mime| chosen.get(*mime));
-    let Some(Some(id)) = earlier.next() else {
-        return Ok(());
-    };
-    if id.is_empty() || !earlier.all(|other| other == Some(id)) {
-        return Ok(());
+    let mut updated = current.clone();
+    for (previous, types) in [
+        (EARLIER_VIDEO_TYPES.as_slice(), VIDEO_TYPES),
+        (EARLIER_MUSIC_TYPES, MUSIC_TYPES),
+    ] {
+        let mut earlier = previous.iter().map(|mime| chosen.get(*mime));
+        let Some(Some(id)) = earlier.next() else {
+            continue;
+        };
+        if id.is_empty() || !earlier.all(|other| other == Some(id)) {
+            continue;
+        }
+        let missing: Vec<_> = types
+            .iter()
+            .copied()
+            .filter(|mime| !chosen.contains_key(*mime))
+            .collect();
+        if !missing.is_empty() {
+            updated = with_defaults(&updated, &missing, id);
+        }
     }
-    let elsewhere = match fs::read_to_string(user) {
-        Ok(text) => default_entries(&text),
-        Err(error) if error.kind() == ErrorKind::NotFound => BTreeMap::new(),
-        Err(error) => return Err(error),
-    };
-    let missing: Vec<&str> = VIDEO_TYPES
-        .iter()
-        .copied()
-        .filter(|mime| !chosen.contains_key(*mime) && !elsewhere.contains_key(*mime))
-        .collect();
-    if !missing.is_empty() {
-        save_atomic_raw(path, with_defaults(&current, &missing, id).as_bytes())?;
+    if updated != current {
+        save_atomic_raw(path, updated.as_bytes())?;
     }
     Ok(())
 }
@@ -1213,6 +1232,23 @@ pub fn set(kind: Kind, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_choice_preserves_individual_overrides() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("mimeapps.list");
+        let text = with_defaults(
+            "[Default Applications]\naudio/aac=other.desktop;\n",
+            EARLIER_MUSIC_TYPES,
+            "player.desktop",
+        );
+        std::fs::write(&path, text).unwrap();
+        widen_media_choices_in(&path).unwrap();
+        let choices = default_entries(&std::fs::read_to_string(path).unwrap());
+        assert_eq!(choices["audio/aac"], "other.desktop");
+        assert_eq!(choices["audio/vnd.wave"], "player.desktop");
+        assert_eq!(choices["audio/x-opus+ogg"], "player.desktop");
+    }
 
     #[test]
     fn migration_keeps_the_defaults_in_effect_and_leaves_a_backup() {

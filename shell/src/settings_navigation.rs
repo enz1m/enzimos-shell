@@ -96,19 +96,19 @@ impl SettingsApp {
     ) -> Task<Message> {
         use enzui_core::{app_runtime::window_operation_task, focus::traversal_operation};
 
-        let operation = self.first_search_destination().map_or_else(
-            || traversal_operation(direction),
-            |destination| {
-                Box::new(SearchFocusOrder {
-                    direction,
-                    first_result: format!("find-group-{}", destination.route()).into(),
-                    search: None,
-                    result: None,
-                    focused: None,
-                    total: 0,
-                })
-            },
-        );
+        let operation = if self.search_popup.open {
+            Box::new(SearchFocusOrder {
+                direction,
+                entering: false,
+                inside: false,
+                search: None,
+                stops: Vec::new(),
+                focused: None,
+                total: 0,
+            })
+        } else {
+            traversal_operation(direction)
+        };
         window_operation_task(window, operation)
     }
 
@@ -183,7 +183,7 @@ impl SettingsApp {
         self.numeric.cancel();
         self.nav.dismiss_overlay();
         self.menu = None;
-        self.filter.clear();
+        self.leave_search();
         self.highlighted = None;
         self.reveal_pending = false;
         self.restore_view = None;
@@ -220,7 +220,7 @@ impl SettingsApp {
         let Some(window) = self.window else {
             return Task::none();
         };
-        if !self.filter.trim().is_empty() || self.navigation.moving() {
+        if self.navigation.moving() {
             return Task::none();
         }
         let sections = self.sections(self.page);
@@ -311,11 +311,7 @@ impl SettingsApp {
         target_page: Category,
         target_section: Option<&'static str>,
     ) {
-        let from = self
-            .navigation
-            .pre_filter
-            .take()
-            .unwrap_or_else(|| self.current_location());
+        let from = self.current_location();
         if from.page == target_page
             && (from.section == target_section
                 || target_section.is_none()
@@ -364,11 +360,7 @@ impl SettingsApp {
                 break entry;
             }
         };
-        let current = self
-            .navigation
-            .pre_filter
-            .take()
-            .unwrap_or_else(|| self.current_location());
+        let current = self.current_location();
         if forward {
             if self.navigation.back.len() >= MAX_HISTORY {
                 self.navigation.back.pop_front();
@@ -411,7 +403,7 @@ impl SettingsApp {
         }
         self.page = target.page;
         self.navigation.expanded = Some(target.page);
-        self.filter.clear();
+        self.leave_search();
         self.menu = None;
         self.highlighted = None;
         self.controls.focus_pending = None;
@@ -475,7 +467,6 @@ pub(super) struct Navigation {
     held: Option<(&'static str, Option<f32>)>,
     pub(super) back: VecDeque<HistoryEntry>,
     pub(super) forward: Vec<HistoryEntry>,
-    pub(super) pre_filter: Option<HistoryEntry>,
 }
 impl Navigation {
     pub(super) fn can_go_back(&self) -> bool {
@@ -822,26 +813,34 @@ pub(super) fn interrupt_subscription() -> Subscription<Message> {
     })
 }
 
+/// Keeps Tab between the search field and what its popup holds.
 struct SearchFocusOrder {
     direction: enzui_core::focus::Traversal,
-    first_result: Id,
+    entering: bool,
+    inside: bool,
     search: Option<usize>,
-    result: Option<usize>,
+    stops: Vec<usize>,
     focused: Option<usize>,
     total: usize,
 }
 
 impl Operation for SearchFocusOrder {
+    fn container(&mut self, id: Option<&Id>, _: Rectangle, _: &Rectangle) {
+        self.entering = id == Some(&Id::new(super::search_popup::TAB_STOPS));
+    }
+
     fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let outside = self.inside;
+        self.inside |= std::mem::take(&mut self.entering);
         visit(self);
+        self.inside = outside;
     }
 
     fn focusable(&mut self, id: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
         if id.is_some_and(|id| *id == Id::from(super::SEARCH_FIELD)) {
             self.search = Some(self.total);
-        }
-        if id == Some(&self.first_result) {
-            self.result = Some(self.total);
+        } else if self.inside {
+            self.stops.push(self.total);
         }
         if state.is_focused() {
             self.focused = Some(self.total);
@@ -852,12 +851,12 @@ impl Operation for SearchFocusOrder {
     fn finish(&self) -> Outcome<()> {
         use enzui_core::focus::{Traversal, traversal_operation, wrap_target};
 
-        let (Some(search), Some(result)) = (self.search, self.result) else {
+        let Some(search) = self.search.filter(|_| !self.stops.is_empty()) else {
             return Outcome::Chain(traversal_operation(self.direction));
         };
-        let mut order: Vec<_> = (0..self.total).collect();
-        order.remove(search);
-        order.insert(result - usize::from(search < result), search);
+        let order: Vec<_> = std::iter::once(search)
+            .chain(self.stops.iter().copied())
+            .collect();
         let current = self
             .focused
             .and_then(|focused| order.iter().position(|&index| index == focused));
@@ -975,7 +974,7 @@ impl Operation for FocusAt {
     }
 }
 
-fn state_file(name: &str) -> Option<std::path::PathBuf> {
+pub(super) fn state_file(name: &str) -> Option<std::path::PathBuf> {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())

@@ -132,7 +132,7 @@ impl SettingsApp {
         super::previews::fitted_picture(handle, 260.0)
     }
 
-    fn mode_setting(&self, choices: Choices) -> Element<'_, Message> {
+    pub(super) fn mode_setting(&self, choices: Choices) -> Element<'_, Message> {
         use super::theme_preview::{TILE_HEIGHT, tile as picture};
         static TILES: PreviewCache<(Scheme, EnzThemeMode, u32)> = Mutex::new(VecDeque::new());
         // The theme store can differ from a fresh Shell profile, and the preview follows it.
@@ -154,7 +154,7 @@ impl SettingsApp {
                 )),
             )
             .aria_label(tr(name))
-            .id(name.replace("shell-", "appearance-mode-").into())
+            .id(self.scoped(name.replace("shell-", "appearance-mode-")).into())
             .enabled(self.controls_live())
             .into_element()
         };
@@ -565,12 +565,10 @@ impl SettingsApp {
             .into_element()
     }
 
-    pub(super) fn shape_settings(&self) -> Element<'_, Message> {
+    pub(super) fn shape_rows(&self) -> iced::widget::Column<'_, Message> {
         let choices = self.theme_choices();
-        self.section_card_for(
-                "appearance/corners",
                 column![
-                    self.shape_preview(),
+                    self.page_only(|| self.shape_preview()),
                     self.window_frame_setting(),
                     self.window_buttons_setting(),
                     self.button_shape_setting(),
@@ -608,8 +606,11 @@ impl SettingsApp {
                     ),
                     self.theme_file_setting(),
                 ]
-                .spacing(4),
-            )
+                .spacing(4)
+    }
+
+    pub(super) fn shape_settings(&self) -> Element<'_, Message> {
+        self.section_card_for("appearance/corners", self.shape_rows())
             .title(tr("shell-shape-and-spacing"))
             .description(tr(
                 "shell-these-apply-to-every-enzui-application-not-just-the-shell",

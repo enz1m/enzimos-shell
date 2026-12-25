@@ -16,7 +16,7 @@ zvariant = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d
 zvariant_derive = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
 zvariant_utils = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
 zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
-winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "9919d098658acbe02ed73bea87019152ff535650" }
+winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "bebc72558b1dd3318db5d6f8857004ba56a3a1e7" }
 
 [profile.dev]
 debug = 0

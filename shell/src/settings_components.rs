@@ -125,7 +125,7 @@ impl SettingsApp {
         content: impl Into<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         container(content)
-            .id(format!("setting-{key}"))
+            .id(self.scoped(format!("setting-{key}")))
             .width(Length::Fill)
             .into()
     }
@@ -151,7 +151,7 @@ impl SettingsApp {
         content: impl Into<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         let target = container(content)
-            .id(format!("setting-{key}"))
+            .id(self.scoped(format!("setting-{key}")))
             .padding(COMPACT_HIGHLIGHT_GAP);
         self.highlighted_target(key, target, 999.0)
     }
@@ -161,8 +161,9 @@ impl SettingsApp {
         content: impl Into<Element<'a, Message>>,
         decorate: bool,
     ) -> Element<'a, Message> {
+        self.search_popup.note_row(key);
         let target = container(content)
-            .id(format!("setting-{key}"))
+            .id(self.scoped(format!("setting-{key}")))
             .width(Length::Fill);
         if !decorate {
             return target.into();
@@ -180,7 +181,7 @@ impl SettingsApp {
         radius: f32,
     ) -> Element<'a, Message> {
         let opacity = self.highlight.opacity();
-        if self.highlighted != Some(key) || opacity == 0.0 {
+        if self.highlighted != Some(key) || opacity == 0.0 || self.in_popup() {
             return target.into();
         }
         let accent = self.tokens().palette.accent;
@@ -199,7 +200,7 @@ impl SettingsApp {
     /// The surface behind a setting's text, including its highlight.
     pub(super) fn setting_backdrop(&self, key: &str) -> iced::Color {
         let palette = self.tokens().palette;
-        if self.highlighted == Some(key) {
+        if self.highlighted == Some(key) && !self.in_popup() {
             palette
                 .background
                 .mix(palette.accent, HIGHLIGHT_TINT * self.highlight.opacity())
@@ -228,7 +229,7 @@ impl SettingsApp {
             crate::settings_app::settings_row(entry.title())
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .subtitle(note)
-                .id_prefix(format!("control-{key}"))
+                .id_prefix(self.scoped(format!("control-{key}")))
                 .switch(value, on_change)
                 .enabled(self.controls_live())
                 .into_element(),
@@ -256,7 +257,7 @@ impl SettingsApp {
                             .min(min)
                             .max(max)
                             .value_text(format!("{value}{unit}"))
-                            .id(format!("control-{key}"))
+                            .id(self.scoped(format!("control-{key}")))
                             .enabled(self.controls_live())
                             .into_element(),
                     )
@@ -270,6 +271,7 @@ impl SettingsApp {
         let spec = super::numeric::Spec {
             key: key.into(),
             epoch: self.numeric.epoch,
+            popup: self.in_popup(),
             value,
             min,
             max,
@@ -283,6 +285,9 @@ impl SettingsApp {
     }
     /// A slider beside its value, and a button when the row has one, in the same
     /// columns on every row of a page.
+    pub(super) fn slider_width(&self) -> f32 {
+        if self.in_popup() { 160.0 } else { 240.0 }
+    }
     pub(super) fn slider_control<'a>(
         &self,
         slider: impl Into<Element<'a, Message>>,
@@ -294,7 +299,7 @@ impl SettingsApp {
             .muted_on(self.tokens().palette.surface)
             .into_element();
         iced::widget::row![
-            container(slider).width(240.0),
+            container(slider).width(self.slider_width()),
             container(value)
                 .width(44.0)
                 .align_x(iced::alignment::Horizontal::Right),
@@ -312,17 +317,20 @@ impl SettingsApp {
         kind: ButtonKind,
         on_click: Message,
     ) -> Element<'a, Message> {
+        if self.in_popup() {
+            return self.page_link_row(key);
+        }
         let entry = enzimos_shell::settings_catalog::find(key).expect("Registered action setting");
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
-                .id_prefix(format!("control-{key}"))
+                .id_prefix(self.scoped(format!("control-{key}")))
                 .control(
                     enz_button(verb, on_click)
                         .kind(kind)
                         .icon(icon)
-                        .id(format!("control-{key}-button").into())
+                        .id(self.scoped(format!("control-{key}-button")).into())
                         .enabled(self.controls_live())
                         .into_element(),
                 )
@@ -351,6 +359,7 @@ impl SettingsApp {
     ) -> Element<'a, Message> {
         let entry = enzimos_shell::settings_catalog::find(key).expect("Registered choice setting");
         let current = current.into();
+        let menu = self.scoped(key.into());
         let width = value_menu_width(
             std::iter::once(current.as_str())
                 .chain(choices.iter().map(|(label, _)| label.as_str())),
@@ -361,14 +370,14 @@ impl SettingsApp {
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .subtitle(note.into())
                 .subtitle_wrap(true)
-                .id_prefix(format!("control-{key}"))
+                .id_prefix(self.scoped(format!("control-{key}")))
                 .accessory_width(width)
                 .label_min_width(choice_label_width(entry.title()).min(width))
                 .value_menu(
                     current,
-                    self.menu.as_deref() == Some(key),
-                    Message::Menu(key.into(), true),
-                    Message::Menu(key.into(), false),
+                    self.menu.as_ref() == Some(&menu),
+                    Message::Menu(menu.clone(), true),
+                    Message::Menu(menu, false),
                     choices,
                 )
                 .enabled(self.controls_live())

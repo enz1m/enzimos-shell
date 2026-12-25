@@ -12,7 +12,7 @@ use enzui_widgets::{
 };
 use iced::{
     Element, Task,
-    widget::{column, row},
+    widget::{Column, column, row},
 };
 
 type ProviderList = Vec<(String, String, bool)>;
@@ -231,13 +231,9 @@ impl SettingsApp {
         }
         Task::none()
     }
-    pub(super) fn quick_search_settings(&self) -> Element<'_, ParentMessage> {
+    pub(super) fn quick_search_rows(&self) -> Column<'_, ParentMessage> {
         let p = &self.settings.quick_search;
-        let enabled = self.controls_live();
-        let mut body = column![
-            self.section_card_for(
-                "quick-search/enabled",
-                column![
+        column![
                     self.switch_setting_noted(
                         "quick-search/enabled",
                         p.enabled,
@@ -261,16 +257,11 @@ impl SettingsApp {
                         }),
                     ]
                     .spacing(2)),
-                ]
-                .spacing(2)
-            )
-            .title(tr("shell-quick-search"))
-            .description(tr(
-                "shell-find-apps-windows-settings-files-and-more-from-one-box"
-            ))
-            .into_element(),
         ]
-        .spacing(32);
+        .spacing(2)
+    }
+    pub(super) fn quick_search_source_rows(&self) -> Column<'_, ParentMessage> {
+        let p = &self.settings.quick_search;
         let mut sources = column![].spacing(2);
         for category in Category::ALL {
             let key =
@@ -293,7 +284,7 @@ impl SettingsApp {
                     crate::settings_app::settings_row(category.label())
                         .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                         .subtitle(description)
-                        .id_prefix(format!("control-{key}"))
+                        .id_prefix(self.scoped(format!("control-{key}")))
                         .switch(p.categories.contains(&category), move |v| {
                             change(Change::Category(category, v))
                         })
@@ -302,7 +293,7 @@ impl SettingsApp {
                 )
             }));
         }
-        sources = sources.push(self.dependent(
+        sources.push(self.dependent(
             p.enabled && p.categories.contains(&Category::Web),
             || {
                 self.choice_setting(
@@ -314,9 +305,54 @@ impl SettingsApp {
                         .collect(),
                 )
             },
-        ));
+        ))
+    }
+    pub(super) fn quick_search_privacy_rows(&self) -> Column<'_, ParentMessage> {
+        let p = &self.settings.quick_search;
+        let clipboard_on = p.enabled && p.categories.contains(&Category::Clipboard);
+        column![
+                    self.switch_setting("quick-search/recent", p.recent, |v| change(
+                        Change::Recent(v)
+                    )),
+                    self.dependent(p.recent, || self.action_setting(
+                        "quick-search/clear-usage",
+                        enzimos_shell::i18n::tr("shell-clear"),
+                        "trash-2",
+                        ButtonKind::QuietDestructive,
+                        change(Change::ClearUsage),
+                    )),
+                    self.dependent(clipboard_on, || self.number_setting(
+                        "quick-search/clipboard-retention",
+                        p.clipboard_minutes.into(),
+                        1,
+                        1440,
+                        " min",
+                        |v| change(Change::ClipboardMinutes(v as u16))
+                    )),
+                    self.dependent(clipboard_on, || self.action_setting(
+                        "quick-search/clear-clipboard",
+                        enzimos_shell::i18n::tr("shell-clear"),
+                        "trash-2",
+                        ButtonKind::QuietDestructive,
+                        change(Change::ClearClipboard)
+                    )),
+                ]
+        .spacing(2)
+    }
+    pub(super) fn quick_search_settings(&self) -> Element<'_, ParentMessage> {
+        let p = &self.settings.quick_search;
+        let enabled = self.controls_live();
+        let mut body = column![
+            self.section_card_for("quick-search/enabled", self.quick_search_rows())
+                .title(tr("shell-quick-search"))
+                .description(tr(
+                    "shell-find-apps-windows-settings-files-and-more-from-one-box"
+                ))
+                .into_element(),
+        ]
+        .spacing(32);
         body = body.push(
-            self.section_card_for("quick-search/apps", sources)
+            self.section_card_for("quick-search/apps", self.quick_search_source_rows())
                 .title(tr("shell-sources"))
                 .into_element(),
         );
@@ -480,39 +516,8 @@ impl SettingsApp {
                 ))
                 .into_element(),
         );
-        let clipboard_on = p.enabled && p.categories.contains(&Category::Clipboard);
         body = body.push(
-            self.section_card_for(
-                "quick-search/recent",
-                column![
-                    self.switch_setting("quick-search/recent", p.recent, |v| change(
-                        Change::Recent(v)
-                    )),
-                    self.dependent(p.recent, || self.action_setting(
-                        "quick-search/clear-usage",
-                        enzimos_shell::i18n::tr("shell-clear"),
-                        "trash-2",
-                        ButtonKind::QuietDestructive,
-                        change(Change::ClearUsage),
-                    )),
-                    self.dependent(clipboard_on, || self.number_setting(
-                        "quick-search/clipboard-retention",
-                        p.clipboard_minutes.into(),
-                        1,
-                        1440,
-                        " min",
-                        |v| change(Change::ClipboardMinutes(v as u16))
-                    )),
-                    self.dependent(clipboard_on, || self.action_setting(
-                        "quick-search/clear-clipboard",
-                        enzimos_shell::i18n::tr("shell-clear"),
-                        "trash-2",
-                        ButtonKind::QuietDestructive,
-                        change(Change::ClearClipboard)
-                    )),
-                ]
-                .spacing(2),
-            )
+            self.section_card_for("quick-search/recent", self.quick_search_privacy_rows())
             .title(enzimos_shell::i18n::tr("shell-ranking-privacy"))
             .description(tr(
                 "shell-search-learns-which-apps-and-actions-you-open-most-never-what-you-type",

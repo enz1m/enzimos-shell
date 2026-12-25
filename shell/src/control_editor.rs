@@ -133,7 +133,7 @@ impl SettingsApp {
             return Task::none();
         }
         if let Message::SetBrightness(percent) = message {
-            if self.closing || self.page != Page::Display || !self.filter.trim().is_empty() {
+            if self.closing || self.page != Page::Display {
                 return Task::none();
             }
             let percent = percent.clamp(5, 100);
@@ -186,7 +186,7 @@ impl SettingsApp {
             }
             return Task::none();
         }
-        if self.closing || self.page != Page::Shell || !self.filter.trim().is_empty() {
+        if self.closing || self.page != Page::Shell {
             return Task::none();
         }
         let (expected, value, focus) = match message {

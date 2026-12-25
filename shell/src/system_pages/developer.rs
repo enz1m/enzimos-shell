@@ -202,7 +202,6 @@ impl SettingsApp {
             DeveloperMessage::Review(operation, profile) => {
                 if self.closing
                     || self.page != Category::Developer
-                    || !self.filter.trim().is_empty()
                     || !self.system.backend.writes_allowed
                     || state.reviewing.is_some()
                     || state.job.as_ref().is_some_and(|job| job.outcome.is_none())
@@ -300,7 +299,6 @@ impl SettingsApp {
                 if epoch != state.epoch
                     || self.closing
                     || self.page != Category::Developer
-                    || !self.filter.trim().is_empty()
                     || !self.system.backend.writes_allowed
                     || state.reviewing.is_some()
                     || state.job.as_ref().is_some_and(|job| job.outcome.is_none())
@@ -387,7 +385,6 @@ impl SettingsApp {
             DeveloperMessage::SetHandler(id) => {
                 if self.closing
                     || self.page != Category::Developer
-                    || !self.filter.trim().is_empty()
                     || !self.system.backend.writes_allowed
                     || state.handler_pending.is_some()
                     || !state

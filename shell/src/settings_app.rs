@@ -53,6 +53,8 @@ mod removal;
 mod row_form;
 #[path = "sandbox_settings.rs"]
 mod sandbox_settings;
+#[path = "settings_search_popup.rs"]
+mod search_popup;
 #[path = "settings_sections.rs"]
 mod sections;
 #[path = "settings_tabs.rs"]
@@ -159,7 +161,7 @@ enum Message {
     FindSetting,
     Escape,
     Traverse(enzui_core::focus::Traversal, window::Id),
-    ToggleSearchGroup(&'static str),
+    SearchPopup(search_popup::Message),
     RevealSection(&'static str),
     Filter(String),
     Reveal(&'static str),
@@ -280,7 +282,7 @@ struct SettingsApp {
     prewarm: Option<Page>,
     navigation: navigation::Navigation,
     filter: String,
-    expanded_search_groups: std::collections::HashSet<&'static str>,
+    search_popup: search_popup::State,
     menu: Option<String>,
     background: background_settings::State,
     highlighted: Option<&'static str>,
@@ -291,6 +293,7 @@ struct SettingsApp {
     restore_view: Option<(Option<&'static str>, f32)>,
     window: Option<window::Id>,
     pending_activation: Vec<enzui_core::activation::ActivationContext>,
+    viewport_width: f32,
     viewport_height: f32,
     nav: NavSplitState,
     busy: bool,
@@ -407,7 +410,7 @@ impl SettingsApp {
             page,
             navigation: Default::default(),
             filter: String::new(),
-            expanded_search_groups: Default::default(),
+            search_popup: search_popup::State::read(),
             menu: None,
             highlight: navigation::Highlight::Pending,
             highlighted: target.map(|entry| entry.route),
@@ -417,6 +420,7 @@ impl SettingsApp {
             window: None,
             pending_activation: Vec::new(),
             chrome: enzui_widgets::app_shell::ShellWindowState::deferred(),
+            viewport_width: 1024.0,
             viewport_height: 768.0,
             nav: NavSplitState::new(),
             prewarm: None,
@@ -440,6 +444,7 @@ impl SettingsApp {
             dev_tools_launch: Default::default(),
         };
         app.sync_night_labels();
+        let _ = app.list_search();
         if page == Page::Backups
             && let Some(id) = background::launch_share()
         {
@@ -472,6 +477,8 @@ impl SettingsApp {
                 Some(service)
             });
         }
+        // The first key press then finds the index ready.
+        std::thread::spawn(enzimos_shell::settings_catalog::prepare_search);
         let read = self.refresh_settings_read();
         let theme_boot = if self.themes.is_none() {
             let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzim.Settings") {

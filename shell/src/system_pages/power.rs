@@ -229,14 +229,14 @@ impl SettingsApp {
             ))
             .into_element()
     }
-    pub(super) fn power_page<'a>(
-        &'a self,
-        body: iced::widget::Column<'a, Parent>,
-    ) -> iced::widget::Column<'a, Parent> {
-        let power = match self.reading(Panel::Power) {
-            Some(Reading::Power(p)) => Some(p),
+    fn power_read(&self) -> Option<Power> {
+        match self.reading(Panel::Power) {
+            Some(Reading::Power(power)) => Some(power),
             _ => None,
-        };
+        }
+    }
+    pub(in crate::settings_app) fn sleep_rows(&self) -> iced::widget::Column<'_, Parent> {
+        let power = self.power_read();
         use enzimos_shell::session_preferences::{self as session, SessionChange};
         use enzimos_shell::settings::Change;
         let prefs = &self.settings.session;
@@ -264,6 +264,10 @@ impl SettingsApp {
             ),
         ]
         .spacing(2);
+        if self.in_popup() && power.is_none() {
+            // The rows below depend on the battery and the lid.
+            return sleep;
+        }
         if has_battery {
             sleep = sleep.push(self.choice_setting(
                 "power/suspend",
@@ -299,6 +303,13 @@ impl SettingsApp {
             sleep = sleep
                 .push(self.mark_control_anchor("power/suspend_ac", iced::widget::Space::new()));
         }
+        sleep
+    }
+    pub(super) fn power_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let power = self.power_read();
         use enzimos_shell::platform::Feature;
         let mut body = body.push(self.battery_card(power.as_ref()));
         if self.offers(Feature::PowerModes) {
@@ -318,7 +329,7 @@ impl SettingsApp {
             body = body.push(self.game_mode_card(power.as_ref()));
         }
         body.push(
-            self.section_card_for("power/blank", sleep)
+            self.section_card_for("power/blank", self.sleep_rows())
                 .title(tr("shell-screen-sleep"))
                 .description(tr("shell-what-happens-when-the-computer-is-left-alone"))
                 .into_element(),
@@ -730,53 +741,69 @@ impl SettingsApp {
         };
         (content, true)
     }
+    pub(in crate::settings_app) fn language_row(&self) -> Element<'_, Parent> {
+        self.choice_setting(
+            "datetime/language",
+            self.settings.language.label(),
+            i18n::Language::ALL
+                .into_iter()
+                .map(|language| {
+                    (
+                        language.label().into(),
+                        Parent::Change(enzimos_shell::settings::Change::Language(language)),
+                    )
+                })
+                .collect(),
+        )
+    }
+    pub(in crate::settings_app) fn format_rows(&self) -> iced::widget::Column<'_, Parent> {
+        let example = format!(
+            "{} · {}",
+            i18n::date(chrono::Local::now().date_naive(), false),
+            i18n::number("1234.56".into()),
+        );
+        column![
+            self.choice_setting(
+                "datetime/formats",
+                self.settings.formats.label(),
+                i18n::Formats::ALL
+                    .into_iter()
+                    .map(|region| (
+                        region.label().into(),
+                        Parent::Change(enzimos_shell::settings::Change::Formats(region))
+                    ))
+                    .collect(),
+            ),
+            self.caption_row(example),
+        ]
+        .spacing(2)
+    }
+    pub(in crate::settings_app) fn clock_format_row(&self) -> Element<'_, Parent> {
+        self.switch_setting(
+            "datetime/clock_24h",
+            self.settings.session.clock_24h,
+            |on| {
+                Parent::Change(enzimos_shell::settings::Change::Session(
+                    enzimos_shell::session_preferences::SessionChange::Clock24h(on),
+                ))
+            },
+        )
+    }
     pub(super) fn datetime_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {
         let body = body.push(
-            self.section_card_for(
-                "datetime/language",
-                self.choice_setting(
-                    "datetime/language",
-                    self.settings.language.label(),
-                    i18n::Language::ALL
-                        .into_iter()
-                        .map(|language| {
-                            (
-                                language.label().into(),
-                                Parent::Change(enzimos_shell::settings::Change::Language(language)),
-                            )
-                        })
-                        .collect(),
-                ),
-            )
+            self.section_card_for("datetime/language", self.language_row())
             .title(tr("language-title"))
             .description(tr("language-description"))
             .into_element(),
         );
-        let formats = self.settings.formats;
-        let example = format!("{} · {}",
-            i18n::date(chrono::Local::now().date_naive(), false),
-            i18n::number("1234.56".into()),
-        );
         let body = body.push(
-            self.section_card_for(
-                "datetime/formats",
-                column![
-                    self.choice_setting(
-                        "datetime/formats",
-                        formats.label(),
-                        i18n::Formats::ALL.into_iter().map(|region| (
-                            region.label().into(),
-                            Parent::Change(enzimos_shell::settings::Change::Formats(region))
-                        )).collect(),
-                    ),
-                    self.caption_row(example),
-                ].spacing(2)
-            ).title(tr("shell-regional-formats"))
+            self.section_card_for("datetime/formats", self.format_rows())
+                .title(tr("shell-regional-formats"))
                 .description(tr("shell-regional-formats-help"))
-                .into_element()
+                .into_element(),
         );
         let clock = match self.reading(Panel::DateTime) {
             Some(Reading::DateTime(c)) => Some(c),
@@ -850,15 +877,7 @@ impl SettingsApp {
             }
         }
         .spacing(2)
-        .push(self.switch_setting(
-            "datetime/clock_24h",
-            self.settings.session.clock_24h,
-            |on| {
-                Parent::Change(enzimos_shell::settings::Change::Session(
-                    enzimos_shell::session_preferences::SessionChange::Clock24h(on),
-                ))
-            },
-        ));
+        .push(self.clock_format_row());
         body.push(
             self.section_card_for("datetime/timezone", rows)
                 .title(tr("shell-time"))

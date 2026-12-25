@@ -558,6 +558,9 @@ impl SettingsApp {
     }
     /// The system reading the open page shows.
     fn shown_panel(&self) -> Option<Panel> {
+        if let Some(panel) = self.search_popup.panel() {
+            return Some(panel);
+        }
         if self
             .subpage()
             .is_some_and(|route| AGENT_PAGES.contains(&route))
@@ -576,6 +579,9 @@ impl SettingsApp {
         }
     }
     pub(super) fn read_system(&mut self, force: bool) -> Task<Parent> {
+        if let Some(panel) = self.search_popup.panel() {
+            return self.read_reading(panel, force);
+        }
         if self.page == Category::Users {
             return Task::batch([
                 self.read_users(),
@@ -653,9 +659,10 @@ impl SettingsApp {
                 return layouts;
             }
         }
-        let Some(panel) = self.shown_panel() else {
-            return Task::none();
-        };
+        self.shown_panel()
+            .map_or_else(Task::none, |panel| self.read_reading(panel, force))
+    }
+    fn read_reading(&mut self, panel: Panel, force: bool) -> Task<Parent> {
         if panel == Panel::Safety
             && self
                 .safety_now()
@@ -682,11 +689,17 @@ impl SettingsApp {
         let backend = state.backend.clone();
         // One page's stuck backend must not hold every other page's reads.
         Task::perform(
-            async move { tokio::time::timeout(read_limit(panel), backend.read(panel)).await },
+            // Started on a worker, so no part of a read runs on the UI thread.
+            async move {
+                tokio::spawn(async move {
+                    tokio::time::timeout(read_limit(panel), backend.read(panel)).await
+                })
+                .await
+            },
             move |reading| {
                 Parent::System(match reading {
-                    Ok(reading) => Message::Loaded(Box::new(reading)),
-                    Err(_) => Message::ReadTimedOut(panel),
+                    Ok(Ok(reading)) => Message::Loaded(Box::new(reading)),
+                    _ => Message::ReadTimedOut(panel),
                 })
             },
         )
@@ -723,6 +736,7 @@ impl SettingsApp {
                 self.system.platform_busy = false;
                 self.system.platform_at = Some(Instant::now());
                 self.system.platform = Some(*platform);
+                self.refresh_search();
                 if self
                     .highlighted
                     .is_some_and(|route| self.route_refused(route))

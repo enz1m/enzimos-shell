@@ -185,11 +185,12 @@ impl SettingsApp {
                 ])
             }
             Message::WindowResized(id, size) => {
-                if self.window == Some(id)
-                    && size.height.is_finite()
-                    && size.height > 0.0
-                    && self.viewport_height != size.height
-                {
+                if self.window != Some(id) || !(size.height.is_finite() && size.height > 0.0) {
+                    return window::invalidate(window::Invalidation::none());
+                }
+                let detail = self.search_detail_shown();
+                self.viewport_width = size.width;
+                if self.viewport_height != size.height || detail != self.search_detail_shown() {
                     self.viewport_height = size.height;
                     Task::none()
                 } else {
@@ -232,7 +233,6 @@ impl SettingsApp {
             }
             Message::SectionObserved(revision, route) => {
                 if revision == self.navigation.spy_revision
-                    && self.filter.trim().is_empty()
                     && !self.navigation.moving()
                     && let Some((route, offset)) = route.filter(|(route, _)| {
                         self.sections(self.page)
@@ -279,6 +279,9 @@ impl SettingsApp {
                     window::invalidate(window::Invalidation::none())
                 }
             }
+            Message::Escape if !self.filter.is_empty() => {
+                return self.update_message(Message::Filter(String::new()));
+            }
             Message::Escape => {
                 let terminal = self.update_message(Message::Assistant(
                     super::assistant_settings::Message::Terminal(
@@ -287,54 +290,20 @@ impl SettingsApp {
                 ));
                 return Task::batch([terminal, self.escape_form()]);
             }
-            Message::FindSetting => return iced::widget::operation::focus(SEARCH_FIELD),
+            Message::FindSetting => {
+                return Task::batch([
+                    iced::widget::operation::focus(SEARCH_FIELD),
+                    self.open_search(),
+                ]);
+            }
             Message::Traverse(direction, window) => {
                 return self.traverse_focus(direction, window);
             }
-            Message::ToggleSearchGroup(route) => {
-                if !self.expanded_search_groups.remove(route) {
-                    self.expanded_search_groups.insert(route);
-                }
-                Task::none()
-            }
+            Message::SearchPopup(message) => return self.search_popup_message(message),
             Message::Filter(value) => {
-                if self.filter.trim().is_empty() && !value.trim().is_empty() {
-                    self.navigation.pre_filter = Some(self.current_location());
-                } else if value.trim().is_empty() {
-                    self.navigation.pre_filter = None;
-                }
-                self.file_chooser_leave();
-                self.users_leave();
-                self.sandbox_leave();
-                self.developer_leave();
-                self.remote_leave();
-                self.phone_leave();
-                self.servers_leave();
-                self.backup_setup_leave();
-                self.dev_tools_launch.cancel(false);
-                // Reuse the keyed search cards while refining a query at the top.
-                // Replacing the scroll tree also drops every shaped paragraph.
-                if self.filter.trim().is_empty()
-                    || value.trim().is_empty()
-                    || self.navigation.scroll.get().y != 0.0
-                {
-                    self.navigation.reset_scroll();
-                }
-                self.navigation.cancel();
-                self.navigation.selected = None;
-                self.controls.navigation();
-                self.numeric.cancel();
-                self.nav.dismiss_overlay();
-                if !self.wallpaper.busy {
-                    self.image_purpose = super::ImagePurpose::Desktop;
-                }
                 self.filter = value.chars().take(128).collect();
-                self.expanded_search_groups.clear();
-                self.highlighted = None;
-                self.reveal_pending = true;
-                self.restore_view = None;
-                self.menu = None;
-                self.read_local_ai_for_search()
+                self.search_popup.open |= !self.filter.trim().is_empty();
+                Task::batch([self.list_search(), self.read_local_ai_for_search()])
             }
             Message::Menu(key, open) => {
                 if open && self.menu.as_ref() == Some(&key) {
@@ -388,7 +357,7 @@ impl SettingsApp {
                     } else {
                         Task::none()
                     };
-                    self.filter.clear();
+                    self.leave_search();
                     self.menu = None;
                     shown
                 } else {
@@ -572,7 +541,11 @@ impl SettingsApp {
             Message::Sandbox(message) => self.sandbox_message(message),
             Message::Removal(message) => self.removal_message(message),
             Message::Assistant(message) => self.assistant_message(message),
-            Message::LocalAi(message) => self.local_ai_message(message),
+            Message::LocalAi(message) => {
+                let task = self.local_ai_message(message);
+                self.refresh_search();
+                task
+            }
             Message::Noop => Task::none(),
             Message::Prewarm(page) => {
                 let prewarm = (page != self.page).then_some(page);
@@ -626,7 +599,7 @@ impl SettingsApp {
                 }
                 self.page = page;
                 self.navigation.expanded = Some(page);
-                self.filter.clear();
+                self.leave_search();
                 self.navigation.selected = self.sections(page).first().map(|section| section.route);
                 self.menu = None;
                 self.highlighted = None;
@@ -910,11 +883,10 @@ impl SettingsApp {
                 if let Some(wait) = self.finish_opt_out() {
                     return wait;
                 }
-                if self.filter.trim().is_empty()
-                    && let Some(route) = self
-                        .navigation
-                        .selected
-                        .or_else(|| self.sections(self.page).first().map(|s| s.route))
+                if let Some(route) = self
+                    .navigation
+                    .selected
+                    .or_else(|| self.sections(self.page).first().map(|s| s.route))
                 {
                     super::navigation::save_last_view(route, self.navigation.scroll.get().y);
                 }

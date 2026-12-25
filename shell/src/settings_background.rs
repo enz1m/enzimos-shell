@@ -270,7 +270,10 @@ impl SettingsApp {
                         self.update(Message::Reveal(entry.route))
                     }),
                 },
-                SearchRequest::Search { query } => self.update(Message::Filter(query)),
+                SearchRequest::Search { query } => Task::batch([
+                    self.update(Message::Filter(query)),
+                    iced::widget::operation::focus(super::SEARCH_FIELD),
+                ]),
             });
             tasks.push(self.activate_launch(activation.context));
         }

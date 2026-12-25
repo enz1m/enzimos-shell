@@ -4,13 +4,11 @@ use enzimos_shell::tr;
 use enzimos_shell::{
     desktop_preferences::OptionKey,
     settings::{BarEdge, Change, Metric, SidebarEdge},
-    settings_catalog::{self, Category, SearchDestination},
+    settings_catalog::{self, Category},
     shell_style::{IslandOption, ShellStyle},
 };
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
-    icon::enz_icon,
-    pressable::{PressableStyle, enz_pressable},
     scroll_view::enz_scroll_view,
     text::{TextSize, enz_text},
 };
@@ -19,10 +17,10 @@ use iced::{
     widget::{Column, Space, column, container, row},
 };
 
-const FRAME_SIZES: [Metric; 4] = [Metric::Frame, Metric::Radius, Metric::Bar, Metric::Rail];
+pub(super) const FRAME_SIZES: [Metric; 4] = [Metric::Frame, Metric::Radius, Metric::Bar, Metric::Rail];
 
 impl SettingsApp {
-    fn metric_fields<'a>(&'a self, metrics: &[Metric]) -> Element<'a, Message> {
+    pub(super) fn metric_fields<'a>(&'a self, metrics: &[Metric]) -> Element<'a, Message> {
         let mut fields = column![].spacing(2);
         for &metric in metrics {
             let key = settings_catalog::find(&format!("sizing/{}", metric.key()))
@@ -40,7 +38,7 @@ impl SettingsApp {
         }
         fields.into()
     }
-    fn text_size_setting(&self) -> Element<'_, Message> {
+    pub(super) fn text_size_setting(&self) -> Element<'_, Message> {
         use enzimos_shell::settings::TextStep;
         let selected = TextStep::nearest(self.settings.metrics.text);
         self.choice_setting(
@@ -160,11 +158,7 @@ impl SettingsApp {
             .collect::<Vec<_>>()
             .join(" · ")
     }
-    fn shell_settings(&self) -> Element<'_, Message> {
-        let inspected = self.inspected_shell_style();
-        let details = match inspected {
-            ShellStyle::Frame => self.metric_fields(&FRAME_SIZES),
-            ShellStyle::Islands => {
+    pub(super) fn island_size_rows(&self) -> Column<'_, Message> {
                 let mut fields = column![self.switch_setting(
                     "appearance/islands_joined_bar",
                     self.settings.islands.joined_bar,
@@ -194,8 +188,13 @@ impl SettingsApp {
                     " px",
                     |value| Message::Change(Change::FullscreenPadding(value as u16)),
                 ));
-                fields.into()
-            }
+                fields
+    }
+    fn shell_settings(&self) -> Element<'_, Message> {
+        let inspected = self.inspected_shell_style();
+        let details = match inspected {
+            ShellStyle::Frame => self.metric_fields(&FRAME_SIZES),
+            ShellStyle::Islands => self.island_size_rows().into(),
         };
         let explanation = if inspected != self.settings.shell_style {
             tr("shell-inactive-style-settings-select-this-style-above-to-apply-them")
@@ -272,7 +271,7 @@ impl SettingsApp {
         .spacing(32)
         .into()
     }
-    fn chrome_settings(&self) -> Element<'_, Message> {
+    pub(super) fn chrome_settings(&self) -> Element<'_, Message> {
         use enzimos_shell::chrome_style::{
             Change as ChromeChange, ChromeColor, GLASS_BENDING, GLASS_BENDING_DEFAULT, GLASS_BLUR,
             GLASS_HIGHLIGHT, GLASS_HIGHLIGHT_DEFAULT, GLASS_TINT, OPACITY,
@@ -300,7 +299,9 @@ impl SettingsApp {
             .map(|color| (color.label().into(), change(ChromeChange::Color(color))))
             .collect(),
         );
-        let custom = {
+        let custom = if self.in_popup() {
+            self.page_link_row("shell/chrome_custom")
+        } else {
             let route = "shell/chrome_custom";
             let entry = settings_catalog::find(route)
                 .expect("the settings catalog contains each built-in setting");
@@ -450,9 +451,9 @@ impl SettingsApp {
             .spacing(2)
             .into()
     }
-    fn bar_settings(&self, enabled: bool) -> Element<'_, Message> {
-        let placement = column![
-            self.placement_preview(),
+    pub(super) fn bar_rows(&self) -> Column<'_, Message> {
+        column![
+            self.page_only(|| self.placement_preview()),
             self.choice_setting(
                 "shell/bar",
                 self.settings.bar.label(),
@@ -467,7 +468,9 @@ impl SettingsApp {
                 |enabled| { Message::Change(Change::ActivityStatus(enabled)) }
             ),
         ]
-        .spacing(2);
+        .spacing(2)
+    }
+    pub(super) fn sidebar_rows(&self) -> Column<'_, Message> {
         let sidebar = column![
             self.switch_setting(
                 "shell/sidebar_enabled",
@@ -495,7 +498,7 @@ impl SettingsApp {
             )),
         ]
         .spacing(2);
-        let sidebar = if self.inspected_shell_style() == ShellStyle::Islands {
+        if self.inspected_shell_style() == ShellStyle::Islands {
             sidebar.push(self.dependent(self.settings.sidebar_enabled, || {
                 self.choice_setting(
                     "appearance/islands_sidebar_behavior",
@@ -513,9 +516,11 @@ impl SettingsApp {
             }))
         } else {
             sidebar
-        };
+        }
+    }
+    fn bar_settings(&self, enabled: bool) -> Element<'_, Message> {
         let mut content = column![
-            self.section_card_for("shell/bar", placement)
+            self.section_card_for("shell/bar", self.bar_rows())
                 .title(tr("shell-placement"))
                 .into_element()
         ]
@@ -548,7 +553,7 @@ impl SettingsApp {
         }
         content
             .push(
-                self.section_card_for("shell/sidebar_enabled", sidebar)
+                self.section_card_for("shell/sidebar_enabled", self.sidebar_rows())
                     .title(tr("shell-sidebar"))
                     .description(tr("shell-sidebar-description"))
                     .into_element(),
@@ -776,6 +781,8 @@ impl SettingsApp {
                     })
                     .collect(),
             )
+        } else if key == OptionKey::BorderCustom && self.in_popup() {
+            self.page_link_row(entry.route)
         } else if key == OptionKey::BorderCustom {
             let color = enzimos_shell::theme_palette::rgb(value as u32);
             let edit = super::theme_settings::edit(super::theme_settings::Edit::BorderCustom);
@@ -982,199 +989,20 @@ impl SettingsApp {
             None => body,
         }
     }
-    pub(super) fn matching_search_groups(&self) -> Vec<settings_catalog::SearchGroup> {
-        if self.filter.trim().is_empty() {
-            return Vec::new();
-        }
-        settings_catalog::search_groups(&self.filter, |category, entry| {
-            self.category_available(category)
-                && (self.layout_preview || category != Category::Notifications)
-                && entry.is_none_or(|entry| {
-                    (self.layout_preview || !matches!(entry.page(), "plugins" | "bar-layout"))
-                        && (entry.page() != "wallpaper" || self.wallpaper.supported)
-                        && (entry.route != "appearance/theme_file" || self.theme_file_shown())
-                        && entry
-                            .route
-                            .strip_prefix("dock/")
-                            .is_none_or(|route| self.dock_route_shown(route))
-                        && self.route_shown(entry)
-                })
-        })
-    }
-    pub(super) fn first_search_destination(&self) -> Option<SearchDestination> {
-        self.matching_search_groups()
-            .into_iter()
-            .next()
-            .map(|group| group.destination)
-    }
-    fn search_results(&self, groups: &[settings_catalog::SearchGroup]) -> Column<'_, Message> {
-        const PREVIEW_CONTROLS: usize = 2;
-        let mut results = column![
-            enz_text(tr("shell-search-results"))
-                .size(TextSize::Title2)
-                .heading(enzui_core::semantics::HeadingLevel::Page)
-                .into_element()
-        ]
-        .spacing(10);
-        if groups.is_empty() {
-            return results.push(
-                enzui_widgets::status_page::enz_status_page(
-                    tr!("shell-no-settings-match", "query" => self.filter.trim().to_owned()),
-                )
-                .icon("search")
-                .description(tr("shell-no-settings-match-hint"))
-                .primary_action(
-                    enzui_core::Action::new("clear-search", Message::Filter(String::new()))
-                        .with_label(tr("shell-clear-settings-search")),
-                )
-                .primary_action_emphasis(enzui_widgets::action_emphasis::ActionEmphasis::Neutral)
-                .id_prefix("settings-search-empty")
-                .into_element(),
-            );
-        }
-
-        let palette = self.tokens().palette;
-        let cards = groups.iter().map(|group| {
-            let route = group.destination.route();
-            let (open, breadcrumb, label) = match group.destination {
-                SearchDestination::Page(page) => (
-                    Message::Page(page),
-                    None,
-                    tr!("shell-search-open-page", "page" => group.title.to_owned()),
-                ),
-                SearchDestination::Section(route) => (
-                    Message::RevealSection(route),
-                    Some(group.category.title()),
-                    tr!("shell-search-open-section", "section" => group.title.to_owned(),
-                        "page" => group.category.title().to_owned()),
-                ),
-            };
-            let mut heading = column![
-                enz_text(group.title)
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .into_element()
-            ].spacing(2);
-            if let Some(breadcrumb) = breadcrumb {
-                heading = heading.push(
-                    enz_text(breadcrumb).size(TextSize::Caption).muted_on(palette.surface).into_element()
-                );
-            }
-            let header = row![
-                enz_icon(group.category.icon()).size(18.0).into_element(),
-                heading.width(Length::Fill),
-                enz_icon("chevron-right").size(16.0).into_element(),
-            ]
-            .align_y(iced::Alignment::Center)
-            .spacing(10);
-            let header = enz_pressable(
-                container(header).width(Length::Fill).padding([8, 10]).into(),
-                open,
-            )
-            .style(PressableStyle::Row)
-            .aria_label(label)
-            .id(format!("find-group-{route}").into())
-            .into_element();
-
-            let control_row = |entry: settings_catalog::Entry| {
-                enz_pressable(
-                    container(enz_text(entry.title()).into_element())
-                        .width(Length::Fill)
-                        .padding([6, 10])
-                        .into(),
-                    Message::Reveal(entry.route),
-                )
-                .style(PressableStyle::Row)
-                .id(format!("find-setting-{}", entry.route).into())
-                .aria_label(entry.title())
-                .into_element()
-            };
-            // The heading already opens a setting that shares its name.
-            let shown: Vec<_> = group
-                .controls
-                .iter()
-                .copied()
-                .filter(|entry| entry.title() != group.title)
-                .collect();
-            let mut controls = column![].spacing(2).extend(
-                shown.iter().take(PREVIEW_CONTROLS).copied().map(control_row)
-            );
-            let hidden = shown.len().saturating_sub(PREVIEW_CONTROLS);
-            if hidden > 0 {
-                let expanded = self.expanded_search_groups.contains(route);
-                let (label, accessibility, chevron) = if expanded {
-                    (
-                        tr("shell-show-less").to_owned(),
-                        tr!("shell-search-show-fewer", "group" => group.title.to_owned()),
-                        "chevron-up",
-                    )
-                } else {
-                    let count = hidden.to_string();
-                    (
-                        tr!("shell-show-more-2", "arg0" => count.clone()),
-                        tr!("shell-search-show-more", "count" => count, "group" => group.title.to_owned()),
-                        "chevron-down",
-                    )
-                };
-                let disclosure = row![
-                    enz_text(label).size(TextSize::Caption).muted_on(palette.surface).into_element(),
-                    enz_icon(chevron).size(14.0).into_element(),
-                ]
-                .align_y(iced::Alignment::Center)
-                .spacing(6);
-                controls = controls.push(
-                    enz_pressable(
-                        container(disclosure).padding([7, 10]).into(),
-                        Message::ToggleSearchGroup(route),
-                    )
-                    .style(PressableStyle::Row)
-                    .aria_label(accessibility)
-                    .id(format!("find-more-{route}").into())
-                    .into_element(),
-                );
-                if expanded {
-                    controls = controls.extend(
-                        shown.iter().copied().skip(PREVIEW_CONTROLS).map(control_row)
-                    );
-                }
-            }
-            let card = enzui_widgets::card::enz_card(column![
-                header,
-                container(controls).padding(iced::Padding::ZERO.left(28.0)),
-            ])
-            .padding(6)
-            .into_element();
-            // The preview buttons are positional. Rebuild the card if their
-            // destinations change while a pointer or keyboard press is active.
-            let mut key = route.to_owned();
-            for entry in shown.iter().take(PREVIEW_CONTROLS) {
-                key.push('\0');
-                key.push_str(entry.route);
-            }
-            (key, card)
-        }).collect();
-        results = results.push(enzui_widgets::keyed_column::keyed_column(cards).spacing(10.0));
-        results
-    }
-    pub(super) fn settings_page(
-        &self,
-        groups: &[settings_catalog::SearchGroup],
-    ) -> Element<'_, Message> {
+    pub(super) fn settings_page(&self) -> Element<'_, Message> {
         let enabled = !self.closing;
         let mut body = column![].spacing(32);
         if self.opening {
             body = body.push(enz_text(tr("shell-reading")).into_element());
-        } else if !self.filter.trim().is_empty() {
-            body = self.search_results(groups);
         } else {
             body = self.page_body(self.page, body, enabled);
         }
         let scroll = enz_scroll_view(
             container(enzui_widgets::keyed_column::keyed_column(vec![(
                 format!(
-                    "{:?}:{}:{}",
+                    "{:?}:{}",
                     self.page,
                     self.subpage().unwrap_or_default(),
-                    !self.filter.trim().is_empty()
                 ),
                 body.into(),
             )]))
@@ -1205,7 +1033,6 @@ impl SettingsApp {
     /// previews are worth the extra layout.
     pub(super) fn prewarmed_page(&self, page: Category) -> Option<Element<'_, Message>> {
         if page == self.page
-            || !self.filter.trim().is_empty()
             || !matches!(
                 page,
                 Category::Appearance

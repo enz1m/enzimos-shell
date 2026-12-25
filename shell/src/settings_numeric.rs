@@ -23,6 +23,8 @@ use std::{
 pub(super) struct Spec {
     pub key: String,
     pub epoch: u64,
+    /// Drawn in the search popup, over a page that can hold the same setting.
+    pub popup: bool,
     pub value: i32,
     pub min: i32,
     pub max: i32,
@@ -31,7 +33,11 @@ pub(super) struct Spec {
 }
 impl Spec {
     pub(super) fn input_id(&self) -> String {
-        format!("numeric-input-{}-{}", self.epoch, self.key)
+        let popup = if self.popup { "popup-" } else { "" };
+        format!("numeric-input-{popup}{}-{}", self.epoch, self.key)
+    }
+    fn same_field(&self, other: &Self) -> bool {
+        self.key == other.key && self.popup == other.popup
     }
     fn field_width(&self) -> f32 {
         let digits = self
@@ -242,7 +248,7 @@ impl State {
     fn field_id(&self, spec: &Spec) -> String {
         self.editor
             .as_ref()
-            .filter(|editor| editor.spec.key == spec.key)
+            .filter(|editor| editor.spec.same_field(spec))
             .map_or_else(|| spec.input_id(), |editor| editor.spec.input_id())
     }
     fn next(&mut self) -> u64 {
@@ -252,6 +258,12 @@ impl State {
     pub(super) fn cancel(&mut self) {
         self.editor = None;
         self.cancel_gesture();
+    }
+    /// Drops an edit in the search popup, which shows another entry or closes.
+    pub(super) fn leave_popup(&mut self) {
+        if self.editor.as_ref().is_some_and(|e| e.spec.popup) {
+            self.cancel();
+        }
     }
     pub(super) fn close(&mut self) {
         self.mouse = false;
@@ -383,7 +395,7 @@ impl SettingsApp {
             .numeric
             .editor
             .as_ref()
-            .filter(|e| e.spec.key == spec.key);
+            .filter(|e| e.spec.same_field(&spec));
         let actions: Option<Element<'a, Parent>> = editor.map(|editor| {
             let session = editor.session;
             row![
@@ -473,7 +485,9 @@ impl SettingsApp {
             .show_value(false)
             .aria_label(title)
             .typography(self.tokens().typography)
-            .id(format!("numeric-slider-{}-{}", spec.key, spec.value).into())
+            .id(self
+                .scoped(format!("numeric-slider-{}-{}", spec.key, spec.value))
+                .into())
             .enabled(self.controls_live() && self.numeric.control_enabled(&spec))
             .into_element();
             // A slider ID does not reset its retained drag state.
@@ -491,7 +505,7 @@ impl SettingsApp {
             let slot = container(value)
                 .width(field_width.max(74.0))
                 .align_x(iced::alignment::Horizontal::Right);
-            row![container(control).width(240.0), slot]
+            row![container(control).width(self.slider_width()), slot]
                 .spacing(12)
                 .align_y(iced::Alignment::Center)
                 .into()
@@ -715,7 +729,8 @@ impl SettingsApp {
                         }
                         Err(error) => {
                             editor.error = Some(error);
-                            self.numeric.reveal_pending = Some(editor.spec.key.clone());
+                            self.numeric.reveal_pending =
+                                (!editor.spec.popup).then(|| editor.spec.key.clone());
                         }
                     }
                 }

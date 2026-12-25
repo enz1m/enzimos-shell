@@ -297,6 +297,19 @@ pub(super) fn search_index() -> &'static SearchIndex {
     INDEXES[language].get_or_init(|| SearchIndex::build(language))
 }
 
+/// Builds the current language's index ahead of the first search.
+pub fn prepare_search() {
+    let _ = search_index();
+}
+
+/// The settings listed under a section.
+pub fn section_entries(section: Section) -> impl Iterator<Item = Entry> {
+    all_entries().filter(move |entry| {
+        entry.category == section.category
+            && (entry.route == section.route || entry.section_key == section.label)
+    })
+}
+
 pub fn search_groups(
     query: &str,
     visible: impl Fn(Category, Option<Entry>) -> bool,

@@ -766,6 +766,38 @@ impl SettingsApp {
             .secondary_action(tr("shell-revert"), Parent::System(Message::RevertDisplay)),
         )
     }
+    pub(in crate::settings_app) fn screen_corner_rows(
+        &self,
+    ) -> iced::widget::Column<'_, Parent> {
+        use enzimos_shell::desktop_preferences::DisplayChange;
+        let change = |change| Parent::Change(enzimos_shell::settings::Change::Display(change));
+        column![
+            self.switch_setting(
+                "display/rounded_corners",
+                self.settings.compositor.rounded_screen_corners,
+                move |on| change(DisplayChange::RoundedCorners(on)),
+            ),
+            self.switch_setting(
+                "display/external_corners",
+                self.settings.compositor.external_screen_corners,
+                move |on| change(DisplayChange::ExternalCorners(on)),
+            ),
+        ]
+        .spacing(2)
+    }
+    pub(in crate::settings_app) fn legacy_app_row(&self) -> Element<'_, Parent> {
+        use enzimos_shell::desktop_preferences::DisplayChange;
+        self.switch_setting_noted(
+            "display/x11_sharp",
+            self.settings.compositor.x11_sharp,
+            tr("shell-they-may-then-look-small-unless-they-have-their-own-size-setting"),
+            |on| {
+                Parent::Change(enzimos_shell::settings::Change::Display(
+                    DisplayChange::X11Sharp(on),
+                ))
+            },
+        )
+    }
     pub(super) fn display_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -866,34 +898,18 @@ impl SettingsApp {
                 .description(if subtitle.is_empty() { tr("shell-resolution-refresh-rate-and-scale") } else { &subtitle })
                 .into_element(),
         )
-        .push({
-            use enzimos_shell::desktop_preferences::DisplayChange;
-            let controls = column![
-                self.switch_setting("display/rounded_corners", self.settings.compositor.rounded_screen_corners, |on| {
-                    Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::RoundedCorners(on)))
-                }),
-                self.switch_setting("display/external_corners", self.settings.compositor.external_screen_corners, |on| {
-                    Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::ExternalCorners(on)))
-                }),
-            ].spacing(2);
-            self.section_card_for("display/rounded_corners", controls)
+        .push(
+            self.section_card_for("display/rounded_corners", self.screen_corner_rows())
                 .title(tr("shell-rounded-screen-corners"))
                 .description(tr("shell-screen-corner-description"))
-                .into_element()
-        })
-        .push({
-            use enzimos_shell::desktop_preferences::DisplayChange;
-            let sharp = self.switch_setting_noted(
-                "display/x11_sharp",
-                self.settings.compositor.x11_sharp,
-                tr("shell-they-may-then-look-small-unless-they-have-their-own-size-setting"),
-                |on| Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::X11Sharp(on))),
-            );
-            self.section_card_for("display/x11_sharp", sharp)
+                .into_element(),
+        )
+        .push(
+            self.section_card_for("display/x11_sharp", self.legacy_app_row())
                 .title(tr("shell-legacy-apps"))
                 .description(tr("shell-some-older-apps-can-t-follow-display-scaling-and-look-slightly-blurry"))
-                .into_element()
-        })
+                .into_element(),
+        )
         .push(
             self.section_card_for("display/night_light", self.night_light_rows())
                 .title(tr("shell-night-light"))
@@ -926,7 +942,7 @@ impl SettingsApp {
         );
     }
 
-    fn night_light_rows(&self) -> Element<'_, Parent> {
+    pub(in crate::settings_app) fn night_light_rows(&self) -> Element<'_, Parent> {
         use enzui_core::time_of_day::{HourCycle, TimeFormat, TimeOfDay};
         use enzimos_shell::night_light::{COOLEST, Change as Night, WARMEST};
         let night = self.settings.night_light;
@@ -970,7 +986,7 @@ impl SettingsApp {
                     })
                     .format(format.clone())
                     .label(tr("shell-turns-on"))
-                    .id("night-light-from")
+                    .id(self.scoped("night-light-from".into()))
                     .enabled(self.controls_live())
                     .into_element(),
                     enzui_widgets::time_field::enz_time_field(to_text, to, |event| Parent::System(
@@ -978,7 +994,7 @@ impl SettingsApp {
                     ))
                     .format(format)
                     .label(tr("shell-turns-off"))
-                    .id("night-light-to")
+                    .id(self.scoped("night-light-to".into()))
                     .enabled(self.controls_live())
                     .into_element(),
                 ]

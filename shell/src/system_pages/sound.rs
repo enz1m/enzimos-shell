@@ -11,7 +11,7 @@ use iced::{
 pub(super) use microphone::{Event as MicrophoneEvent, Microphone};
 
 impl SettingsApp {
-    fn alert_sounds<'a>(&self) -> iced::widget::Column<'a, Parent> {
+    pub(in crate::settings_app) fn alert_sounds<'a>(&self) -> iced::widget::Column<'a, Parent> {
         use enzimos_shell::notifications::{alert_sound::Sound, preferences::Change};
         let alerts = self.settings.notifications.policy.alerts;
         let change = |value| Parent::Change(enzimos_shell::settings::Change::Notification(value));
@@ -62,7 +62,11 @@ impl SettingsApp {
         sound: Option<&Sound>,
     ) -> Element<'a, Parent> {
         let Some(sound) = sound else {
-            return self.mark_setting(route, self.loading_row());
+            return if self.in_popup() {
+                self.unread_row(route, enzimos_shell::settings_catalog::icon(route))
+            } else {
+                self.mark_setting(route, self.loading_row())
+            };
         };
         let Some(devices) = sound.devices.as_ref() else {
             return self.mark_setting(
@@ -114,6 +118,9 @@ impl SettingsApp {
         on_mute: fn(bool) -> Request,
     ) -> Element<'a, Parent> {
         let entry = enzimos_shell::settings_catalog::find(route).expect("Registered level setting");
+        if self.in_popup() && self.sound_read().is_none() {
+            return self.unread_row(route, Some(icons.0));
+        }
         let Some(level) = level else {
             return self.mark_setting(
                 route,
@@ -141,7 +148,7 @@ impl SettingsApp {
             tr("shell-mute")
         })
         .tooltip("")
-        .id(format!("control-{route}-mute").into())
+        .id(self.scoped(format!("control-{route}-mute")).into())
         .enabled(live)
         .into_element();
         let slider = enz_slider(0.0..=100.0, f32::from(level.percent), move |v| {
@@ -150,7 +157,7 @@ impl SettingsApp {
         .step(1.0)
         .show_value(false)
         .aria_label(tr("shell-volume"))
-        .id(format!("control-{route}").into())
+        .id(self.scoped(format!("control-{route}")).into())
         .enabled(live)
         .into_element();
         self.mark_setting(
@@ -161,20 +168,42 @@ impl SettingsApp {
                 .into_element(),
         )
     }
-    pub(super) fn sound_page<'a>(
-        &'a self,
-        body: iced::widget::Column<'a, Parent>,
-    ) -> iced::widget::Column<'a, Parent> {
-        let read = match self.reading(Panel::Sound) {
+    /// Holds a row's place in the search popup until its value is known.
+    fn unread_row<'a>(
+        &self,
+        route: &'static str,
+        icon: Option<&'static str>,
+    ) -> Element<'a, Parent> {
+        let entry = enzimos_shell::settings_catalog::find(route).expect("Registered sound setting");
+        let mut row = crate::settings_app::settings_row(entry.title()).enabled(false);
+        if let Some(icon) = icon {
+            row = row.icon(icon);
+        }
+        self.mark_setting(route, row.into_element())
+    }
+    fn sound_read(&self) -> Option<Sound> {
+        match self.reading(Panel::Sound) {
             Some(Reading::Sound(sound)) => Some(sound),
             _ => None,
-        };
+        }
+    }
+    // Choosing a device needs PipeWire's `wpctl` or PulseAudio's `pactl`.
+    fn offered_devices<'a>(
+        &self,
+        route: &'static str,
+        kind: Kind,
+        sound: Option<&Sound>,
+    ) -> Option<Element<'a, Parent>> {
+        self.offers(enzimos_shell::platform::Feature::AudioDevices)
+            .then(|| self.device_choice(route, kind, sound))
+    }
+    pub(in crate::settings_app) fn sound_output_rows<'a>(
+        &self,
+    ) -> iced::widget::Column<'a, Parent> {
+        let read = self.sound_read();
         let sound = read.clone().unwrap_or_default();
-        // Choosing a device needs PipeWire's `wpctl` or PulseAudio's `pactl`.
-        let devices = self.offers(enzimos_shell::platform::Feature::AudioDevices);
-        let choice = |route, kind| devices.then(|| self.device_choice(route, kind, read.as_ref()));
         let mut output = column![].spacing(2);
-        if let Some(choice) = choice("sound/output", Kind::Output) {
+        if let Some(choice) = self.offered_devices("sound/output", Kind::Output, read.as_ref()) {
             output = output.push(choice);
         }
         let mut output = output.push(self.level_row(
@@ -187,8 +216,15 @@ impl SettingsApp {
         if let Some(error) = &sound.error {
             output = output.push(self.caption(error.clone()));
         }
+        output
+    }
+    pub(in crate::settings_app) fn sound_input_rows<'a>(
+        &'a self,
+    ) -> iced::widget::Column<'a, Parent> {
+        let read = self.sound_read();
+        let sound = read.clone().unwrap_or_default();
         let mut input = column![].spacing(2);
-        if let Some(choice) = choice("sound/input", Kind::Input) {
+        if let Some(choice) = self.offered_devices("sound/input", Kind::Input, read.as_ref()) {
             input = input.push(choice);
         }
         let mut input = input
@@ -199,7 +235,7 @@ impl SettingsApp {
                 Request::InputVolume,
                 Request::InputMute,
             ))
-            .push(self.microphone_test_view(&sound));
+            .push(self.page_only(|| self.microphone_test_view(&sound)));
         if let Some(on) = sound.microphone_cleanup {
             input = input.push(self.switch_setting_noted(
                 "sound/microphone_cleanup",
@@ -208,6 +244,13 @@ impl SettingsApp {
                 |on| Self::request(Request::MicrophoneCleanup(on)),
             ));
         }
+        input
+    }
+    pub(super) fn sound_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let sound = self.sound_read().unwrap_or_default();
         let playback = sound.playback.as_ref().map(|streams| {
             let mut rows = column![].spacing(2);
             if streams.is_empty() {
@@ -255,14 +298,14 @@ impl SettingsApp {
                     .into_element(),
             )
             .push(
-                self.section_card_for("sound/output", output)
+                self.section_card_for("sound/output", self.sound_output_rows())
                     .title(tr("shell-output"))
                     .description(tr("shell-where-sound-plays-and-how-loud-it-is"))
                     .into_element(),
             )
             .push(
                 Sensor::new(
-                    self.section_card_for("sound/input", input)
+                    self.section_card_for("sound/input", self.sound_input_rows())
                         .title(tr("shell-input"))
                         .description(tr("shell-the-microphone-applications-record-from"))
                         .into_element(),

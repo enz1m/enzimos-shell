@@ -272,7 +272,6 @@ impl SettingsApp {
     fn remote_admitted(&self) -> bool {
         !self.closing
             && self.page == Category::Remote
-            && self.filter.trim().is_empty()
             && self.system.backend.writes_allowed
     }
 

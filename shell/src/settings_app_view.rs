@@ -7,7 +7,11 @@ use iced::widget::prewarm::intent;
 const SECTION_PADDING_Y: f32 = 5.0;
 impl SettingsApp {
     pub(super) fn publish_text_size(&self) {
+        let before = i18n::current_label_index();
         i18n::select(self.settings.language);
+        if i18n::current_label_index() != before {
+            std::thread::spawn(enzimos_shell::settings_catalog::prepare_search);
+        }
         i18n::select_formats(self.settings.formats);
         let factor = self.themes.as_ref().map_or_else(
             || self.settings.effective_metrics().text_scale(),
@@ -80,6 +84,7 @@ impl SettingsApp {
             window::close_requests().map(|_| Message::Close),
             window::open_events().map(Message::Opened),
             self.shortcut_capture_subscription(),
+            self.search_subscription(),
             if self.page == Page::Keyboard {
                 enzimos_shell::shortcut_map::key_labels_subscription().map(|labels| {
                     Message::Shortcuts(shortcuts_settings::Message::KeyLabels(labels))
@@ -355,9 +360,7 @@ impl SettingsApp {
             row_height: (36.0 * scale).max(36.0),
             ..row_tokens
         };
-        let groups = self.matching_search_groups();
-        let first = groups.first().map(|group| group.destination);
-        enz_app_shell(move || self.page_view(&groups))
+        enz_app_shell(|| self.page_view())
             .layout(ShellLayout::TitlebarSidebarContent)
             .tokens(
                 ShellTokens::default()
@@ -393,27 +396,7 @@ impl SettingsApp {
                         .enabled(self.navigation.can_go_forward() && !self.closing)
                         .into_element(),
                     )
-                    .center(
-                        {
-                            let field = enzui_widgets::search_field::enz_titlebar_search(
-                                &self.filter,
-                                Message::Filter,
-                            );
-                            use enzimos_shell::settings_catalog::SearchDestination;
-                            match first {
-                                Some(SearchDestination::Page(page)) => {
-                                    field.on_submit(Message::Page(page))
-                                }
-                                Some(SearchDestination::Section(route)) => {
-                                    field.on_submit(Message::RevealSection(route))
-                                }
-                                None => field,
-                            }
-                        }
-                        .placeholder(tr("shell-find-a-setting"))
-                        .id(SEARCH_FIELD)
-                        .into_element(),
-                    )
+                    .center(self.search_field())
                     .id("settings-window")
                     .into_element()
             })
@@ -472,7 +455,7 @@ impl SettingsApp {
                                 .tokens(top_level_tokens)
                                 .icon(category.icon())
                                 .id(format!("settings-category-{}", category.page()).into())
-                                .selected(self.page == category && self.filter.trim().is_empty())
+                                .selected(self.page == category)
                                 .enabled(!self.closing)
                                 .into_element(),
                                 Message::Prewarm(category),
@@ -519,7 +502,6 @@ impl SettingsApp {
                                         .id(format!("settings-category-{}", page.page()).into())
                                         .selected(
                                             self.page == page
-                                                && self.filter.trim().is_empty()
                                                 && (self.navigation.selected.is_none() || !listed),
                                         )
                                         .enabled(!self.closing)
@@ -592,10 +574,9 @@ impl SettingsApp {
             ..PressableTokens::from_palette(palette)
         };
         let enabled = !self.closing;
-        let searching = !self.filter.trim().is_empty();
         iced::widget::column(entries.into_iter().map(|section| {
             let label = tr(section.label);
-            let selected = !searching && self.navigation.selected == Some(section.route);
+            let selected = self.navigation.selected == Some(section.route);
             let mut semantics = Semantics::new(Role::ListItem)
                 .label(label)
                 .selected(selected);
@@ -658,7 +639,6 @@ impl SettingsApp {
     ) -> Element<'a, Message> {
         let palette = &theme.palette;
         let scale = theme.typography.scale_factor().factor();
-        let active = active && self.filter.trim().is_empty();
         let mut tokens = enzui_widgets::expander::ExpanderTokens::from_palette(palette);
         tokens.header_height = (36.0 * scale).max(36.0);
         tokens.content_inset = 8.0;
@@ -676,7 +656,7 @@ impl SettingsApp {
         };
         let expander = enzui_widgets::expander::enz_expander(
             title,
-            expanded && self.filter.trim().is_empty(),
+            expanded,
             move |expanded| {
                 if expanded {
                     open.clone()
@@ -708,17 +688,10 @@ impl SettingsApp {
         }
     }
     pub(super) fn window_title(&self) -> String {
-        tr!("shell-settings-4", "arg0" => (if self.filter.trim().is_empty() {
-            self.page.title()
-        } else {
-            tr("shell-search")
-        }).to_owned())
+        tr!("shell-settings-4", "arg0" => self.page.title().to_owned())
     }
-    pub(super) fn page_view(
-        &self,
-        groups: &[enzimos_shell::settings_catalog::SearchGroup],
-    ) -> Element<'_, Message> {
-        let page = self.settings_page(groups);
+    pub(super) fn page_view(&self) -> Element<'_, Message> {
+        let page = self.settings_page();
         iced::widget::prewarm::prewarm(page)
             .ahead(self.prewarm.and_then(|page| self.prewarmed_page(page)))
             .into()

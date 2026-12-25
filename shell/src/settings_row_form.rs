@@ -177,7 +177,7 @@ impl SettingsApp {
 
     /// Escape closes the open form, unless its answer is already on its way.
     pub(super) fn escape_form(&mut self) -> Task<Message> {
-        if self.menu.is_some() || !self.filter.trim().is_empty() {
+        if self.menu.is_some() {
             return Task::none();
         }
         let Some(form) = self.open_forms().into_iter().find(|form| !form.busy) else {

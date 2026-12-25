@@ -40,7 +40,7 @@ impl Refusal {
     }
     pub fn message(&self) -> String {
         match self {
-            Self::Code(code) => code_message(code).into(),
+            Self::Code(code) => super::backup_remote::error_message(code),
             Self::Uncertain | Self::UncertainUpdate(_) => tr("shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat").into(),
             Self::Cancelled => tr("shell-the-change-was-cancelled").into(),
             Self::Unavailable => tr("shell-the-enzimos-system-service-is-not-available").into(),

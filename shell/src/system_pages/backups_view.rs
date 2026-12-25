@@ -380,7 +380,7 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            if point.place == Place::Remote {
+            if point.place == Place::Remote && !safety.share_only() {
                 actions = actions.push(
                     enz_button(
                         tr("shell-bring-back"),

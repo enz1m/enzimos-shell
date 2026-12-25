@@ -849,13 +849,17 @@ async fn mapped_apps(connection: &zbus::Connection) -> Option<Vec<String>> {
         .body()
         .deserialize::<(u64, bool, Vec<WindowFeedRow>)>()
         .ok()?;
-    known.then(|| {
+    if !known {
+        return None;
+    }
+    let on_phones = crate::phone_link::open_apps().await;
+    Some(
         apps.into_iter()
-            .filter_map(|(app, _, _, _, mapped, _)| {
-                (mapped > 0 && valid_app_id(&app)).then_some(app)
-            })
-            .collect()
-    })
+            .filter_map(|(app, _, _, _, mapped, _)| (mapped > 0).then_some(app))
+            .chain(on_phones)
+            .filter(|app| valid_app_id(app))
+            .collect(),
+    )
 }
 
 async fn app_has_mapped_window(connection: &zbus::Connection, app_id: &str) -> bool {

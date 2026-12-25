@@ -720,23 +720,28 @@ impl SettingsApp {
             let mut sessions = column![].spacing(2);
             for session in &snapshot.sessions {
                 sessions = sessions.push(
-                    crate::settings_app::settings_row(session.app_name.clone())
-                        .icon("cast")
-                        .subtitle(session.device_name.clone())
-                        .control(
-                            enz_button(
-                                tr("shell-phone-end-session"),
-                                message(PhoneMessage::Ask(Confirm::Close(
-                                    session.session_id.clone(),
-                                ))),
-                            )
-                            .id(format!("phone-end-session-{}", session.session_id).into())
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .enabled(!busy)
-                            .into_element(),
+                    crate::settings_app::settings_row(
+                        session
+                            .app_name
+                            .clone()
+                            .unwrap_or_else(|| tr("shell-app").to_owned()),
+                    )
+                    .icon("cast")
+                    .subtitle(session.device_name.clone().unwrap_or_default())
+                    .control(
+                        enz_button(
+                            tr("shell-phone-end-session"),
+                            message(PhoneMessage::Ask(Confirm::Close(
+                                session.session_id.clone(),
+                            ))),
                         )
+                        .id(format!("phone-end-session-{}", session.session_id).into())
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .enabled(!busy)
                         .into_element(),
+                    )
+                    .into_element(),
                 );
             }
             body = body.push(
@@ -804,7 +809,9 @@ impl SettingsApp {
         } else {
             tr("shell-phone-offline").to_owned()
         };
-        if !device.needs_pairing && let Some(battery) = &device.battery {
+        if !device.needs_pairing
+            && let Some(battery) = &device.battery
+        {
             status = format!("{status} · {}%", battery.level.min(100));
             if battery.charging {
                 status = format!("{status} {}", tr("shell-phone-charging"));

@@ -36,8 +36,10 @@ pub struct Pending {
 #[derive(Clone, Deserialize, Default)]
 pub struct Session {
     pub session_id: String,
-    pub app_name: String,
-    pub device_name: String,
+    #[serde(default)]
+    pub desktop_id: Option<String>,
+    pub app_name: Option<String>,
+    pub device_name: Option<String>,
     #[serde(default)]
     pub streaming: bool,
 }
@@ -168,6 +170,19 @@ pub async fn presence() -> Option<Presence> {
             .and_then(|phone| phone.battery.as_ref())
             .map(|battery| battery.level.min(100)),
     })
+}
+
+/// Desktop IDs of the apps that phones have open.
+pub async fn open_apps() -> Vec<String> {
+    let reply = tokio::time::timeout(Duration::from_secs(1), command(Request::Sessions)).await;
+    let Ok(Ok(reply)) = reply else {
+        return Vec::new();
+    };
+    decode_list::<Session>(&reply.0, "sessions")
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|session| session.desktop_id)
+        .collect()
 }
 
 pub async fn set_running(enabled: bool) -> Result<(), String> {

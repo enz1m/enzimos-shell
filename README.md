@@ -10,6 +10,11 @@ Center. Shell and its companion programs use [enzUI](https://github.com/enz1m/en
   <br><sub>Islands mode</sub>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/workspaces.webp" width="800" alt="Switching between desktops and opening the window overview">
+  <br><sub>Switching desktops and the window overview</sub>
+</p>
+
 <table>
   <tr>
     <td align="center"><a href="docs/screenshots/frame.webp"><img src="docs/screenshots/frame.webp" width="260" alt="Frame mode with a Markdown document in Text beside Terminal"></a><br><sub>Frame mode</sub></td>

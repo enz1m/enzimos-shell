@@ -588,6 +588,18 @@ impl Compositor {
             })
             .filter_map(|m| m["id"].as_i64())
             .collect();
+        let mut numbers = std::collections::HashMap::new();
+        for output in monitors.as_array().into_iter().flatten() {
+            if let Some(id) = output["id"].as_i64()
+                && allowed.contains(&id)
+                && let Some(name) = output["name"].as_str()
+                && let Ok(desktops) = self.desktop_snapshot_for(name).await
+            {
+                for (index, desktop) in desktops.entries.iter().enumerate() {
+                    numbers.insert((id, i64::from(desktop.id)), index + 1);
+                }
+            }
+        }
         let mut result = Windows::default();
         for value in values.iter().take(512) {
             if !allowed.contains(&value["monitor"].as_i64().unwrap_or(-1))
@@ -614,15 +626,21 @@ impl Compositor {
                     .unwrap_or_else(|| tr("shell-application")),
                 128,
             );
-            let image =
-                crate::search::catalogue::icon_for_app_id(value["class"].as_str().unwrap_or(""));
+            let (name, image) = crate::search::catalogue::app_identity(&class);
+            let class = name.unwrap_or(class);
             if active["address"] == value["address"] && window.sidebar.is_none() {
                 result.focused = Some(window.clone());
             }
             let subtitle = if window.sidebar.is_some() {
                 tr!("shell-pinned-app", "arg0" => class.clone())
+            } else if let Some(number) = value["monitor"]
+                .as_i64()
+                .zip(value["workspace"]["id"].as_i64())
+                .and_then(|key| numbers.get(&key))
+            {
+                tr!("shell-desktop-2", "arg0" => class.clone(), "arg1" => number.to_string())
             } else {
-                tr!("shell-desktop-2", "arg0" => class.clone(), "arg1" => value["workspace"]["name"].as_str().unwrap_or("").to_owned())
+                class.clone()
             };
             result.items.push(
                 Item::new(

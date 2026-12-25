@@ -164,6 +164,13 @@ impl Compositor {
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
+        self.desktop_snapshot_for(name).await
+    }
+
+    pub(crate) async fn desktop_snapshot_for(
+        &self,
+        name: &str,
+    ) -> Result<crate::workspaces::Desktops, String> {
         let query = format!(
             "repl return enzui_workspace_snapshot({})",
             serde_json::to_string(name).expect("serializing a string cannot fail")

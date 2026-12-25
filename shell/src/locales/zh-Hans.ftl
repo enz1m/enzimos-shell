@@ -1941,6 +1941,7 @@ shell-the-permissions-review-is-incomplete = 权限审核不完整
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = 更改已完成，但无法回读；再次打开应用程序的详细信息
 shell-speakers = 扬声器
 shell-record-the-screen = 录制屏幕
+shell-stop-recording-in-studio = 停止 Studio 录制
 shell-invalid-portal-grants = 无效的门户授权
 shell-invalid-portal-table = 无效的门户表
 shell-invalid-portal-resource = 门户资源无效

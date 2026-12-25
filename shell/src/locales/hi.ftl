@@ -1943,6 +1943,7 @@ shell-the-permissions-review-is-incomplete = अनुमतियों की 
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = परिवर्तन किया गया था लेकिन वापस पढ़ा नहीं जा सका; ऐप का विवरण दोबारा खोलें
 shell-speakers = वक्ताओं
 shell-record-the-screen = स्क्रीन रिकॉर्ड करें
+shell-stop-recording-in-studio = Studio में रिकॉर्डिंग रोकें
 shell-invalid-portal-grants = अमान्य पोर्टल अनुदान
 shell-invalid-portal-table = अमान्य पोर्टल तालिका
 shell-invalid-portal-resource = अमान्य पोर्टल संसाधन

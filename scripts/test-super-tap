@@ -5,6 +5,7 @@ hl = {
     dsp = {
         event = function(name) return { event = name } end,
         exec_cmd = function(command) return { exec = command } end,
+        global = function(name) return { global = name } end,
     },
     dispatch = function(action)
         if type(action) == "table" and action.event then events[#events + 1] = action.event end

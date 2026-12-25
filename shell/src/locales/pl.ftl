@@ -1947,6 +1947,7 @@ shell-the-permissions-review-is-incomplete = Przegląd uprawnień jest niepełny
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = Zmiana została wprowadzona, ale nie można jej odczytać; otwórz ponownie szczegóły aplikacji
 shell-speakers = Głośniki
 shell-record-the-screen = Nagrywanie ekranu
+shell-stop-recording-in-studio = Zatrzymaj nagrywanie w Studio
 shell-invalid-portal-grants = Nieprawidłowe zgody portalu
 shell-invalid-portal-table = Nieprawidłowa tabela portalu
 shell-invalid-portal-resource = Nieprawidłowy zasób portalu

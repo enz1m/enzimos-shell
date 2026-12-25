@@ -1943,6 +1943,7 @@ shell-the-permissions-review-is-incomplete = De machtigingencontrole is onvolled
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = De wijziging is aangebracht maar kon niet worden teruggelezen; open de details van de app opnieuw
 shell-speakers = Luidsprekers
 shell-record-the-screen = Het scherm opnemen
+shell-stop-recording-in-studio = Opname in Studio stoppen
 shell-invalid-portal-grants = Ongeldige portaaltoestemmingen
 shell-invalid-portal-table = Ongeldige portaaltabel
 shell-invalid-portal-resource = Ongeldige portaalbron

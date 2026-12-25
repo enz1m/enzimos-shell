@@ -1941,6 +1941,7 @@ shell-the-permissions-review-is-incomplete = Peninjauan izin belum selesai
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = Perubahan telah dilakukan tetapi tidak dapat dibaca kembali; buka kembali detail aplikasi
 shell-speakers = Pembicara
 shell-record-the-screen = Rekam layarnya
+shell-stop-recording-in-studio = Hentikan perekaman di Studio
 shell-invalid-portal-grants = Hibah portal tidak valid
 shell-invalid-portal-table = Tabel portal tidak valid
 shell-invalid-portal-resource = Sumber daya portal tidak valid

@@ -1943,6 +1943,7 @@ shell-the-permissions-review-is-incomplete = অনুমতি পর্যা�
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = পরিবর্তন করা হয়েছে কিন্তু ফিরে পড়া যায়নি; অ্যাপের বিবরণ আবার খুলুন
 shell-speakers = বক্তারা
 shell-record-the-screen = স্ক্রিন রেকর্ড করুন
+shell-stop-recording-in-studio = Studio-তে রেকর্ডিং বন্ধ করুন
 shell-invalid-portal-grants = অবৈধ পোর্টাল অনুদান
 shell-invalid-portal-table = অবৈধ পোর্টাল টেবিল
 shell-invalid-portal-resource = অবৈধ পোর্টাল সম্পদ

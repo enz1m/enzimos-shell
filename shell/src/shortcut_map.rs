@@ -89,6 +89,7 @@ pub const ACTIONS: &[Action] = actions![
     "screenshot-screen", "Screenshot the screen", "Screenshots", "SHIFT + Print";
     "screenshot-window", "Screenshot a window", "Screenshots", "ALT + Print";
     "record", "Record the screen", "Screenshots", "CTRL + ALT + SHIFT + R";
+    "record-stop", "Stop recording in Studio", "Screenshots", "SUPER + SHIFT + R";
     "focus-dock", "Focus the dock", "Accessibility", "SUPER + ALT + D";
     "dictation", "Dictate (hold, or tap for hands-free)", "Accessibility", "SUPER + H";
     "screen-reader", "Screen reader", "Accessibility", "SUPER + ALT + S";
@@ -129,6 +130,7 @@ const NEW_DEFAULTS: &[&str] = &[
     "window-minimize",
     "switch-app",
     "keyboard",
+    "record-stop",
 ];
 
 const MEDIA: &[(NamedKey, &str)] = &[

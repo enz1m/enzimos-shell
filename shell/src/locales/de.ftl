@@ -1943,6 +1943,7 @@ shell-the-permissions-review-is-incomplete = Die Berechtigungsprüfung ist unvol
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = Die Änderung wurde vorgenommen, konnte aber nicht zurückgelesen werden; öffnen Sie die Details der App erneut
 shell-speakers = Lautsprecher
 shell-record-the-screen = Bildschirm aufnehmen
+shell-stop-recording-in-studio = Aufnahme in Studio beenden
 shell-invalid-portal-grants = Ungültige Portalberechtigungen
 shell-invalid-portal-table = Ungültige Portaltabelle
 shell-invalid-portal-resource = Ungültige Portalressource

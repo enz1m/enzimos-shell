@@ -17,6 +17,7 @@ class Clipboard:
         self.request_id = 0
         self.pending = {}
         self.error = None
+        self.copy_error = None
         # The entry now on the clipboard; None after a copy the history leaves out.
         self.current = None
         self.request('clipboard.subscribe', enabled=self.collecting)
@@ -61,8 +62,8 @@ class Clipboard:
 
         ordered = sorted(self.entries.items(), key=lambda pair: not pair[1]['pinned'])
         nodes = []
-        if self.error:
-            nodes.append({'type': 'text', 'key': 'error', 'text': self.error[:512], 'tone': 'danger'})
+        if self.error or self.copy_error:
+            nodes.append({'type': 'text', 'key': 'error', 'text': (self.error or self.copy_error)[:512], 'tone': 'danger'})
         for key, item in ordered:
             nodes.append({'type': 'entry', 'key': key, 'label': self.label(item, 96),
                           'thumbnail': key,
@@ -73,13 +74,13 @@ class Clipboard:
                           'text': ('Copy text, an image or files to begin.' if self.collecting else
                                    'Nothing is collected while paused.'), 'tone': 'muted'})
         footer = []
-        if self.error:
+        if self.error or self.copy_error:
             footer.append(action('dismiss-error', 'Dismiss error', 'x'))
         footer.append({'type': 'toggle', 'key': 'collect', 'id': 'collect',
                        'label': 'Save history', 'hide_label': True, 'value': self.collecting})
         header = [action('clear', 'Clear history', 'trash-2', bool(self.entries))]
         height = max(180, 128 + max(1, min(8, len(ordered))) * 40 +
-                     (64 if self.error else 0))
+                     (64 if self.error or self.copy_error else 0))
         element = {
             'id': 'history', 'icon': 'clipboard', 'label': 'Clipboard',
             'tooltip': f"Clipboard history · {len(self.entries)} items" +
@@ -124,6 +125,7 @@ class Clipboard:
                     if changed:
                         self.snapshot()
                     return
+                self.copy_error = None
                 old = self.entries.get(key)
                 self.entries[key] = {**data, 'at': old['at'] if old else self.clock(),
                                      'pinned': old['pinned'] if old else False}
@@ -143,7 +145,8 @@ class Clipboard:
                 self.pending.clear()
                 self.error = data['message']
             elif event == 'error':
-                self.error = data['message']
+                self.current = None
+                self.copy_error = data['message']
             changed = True
         elif kind == 'action':
             action = message['action']
@@ -153,6 +156,7 @@ class Clipboard:
                 self.pending.clear()
             elif action == 'dismiss-error':
                 self.error = None
+                self.copy_error = None
             elif action == 'collect':
                 self.collecting = bool(message['value'])
                 self.request('clipboard.subscribe', enabled=self.collecting)

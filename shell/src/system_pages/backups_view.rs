@@ -318,7 +318,7 @@ impl SettingsApp {
             left: 10.0,
         })]
         .spacing(2);
-        if list.is_empty() {
+        if list.is_empty() && (state.system_tab || safety.history_error.is_none()) {
             rows = rows.push(self.caption_row(if state.system_tab {
                 tr("shell-no-system-snapshots-yet")
             } else if safety.home_history {

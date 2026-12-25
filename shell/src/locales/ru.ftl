@@ -5267,7 +5267,6 @@ shell-phone-devices = Телефоны
 shell-phone-sharing = Совместное использование и потоковая передача
 shell-pair-a-phone = Сопряжение телефона
 shell-phone-link-keywords = телефон android ios пара устройств батарея буфер обмена файлы уведомлений поток удаленное подключение kdeconnect
-shell-phone-offline = Телефон не подключен
 shell-phone-needs-pairing = Повторите сопряжение из приложения Remote на этом телефоне.
 amount-phones-connected = { $count } подключен
 shell-phone-qr-failed = Не удалось создать код сопряжения

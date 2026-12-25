@@ -5261,7 +5261,6 @@ shell-phone-devices = 电话
 shell-phone-sharing = 分享和串流
 shell-pair-a-phone = 配对手机
 shell-phone-link-keywords = 手机 android ios 配对设备 电池 剪贴板 通知 文件流 远程连接 kdeconnect
-shell-phone-offline = 没有连接电话
 shell-phone-needs-pairing = 通过此手机上的远程应用程序再次配对
 amount-phones-connected = { $count } 已连接
 shell-phone-qr-failed = 无法创建配对码

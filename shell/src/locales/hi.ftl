@@ -5263,7 +5263,6 @@ shell-phone-devices = फ़ोनों
 shell-phone-sharing = साझा करना और स्ट्रीमिंग करना
 shell-pair-a-phone = फ़ोन को युग्मित करें
 shell-phone-link-keywords = फ़ोन एंड्रॉइड आईओएस जोड़ी डिवाइस बैटरी क्लिपबोर्ड अधिसूचना फ़ाइलें स्ट्रीम रिमोट कनेक्ट केडीकनेक्ट
-shell-phone-offline = कोई फ़ोन कनेक्ट नहीं हुआ
 shell-phone-needs-pairing = इस फ़ोन पर रिमोट ऐप से पुनः युग्मित करें
 amount-phones-connected = { $count } कनेक्ट हुआ
 shell-phone-qr-failed = युग्मन कोड नहीं बनाया जा सका

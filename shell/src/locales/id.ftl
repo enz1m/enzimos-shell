@@ -5261,7 +5261,6 @@ shell-phone-devices = Telepon
 shell-phone-sharing = Berbagi dan streaming
 shell-pair-a-phone = Pasangkan telepon
 shell-phone-link-keywords = telepon android ios pasangan perangkat baterai clipboard file pemberitahuan streaming koneksi jarak jauh kdeconnect
-shell-phone-offline = Tidak ada telepon yang terhubung
 shell-phone-needs-pairing = Pasangkan lagi dari aplikasi Remote di ponsel ini
 amount-phones-connected = { $count } terhubung
 shell-phone-qr-failed = Tidak dapat membuat kode penyandingan

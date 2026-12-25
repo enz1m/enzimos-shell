@@ -5229,7 +5229,6 @@ shell-phone-devices = Celulares
 shell-phone-sharing = Compartilhamento e streaming
 shell-pair-a-phone = Parear um celular
 shell-phone-link-keywords = celular telefone android ios parear dispositivo bateria área de transferência notificação arquivos transmitir remoto conectar kdeconnect phone pair device battery clipboard notification files stream remote connect
-shell-phone-offline = Nenhum celular conectado
 shell-phone-needs-pairing = Pareie novamente pelo app Remote neste celular
 amount-phones-connected = { $count } conectados
 shell-phone-qr-failed = Não foi possível criar um código de pareamento

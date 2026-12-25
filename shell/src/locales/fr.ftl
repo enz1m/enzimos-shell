@@ -5229,7 +5229,6 @@ shell-phone-devices = Téléphones
 shell-phone-sharing = Partage et diffusion
 shell-pair-a-phone = Associer un téléphone
 shell-phone-link-keywords = téléphone android ios associer appareil batterie presse-papiers notification fichiers diffusion distance connecter kdeconnect phone pair device battery clipboard files stream remote connect
-shell-phone-offline = Aucun téléphone connecté
 shell-phone-needs-pairing = Associez de nouveau le téléphone depuis son application Remote
 amount-phones-connected = { $count } connecté(s)
 shell-phone-qr-failed = Impossible de créer un code d’association

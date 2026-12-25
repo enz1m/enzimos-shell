@@ -5263,7 +5263,6 @@ shell-phone-devices = ফোন
 shell-phone-sharing = শেয়ারিং এবং স্ট্রিমিং
 shell-pair-a-phone = একটি ফোন পেয়ার করুন
 shell-phone-link-keywords = ফোন অ্যান্ড্রয়েড আইওএস পেয়ার ডিভাইস ব্যাটারি ক্লিপবোর্ড নোটিফিকেশন ফাইল স্ট্রিম রিমোট কানেক্ট কেডিকানেক্ট
-shell-phone-offline = কোনো ফোন সংযুক্ত নেই
 shell-phone-needs-pairing = এই ফোনে রিমোট অ্যাপ থেকে আবার পেয়ার করুন
 amount-phones-connected = { $count } সংযুক্ত
 shell-phone-qr-failed = একটি পেয়ারিং কোড তৈরি করা যায়নি৷

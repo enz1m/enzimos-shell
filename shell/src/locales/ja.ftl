@@ -5261,7 +5261,6 @@ shell-phone-devices = 電話
 shell-phone-sharing = 共有とストリーミング
 shell-pair-a-phone = 電話をペアリングする
 shell-phone-link-keywords = 電話 Android iOS ペア デバイス バッテリー クリップボード 通知 ファイル ストリーム リモート接続 kdeconnect
-shell-phone-offline = 電話が接続されていません
 shell-phone-needs-pairing = この携帯電話のリモート アプリから再度ペアリングします
 amount-phones-connected = { $count } が接続されました
 shell-phone-qr-failed = ペアリングコードを作成できませんでした

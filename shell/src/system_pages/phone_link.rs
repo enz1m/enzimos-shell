@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 const PHONE_GUIDE: &str = "https://enzim.dev/docs/os/phone-remote";
 // A started host opens its control socket shortly after systemd reports the unit active.
 const SETTLE_LIMIT: Duration = Duration::from_secs(15);
+// The phone stops ringing by itself after this long.
+const RING_LIMIT: Duration = Duration::from_secs(120);
 const SETTLE_POLL: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
@@ -27,6 +29,9 @@ pub(super) struct Phone {
     last: Option<Instant>,
     notice: Option<String>,
     qr: Option<(EnzQrData, Instant)>,
+    // The phones that were paired when the code appeared.
+    qr_paired: Vec<String>,
+    ringing: Option<(String, Instant)>,
     drafts: HashMap<String, String>,
     dirty_drafts: std::collections::HashSet<String>,
     applied_draft: Option<String>,
@@ -64,6 +69,14 @@ pub(in crate::settings_app) enum PhoneMessage {
     Files(Vec<std::path::PathBuf>),
     Settle,
     OpenGuide,
+}
+
+fn paired(snapshot: &Snapshot) -> impl Iterator<Item = &String> {
+    snapshot
+        .devices
+        .iter()
+        .filter(|device| !device.needs_pairing)
+        .map(|device| &device.device_id)
 }
 
 fn message(message: PhoneMessage) -> Parent {
@@ -193,6 +206,9 @@ impl SettingsApp {
                                 );
                             }
                         }
+                        if paired(&snapshot).any(|id| !state.qr_paired.contains(id)) {
+                            state.qr = None;
+                        }
                         state.snapshot = Some(snapshot);
                         if let Some((wanted, since)) = state.settling {
                             if wanted == running || since.elapsed() >= SETTLE_LIMIT {
@@ -215,6 +231,23 @@ impl SettingsApp {
             PhoneMessage::Command(request) => {
                 if state.busy {
                     return Task::none();
+                }
+                match &request {
+                    Request::PairCode => {
+                        state.qr = None;
+                        state.qr_paired = state
+                            .snapshot
+                            .as_ref()
+                            .map(|snapshot| paired(snapshot).cloned().collect())
+                            .unwrap_or_default();
+                    }
+                    Request::Ring {
+                        device_id: Some(id),
+                        stop,
+                    } => {
+                        state.ringing = (!stop).then(|| (id.clone(), Instant::now() + RING_LIMIT));
+                    }
+                    _ => {}
                 }
                 state.busy = true;
                 state.epoch = state.epoch.saturating_add(1);
@@ -259,6 +292,7 @@ impl SettingsApp {
                     }
                     Err(error) => {
                         state.applied_draft = None;
+                        state.ringing = None;
                         state.notice = Some(error);
                     }
                 }
@@ -503,7 +537,7 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        if let Some(confirm) = &state.confirm {
+        if let Some(confirm @ (Confirm::Stop | Confirm::Restart)) = &state.confirm {
             overview = overview.push(self.phone_confirm(confirm, busy));
         }
         body = body.push(
@@ -565,7 +599,7 @@ impl SettingsApp {
                 crate::settings_app::settings_row(pending.name.clone())
                     .accessory_width(WIDE_CONTROL)
                     .icon("smartphone")
-                    .subtitle(enzimos_shell::tr!("shell-phone-wants-to-pair", "arg0" => pending.code.clone()))
+                    .subtitle(enzimos_shell::tr!("shell-phone-wants-to-pair", "arg0" => spaced_code(&pending.code)))
                     .control(
                         row![
                             button(
@@ -743,6 +777,11 @@ impl SettingsApp {
                     )
                     .into_element(),
                 );
+                if let Some(confirm @ Confirm::Close(id)) = &state.confirm
+                    && *id == session.session_id
+                {
+                    sessions = sessions.push(self.phone_confirm(confirm, busy));
+                }
             }
             body = body.push(
                 self.section_card(sessions)
@@ -807,7 +846,7 @@ impl SettingsApp {
         } else if device.connected {
             tr("shell-connected").to_owned()
         } else {
-            tr("shell-phone-offline").to_owned()
+            tr("shell-not-connected").to_owned()
         };
         if !device.needs_pairing
             && let Some(battery) = &device.battery
@@ -843,6 +882,12 @@ impl SettingsApp {
         ]
         .spacing(2);
         if device.connected && !device.needs_pairing {
+            let ringing = self
+                .system
+                .phone
+                .ringing
+                .as_ref()
+                .is_some_and(|(id, until)| *id == device.device_id && Instant::now() < *until);
             let ring = |stop: bool| {
                 PhoneMessage::Command(Request::Ring {
                     device_id: Some(device.device_id.clone()),
@@ -852,16 +897,13 @@ impl SettingsApp {
             rows = rows
                 .push(
                     crate::settings_app::settings_row(tr("shell-phone-ring"))
-                        .accessory_width(WIDE_CONTROL)
                         .icon("bell-ring")
                         .subtitle(tr("shell-phone-ring-detail"))
-                        .control(
-                            row![
-                                small("shell-phone-stop-ring", ring(true)),
-                                small("shell-phone-ring-now", ring(false)),
-                            ]
-                            .spacing(8),
-                        )
+                        .control(if ringing {
+                            small("shell-phone-stop-ring", ring(true))
+                        } else {
+                            small("shell-phone-ring-now", ring(false))
+                        })
                         .into_element(),
                 )
                 .push(
@@ -917,6 +959,14 @@ impl SettingsApp {
             );
         }
         rows.into()
+    }
+}
+
+/// The code in two groups, as the phone shows it.
+fn spaced_code(code: &str) -> String {
+    match code.split_at_checked(3) {
+        Some((first, rest)) if !rest.is_empty() => format!("{first} {rest}"),
+        _ => code.to_owned(),
     }
 }
 

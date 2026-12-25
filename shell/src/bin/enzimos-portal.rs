@@ -1053,8 +1053,12 @@ fn read_listing(
     saving: bool,
     filter: Option<&desktop_portal::Filter>,
 ) -> Result<Listing, std::io::ErrorKind> {
-    let found = folders.iter().position(|folder| folder.is_dir());
-    let folder = folders.swap_remove(found.unwrap_or(0));
+    let index = if recent {
+        0
+    } else {
+        folders.iter().position(|folder| folder.is_dir()).unwrap_or(0)
+    };
+    let folder = folders.swap_remove(index);
     let mut locked = HashSet::new();
     let paths: Box<dyn Iterator<Item = PathBuf>> = if recent {
         Box::new(places::recent().into_iter())

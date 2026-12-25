@@ -172,6 +172,10 @@ pub(super) fn even_height(height: f32) -> f32 {
     (height / 2.0).ceil() * 2.0
 }
 
+pub(super) fn control_height(preferred: f32, available: f32) -> f32 {
+    even_height(preferred).min((available / 2.0).floor() * 2.0)
+}
+
 pub(super) fn attached_y(
     output: &serde_json::Value,
     height: f32,

@@ -212,3 +212,10 @@ fn the_corner_button_stays_clear_of_the_dock() {
         assert!(!layout.rest.intersects(&body));
     }
 }
+
+#[test]
+fn control_height_stays_even_within_the_work_area() {
+    assert_eq!(policy::control_height(301.0, 401.0), 302.0);
+    assert_eq!(policy::control_height(401.0, 401.0), 400.0);
+    assert_eq!(policy::control_height(501.0, 400.0), 400.0);
+}

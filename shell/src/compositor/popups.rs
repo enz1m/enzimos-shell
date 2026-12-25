@@ -225,20 +225,14 @@ impl Compositor {
             padding,
             attachment.join(radius),
         );
-        let height = preferred.min(
-            ((output["height"]
-                .as_f64()
-                .expect("control_geometry validated finite output dimensions and scale")
-                / scale)
-                .round()
-                - f64::from(metrics.bar_band())
-                - f64::from(
-                    metrics
-                        .islands
-                        .map_or(metrics.frame, |style| style.edge_gap),
-                )) as f32,
-        );
-        let height = even_height(height);
+        let available = (output["height"]
+            .as_f64()
+            .expect("control_geometry validated finite output dimensions and scale")
+            / scale)
+            .round() as f32
+            - f32::from(metrics.bar_band())
+            - f32::from(metrics.islands.map_or(metrics.frame, |style| style.edge_gap));
+        let height = super::policy::control_height(preferred, available);
         let y = attached_y(&output, height, edge, metrics)?;
         let panel = (width, height);
         let (x, y, width, height) = shadowed(

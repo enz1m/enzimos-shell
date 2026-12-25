@@ -342,8 +342,8 @@ impl Shell {
         if !self.capture.screens.is_empty() || self.capture.placing {
             return self.close_capture();
         }
-        if self.recording.is_some() {
-            return self.stop_recording();
+        if self.recording.is_some() || self.recording_start.is_some() {
+            return self.capture_message(CaptureMessage::Screen);
         }
         self.capture.placing = true;
         self.capture.generation = self.capture.generation.wrapping_add(1);

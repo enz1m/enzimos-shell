@@ -35,7 +35,7 @@ mod thunderbolt;
 use super::{Message as Parent, SettingsApp};
 use enzimos_shell::settings_catalog::Category;
 use enzimos_shell::system_settings::{
-    LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
+    Backed, LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
 };
 use enzui_widgets::{
     badge::{BadgeTone, enz_badge},
@@ -793,7 +793,7 @@ impl SettingsApp {
                     LongJob::BackupNow => JobState::Running,
                 };
                 self.system.jobs.insert(job, state);
-                if self.system.in_flight.is_some() {
+                if self.system.in_flight.is_some() || self.system.backups.listing {
                     self.system.deferred_job = Some((job, review));
                     Task::none()
                 } else {
@@ -885,12 +885,14 @@ impl SettingsApp {
             Message::ReadTimedOut(panel) => {
                 self.system.in_flight = None;
                 self.system.read_at.insert(panel, Instant::now());
-                if let Some((job, review)) = self.system.deferred_job.take() {
+                if !self.system.backups.listing
+                    && let Some((job, review)) = self.system.deferred_job.take()
+                {
                     return self.start_system_job(job, review);
                 }
                 self.read_page_left_waiting(panel)
             }
-            Message::Loaded(reading) => {
+            Message::Loaded(mut reading) => {
                 let panel = reading.panel();
                 self.system.in_flight = None;
                 if !self.system.busy && self.system.queue.is_empty() {
@@ -901,17 +903,24 @@ impl SettingsApp {
                 }
                 // A busy backend's refusal keeps the last good page and is
                 // read again at the next refresh.
-                if !self
+                let refused = self
                     .system
                     .readings
                     .get(&panel)
-                    .is_some_and(|previous| reading.refused_over(previous))
-                {
+                    .is_some_and(|previous| reading.refused_over(previous));
+                if !refused {
                     self.system.read_at.insert(panel, Instant::now());
                     self.settle_interrupted_update(&reading);
+                    if let Reading::Safety(Backed::Ready(safety)) = &mut *reading
+                        && let Some(previous) = self.safety_now()
+                    {
+                        safety.keep_from(&previous);
+                    }
                     self.system.readings.insert(panel, *reading);
                 }
-                if let Some((job, review)) = self.system.deferred_job.take() {
+                if !self.system.backups.listing
+                    && let Some((job, review)) = self.system.deferred_job.take()
+                {
                     return self.start_system_job(job, review);
                 }
                 if std::mem::take(&mut self.system.reread) {
@@ -919,9 +928,12 @@ impl SettingsApp {
                 }
                 if panel == Panel::Safety {
                     let resume = self.backup_share_resume();
-                    if resume.units() > 0 {
-                        return Task::batch([resume, self.read_page_left_waiting(panel)]);
-                    }
+                    let lists = if refused {
+                        Task::none()
+                    } else {
+                        self.read_backup_lists()
+                    };
+                    return Task::batch([resume, lists, self.read_page_left_waiting(panel)]);
                 }
                 self.read_page_left_waiting(panel)
             }
@@ -1729,6 +1741,46 @@ mod job_tests {
         let directory = tempfile::tempdir().unwrap();
         let app = SettingsApp::model(Store::at(directory.path().join("settings.json")).unwrap());
         (app, directory)
+    }
+
+    #[test]
+    fn a_slow_backup_list_holds_up_only_jobs() {
+        use enzimos_shell::system_settings::enzimos::{Lists, Safety};
+
+        let (mut app, _directory) = app();
+        app.page = Category::Backups;
+        let page = || {
+            let safety = Safety {
+                lists_points: true,
+                ..Safety::default()
+            };
+            Message::Loaded(Box::new(Reading::Safety(Backed::Ready(Box::new(safety)))))
+        };
+        let listed = || {
+            Message::Backups(backups::BackupsMessage::Listed(Lists {
+                points: Some(Ok(Vec::new())),
+                candidates: None,
+            }))
+        };
+        let _ = app.system_message(page());
+        assert!(app.system.backups.listing);
+        assert!(app.system.in_flight.is_none(), "other pages can be read");
+        assert!(
+            app.safety_now()
+                .is_some_and(|safety| safety.points.is_none())
+        );
+        let _ = app.system_message(Message::StartJob(LongJob::BackupNow, None));
+        assert!(app.system.deferred_job.is_some());
+        let _ = app.system_message(listed());
+        assert!(app.system.deferred_job.is_none(), "the backup started");
+        assert!(!app.system.backups.listing);
+
+        let _ = app.system_message(page());
+        assert!(
+            app.safety_now()
+                .is_some_and(|safety| safety.points.is_some()),
+            "a refresh keeps the list on screen"
+        );
     }
 
     #[test]

@@ -120,7 +120,7 @@ impl SettingsApp {
         state.epoch = epoch;
         state.loading = true;
         Task::perform(
-            async { (mesh::packages().await, mesh::read().await) },
+            async { tokio::join!(mesh::packages(), mesh::read()) },
             move |(packages, overview)| wrap(MeshMessage::Read(epoch, packages, overview)),
         )
     }

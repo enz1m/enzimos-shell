@@ -206,12 +206,18 @@ impl Driver {
     }
 }
 
-pub async fn read() -> Option<Status> {
-    let backend = Backend::connect().await?;
-    let result = backend.query("hardware-drivers").await.ok()?;
+/// # Errors
+/// Returns a localized message when System1 cannot list the drivers.
+pub async fn read() -> Result<Status, String> {
+    let backend = Backend::connect().await.ok_or_else(unavailable)?;
+    let result = backend
+        .slow_query("hardware-drivers")
+        .await
+        .map_err(|error| error.message())?;
     (result["schema"] == 1)
         .then(|| serde_json::from_value(result).ok())
         .flatten()
+        .ok_or_else(|| Refusal::Invalid.message())
 }
 
 fn refusal(error: &Refusal) -> String {
@@ -425,7 +431,7 @@ pub async fn next_notice() -> Option<Notice> {
     }
     let path = notice_path()?;
     loop {
-        if let Some(status) = read().await.filter(|status| status.available) {
+        if let Some(status) = read().await.ok().filter(|status| status.available) {
             let mut announced: Announced = std::fs::read(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())

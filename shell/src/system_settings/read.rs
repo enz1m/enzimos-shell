@@ -1080,28 +1080,38 @@ impl SystemSettings {
         let Some(backend) = self.enzimos().await else {
             return Backed::Missing;
         };
-        let (history, backups, queries, operations, capabilities) = tokio::join!(
-            backend.query("history"),
+        // Lists only from releases that offer them; a failed list leaves that part out.
+        let snapshots = async {
+            let queries = backend.queries().await;
+            let offered = |name: &str| queries.iter().any(|query| query == name);
+            let snapshots = if offered("snapshots") {
+                backend.slow_query("snapshots").await.ok()
+            } else {
+                None
+            };
+            (snapshots, offered("backup-points"))
+        };
+        let (history, backups, (snapshots, lists_points), operations, capabilities) = tokio::join!(
+            backend.slow_query("history"),
             backend.query("backups"),
-            backend.queries(),
+            snapshots,
             backend.operations(),
             backend.capabilities()
         );
         let mut safety = match (history, backups) {
             (Ok(history), Ok(backups)) => enzimos::Safety::from_json(&history, &backups),
-            (Err(refusal), _) | (_, Err(refusal)) => return Backed::Refused(refusal.message()),
+            (Err(refusal), Ok(backups)) => enzimos::Safety {
+                history_error: Some(refusal.message()),
+                ..enzimos::Safety::from_json(&serde_json::Value::Null, &backups)
+            },
+            (_, Err(refusal)) => return Backed::Refused(refusal.message()),
         };
         safety.operations = operations;
         let capabilities = capabilities.ok();
         safety.setup_available = capabilities
             .as_ref()
             .is_some_and(super::backup_setup::available);
-        if safety.setup_available
-            && !safety.local_configured
-            && let Ok(value) = backend.query("backup-candidates").await
-        {
-            safety.candidates = super::backup_setup::candidates(&value).ok();
-        }
+        safety.lists_candidates = safety.setup_available && !safety.local_configured;
         safety.recovery_available = capabilities.as_ref().is_some_and(|caps| {
             caps.pointer("/backup_recovery/schema")
                 .and_then(serde_json::Value::as_u64)
@@ -1115,20 +1125,38 @@ impl SystemSettings {
                     .and_then(serde_json::Value::as_str)
                     == Some("BackupRecoveryConfirm(s)->s")
         });
-        // Lists only from releases that offer them; a failed list leaves that part out.
-        let offered = |name: &str| queries.iter().any(|query| query == name);
-        if offered("snapshots")
-            && let Ok(value) = backend.query("snapshots").await
-        {
-            safety.lists = Some(super::backups::snapshots(&value));
-        }
-        if offered("backup-points") {
-            match backend.query("backup-points").await {
-                Ok(value) => safety.points = Some(super::backups::points(&value)),
-                Err(refusal) => safety.points_error = Some(refusal.message()),
-            }
-        }
+        safety.lists = snapshots.map(|value| super::backups::snapshots(&value));
+        safety.lists_points = lists_points;
         Backed::Ready(safety)
+    }
+    /// The lists that open drives, which can take much longer than the page.
+    pub async fn safety_lists(&self, points: bool, candidates: bool) -> enzimos::Lists {
+        let Some(backend) = self.enzimos().await else {
+            return enzimos::Lists {
+                points: points.then(|| Err(enzimos::Refusal::Unavailable.message())),
+                candidates: None,
+            };
+        };
+        let points = async {
+            if !points {
+                return None;
+            }
+            let listed = backend.slow_query("backup-points").await;
+            Some(
+                listed
+                    .map(|value| super::backups::points(&value))
+                    .map_err(|refusal| refusal.message()),
+            )
+        };
+        let candidates = async {
+            if !candidates {
+                return None;
+            }
+            let value = backend.slow_query("backup-candidates").await.ok()?;
+            super::backup_setup::candidates(&value).ok()
+        };
+        let (points, candidates) = tokio::join!(points, candidates);
+        enzimos::Lists { points, candidates }
     }
 }
 

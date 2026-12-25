@@ -415,6 +415,7 @@ impl SettingsApp {
                         if shown { for (index, candidate) in other { body = body.push(row_for(index, candidate)); } }
                     }
                 }
+                None if self.system.backups.listing => body = body.push(self.loading_row()),
                 None => body = body.push(self.caption(tr("shell-the-drive-list-is-unavailable-refresh-settings-to-check-it-again"))),
             }
             let chip = |label: &'static str, mode: Mode, id: &'static str| {

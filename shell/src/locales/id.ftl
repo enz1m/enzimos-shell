@@ -3644,6 +3644,7 @@ shell-the-display-did-not-confirm-the-change = Layar tidak mengkonfirmasi peruba
 shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat = enzimOS tidak dapat memastikan apakah perubahan telah dilakukan. Periksa status saat ini sebelum mencoba lagi.
 shell-the-change-was-cancelled = Perubahan itu dibatalkan.
 shell-the-enzimos-system-service-is-not-available = Layanan sistem enzimOS tidak tersedia.
+shell-the-enzimos-system-service-took-too-long = Layanan sistem enzimOS terlalu lama menjawab. Coba lagi sebentar lagi.
 shell-the-change-is-still-running-check-again-in-a-while = Perubahan masih berjalan. Periksa lagi sebentar lagi.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Sistem tidak dapat mempersiapkan perubahan ini. Tidak ada yang berubah.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Layanan sistem enzimOS mengirimkan jawaban Pengaturan tidak mengerti.

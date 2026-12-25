@@ -6,6 +6,9 @@ use tokio::time::Instant;
 
 pub const READ: Duration = Duration::from_secs(3);
 
+/// For reads that open a drive or the package databases.
+pub const SLOW_READ: Duration = Duration::from_secs(60);
+
 pub async fn bounded<T>(work: impl std::future::Future<Output = T>) -> Option<T> {
     tokio::time::timeout(READ, work).await.ok()
 }

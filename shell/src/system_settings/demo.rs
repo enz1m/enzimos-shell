@@ -799,6 +799,7 @@ fn demo_safety() -> enzimos::Safety {
         point(9, 24 * 9, Place::Remote, 19_000_000_000),
     ];
     let mut safety = enzimos::Safety {
+        history_error: None,
         home_history: true,
         home_history_state: "active".into(),
         root_snapshots: Some(system.len() as u64),
@@ -832,6 +833,8 @@ fn demo_safety() -> enzimos::Safety {
         repository_bytes: Some(212_000_000_000),
         lists: Some((system, home)),
         points_error: None,
+        lists_points: false,
+        lists_candidates: false,
         points: Some(points),
         home_retention: Some(backups::Retention {
             hourly: 24,

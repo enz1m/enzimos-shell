@@ -29,7 +29,7 @@ pub(super) struct Drivers {
 
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum DriversMessage {
-    Read(u64, Option<Status>),
+    Read(u64, Result<Status, String>),
     Change(String, Change),
     Planned(Result<Planned, String>),
     Details(bool),
@@ -185,9 +185,7 @@ impl SettingsApp {
             DriversMessage::Read(epoch, status) => {
                 if epoch == state.epoch {
                     state.loading = false;
-                    state.status = Some(status.ok_or_else(|| {
-                        tr("shell-the-enzimos-system-service-is-not-available").to_owned()
-                    }));
+                    state.status = Some(status);
                 }
                 Task::none()
             }

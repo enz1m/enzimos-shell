@@ -129,7 +129,7 @@ pub async fn packages() -> Option<Packages> {
     {
         return None;
     }
-    let result = backend.query("mesh-providers").await.ok()?;
+    let result = backend.slow_query("mesh-providers").await.ok()?;
     (result["schema"] == 1)
         .then(|| serde_json::from_value(result).ok())
         .flatten()

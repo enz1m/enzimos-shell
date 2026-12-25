@@ -3631,6 +3631,7 @@ shell-the-display-did-not-confirm-the-change = A kijelző nem erősítette meg a
 shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat = Az enzimOS nem tudta megerősíteni, hogy a módosítás megtörtént-e. Újrapróbálkozás előtt ellenőrizze a jelenlegi állapotot.
 shell-the-change-was-cancelled = A módosítás megszakítva.
 shell-the-enzimos-system-service-is-not-available = Az enzimOS rendszerszolgáltatása nem érhető el.
+shell-the-enzimos-system-service-took-too-long = Az enzimOS rendszerszolgáltatása túl sokáig nem válaszolt. Próbálja újra egy kis idő múlva.
 shell-the-change-is-still-running-check-again-in-a-while = A módosítás még fut. Nézzen vissza egy kis idő múlva.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = A rendszer nem tudta előkészíteni ezt a módosítást. Semmi sem változott.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Az enzimOS rendszerszolgáltatása olyan választ küldött, amelyet a Beállítások nem ért.

@@ -3639,6 +3639,7 @@ shell-the-display-did-not-confirm-the-change = Ekran nie potwierdził zmiany
 shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat = enzimOS nie mógł potwierdzić, czy zmiana została wprowadzona. Sprawdź bieżący stan przed ponowną próbą.
 shell-the-change-was-cancelled = Zmiana została anulowana.
 shell-the-enzimos-system-service-is-not-available = Usługa systemowa enzimOS jest niedostępna.
+shell-the-enzimos-system-service-took-too-long = Usługa systemowa enzimOS zbyt długo nie odpowiadała. Spróbuj ponownie za chwilę.
 shell-the-change-is-still-running-check-again-in-a-while = Zmiana jest wciąż w toku. Sprawdź ponownie za chwilę.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = System nie mógł przygotować tej zmiany. Nic nie zostało zmienione.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Usługa systemowa enzimOS wysłała odpowiedź, której Ustawienia nie rozumieją.

@@ -10,7 +10,10 @@ use enzimos_shell::system_settings::backups::{
     BackupPreset, BackupRetention, Cleanup, CleanupState, Place, Point, RestorePlan, Retention,
     Snapshot, SnapshotKind, restore_id,
 };
-use enzimos_shell::system_settings::{Backed, LongJob, enzimos::Safety};
+use enzimos_shell::system_settings::{
+    Backed, LongJob,
+    enzimos::{Lists, Safety},
+};
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use enzui_widgets::toolbar_icon::enz_toolbar_icon;
@@ -40,6 +43,10 @@ pub(super) struct Backups {
     setup: setup::Setup,
     share: share::Share,
     running_checked: Option<std::time::Instant>,
+    /// The lists that open drives are being read.
+    pub(super) listing: bool,
+    /// The page was read again meanwhile, so the lists are too.
+    list_again: bool,
 }
 
 struct RestoreForm {
@@ -99,6 +106,7 @@ pub(in crate::settings_app) enum BackupsMessage {
     Setup(setup::SetupMessage),
     Share(share::ShareMessage),
     RunningChecked(Option<serde_json::Value>),
+    Listed(Lists),
 }
 
 /// Opens the network share set-up for a Files location.
@@ -195,6 +203,53 @@ impl SettingsApp {
         )
     }
 
+    /// Reads the lists that open drives. One read at a time: the backend
+    /// refuses a second one while the drive is attached.
+    pub(super) fn read_backup_lists(&mut self) -> Task<Parent> {
+        let Some((points, candidates)) = self
+            .safety_now()
+            .map(|safety| (safety.lists_points, safety.lists_candidates))
+            .filter(|(points, candidates)| *points || *candidates)
+        else {
+            return Task::none();
+        };
+        let state = &mut self.system.backups;
+        if state.listing {
+            state.list_again = true;
+            return Task::none();
+        }
+        state.listing = true;
+        state.list_again = false;
+        let backend = self.system.backend.clone();
+        Task::perform(
+            async move { backend.safety_lists(points, candidates).await },
+            |lists| send(BackupsMessage::Listed(lists)),
+        )
+    }
+
+    fn backups_listed(&mut self, lists: Lists) -> Task<Parent> {
+        let state = &mut self.system.backups;
+        state.listing = false;
+        let again = std::mem::take(&mut state.list_again);
+        if let Some(Reading::Safety(Backed::Ready(safety))) =
+            self.system.readings.get_mut(&Panel::Safety)
+        {
+            safety.set_lists(lists);
+        }
+        if self.system.in_flight.is_none()
+            && let Some((job, review)) = self.system.deferred_job.take()
+        {
+            return self.start_system_job(job, review);
+        }
+        let blocked = self.backup_read_blocked(true)
+            || self.system.jobs.values().any(super::JobState::is_active);
+        if again && !blocked {
+            self.read_backup_lists()
+        } else {
+            Task::none()
+        }
+    }
+
     pub(super) fn backups_message(&mut self, message: BackupsMessage) -> Task<Parent> {
         let message = match message {
             BackupsMessage::RunningChecked(status) => {
@@ -214,6 +269,7 @@ impl SettingsApp {
                     Task::none()
                 };
             }
+            BackupsMessage::Listed(lists) => return self.backups_listed(lists),
             BackupsMessage::Setup(message) => return self.backup_setup_message(message),
             BackupsMessage::Share(message) => return self.backup_share_message(message),
             message => message,
@@ -233,6 +289,7 @@ impl SettingsApp {
         match message {
             BackupsMessage::Setup(_)
             | BackupsMessage::Share(_)
+            | BackupsMessage::Listed(_)
             | BackupsMessage::RunningChecked(_) => unreachable!(),
             BackupsMessage::RecoveryDeliver(delivery) => {
                 if state.recovery_busy {

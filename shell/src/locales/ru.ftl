@@ -3650,6 +3650,7 @@ shell-the-display-did-not-confirm-the-change = Дисплей не подтве�
 shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat = enzimOS не смог подтвердить, было ли внесено изменение. Прежде чем повторить попытку, проверьте текущее состояние.
 shell-the-change-was-cancelled = Изменение было отменено.
 shell-the-enzimos-system-service-is-not-available = Системная служба enzimOS недоступна.
+shell-the-enzimos-system-service-took-too-long = Системная служба enzimOS слишком долго не отвечала. Повторите попытку чуть позже.
 shell-the-change-is-still-running-check-again-in-a-while = Изменение все еще действует. Проверьте еще раз через некоторое время.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Система не смогла подготовить это изменение. Ничего не изменилось.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Системная служба enzimOS отправила ответ «Настройки не понимает».

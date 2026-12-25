@@ -3631,6 +3631,7 @@ shell-the-display-did-not-confirm-the-change = Lo schermo non ha confermato la m
 shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat = enzimOS non ha potuto confermare se la modifica è stata apportata. Controlla lo stato attuale prima di riprovare.
 shell-the-change-was-cancelled = La modifica è stata annullata.
 shell-the-enzimos-system-service-is-not-available = Il servizio di sistema di enzimOS non è disponibile.
+shell-the-enzimos-system-service-took-too-long = Il servizio di sistema di enzimOS ha impiegato troppo tempo a rispondere. Riprova tra un momento.
 shell-the-change-is-still-running-check-again-in-a-while = La modifica è ancora in corso. Ricontrolla tra un po’.
 shell-the-system-could-not-prepare-this-change-nothing-was-changed = Il sistema non ha potuto preparare questa modifica. Non è stato modificato nulla.
 shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand = Il servizio di sistema di enzimOS ha inviato una risposta che Impostazioni non comprende.

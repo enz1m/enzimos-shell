@@ -11,7 +11,9 @@ impl SettingsApp {
             (
                 "shield-alert",
                 tr("shell-backups-are-not-set-up").to_owned(),
-                if safety.home_history {
+                if let Some(error) = &safety.history_error {
+                    error.clone()
+                } else if safety.home_history {
                     tr("shell-home-history-keeps-earlier-versions-on-this-computer-but-a-backup-on-another").to_owned()
                 } else {
                     tr("shell-nothing-is-kept-anywhere-else-turn-on-home-history-and-add-a-backup-drive").to_owned()
@@ -811,13 +813,13 @@ impl SettingsApp {
     }
 
     fn snapshots_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
-        let mut history =
-            column![
-                self.switch_setting("backups/history", safety.home_history, |on| Self::request(
-                    Request::HomeHistory(on)
-                ))
-            ]
-            .spacing(2);
+        let switch = match &safety.history_error {
+            Some(error) => self.mark_setting("backups/history", self.caption_row(error.clone())),
+            None => self.switch_setting("backups/history", safety.home_history, |on| {
+                Self::request(Request::HomeHistory(on))
+            }),
+        };
+        let mut history = column![switch].spacing(2);
         if safety.home_history
             && !safety.home_history_state.is_empty()
             && !matches!(safety.home_history_state.as_str(), "active" | "enabled")
@@ -1075,11 +1077,15 @@ impl SettingsApp {
     fn restore_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
         let now = chrono::Local::now();
         let Some(points) = &safety.points else {
-            let row = self.info_row(
-                "archive",
-                if safety.points_error.is_some() { tr("shell-backups-could-not-be-read") } else { tr("shell-backup-browsing-is-not-available") },
-                safety.points_error.as_deref().unwrap_or_else(|| tr("shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not")),
-            );
+            let row = if safety.lists_points && safety.points_error.is_none() {
+                self.loading_row()
+            } else {
+                self.info_row(
+                    "archive",
+                    if safety.points_error.is_some() { tr("shell-backups-could-not-be-read") } else { tr("shell-backup-browsing-is-not-available") },
+                    safety.points_error.as_deref().unwrap_or_else(|| tr("shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not")),
+                )
+            };
             return self
                 .section_card_for("backups/points", self.mark_setting("backups/points", row))
                 .title(tr("shell-files-and-folders"))

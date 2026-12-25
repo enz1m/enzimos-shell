@@ -23,6 +23,8 @@ pub enum Refusal {
     Cancelled,
     /// No backend on this system, or it could not be reached.
     Unavailable,
+    /// The backend is there but did not answer a read in time.
+    TimedOut,
     /// Observation timed out while the job remained running; its outcome is unknown.
     StillRunning,
     /// Planning failed before mutation; unlike an uncertain job, the system is known unchanged.
@@ -42,6 +44,7 @@ impl Refusal {
             Self::Uncertain | Self::UncertainUpdate(_) => tr("shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat").into(),
             Self::Cancelled => tr("shell-the-change-was-cancelled").into(),
             Self::Unavailable => tr("shell-the-enzimos-system-service-is-not-available").into(),
+            Self::TimedOut => tr("shell-the-enzimos-system-service-took-too-long").into(),
             Self::StillRunning => tr("shell-the-change-is-still-running-check-again-in-a-while").into(),
             Self::NotPrepared => tr("shell-the-system-could-not-prepare-this-change-nothing-was-changed").into(),
             Self::Invalid => tr("shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand").into(),
@@ -268,9 +271,8 @@ impl Backend {
     pub async fn capabilities(&self) -> Result<Value, Refusal> {
         crate::bus::bounded(self.call("GetCapabilities", None))
             .await
-            .ok_or(Refusal::Unavailable)?
+            .ok_or(Refusal::TimedOut)?
     }
-    /// A read-only status query; returns its `result`.
     /// The queries this backend release answers.
     pub async fn queries(&self) -> Vec<String> {
         self.capabilities()
@@ -286,13 +288,19 @@ impl Backend {
             })
             .unwrap_or_default()
     }
+    /// A read-only status query; returns its `result`.
     pub async fn query(&self, name: &str) -> Result<Value, Refusal> {
-        let reply = crate::bus::bounded(self.call(
-            "Query",
-            Some(json!({"schema": 1, "query": name}).to_string()),
-        ))
-        .await
-        .ok_or(Refusal::Unavailable)??;
+        self.query_within(name, crate::bus::READ).await
+    }
+    /// A query that opens a drive or the package databases.
+    pub async fn slow_query(&self, name: &str) -> Result<Value, Refusal> {
+        self.query_within(name, crate::bus::SLOW_READ).await
+    }
+    async fn query_within(&self, name: &str, limit: Duration) -> Result<Value, Refusal> {
+        let body = json!({"schema": 1, "query": name}).to_string();
+        let reply = tokio::time::timeout(limit, self.call("Query", Some(body)))
+            .await
+            .map_err(|_| Refusal::TimedOut)??;
         reply.get("result").cloned().ok_or(Refusal::Invalid)
     }
     /// Change disk unlock after administrator authentication.
@@ -1127,6 +1135,8 @@ pub struct Safety {
     pub root_snapshots: Option<u64>,
     pub home_snapshots: Option<u64>,
     pub latest_home: Option<String>,
+    /// Why the fields above are unknown, when `history` could not be read.
+    pub history_error: Option<String>,
     pub local_configured: bool,
     pub remote_configured: bool,
     /// The network share copy (`remote`), set up or not.
@@ -1150,6 +1160,9 @@ pub struct Safety {
     /// Recovery points, when the backend offers `backup-points`.
     pub points: Option<Vec<super::backups::Point>>,
     pub points_error: Option<String>,
+    /// Lists this system offers that [`Lists`] brings after the page.
+    pub lists_points: bool,
+    pub lists_candidates: bool,
     /// How many home snapshots future cleanup keeps, when reported.
     pub home_retention: Option<super::backups::Retention>,
     /// The operations this backend runs (`GetCapabilities`).
@@ -1176,7 +1189,45 @@ pub struct Safety {
     /// The drive is connected and verified now.
     pub destination_available: bool,
 }
+/// The parts of [`Safety`] that open drives, read after the page.
+#[derive(Clone, Debug)]
+pub struct Lists {
+    pub points: Option<Result<Vec<super::backups::Point>, String>>,
+    pub candidates: Option<Vec<super::backup_setup::Candidate>>,
+}
+
 impl Safety {
+    /// Shows what the reading before had until new lists arrive, and its
+    /// history if that could not be read now.
+    pub fn keep_from(&mut self, previous: &Self) {
+        if self.history_error.is_some() && previous.history_error.is_none() {
+            self.history_error = None;
+            self.home_history = previous.home_history;
+            self.home_history_state.clone_from(&previous.home_history_state);
+            self.root_snapshots = previous.root_snapshots;
+            self.home_snapshots = previous.home_snapshots;
+            self.latest_home.clone_from(&previous.latest_home);
+            self.home_retention = previous.home_retention;
+        }
+        if self.lists_points {
+            self.points.clone_from(&previous.points);
+            self.points_error.clone_from(&previous.points_error);
+        }
+        if self.lists_candidates {
+            self.candidates.clone_from(&previous.candidates);
+        }
+    }
+    pub fn set_lists(&mut self, lists: Lists) {
+        if let Some(points) = lists.points {
+            (self.points, self.points_error) = match points {
+                Ok(points) => (Some(points), None),
+                Err(error) => (None, Some(error)),
+            };
+        }
+        if self.lists_candidates {
+            self.candidates = lists.candidates;
+        }
+    }
     pub fn from_json(history: &Value, backups: &Value) -> Self {
         let count = |key: &str| {
             history
@@ -1199,6 +1250,7 @@ impl Safety {
                 .pointer("/home/latest")
                 .filter(|v| !v.is_null())
                 .map(text),
+            history_error: None,
             local_configured: backups
                 .get("local_configured")
                 .and_then(Value::as_bool)
@@ -1243,6 +1295,8 @@ impl Safety {
             lists: None,
             points: None,
             points_error: None,
+            lists_points: false,
+            lists_candidates: false,
             home_retention: history
                 .get("home_retention")
                 .and_then(super::backups::Retention::from_json),

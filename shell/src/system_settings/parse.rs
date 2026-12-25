@@ -639,7 +639,12 @@ pub(super) fn gpus(text: &str) -> Vec<String> {
             let device = device
                 .split_once('[')
                 .map_or(*device, |(_, rest)| rest.trim_end_matches(']'));
-            Some(format!("{vendor} {device}"))
+            // Some models already carry the maker, such as "Intel Graphics".
+            Some(if device.starts_with(&vendor) {
+                device.to_owned()
+            } else {
+                format!("{vendor} {device}")
+            })
         })
         .take(4)
         .collect()

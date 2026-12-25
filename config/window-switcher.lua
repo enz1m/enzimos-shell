@@ -15,11 +15,9 @@ local shell_classes = {
     ["dev.enzim.NotificationCenter"]=true, ["dev.enzim.NotificationToasts"]=true,
     ["dev.enzim.WritingTools"]=true, ["dev.enzim.EmojiPicker"]=true, ["dev.enzim.Keyboard"]=true, ["dev.enzim.Shortcuts"]=true, ["dev.enzim.Osd"]=true, ["dev.enzim.ClipboardPicker"]=true, ["dev.enzim.ClipboardPreview"]=true, ["dev.enzim.Capture"]=true,
 }
--- A maximized or fullscreen window blocks input to the windows stacked below it
--- until one of them is raised; the switcher lists and raises those windows too.
 local function below_fullscreen(window)
     local workspace = window.workspace
-    return workspace and workspace.has_fullscreen and window.fullscreen == 0
+    return workspace and workspace.has_fullscreen and window.fullscreen ~= 2
         and not window.allowed_over_fullscreen and window.group == nil
         and (window.floating or workspace.tiled_layout ~= "monocle")
 end

@@ -33,8 +33,10 @@ local dock=window("i",8,"dev.enzim.Dock");windows[#windows+1]=dock
 local hidden=window("g",6);hidden.hidden=true;windows[#windows+1]=hidden
 local foreign=window("h",7);foreign.workspace.addressable_name="2";windows[#windows+1]=foreign
 assert(not enzui_switcher.active)
+b.workspace.has_fullscreen, b.fullscreen, b.floating, b.accepts_input = true, 1, true, false
 enzui_switcher_step(1,false);assert(#enzui_switcher.entries==3 and enzui_switcher.selected==2)
 enzui_switcher_commit();assert(focused==b and not enzui_switcher.active and not warps)
+b.workspace.has_fullscreen, b.fullscreen, b.accepts_input = false, 0, true
 assert(events[#events]=="enzui-command:switch-state")
 focused=a;enzui_switcher_step(-1,false);assert(enzui_switcher.selected==3);enzui_switcher_commit();assert(focused==c)
 focused=a;enzui_switcher_step(1,true);assert(#enzui_switcher.entries==2);enzui_switcher_commit();assert(focused==b)

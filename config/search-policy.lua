@@ -255,7 +255,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
             end
         end
         -- A floating app retains its above-fullscreen grant after focus leaves it.
-        if w.fullscreen and w.fullscreen>0 then
+        if w.fullscreen==2 then
             local windows=hl.get_windows()
             for i=#windows,1,-1 do
                 local other=windows[i]

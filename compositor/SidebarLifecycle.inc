@@ -239,7 +239,7 @@ static void init(HANDLE handle) {
         if (stage == RENDER_POST_WINDOW) {
             const auto window = g_pHyprRenderer->m_renderData.currentWindow;
             if (window && output && window->m_workspace == output->m_activeWorkspace &&
-                Fullscreen::controller()->isFullscreen(window.lock()))
+                Fullscreen::controller()->getFullscreenWindow(output->m_activeWorkspace) == window.lock())
                 workspaceFullscreenPainted = true;
         }
         paintPanelDim(stage);

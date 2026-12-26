@@ -246,7 +246,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
     assert(is_minimized or (w.workspace and type(w.workspace.id)=="number"),"Window is not on a desktop")
     preserve_pointer(function()
         if is_minimized then
-            local restore_ws = (enzui_dock_minimized and enzui_dock_minimized[stable_id])
+            local restore_ws = enzui_dock_home and enzui_dock_home(w)
                 or (hl.get_active_workspace() and hl.get_active_workspace().id)
             if enzui_dock_minimized then enzui_dock_minimized[stable_id] = nil end
             if restore_ws then

@@ -175,7 +175,7 @@ local function spread_workspace_of(window)
     local id = workspace_of(window)
     if id then return id end
     if window.workspace and window.workspace.addressable_name == "special:enzui-dock-minimized" then
-        local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
+        local saved = enzui_dock_home and enzui_dock_home(window)
         if type(saved) == "number" and saved > 0 then return saved end
         return active_id()
     end
@@ -310,7 +310,7 @@ function enzui_spread_restore(focus)
         hl.config({ cursor = { no_warps = true } })
         local ok, error = pcall(function()
             if target.workspace and target.workspace.addressable_name == "special:enzui-dock-minimized" then
-                local restore_ws = (enzui_dock_minimized and enzui_dock_minimized[target.stable_id]) or active_id()
+                local restore_ws = enzui_dock_home and enzui_dock_home(target) or active_id()
                 if enzui_dock_minimized then enzui_dock_minimized[target.stable_id] = nil end
                 if restore_ws then
                     checked(hl.dsp.window.move({ window = target, workspace = restore_ws, follow = false }))

@@ -1948,6 +1948,7 @@ shell-the-permissions-review-is-incomplete = The permissions review is incomplet
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = The change was made but could not be read back; open the app's details again
 shell-speakers = Speakers
 shell-record-the-screen = Record the screen
+shell-stop-recording-in-studio = Stop recording in Studio
 shell-invalid-portal-grants = Invalid portal grants
 shell-invalid-portal-table = Invalid portal table
 shell-invalid-portal-resource = Invalid portal resource

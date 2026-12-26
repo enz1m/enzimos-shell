@@ -1945,6 +1945,7 @@ shell-the-permissions-review-is-incomplete = 権限のレビューが不完全�
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = 変更は行われましたが、読み戻すことができませんでした。アプリの詳細をもう一度開きます
 shell-speakers = スピーカー
 shell-record-the-screen = 画面を録画する
+shell-stop-recording-in-studio = Studio の録画を停止する
 shell-invalid-portal-grants = 無効なポータル許可
 shell-invalid-portal-table = 無効なポータルテーブル
 shell-invalid-portal-resource = 無効なポータル リソース

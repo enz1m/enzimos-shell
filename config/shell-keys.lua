@@ -110,6 +110,8 @@ hl.bind("SUPER + Super_R", super_released, { release = true })
 hl.bind("SUPER + L", command("lock"))
 hl.bind("CTRL + ALT + Delete", command("power-menu"))
 hl.bind("CTRL + ALT + SHIFT + R", command("record"))
+-- The app offers this shortcut only while it records.
+hl.bind("SUPER + SHIFT + R", hl.dsp.global("dev.enzim.Studio:stop"))
 hl.bind("Print", command("capture"))
 hl.bind("SHIFT + Print", command("screenshot-screen"))
 hl.bind("ALT + Print", command("screenshot-window"))

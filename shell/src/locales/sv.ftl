@@ -1947,6 +1947,7 @@ shell-the-permissions-review-is-incomplete = Behörighetsgranskningen är ofulls
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = Ändringen gjordes men kunde inte läsas tillbaka; öppna appens detaljer igen
 shell-speakers = Högtalare
 shell-record-the-screen = Spela in skärmen
+shell-stop-recording-in-studio = Stoppa inspelningen i Studio
 shell-invalid-portal-grants = Ogiltiga portalbehörigheter
 shell-invalid-portal-table = Ogiltig portaltabell
 shell-invalid-portal-resource = Ogiltig portalresurs

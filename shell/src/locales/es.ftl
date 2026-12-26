@@ -1947,6 +1947,7 @@ shell-the-permissions-review-is-incomplete = La revisión de permisos está inco
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = El cambio se hizo, pero no se pudo volver a leer; vuelve a abrir los detalles de la aplicación
 shell-speakers = Altavoces
 shell-record-the-screen = Grabar la pantalla
+shell-stop-recording-in-studio = Detener la grabación en Studio
 shell-invalid-portal-grants = Permisos de portal no válidos
 shell-invalid-portal-table = Tabla de portales no válida
 shell-invalid-portal-resource = Recurso de portal no válido

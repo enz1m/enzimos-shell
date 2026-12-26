@@ -1951,6 +1951,7 @@ shell-the-permissions-review-is-incomplete = Проверка разрешени
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = Изменение было внесено, но его невозможно было прочитать; откройте сведения о приложении еще раз
 shell-speakers = Спикеры
 shell-record-the-screen = Запись экрана
+shell-stop-recording-in-studio = Остановить запись в Studio
 shell-invalid-portal-grants = Неверные гранты портала
 shell-invalid-portal-table = Неверная таблица портала
 shell-invalid-portal-resource = Неверный ресурс портала

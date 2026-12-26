@@ -1947,6 +1947,7 @@ shell-the-permissions-review-is-incomplete = Az engedélyek áttekintése hiány
 shell-the-change-was-made-but-could-not-be-read-back-open-the-app-s-details-again = A módosítás megtörtént, de nem olvasható vissza; nyissa meg újra az alkalmazás részleteit
 shell-speakers = Hangszórók
 shell-record-the-screen = Képernyő rögzítése
+shell-stop-recording-in-studio = Felvétel leállítása a Studióban
 shell-invalid-portal-grants = Érvénytelen portálengedélyek
 shell-invalid-portal-table = Érvénytelen portáltábla
 shell-invalid-portal-resource = Érvénytelen portálerőforrás

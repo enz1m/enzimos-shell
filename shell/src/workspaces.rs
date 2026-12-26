@@ -161,6 +161,7 @@ fn event_stream(
     use iced::futures::SinkExt;
     use std::os::unix::fs::MetadataExt;
     let socket = socket.clone();
+    let inventory = matches!(events, Events::Windows);
     let wanted: fn(&[u8]) -> bool = match events {
         Events::Desktop => relevant_event,
         Events::Focus => focus_event,
@@ -181,17 +182,17 @@ fn event_stream(
         },
     };
     iced::stream::channel(4, async move |mut output| {
-        let Some(socket) = socket else {
+        if socket.is_none() && !inventory {
             iced::futures::future::pending::<()>().await;
-            return;
-        };
+        }
         let uid = std::fs::metadata("/proc/self").ok().map(|m| m.uid());
         loop {
-            if let Ok(Ok(stream)) = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                tokio::net::UnixStream::connect(&socket),
-            )
-            .await
+            if let Some(socket) = &socket
+                && let Ok(Ok(stream)) = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    tokio::net::UnixStream::connect(socket),
+                )
+                .await
                 && uid.is_some()
                 && stream.peer_cred().ok().map(|c| c.uid()) == uid
             {
@@ -208,6 +209,12 @@ fn event_stream(
                         return;
                     }
                 }
+            }
+            // The clients socket can work while the longer event socket
+            // cannot bind. Refresh the inventory on each reconnect attempt
+            // instead of serving the startup snapshot indefinitely.
+            if inventory && output.send(()).await.is_err() {
+                return;
             }
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
@@ -373,4 +380,13 @@ async fn read_event(
             return Ok(line);
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn window_events_when_disconnected() {
+    use iced::futures::StreamExt;
+    let mut events = Box::pin(window_events(Some("/dev/null/.socket2.sock".into())));
+    let refresh = tokio::time::timeout(std::time::Duration::from_secs(1), events.next()).await;
+    assert!(matches!(refresh, Ok(Some(()))));
 }

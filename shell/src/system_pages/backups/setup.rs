@@ -59,6 +59,128 @@ fn connected_drives() -> Vec<String> {
     names.sort();
     names
 }
+/// Sizes of internal system disks (backing `/` or `/boot`) and virtual block devices,
+/// plus sizes of partitioned external whole disks whose partitions are listed separately.
+struct LocalDiskHints {
+    hidden_sizes: std::collections::BTreeSet<u64>,
+    partitioned_whole_sizes: std::collections::BTreeSet<u64>,
+}
+fn block_bytes(name: &str) -> Option<u64> {
+    std::fs::read_to_string(format!("/sys/class/block/{name}/size"))
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|sectors| sectors.saturating_mul(512))
+}
+fn parent_disk(name: &str) -> Option<String> {
+    let link = std::fs::read_link(format!("/sys/class/block/{name}")).ok()?;
+    let parent = link.parent()?.file_name()?.to_str()?;
+    std::path::Path::new(&format!("/sys/class/block/{parent}/size"))
+        .exists()
+        .then(|| parent.to_owned())
+}
+fn local_disk_hints() -> LocalDiskHints {
+    use std::collections::BTreeSet;
+    let mut system_disks = BTreeSet::new();
+    let mut stack = Vec::new();
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    for line in mountinfo.lines() {
+        let Some((left, right)) = line.split_once(" - ") else {
+            continue;
+        };
+        let mount_point = left.split_whitespace().nth(4).unwrap_or_default();
+        if !matches!(mount_point, "/" | "/boot" | "/boot/efi" | "/home") {
+            continue;
+        }
+        let source = right.split_whitespace().nth(1).unwrap_or_default();
+        if let Some(target) = std::fs::canonicalize(source)
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        {
+            stack.push(target);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(dev) = stack.pop() {
+        if !seen.insert(dev.clone()) {
+            continue;
+        }
+        if let Some(parent) = parent_disk(&dev) {
+            system_disks.insert(parent.clone());
+            stack.push(parent);
+        } else {
+            system_disks.insert(dev.clone());
+        }
+        if let Ok(slaves) = std::fs::read_dir(format!("/sys/class/block/{dev}/slaves")) {
+            for slave in slaves.flatten() {
+                stack.push(slave.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let mut hidden_sizes = BTreeSet::new();
+    let mut partitioned_whole_sizes = BTreeSet::new();
+    if let Ok(entries) = std::fs::read_dir("/sys/class/block") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let virtual_dev = name.starts_with("loop")
+                || name.starts_with("zram")
+                || name.starts_with("ram")
+                || name.starts_with("nbd")
+                || name.starts_with("dm-");
+            let is_system = system_disks.contains(&name)
+                || parent_disk(&name).is_some_and(|p| system_disks.contains(&p));
+            if let Some(bytes) = block_bytes(&name) {
+                if virtual_dev || is_system || bytes == 0 {
+                    hidden_sizes.insert(bytes);
+                } else if parent_disk(&name).is_none() {
+                    let has_parts = std::fs::read_dir(format!("/sys/class/block/{name}"))
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .any(|child| {
+                            child.path().join("partition").exists()
+                        });
+                    if has_parts {
+                        partitioned_whole_sizes.insert(bytes);
+                    }
+                }
+            }
+        }
+    }
+    LocalDiskHints {
+        hidden_sizes,
+        partitioned_whole_sizes,
+    }
+}
+fn hide_unusable_candidate(candidate: &backup_setup::Candidate, hints: &LocalDiskHints) -> bool {
+    if matches!(
+        candidate.reason.as_str(),
+        "unsupported-device-type" | "identity-or-independence-unavailable"
+    ) {
+        return true;
+    }
+    if let Some(bytes) = candidate.bytes {
+        if hints.hidden_sizes.contains(&bytes) {
+            return true;
+        }
+        if candidate.label.is_empty()
+            && candidate.reason == "existing-btrfs-required"
+            && hints.partitioned_whole_sizes.contains(&bytes)
+        {
+            return true;
+        }
+    }
+    false
+}
+fn candidate_display_name(candidate: &backup_setup::Candidate) -> String {
+    match (candidate.model.trim(), candidate.label.trim()) {
+        ("", "") => tr("shell-unnamed-drive").to_owned(),
+        (model, "") => model.to_owned(),
+        ("", label) => label.to_owned(),
+        (model, label) => format!("{model} · {label}"),
+    }
+}
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum SetupMessage {
     Open,
@@ -432,12 +554,11 @@ impl SettingsApp {
             })
             .subtitle_wrap(true)
             .icon("hard-drive")
-            .id_prefix("backup-setup")
-            .control(open)
-            .into_element();
+            .id_prefix("backup-setup");
         if !setup.open {
-            return opener;
+            return opener.control(open).into_element();
         }
+        let opener = opener.into_element();
         let mut body = column![];
         // The one step forward from here.
         let mut next = None;
@@ -461,8 +582,7 @@ impl SettingsApp {
                 Some(rows) if rows.is_empty() => body = body.push(self.caption(tr("shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs"))),
                 Some(rows) => {
                     let row_for = |index: usize, candidate: &backup_setup::Candidate| -> Element<'a, Parent> {
-                        let label = if candidate.label.is_empty() { candidate.model.clone() } else { format!("{} · {}", candidate.model, candidate.label) };
-                        let label = if label.trim().is_empty() { tr("shell-unnamed-drive").to_owned() } else { label };
+                        let label = candidate_display_name(candidate);
                         let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), enzui_widgets::file_browser::format_bytes);
                         let reason = match candidate.reason.as_str() {
                             "unsupported-device-type" => tr("shell-this-device-type-is-not-supported"),
@@ -475,24 +595,31 @@ impl SettingsApp {
                             _ => tr("shell-unavailable-for-enrollment"),
                         };
                         let row = form_row(label).id_prefix(format!("backup-drive-{index}"))
-                            .subtitle(format!("{size} · {reason}"));
+                            .subtitle(format!("{size} · {reason}"))
+                            .subtitle_wrap(true);
                         if let Some(token) = &candidate.token {
                             row.control(button(if setup.selected.as_ref().and_then(|s| s.token.as_ref()) == Some(token) { tr("shell-selected") } else { tr("shell-choose") }.into(), SetupMessage::Select(token.clone()), !setup.busy, format!("backup-drive-choose-{index}"))).into_element()
                         } else { row.into_element() }
                     };
+                    let hints = local_disk_hints();
                     let usable: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_some()).collect();
-                    let other: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_none()).collect();
-                    if usable.is_empty() {
-                        body = body.push(self.caption(tr("shell-no-drive-can-be-enrolled-right-now-connect-an-independent-btrfs-drive-a-driv")));
-                    }
-                    for (index, candidate) in usable { body = body.push(row_for(index, candidate)); }
-                    if !other.is_empty() {
-                        let shown = setup.show_unusable;
-                        body = body.push(form_row(match other.len() { 1 => tr("shell-1-other-drive-can-t-be-used").to_owned(), count => tr!("shell-other-drives-can-t-be-used", "arg0" => format!("{:}", count)) })
-                            .subtitle(tr("shell-system-disks-drives-in-use-and-unsupported-devices"))
-                            .control(button(if shown { tr("shell-hide") } else { tr("shell-show") }.into(), SetupMessage::ShowUnusable(!shown), true, "backup-drive-others".into()))
-                            .into_element());
-                        if shown { for (index, candidate) in other { body = body.push(row_for(index, candidate)); } }
+                    let other: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_none() && !hide_unusable_candidate(candidate, &hints)).collect();
+                    if usable.is_empty() && other.len() == 1 {
+                        let (index, candidate) = other[0];
+                        body = body.push(row_for(index, candidate));
+                    } else {
+                        if usable.is_empty() {
+                            body = body.push(self.caption(tr("shell-no-drive-can-be-enrolled-right-now-connect-an-independent-btrfs-drive-a-driv")));
+                        }
+                        for (index, candidate) in usable { body = body.push(row_for(index, candidate)); }
+                        if !other.is_empty() {
+                            let shown = setup.show_unusable;
+                            body = body.push(form_row(match other.len() { 1 => tr("shell-1-other-drive-can-t-be-used").to_owned(), count => tr!("shell-other-drives-can-t-be-used", "arg0" => format!("{:}", count)) })
+                                .subtitle(tr("shell-system-disks-drives-in-use-and-unsupported-devices"))
+                                .control(button(if shown { tr("shell-hide") } else { tr("shell-show") }.into(), SetupMessage::ShowUnusable(!shown), true, "backup-drive-others".into()))
+                                .into_element());
+                            if shown { for (index, candidate) in other { body = body.push(row_for(index, candidate)); } }
+                        }
                     }
                 }
                 None if self.system.backups.listing => body = body.push(self.loading_row()),
@@ -733,5 +860,35 @@ mod tests {
             assert!(!app.system.backups.listing, "nothing came or went");
             app.backup_setup_leave();
         }
+    }
+
+    #[test]
+    fn internal_and_virtual_disks_are_hidden_while_unusable_external_drives_stay_visible() {
+        let hints = LocalDiskHints {
+            hidden_sizes: [512_000_000_000, 536_870_912].into_iter().collect(),
+            partitioned_whole_sizes: [32_000_000_000].into_iter().collect(),
+        };
+        let make = |model: &str, label: &str, bytes: u64, reason: &str| backup_setup::Candidate {
+            model: model.into(),
+            label: label.into(),
+            bytes: Some(bytes),
+            token: None,
+            reason: reason.into(),
+        };
+        assert!(hide_unusable_candidate(
+            &make("Internal SSD", "", 512_000_000_000, "existing-btrfs-required"),
+            &hints
+        ));
+        assert!(hide_unusable_candidate(
+            &make("", "", 500_000_000_000, "unsupported-device-type"),
+            &hints
+        ));
+        assert!(hide_unusable_candidate(
+            &make("USB Stick", "", 32_000_000_000, "existing-btrfs-required"),
+            &hints
+        ));
+        let usb_part = make("", "MY_USB", 31_998_000_000, "existing-btrfs-required");
+        assert!(!hide_unusable_candidate(&usb_part, &hints));
+        assert_eq!(candidate_display_name(&usb_part), "MY_USB");
     }
 }

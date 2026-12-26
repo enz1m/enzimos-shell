@@ -240,6 +240,9 @@ impl SettingsApp {
                             .any(|section| section.route == *route)
                     })
                     && let Some(route) = self.navigation.observed(route, offset)
+                    // Shared content above the tabs (such as the backup overview)
+                    // can scroll into view without changing the selected tab.
+                    && self.tab(self.page) == super::tabs::tab_of(self.page, route)
                     && self.navigation.selected != Some(route)
                 {
                     self.navigation.selected = Some(route);

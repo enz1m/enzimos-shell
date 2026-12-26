@@ -1,8 +1,9 @@
 use super::*;
 use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::PendingInstall;
 use enzimos_shell::system_settings::live_updates::{
     Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
-    Switching, failure_message,
+    Switching, failure_message, restart_detail,
 };
 use enzimos_shell::system_settings::{SetupWork, update_blocker};
 use enzimos_shell::tr;
@@ -22,6 +23,10 @@ pub(super) struct LiveUpdates {
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
     outcome: Option<Result<Installed, String>>,
+    /// The install whose result is unknown; only its own receipt settles it.
+    pending: Option<PendingInstall>,
+    /// Failed reads in a row while an install is pending, for the back-off.
+    failed_reads: u32,
     show_packages: bool,
     expanded: Option<String>,
     confirm_keep: Option<String>,
@@ -49,7 +54,7 @@ pub(in crate::settings_app) enum LiveMessage {
     RetryCheck,
     Install(String),
     Phase(UpdateJobPhase),
-    Installed(Result<Installed, String>),
+    Installed(Result<Installed, String>, Option<PendingInstall>),
     ShowPackages(bool),
     Expand(Option<String>),
     Try(String),
@@ -74,6 +79,10 @@ fn wrap(message: LiveMessage) -> Parent {
 }
 
 impl LiveUpdates {
+    fn installing(&self, overview: &Overview) -> bool {
+        overview.running || matches!(self.install, Some(UpdateJobPhase::Installing))
+    }
+
     fn busy(&self) -> bool {
         self.checking || self.install.is_some() || self.working.is_some()
     }
@@ -99,7 +108,9 @@ fn stage_text(stage: Option<Stage>) -> &'static str {
 }
 
 fn point_summary(point: &Point) -> String {
-    let mut parts = vec![if point.changes == 0 {
+    let mut parts = vec![if point.baseline {
+        tr("shell-live-point-initial-system").to_owned()
+    } else if point.changes == 0 {
         tr("shell-live-point-before-update").to_owned()
     } else {
         tr!("shell-live-point-before-updates", "count" => point.changes)
@@ -120,7 +131,25 @@ impl SettingsApp {
         self.system.live.overview.is_some()
     }
 
-    pub(super) fn live_read(&mut self, force: bool) -> Task<Parent> {
+    /// What the Updates page has waiting, when the Shell also posts a notice for it.
+    pub(in crate::settings_app) fn updates_attention(&self) -> Option<String> {
+        use enzimos_shell::notifications::maintenance::{Update, update};
+        let Some(Ok(Some(view))) = &self.system.live.overview else {
+            return None;
+        };
+        Some(match update(view)? {
+            Update::Available { count, .. } if count > 0 => {
+                tr!("shell-live-available-title", "count" => count)
+            }
+            Update::Restart { .. } | Update::RepairRestart { .. } => {
+                tr("shell-live-restart-title").to_owned()
+            }
+            Update::ChangesMissing { .. } => tr("shell-live-changes-missing-title").to_owned(),
+            _ => tr("shell-updates-need-attention").to_owned(),
+        })
+    }
+
+    pub(in crate::settings_app) fn live_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.live;
         if state.loading || !(force || state.overview.is_none()) {
             return Task::none();
@@ -133,7 +162,15 @@ impl SettingsApp {
         let backend = self.system.backend.clone();
         Task::perform(
             async move {
-                let overview = backend.live_updates().await;
+                let overview = match backend.live_updates().await {
+                    Some(Ok(mut view)) => tokio::task::spawn_blocking(move || {
+                        view.read_installed(std::path::Path::new("/var/lib/pacman/local"));
+                        Ok(view)
+                    })
+                    .await
+                    .ok(),
+                    unread => unread,
+                };
                 let session = if overview.is_some() {
                     backend.session_started().await
                 } else {
@@ -146,11 +183,14 @@ impl SettingsApp {
     }
 
     fn live_poll(&self) -> Task<Parent> {
+        self.live_poll_after(std::time::Duration::from_secs(2))
+    }
+
+    fn live_poll_after(&self, delay: std::time::Duration) -> Task<Parent> {
         let epoch = self.system.live.epoch;
-        Task::perform(
-            tokio::time::sleep(std::time::Duration::from_secs(2)),
-            move |()| wrap(LiveMessage::Poll(epoch)),
-        )
+        Task::perform(tokio::time::sleep(delay), move |()| {
+            wrap(LiveMessage::Poll(epoch))
+        })
     }
 
     pub(super) fn live_message(&mut self, message: LiveMessage) -> Task<Parent> {
@@ -175,6 +215,13 @@ impl SettingsApp {
                 | LiveMessage::PruneConfirmed
                 | LiveMessage::SignOut
         );
+        if matches!(
+            message,
+            LiveMessage::Check | LiveMessage::DownloadMetered | LiveMessage::Install(_)
+        ) && matches!(&self.system.live.overview,Some(Ok(Some(view))) if view.recovery_required)
+        {
+            return Task::none();
+        }
         if mutating && (!writes || busy || provider.is_none()) {
             if !writes {
                 self.error = Some(tr("shell-system-changes-are-off-in-this-preview").into());
@@ -194,28 +241,44 @@ impl SettingsApp {
                     && !matches!(&overview, Some(Ok(_)))
                 {
                     // The running update may replace its own service. Keep the last
-                    // good view until the operation observer reconciles the receipt.
-                    return if state.install.is_some() {
-                        self.live_poll()
-                    } else {
-                        Task::none()
-                    };
+                    // good view and keep reading, less often over time, until the
+                    // restarted service answers. A system with no provider left
+                    // has nothing more to report.
+                    if state.install.is_some() {
+                        return self.live_poll();
+                    }
+                    if state.pending.is_some() && overview.is_some() {
+                        state.failed_reads = state.failed_reads.saturating_add(1);
+                        let delay = pending_read_delay(state.failed_reads);
+                        return self.live_poll_after(delay);
+                    }
+                    // With no provider left there is nothing to poll, but the
+                    // pending request stays: only its own receipt settles it.
+                    return Task::none();
+                }
+                state.failed_reads = 0;
+                if let Some(Ok(view)) = &overview
+                    && let Some(pending) = &state.pending
+                    && let Some(settled) = view.receipt_result(pending)
+                {
+                    state.outcome = Some(settled);
+                    state.pending = None;
                 }
                 state.session_started = session;
                 let poll = overview
                     .as_ref()
                     .is_some_and(|o| o.as_ref().is_ok_and(Overview::needs_poll));
-                if let Some(Ok(view)) = &overview {
-                    if matches!(
+                if let Some(Ok(view)) = &overview
+                    && matches!(
                         view.review,
                         Review::UpToDate
                             | Review::Available { .. }
                             | Review::Metered { .. }
                             | Review::Postponed
                             | Review::InsufficientEfiSpace
-                    ) {
-                        state.successful = view.checked.or(state.successful);
-                    }
+                    )
+                {
+                    state.successful = view.checked.or(state.successful);
                 }
                 state.overview = Some(overview.transpose());
                 if poll || state.install.is_some() {
@@ -296,12 +359,18 @@ impl SettingsApp {
                 let run = Task::run(
                     iced::stream::channel(4, async move |mut events| {
                         use iced::futures::SinkExt as _;
+                        let mut pending = None;
                         let result = backend
-                            .live_install(provider, &review, |phase| {
-                                let _ = events.try_send(LiveMessage::Phase(phase));
-                            })
+                            .live_install(
+                                provider,
+                                &review,
+                                |phase| {
+                                    let _ = events.try_send(LiveMessage::Phase(phase));
+                                },
+                                &mut pending,
+                            )
                             .await;
-                        let _ = events.send(LiveMessage::Installed(result)).await;
+                        let _ = events.send(LiveMessage::Installed(result, pending)).await;
                     }),
                     wrap,
                 );
@@ -313,8 +382,15 @@ impl SettingsApp {
                 }
                 Task::none()
             }
-            LiveMessage::Installed(result) => {
+            LiveMessage::Installed(result, pending) => {
                 state.install = None;
+                // An unconfirmed install stays pending until its own receipt
+                // arrives or a newer unconfirmed install replaces it; an attempt
+                // that ends without one leaves it in place.
+                if pending.is_some() {
+                    state.pending = pending;
+                }
+                state.failed_reads = 0;
                 // Discard any read begun before the terminal response.
                 state.epoch = state.epoch.saturating_add(1);
                 state.loading = false;
@@ -461,7 +537,8 @@ impl SettingsApp {
             LiveMessage::Refresh => {
                 if self.page == Category::Updates
                     && !state.busy()
-                    && matches!(state.overview, Some(Err(_) | Ok(None)) | None)
+                    && (matches!(state.overview, Some(Err(_) | Ok(None)) | None)
+                        || matches!(&state.overview,Some(Ok(Some(view))) if view.damage.is_some() || view.incomplete))
                 {
                     return self.live_read(true);
                 }
@@ -489,6 +566,12 @@ impl SettingsApp {
                 }
             }
         }
+    }
+
+    pub(super) fn live_restart_detail(&self) -> &'static str {
+        restart_detail(
+            matches!(&self.system.live.overview, Some(Ok(Some(view))) if view.depthcharge),
+        )
     }
 
     /// The switch from the earlier updater, before live updates are available.
@@ -581,7 +664,7 @@ impl SettingsApp {
                     tr("shell-live-keep-working").into(),
                     Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
                 )
-            } else if state.install.is_some() || overview.running {
+            } else if state.installing(overview) {
                 (
                     tr("shell-live-installing-title").into(),
                     format!(
@@ -589,12 +672,27 @@ impl SettingsApp {
                         stage_text(overview.stage),
                         tr("shell-live-keep-working")
                     ),
-                    Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+                    // The worker reports phases without a completion fraction.
+                    Some(
+                        iced::widget::container(
+                            enzui_widgets::progress_bar::enz_progress_bar(0.0)
+                                .busy(true)
+                                .into_element(),
+                        )
+                        .width(120)
+                        .into(),
+                    ),
                 )
             } else if let Some(error) = &state.check_error {
                 (
                     tr("shell-live-check-failed-title").into(),
                     error.clone(),
+                    None,
+                )
+            } else if overview.recovery_required {
+                (
+                    tr("shell-runtime-incomplete").into(),
+                    tr("shell-runtime-recovery").into(),
                     None,
                 )
             } else if overview.interrupted
@@ -641,7 +739,10 @@ impl SettingsApp {
                         writes,
                     )),
                 )
-            } else if overview.last == Some(Outcome::Interrupted) && state.outcome.is_none() {
+            } else if overview.last == Some(Outcome::Interrupted)
+                && state.outcome.is_none()
+                && state.pending.is_none()
+            {
                 let host = overview.provider == Provider::Host;
                 (
                     tr(if host {
@@ -661,7 +762,7 @@ impl SettingsApp {
             } else if matches!(state.outcome, Some(Ok(Installed::AppliedRestart))) {
                 (
                     tr("shell-live-restart-title").into(),
-                    tr("shell-live-restart-detail").into(),
+                    restart_detail(overview.depthcharge).into(),
                     Some(primary(
                         tr("shell-restart-now"),
                         Parent::System(Message::Reboot),
@@ -675,8 +776,17 @@ impl SettingsApp {
                     .collect::<Vec<_>>()
                     .join(" ");
                 (
-                    tr("shell-live-restart-title").into(),
-                    format!("{words} {}", tr("shell-live-failed-restart-first")),
+                    tr(if overview.repair_pending {
+                        "shell-runtime-restart"
+                    } else {
+                        "shell-live-restart-title"
+                    })
+                    .into(),
+                    if overview.depthcharge {
+                        restart_detail(true).to_owned()
+                    } else {
+                        format!("{words} {}", tr("shell-live-failed-restart-first"))
+                    },
                     Some(primary(
                         tr("shell-restart-now"),
                         Parent::System(Message::Reboot),
@@ -723,6 +833,7 @@ impl SettingsApp {
                     Some(action),
                 )
             } else if let Some(Outcome::Failed(raw)) = &overview.last
+                && state.pending.is_none()
                 && available.is_some()
                 && state.outcome.is_none()
             {
@@ -762,6 +873,41 @@ impl SettingsApp {
                         writes,
                     )),
                 )
+            } else if overview.incomplete
+                && !matches!(
+                    overview.review,
+                    Review::Available { .. } | Review::Metered { .. }
+                )
+            {
+                (
+                    tr("shell-runtime-incomplete").into(),
+                    overview.damage.map_or_else(
+                        || tr("shell-runtime-retry").to_owned(),
+                        |d| d.detail().to_owned(),
+                    ),
+                    Some(primary(
+                        tr("shell-try-again"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
+                )
+            } else if let Some(damage) = overview.damage
+                && !overview.incomplete
+                && !matches!(
+                    overview.review,
+                    Review::Metered { .. } | Review::InsufficientEfiSpace
+                )
+                && (overview.runtime_action.is_none() || available.is_none())
+            {
+                (
+                    tr("shell-runtime-damaged").into(),
+                    damage.detail().into(),
+                    Some(primary(
+                        tr("shell-runtime-check"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
+                )
             } else if let Some(Ok(Installed::NothingToDo)) = &state.outcome {
                 (
                     tr("shell-live-nothing-title").into(),
@@ -778,11 +924,16 @@ impl SettingsApp {
             } = &overview.review
             {
                 let mut detail = Vec::new();
+                if let Some(damage) = overview.damage.filter(|_| !overview.incomplete) {
+                    detail.push(damage.detail().trim_end_matches('.').to_owned());
+                }
                 if *removals > 0 {
                     detail.push(tr!("shell-live-removals", "count" => *removals));
                 }
-                if let Some(bytes) = download_bytes.filter(|&bytes| bytes > 0) {
-                    detail.push(enzimos_shell::disks::size_text(bytes));
+                match download_bytes {
+                    Some(0) => detail.push(tr("shell-live-downloaded").to_owned()),
+                    Some(bytes) => detail.push(enzimos_shell::disks::size_text(*bytes)),
+                    None => {}
                 }
                 detail.push(
                     match predicted {
@@ -796,7 +947,16 @@ impl SettingsApp {
                     tr!("shell-live-available-title", "count" => *count),
                     detail.join(" · "),
                     Some(primary(
-                        tr("shell-install-updates"),
+                        tr(
+                            if overview.runtime_action == Some("shell-runtime-install")
+                                && *count == 1
+                                && *removals == 0
+                            {
+                                "shell-live-repair"
+                            } else {
+                                overview.runtime_action.unwrap_or("shell-install-updates")
+                            },
+                        ),
                         wrap(LiveMessage::Install(review_sha256.clone())),
                         writes,
                     )),
@@ -831,7 +991,7 @@ impl SettingsApp {
                     )),
                 )
             } else if matches!(state.outcome, Some(Ok(Installed::Applied)))
-                || overview.last == Some(Outcome::Applied)
+                || (overview.last == Some(Outcome::Applied) && state.pending.is_none())
             {
                 (
                     tr("shell-live-applied-title").into(),
@@ -880,7 +1040,39 @@ impl SettingsApp {
         }
         let status = status.into_element();
         if overview.provider == Provider::Managed {
-            super::enzimos::marked_row(status)
+            let status = super::enzimos::marked_row(status);
+            if overview.incomplete
+                && !overview.recovery_required
+                && !overview.preview
+                && !overview.restart_required()
+                && !overview.running
+                && matches!(
+                    overview.review,
+                    Review::Available { .. } | Review::Metered { .. }
+                )
+            {
+                let mut detail = String::new();
+                if let Some(damage) = overview.damage {
+                    detail.push_str(damage.detail());
+                    detail.push(' ');
+                }
+                detail.push_str(tr("shell-runtime-unverified"));
+                let warning = crate::settings_app::settings_row(tr("shell-runtime-incomplete"))
+                    .icon("circle-alert")
+                    .subtitle(detail)
+                    .subtitle_wrap(true)
+                    .control(
+                        enz_button(tr("shell-try-again"), wrap(LiveMessage::Check))
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .id("runtime-retry".into())
+                            .enabled(writes)
+                            .into_element(),
+                    )
+                    .into_element();
+                return column![warning, status].spacing(2).into();
+            }
+            status
         } else {
             status
         }
@@ -1150,6 +1342,7 @@ impl SettingsApp {
                         && !state.busy()
                         && !overview.running
                         && !overview.preview
+                        && !overview.recovery_required
                         && !overview.restart_required(),
                 )
                 .into_element(),
@@ -1189,14 +1382,7 @@ impl SettingsApp {
             updates = updates.push(
                 crate::settings_app::settings_row(tr("shell-update-package-details"))
                     .icon("package")
-                    .action(
-                        tr(if open {
-                            "shell-update-hide-packages"
-                        } else {
-                            "shell-update-show-packages"
-                        }),
-                        wrap(LiveMessage::ShowPackages(!open)),
-                    )
+                    .disclosure(open, wrap(LiveMessage::ShowPackages(!open)))
                     .into_element(),
             );
             if open {
@@ -1208,11 +1394,13 @@ impl SettingsApp {
                     ));
                 }
                 for package in packages {
-                    updates = updates.push(self.info_row(
-                        "package",
-                        package.name.clone(),
-                        tr!("shell-update-package-target", "arg0" => package.version.clone()),
-                    ));
+                    let change = match &package.installed {
+                        Some(installed) if *installed != package.version => {
+                            format!("{installed} → {}", package.version)
+                        }
+                        _ => tr!("shell-update-package-target", "arg0" => package.version.clone()),
+                    };
+                    updates = updates.push(self.info_row("package", package.name.clone(), change));
                 }
                 let remaining = count
                     .saturating_sub(packages.len() as u64)
@@ -1251,6 +1439,14 @@ impl SettingsApp {
                     .tone(BannerTone::Warning)
                     .into_element(),
             });
+        }
+        if overview.changes_missing {
+            body = body.push(
+                enz_banner(tr("shell-live-changes-missing-title"))
+                    .body(overview.missing_detail())
+                    .tone(BannerTone::Warning)
+                    .into_element(),
+            );
         }
         if overview.preview {
             let preview_point = overview
@@ -1305,7 +1501,7 @@ impl SettingsApp {
             );
         }
         body = body.push(card.into_element());
-        if overview.provider == Provider::Managed {
+        if overview.provider == Provider::Managed && !overview.depthcharge {
             let mut points = column![].spacing(2);
             if state.confirm_prune && overview.removable_points > 0 && !overview.preview {
                 points = points.push(
@@ -1409,6 +1605,12 @@ impl SettingsApp {
     }
 }
 
+/// How long to wait before reading again after `failed` reads in a row while
+/// an install's result is unknown: from 2 s, doubling, at most a minute.
+fn pending_read_delay(failed: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((2u64 << failed.min(5)).min(60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1466,12 +1668,38 @@ mod tests {
     }
 
     #[test]
-    fn live_update_only_announces_downloads_after_worker_progress() {
-        assert_eq!(stage_text(None), tr("shell-starting"));
-        assert_eq!(
-            stage_text(Some(Stage::Downloading)),
-            tr("shell-live-stage-downloading")
-        );
+    fn incomplete_runtime_keeps_the_ordinary_update_and_retry_visible() {
+        let (app, _directory) = app();
+        for damaged in [json!(["enzimos-desktop-runtime"]), json!([])] {
+            let view = Overview::managed(&json!({"schema":1,"mode":"managed","preview":false,
+                "status":{"interrupted":false},"points":[],
+                "runtime":{"damaged":damaged,"unverified":["enzimos-native-runtime"]},
+                "review":{"status":"available","count":1,"removal_count":0,"review_sha256":"b".repeat(64)}})).unwrap();
+            let mut unsafe_view = view.clone();
+            unsafe_view.recovery_required = true;
+            let unsafe_labels = labels(app.live_status_row(&unsafe_view));
+            assert!(
+                !unsafe_labels
+                    .iter()
+                    .any(|label| label.contains(tr("shell-install-updates")))
+            );
+            let rendered = labels(app.live_status_row(&view));
+            for key in [
+                "shell-install-updates",
+                "shell-runtime-incomplete",
+                "shell-try-again",
+            ] {
+                assert!(
+                    rendered.iter().any(|label| label.contains(tr(key))),
+                    "{key}: {rendered:?}"
+                );
+            }
+            assert!(
+                !rendered
+                    .iter()
+                    .any(|label| label.contains(tr("shell-runtime-check")))
+            );
+        }
     }
 
     #[test]
@@ -1504,7 +1732,7 @@ mod tests {
         view.stage = Some(Stage::Downloading);
         app.system.live.overview = Some(Ok(Some(view.clone())));
         let old = app.system.live.epoch;
-        let _ = app.live_message(LiveMessage::Installed(Ok(Installed::AppliedRestart)));
+        let _ = app.live_message(LiveMessage::Installed(Ok(Installed::AppliedRestart), None));
         let _ = app.live_message(LiveMessage::Read(old, Box::new((Some(Ok(view)), None))));
         let Some(Ok(Some(current))) = &app.system.live.overview else {
             panic!()
@@ -1524,60 +1752,78 @@ mod tests {
     }
 
     #[test]
-    fn setup_and_failed_checks_replace_cached_success() {
+    fn an_earlier_success_is_not_shown_while_an_install_is_unconfirmed() {
         let (mut app, _directory) = app();
         let mut view = unchecked();
-        view.review = Review::UpToDate;
-        for (work, key) in [
-            (
-                SetupWork::RecoveryImage,
-                "shell-recovery-image-is-being-prepared",
-            ),
-            (SetupWork::Acceleration, "shell-setup-acceleration"),
-        ] {
-            app.system.live.waiting = Some(work);
-            let visible = labels(app.live_status_row(&view));
-            assert!(visible.iter().any(|label| label.contains(tr(key))));
-            assert!(
-                !visible
-                    .iter()
-                    .any(|label| label.contains(tr("shell-live-up-to-date-title")))
-            );
-        }
-        app.system.live.waiting = None;
-        app.system.live.check_error = Some("busy".into());
-        let visible = labels(app.live_status_row(&view));
-        assert!(visible.iter().any(|label| label.contains("busy")));
-        assert!(
-            !visible
+        view.last = Some(Outcome::Applied);
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let pending = PendingInstall::new("request-b", &"a".repeat(64), 100);
+        let uncertain = enzimos_shell::system_settings::enzimos::Refusal::Uncertain.message();
+        let _ = app.live_message(LiveMessage::Installed(Err(uncertain), Some(pending)));
+        let read = |app: &mut SettingsApp, overview: Option<Result<Overview, String>>| {
+            let epoch = app.system.live.epoch;
+            let _ = app.live_message(LiveMessage::Read(epoch, Box::new((overview, None))));
+        };
+        let applied = |app: &SettingsApp, view: &Overview| {
+            labels(app.live_status_row(view))
                 .iter()
-                .any(|label| label.contains(tr("shell-live-up-to-date-title")))
-        );
+                .any(|label| label.contains(tr("shell-live-applied-title")))
+        };
+        read(&mut app, None);
+        let _ = app.live_message(LiveMessage::Check);
+        let _ = app.live_message(LiveMessage::Checked(Ok(())));
+        assert!(!applied(&app, &view));
+        let receipt = |id: &str| {
+            json!({"request_id":id,"review_sha256":"a".repeat(64),"phase":"complete",
+                "result":"applied","utc_seconds":200})
+        };
+        let mut earlier = view.clone();
+        earlier.receipt = receipt("request-a");
+        read(&mut app, Some(Ok(earlier.clone())));
+        assert!(!applied(&app, &earlier));
+        let mut own = view;
+        own.receipt = receipt("request-b");
+        read(&mut app, Some(Ok(own.clone())));
+        assert!(applied(&app, &own));
     }
 
     #[test]
-    fn a_running_check_replaces_the_not_checked_status() {
+    fn a_failed_retry_keeps_the_earlier_install_pending() {
         let (mut app, _directory) = app();
-        let overview = unchecked();
-        let idle = labels(app.live_status_row(&overview));
-        assert!(
-            idle.iter()
-                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
-            "{idle:?}"
-        );
-        app.system.live.checking = true;
-        let checking = labels(app.live_status_row(&overview));
-        assert!(
-            checking
+        let mut view = unchecked();
+        view.last = Some(Outcome::Applied);
+        view.review = Review::UpToDate;
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let pending = PendingInstall::new("request-b", &"a".repeat(64), 100);
+        let uncertain = enzimos_shell::system_settings::enzimos::Refusal::Uncertain.message();
+        let _ = app.live_message(LiveMessage::Installed(Err(uncertain), Some(pending)));
+        let _ = app.live_message(LiveMessage::Installed(Err("not planned".into()), None));
+        let _ = app.live_message(LiveMessage::Check);
+        let _ = app.live_message(LiveMessage::Checked(Ok(())));
+        let receipt = |id: &str| {
+            json!({"request_id":id,"review_sha256":"a".repeat(64),"phase":"complete",
+                "result":"applied","utc_seconds":200})
+        };
+        let applied = |app: &SettingsApp, view: &Overview| {
+            labels(app.live_status_row(view))
                 .iter()
-                .any(|l| l.contains(tr("shell-updates-checking"))),
-            "{checking:?}"
-        );
-        assert!(
-            !checking
-                .iter()
-                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
-            "{checking:?}"
-        );
+                .any(|label| label.contains(tr("shell-live-applied-title")))
+        };
+        let mut earlier = view.clone();
+        earlier.receipt = receipt("request-a");
+        let epoch = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Read(
+            epoch,
+            Box::new((Some(Ok(earlier.clone())), None)),
+        ));
+        assert!(!applied(&app, &earlier));
+        let mut own = view;
+        own.receipt = receipt("request-b");
+        let epoch = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Read(
+            epoch,
+            Box::new((Some(Ok(own.clone())), None)),
+        ));
+        assert!(applied(&app, &own));
     }
 }

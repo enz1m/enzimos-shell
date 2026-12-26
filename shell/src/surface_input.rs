@@ -412,7 +412,7 @@ impl SurfaceInput {
                 let tuned = crate::reveal::glass_tweaks().apply(shell_frost(&tokens, region.tint));
                 let t = &tuned;
                 let rect = region.bounds;
-                let tint = flat_frost_tint(&tokens, region.tint)
+                let tint = shown_tint(&tokens, region.tint)
                     .into_rgba8()
                     .map(|channel| f32::from(channel) / 255.0);
                 let radius = region.radius;
@@ -1016,7 +1016,10 @@ fn raster(
     Some(spans)
 }
 
-fn flat_frost_tint(tokens: &enzui_theme::MaterialTokens, tint: Color) -> Color {
+fn shown_tint(tokens: &enzui_theme::MaterialTokens, tint: Color) -> Color {
+    if *tokens == enzui_theme::MaterialStyle::Clear.builtin_tokens() {
+        return clear_tint(tint);
+    }
     let light = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b > 0.5;
     if *tokens != enzui_theme::MaterialStyle::FlatFrosted.builtin_tokens() {
         return tint;
@@ -1042,20 +1045,79 @@ pub fn shell_material(
     )
 }
 
+// The shader takes glass for light, with dark ink, from this tint luminance on.
+const LIGHT_GLASS: f32 = 0.65;
+
+// A colour the theme puts dark ink on, lightened until the shader agrees.
+fn clear_tint(tint: Color) -> Color {
+    if !crate::chrome_style::is_light(tint) {
+        return tint;
+    }
+    let [r, g, b, a] = tint.into_linear();
+    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let white = ((LIGHT_GLASS - luminance) / (1.0 - luminance).max(0.001)).max(0.0);
+    let lift = |channel: f32| channel + (1.0 - channel) * white;
+    Color::from_linear_rgba(lift(r), lift(g), lift(b), a)
+}
+
+// The panels' clear glass: flat, bending all of its backdrop, with a little
+// colour split. Without a bevel, refraction makes the whole face a lens.
+fn clear_glass(tint: Color) -> enzui_theme::MaterialTokens {
+    let light = crate::chrome_style::is_light(tint);
+    // A grey tint is there for the ink alone, a chosen colour is to be seen.
+    let chroma = tint.r.max(tint.g).max(tint.b) - tint.r.min(tint.g).min(tint.b);
+    let ink = if light { 0.24 } else { 0.0 };
+    enzui_theme::MaterialTokens {
+        blur_sigma: 0.0,
+        refraction: 1.0,
+        bevel_width: 0.0,
+        dispersion: 0.05,
+        color_diffusion: 1.0,
+        color_reach: 7.0,
+        optical_depth: 90.0,
+        tint_opacity: ink + 0.35 * (4.0 * chroma - 0.1).clamp(0.0, 1.0),
+        saturation: if light { 1.6 } else { 1.2 },
+        highlight: if light { 0.05 } else { 0.09 },
+        brightness: -0.24,
+        contrast_protection: 1.0,
+        ..enzui_theme::MaterialStyle::Clear.builtin_tokens()
+    }
+}
+
 // Default shell frost keeps theme ink legible over high-contrast desktops;
 // explicit optical presets retain their own treatment.
 pub(crate) fn shell_frost(
     tokens: &enzui_theme::MaterialTokens,
     tint: Color,
 ) -> enzui_theme::MaterialTokens {
+    let light = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b > 0.5;
+    if *tokens == enzui_theme::MaterialStyle::Clear.builtin_tokens() {
+        return clear_glass(tint);
+    }
     if *tokens != enzui_theme::MaterialStyle::FlatFrosted.builtin_tokens() {
         return *tokens;
     }
-    let light = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b > 0.5;
     enzui_theme::MaterialTokens {
         tint_opacity: if light { 0.82 } else { 0.78 },
         blur_sigma: 20.0,
         saturation: 1.0,
         ..*tokens
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_adjustments_keep_clear_glass_without_a_rim() {
+        let clear = enzui_theme::MaterialStyle::Clear.builtin_tokens();
+        for tint in [Color::BLACK, Color::WHITE] {
+            let own = shell_frost(&clear, tint);
+            let tweaks = crate::chrome_style::ChromeStyle::default().glass();
+            let shown = tweaks.apply(own);
+            assert_eq!(shown, own);
+            assert!(shown.bevel_width <= 0.0 && shown.refraction > 0.0);
+        }
     }
 }

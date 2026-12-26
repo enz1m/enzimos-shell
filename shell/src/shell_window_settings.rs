@@ -6,7 +6,17 @@ pub(super) fn resize_chrome(id: window::Id, size: iced::Size) -> Task<Message> {
     window::set_max_size(id, None)
         .chain(window::set_min_size(id, Some(size)))
         .chain(window::set_max_size(id, Some(size)))
-        .chain(window::resize(id, size))
+        .chain(window::size(id).then(move |current| {
+            // A resize to the same size still rebuilds the swapchain, which some drivers
+            // take tens of milliseconds to do.
+            if (current.width - size.width).abs() < 0.5
+                && (current.height - size.height).abs() < 0.5
+            {
+                Task::none()
+            } else {
+                window::resize(id, size)
+            }
+        }))
 }
 
 pub(super) fn clock(session: &enzimos_shell::session_preferences::SessionPreferences) -> String {
@@ -23,7 +33,11 @@ pub(super) fn clock(session: &enzimos_shell::session_preferences::SessionPrefere
 pub(super) fn window_settings(app_id: &str, width: f32, height: f32) -> window::Settings {
     window::Settings {
         size: iced::Size::new(width, height),
-        resizable: false,
+        // The compositor changes the size of these; a fixed one would lock it.
+        resizable: matches!(
+            app_id,
+            "dev.enzim.NotificationCenter" | "dev.enzim.NotificationToasts"
+        ),
         decorations: false,
         transparent: app_id.starts_with("dev.enzim.Capture-")
             || matches!(
@@ -36,6 +50,7 @@ pub(super) fn window_settings(app_id: &str, width: f32, height: f32) -> window::
                     | "dev.enzim.NotificationCenter"
                     | "dev.enzim.NotificationToasts"
                     | "dev.enzim.Osd"
+                    | "dev.enzim.ClipboardPicker"
                     | "dev.enzim.ClipboardPreview"
                     | "dev.enzim.Dictation"
                     | "dev.enzim.Switcher"

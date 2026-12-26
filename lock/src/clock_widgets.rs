@@ -1,10 +1,10 @@
 use crate::legibility::{Etch, etched};
 use crate::ui::Message;
-use enzui_core::semantics::{Role, Semantics};
 use enzimos_shell::i18n;
 use enzimos_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
+use enzui_core::semantics::{Role, Semantics};
 use enzui_widgets::{
-    adaptive_glass::{AdaptiveGlass, GlassRelief, GlassSilhouette, enz_adaptive_glass},
+    adaptive_glass::{AdaptiveGlass, GlassSilhouette, enz_adaptive_glass},
     semantics_container::SemanticsContainer,
 };
 use iced::{
@@ -13,6 +13,17 @@ use iced::{
 };
 use std::sync::Arc;
 
+/// How each part of the clock stands out from the backdrop.
+#[derive(Clone, Copy)]
+pub(crate) struct Inks {
+    pub digits: Etch,
+    /// The share of clear glass in the digits.
+    pub clear: f32,
+    pub date: Etch,
+    /// The AM or PM below the digits.
+    pub caption: Etch,
+}
+
 pub(crate) fn view(
     prefs: &LockClock,
     ui: &crate::ui::Ui,
@@ -20,18 +31,17 @@ pub(crate) fn view(
     wake: f32,
     alpha: f32,
     stacked: bool,
-    etch: Etch,
+    inks: Inks,
 ) -> Element<'static, Message> {
-    // Dark ink means a light backdrop; the plain digits follow the date.
+    let etch = inks.digits;
     let clock_24h = ui.clock_24h;
-    let light = etch.fill.r < 0.5;
     let now = chrono::Local::now();
     let time = now
         .format(match (clock_24h, stacked) {
             (true, true) => "%H\n%M",
             (false, true) => "%I\n%M",
             (true, false) => "%H:%M",
-            (false, false) => "%I:%M",
+            (false, false) => "%-I:%M",
         })
         .to_string();
     let style = prefs.material().style();
@@ -40,7 +50,7 @@ pub(crate) fn view(
         if etch.outline {
             prefs.weight.saturating_sub(100).clamp(400, 600)
         } else {
-            prefs.weight.saturating_sub(200).clamp(300, 500)
+            prefs.weight.saturating_sub(100).clamp(500, 600)
         },
     );
     let mut face = column![]
@@ -56,38 +66,23 @@ pub(crate) fn view(
             size,
             1.1,
             font,
-            etch,
+            inks.date,
         ));
     }
     if prefs.show_time {
         let graphic = graphic_font(&time, prefs.font_family(), prefs.weight);
         let clock: Element<'static, Message> = if let Some(preset) = glass_preset(style) {
-            let fill = if light {
-                Color::from_rgb8(8, 12, 20)
-            } else if ui.wake_glass {
-                // Match the glass shader's white tint over the opaque black
-                // wake surface. The shader blends in linear light.
-                let tint = match preset {
-                    AdaptiveGlass::Clear => 0.30,
-                    AdaptiveGlass::Frosted => 0.45,
-                };
-                Color::from_linear_rgba(tint, tint, tint, 1.0)
-            } else {
-                Color::from_rgb8(246, 244, 250)
-            };
-            let relief = if light && !etch.outline {
-                GlassRelief::Liquid
-            } else {
-                GlassRelief::Flat
-            };
             enz_adaptive_glass(Arc::clone(&graphic.silhouette), preset)
                 .width(width)
                 .alpha(alpha)
-                .fallback_color(fill)
-                .relief(relief)
+                .clear(inks.clear)
+                .ink(Color {
+                    a: 1.0,
+                    ..etch.fill
+                })
                 .into()
         } else {
-            image(graphic.simple_image(light))
+            image(graphic.simple_image(etch.fill))
                 .width(width)
                 .height(width / graphic.silhouette.aspect_ratio())
                 .content_fit(iced::ContentFit::Fill)
@@ -109,18 +104,26 @@ pub(crate) fn view(
                 13.0,
                 1.2,
                 font,
-                etch,
+                inks.caption,
             ));
         }
     }
     face.into()
 }
 
-pub(crate) fn date_size(clock_width: f32, wake: f32, stacked: bool) -> f32 {
+/// The height of the date line that [`geometry`] and what follows the clock allow for.
+pub(crate) fn date_box(clock_width: f32, wake: f32, stacked: bool) -> f32 {
     // Scale the text with the artwork to keep their proportions consistent across outputs.
     let ratio = if stacked { 0.078 } else { 0.025 };
     let size = (clock_width * ratio).clamp(14.0, 56.0) * (1.0 - 0.12 * wake);
     (size * 2.0).round() / 2.0
+}
+
+/// The size of the date's text. It grows upwards out of [`date_box`], so the digits keep
+/// their place.
+pub(crate) fn date_size(clock_width: f32, wake: f32, stacked: bool) -> f32 {
+    let size = date_box(clock_width, wake, stacked);
+    (size * 1.14).max(18.0).round()
 }
 
 pub(crate) fn geometry(
@@ -217,44 +220,48 @@ pub(crate) fn probe(style: ClockStyle, width: f32) -> Element<'static, Message> 
 struct Graphic {
     silhouette: Arc<GlassSilhouette>,
     document: String,
-    simple: std::sync::OnceLock<[image::Handle; 2]>,
+    simple: std::sync::Mutex<Option<([u8; 3], image::Handle)>>,
 }
 
 impl Graphic {
-    fn simple_image(&self, light: bool) -> image::Handle {
-        self.simple.get_or_init(|| {
-            let aspect = self.silhouette.aspect_ratio();
-            let width = 1536.0_f32
-                .min(1536.0 * aspect)
-                .min((480_000.0 * aspect).sqrt())
-                .floor()
-                .max(1.0) as u32;
-            let height = (width as f32 / aspect).ceil() as u32;
-            let tree =
-                resvg::usvg::Tree::from_str(&self.document, &resvg::usvg::Options::default())
-                    .expect("clock vector");
-            let mut pixels = resvg::tiny_skia::Pixmap::new(width, height).expect("clock texture");
-            resvg::render(
-                &tree,
-                resvg::tiny_skia::Transform::from_scale(
-                    width as f32 / tree.size().width(),
-                    height as f32 / tree.size().height(),
-                ),
-                &mut pixels.as_mut(),
-            );
-            [[246, 244, 250], [8, 12, 20]].map(|[r, g, b]| {
-                image::Handle::from_rgba(
-                    width,
-                    height,
-                    pixels
-                        .pixels()
-                        .iter()
-                        .flat_map(|p| [r, g, b, p.alpha()])
-                        .collect::<Vec<_>>(),
-                )
-            })
-        })[usize::from(light)]
-        .clone()
+    fn simple_image(&self, ink: Color) -> image::Handle {
+        let ink = [ink.r, ink.g, ink.b].map(|c| (c * 255.0).round() as u8);
+        let mut simple = self.simple.lock().expect("clock image");
+        if let Some((drawn, handle)) = &*simple
+            && *drawn == ink
+        {
+            return handle.clone();
+        }
+        let aspect = self.silhouette.aspect_ratio();
+        let width = 1536.0_f32
+            .min(1536.0 * aspect)
+            .min((480_000.0 * aspect).sqrt())
+            .floor()
+            .max(1.0) as u32;
+        let height = (width as f32 / aspect).ceil() as u32;
+        let tree = resvg::usvg::Tree::from_str(&self.document, &resvg::usvg::Options::default())
+            .expect("clock vector");
+        let mut pixels = resvg::tiny_skia::Pixmap::new(width, height).expect("clock texture");
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(
+                width as f32 / tree.size().width(),
+                height as f32 / tree.size().height(),
+            ),
+            &mut pixels.as_mut(),
+        );
+        let [r, g, b] = ink;
+        let handle = image::Handle::from_rgba(
+            width,
+            height,
+            pixels
+                .pixels()
+                .iter()
+                .flat_map(|p| [r, g, b, p.alpha()])
+                .collect::<Vec<_>>(),
+        );
+        *simple = Some((ink, handle.clone()));
+        handle
     }
 }
 
@@ -270,15 +277,19 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     let (paths, width, height) = enzimos_shell::lock_fonts::outlines(family, weight, time)
         .or_else(|| enzimos_shell::lock_fonts::outlines("Fredoka", 600, time))
         .expect("bundled numeral outlines");
+    // Keep the digits the same size when the hour has one digit.
+    let full =
+        width.max(height * enzimos_shell::lock_fonts::aspect(family, weight, time.contains('\n')));
+    let left = (width - full) * 0.5;
     let document = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}'><g fill='white'>{paths}</g></svg>"
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='{left} 0 {full} {height}'><g fill='white'>{paths}</g></svg>"
     );
     let graphic = Arc::new(Graphic {
         silhouette: Arc::new(
-            GlassSilhouette::from_svg(&document, width, height).expect("clock silhouette"),
+            GlassSilhouette::from_svg(&document, full, height).expect("clock silhouette"),
         ),
         document,
-        simple: std::sync::OnceLock::new(),
+        simple: std::sync::Mutex::new(None),
     });
     *cache = Some((key, std::sync::Arc::clone(&graphic)));
     graphic

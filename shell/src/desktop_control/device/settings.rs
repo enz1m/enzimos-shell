@@ -84,11 +84,7 @@ pub(super) async fn read(setting: &str) -> Result<Value> {
                 "keyboard_layout" => {
                     let configured = state.compositor.layouts();
                     if configured.is_empty() {
-                        let (_, system) = crate::system_settings::keyboard_layouts(
-                            &SystemSettings::from_environment(),
-                        )
-                        .await;
-                        json!([system.as_deref().unwrap_or("us")])
+                        json!(crate::desktop_preferences::system_keyboard().entries())
                     } else {
                         json!(configured)
                     }
@@ -145,13 +141,10 @@ pub(super) async fn set(setting: &str, value: &str) -> Result<Value> {
             }
             _ => return Err(INVALID),
         }),
-        "shell_style" => {
-            Change::ShellStyle(ShellStyle::from_json(Some(&json!(value))).map_err(|_| INVALID)?)
-        }
+        "shell_style" => Change::ShellStyle(ShellStyle::from_key(value).ok_or(INVALID)?),
         "notification_previews" => Change::Notification(preferences::Change::Images(toggle()?)),
         "keyboard_layout" => {
-            let settings = SystemSettings::from_environment();
-            let (available, _) = crate::system_settings::keyboard_layouts(&settings).await;
+            let available = crate::system_settings::keyboard_catalog();
             let layouts: Vec<_> = value.split(',').map(str::trim).map(str::to_owned).collect();
             if !layouts
                 .iter()
@@ -183,7 +176,7 @@ pub(super) async fn set(setting: &str, value: &str) -> Result<Value> {
         }
         _ => return Err(INVALID),
     };
-    store()?.update(change).map_err(|_| UNAVAILABLE)?;
+    super::save(change).await?;
     Ok(json!({"setting":setting,"value":value}))
 }
 
@@ -207,7 +200,10 @@ fn set_scale(output: &str, scale: f64) -> Result<()> {
     display::pack(&mut layout, &display::sides(&previous));
     display::apply(&layout).map_err(|_| UNAVAILABLE)?;
     if store
-        .update(Change::Displays(display::saved(&displays, &layout)))
+        .update_within(
+            super::SAVE_WAIT,
+            Change::Displays(display::saved(&displays, &layout)),
+        )
         .is_err()
     {
         let _ = display::apply(&previous);
@@ -400,17 +396,16 @@ pub(super) async fn change(
             .target(coerced.as_ref().unwrap_or(value), &context)
             .map_err(|error| error.code)?;
         if let crate::settings_agent::Target::User(change) = target {
-            store()?.update(change).map_err(|_| UNAVAILABLE)?;
+            super::save(change).await?;
         } else {
             return Err(UNAVAILABLE);
         }
     } else if id == "display/night_light_schedule" {
         let scheduled = value.as_bool().ok_or(INVALID)?;
-        store()?
-            .update(Change::NightLight(night_light::Change::Scheduled(
-                scheduled,
-            )))
-            .map_err(|_| UNAVAILABLE)?;
+        super::save(Change::NightLight(night_light::Change::Scheduled(
+            scheduled,
+        )))
+        .await?;
     } else if let Some(setting) = control(id) {
         let typed;
         let value = match value {

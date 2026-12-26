@@ -148,7 +148,9 @@ async fn providers_async_behaviour() {
         );
         let _server = serve(&bus, &declaration, Mail(calls.clone(), Duration::ZERO)).await;
         assert!(reachable(&client, &declaration).await);
-        let found = search(&client, &declaration, "invoice").await.unwrap();
+        let found = search(&client, &declaration, "invoice", Asking::default())
+            .await
+            .unwrap();
         assert_eq!(
             found.len(),
             8,
@@ -179,7 +181,9 @@ async fn providers_async_behaviour() {
         let bus = Bus::start();
         let client = bus.client().await;
         let _server = serve(&bus, &declaration, Calendar(calls.clone())).await;
-        let found = search(&client, &declaration, "team  lunch").await.unwrap();
+        let found = search(&client, &declaration, "team  lunch", Asking::default())
+            .await
+            .unwrap();
         assert_eq!(
             found.len(),
             SHOWN,
@@ -217,7 +221,7 @@ async fn providers_async_behaviour() {
         .await;
         let started = std::time::Instant::now();
         assert!(matches!(
-            search(&client, &declaration, "slow").await,
+            search(&client, &declaration, "slow", Asking::default()).await,
             Err(Silence::Failed(_))
         ));
         assert!(started.elapsed() < DEADLINE + Duration::from_millis(500));

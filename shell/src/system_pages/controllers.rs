@@ -85,7 +85,6 @@ impl Drop for Test {
 impl SettingsApp {
     fn controller_context_active(&self) -> bool {
         self.page == Category::Controllers
-            && self.filter.trim().is_empty()
             && !self.closing
             && self.window.is_some()
     }

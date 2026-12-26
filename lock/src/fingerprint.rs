@@ -17,6 +17,9 @@ const LAST_RETRY: Duration = Duration::from_secs(60);
 const STEADY_ATTEMPT: Duration = Duration::from_secs(30);
 // Suspend time counts in the boot clock but not in the monotonic clock.
 const SLEEP_GAP: Duration = Duration::from_secs(1);
+// A reader may need a moment to return after waking; failures in that time stay silent.
+const WAKE_GRACE: Duration = Duration::from_secs(10);
+const WAKE_RETRY: Duration = Duration::from_millis(500);
 
 /// What the fingerprint thread reports to the lock.
 pub(crate) enum Report {
@@ -98,9 +101,9 @@ fn password_first(keyring: Keyring, password_tried: bool) -> bool {
     keyring == Keyring::Locked && !password_tried
 }
 
-fn after_unavailable(prompted: bool, slept: bool, failures: u32) -> Next {
-    if slept {
-        Next::Retry(Duration::ZERO)
+fn after_unavailable(prompted: bool, waking: bool, failures: u32) -> Next {
+    if waking {
+        Next::Retry(WAKE_RETRY)
     } else if prompted {
         Next::Retry(
             FIRST_RETRY
@@ -215,10 +218,58 @@ async fn preparing_for_sleep() -> bool {
     )
 }
 
-fn wait_for_resume(runtime: &tokio::runtime::Runtime) {
-    while runtime.block_on(preparing_for_sleep()) {
-        std::thread::sleep(Duration::from_millis(500));
+struct Wake {
+    gap: Duration,
+    last: Option<Instant>,
+}
+
+impl Wake {
+    /// Waits out a sleep in progress, then says whether the system woke only moments ago.
+    fn settle(&mut self, runtime: &tokio::runtime::Runtime) -> bool {
+        let mut slept = false;
+        while runtime.block_on(preparing_for_sleep()) {
+            slept = true;
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let gap = sleep_gap();
+        if slept || gap > self.gap + SLEEP_GAP {
+            self.last = Some(Instant::now());
+        }
+        self.gap = gap;
+        self.last.is_some_and(|last| last.elapsed() < WAKE_GRACE)
     }
+
+    /// Waits before the next attempt: until `delay` passes, the system wakes or a dark screen
+    /// lights up. A failing reader is left alone while every screen is off.
+    fn pause(&mut self, delay: Duration) {
+        let end = Instant::now() + delay;
+        let mut dark = false;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            std::thread::sleep(if dark {
+                WAKE_RETRY
+            } else {
+                left.min(WAKE_RETRY)
+            });
+            if sleep_gap() > self.gap + SLEEP_GAP {
+                return;
+            }
+            if screens_dark() {
+                dark = true;
+            } else if dark {
+                self.last = Some(Instant::now());
+                return;
+            } else if Instant::now() >= end {
+                return;
+            }
+        }
+    }
+}
+
+fn screens_dark() -> bool {
+    crate::hyprland_request(b"j/monitors")
+        .and_then(|reply| serde_json::from_slice::<Vec<serde_json::Value>>(&reply).ok())
+        .is_some_and(|screens| screens.iter().all(|screen| screen["dpmsStatus"] == false))
 }
 
 /// Offers fingerprint unlock until a finger matches, the reader refuses
@@ -233,9 +284,16 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     else {
         return;
     };
-    wait_for_resume(&runtime);
-    if !runtime.block_on(enzimos_shell::fingerprint::has_enrolled()) {
-        return;
+    let mut wake = Wake {
+        gap: sleep_gap(),
+        last: None,
+    };
+    wake.settle(&runtime);
+    while !runtime.block_on(enzimos_shell::fingerprint::has_enrolled()) {
+        if !wake.settle(&runtime) {
+            return;
+        }
+        wake.pause(WAKE_RETRY);
     }
     let password_tried = marker().is_some_and(|path| path.exists());
     let keyring = runtime.block_on(keyring());
@@ -254,7 +312,7 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     let mut prompted = false;
     let mut failures = 0;
     loop {
-        wait_for_resume(&runtime);
+        wake.settle(&runtime);
         match policy::password_policy() {
             PasswordPolicy::Ready => {}
             PasswordPolicy::LockedOut => return report(Report::LockedOut),
@@ -264,7 +322,6 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
                 ));
             }
         }
-        let gap = sleep_gap();
         let started = Instant::now();
         let reached = AtomicBool::new(false);
         let show = |text: String| {
@@ -297,20 +354,25 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
             auth::Fingerprint::Unavailable => {}
         }
         prompted |= reached.load(Ordering::Relaxed);
-        if started.elapsed() >= STEADY_ATTEMPT {
+        let steady = started.elapsed() >= STEADY_ATTEMPT;
+        let waking = wake.settle(&runtime);
+        if steady || waking {
             failures = 0;
         }
-        let slept = sleep_gap() > gap + SLEEP_GAP || runtime.block_on(preparing_for_sleep());
-        match after_unavailable(prompted, slept, failures) {
+        match after_unavailable(prompted || wake.last.is_some(), waking, failures) {
             Next::Stop => return report(Report::Gone),
             Next::Retry(delay) => {
-                if !delay.is_zero() {
+                if !waking {
+                    // A single failure is retried before the lock calls the reader unavailable.
                     report(Report::Paused(
-                        (started.elapsed() < STEADY_ATTEMPT)
-                            .then(|| tr("shell-fingerprint-paused").to_owned()),
+                        (failures > 0).then(|| tr("shell-fingerprint-paused").to_owned()),
                     ));
-                    failures += 1;
+                    failures += u32::from(!steady);
+                }
+                if steady {
                     std::thread::sleep(delay);
+                } else {
+                    wake.pause(delay);
                 }
             }
         }
@@ -331,10 +393,7 @@ mod tests {
     #[test]
     fn interrupted_attempts_restart_but_a_missing_reader_does_not() {
         assert_eq!(after_unavailable(false, false, 0), Next::Stop);
-        assert_eq!(
-            after_unavailable(false, true, 0),
-            Next::Retry(Duration::ZERO)
-        );
+        assert_eq!(after_unavailable(false, true, 0), Next::Retry(WAKE_RETRY));
         assert_eq!(after_unavailable(true, false, 0), Next::Retry(FIRST_RETRY));
         assert_eq!(after_unavailable(true, false, 40), Next::Retry(LAST_RETRY));
     }

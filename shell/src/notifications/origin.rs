@@ -13,6 +13,9 @@ use std::{
     time::Duration,
 };
 
+/// No bus name looks like this.
+const GONE: &str = "gone";
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct Origin {
     pub sender: String,
@@ -114,8 +117,11 @@ fn app_desktop(cgroup: &str, uid: u32, environment: &[u8], own: &[u8]) -> bool {
     if unified.next().is_some() {
         return false;
     }
-    let prefix = format!("/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/");
-    let Some(unit) = path.strip_prefix(&prefix) else {
+    let prefix = format!("/user.slice/user-{uid}.slice/user@{uid}.service/");
+    let Some(unit) = path
+        .strip_prefix(&prefix)
+        .and_then(crate::window_feed::unit_in_app_slice)
+    else {
         return false;
     };
     if unit.len() > 255
@@ -275,8 +281,56 @@ impl Origin {
         .map_err(error)?
     }
 
+    /// What notifications are listed together under: the sender and the name it is shown with,
+    /// since a tool such as `notify-send` speaks for several apps.
+    pub fn group(&self) -> (&str, &str) {
+        (&self.principal, &self.label)
+    }
+
     pub fn is_internal(&self) -> bool {
         self.sender.is_empty()
+    }
+
+    /// Whether the sender is no longer on the bus, so nothing can reach it.
+    pub fn is_gone(&self) -> bool {
+        self.sender == GONE
+    }
+    /// Whether the bus confirms that the sender's connection has ended.
+    pub(super) async fn has_left(&self, connection: &zbus::Connection) -> bool {
+        let Ok(name) = zbus::names::BusName::try_from(self.sender.as_str()) else {
+            return false;
+        };
+        tokio::time::timeout(Duration::from_secs(1), async {
+            let bus = zbus::fdo::DBusProxy::new(connection).await?;
+            bus.name_has_owner(name).await
+        })
+        .await
+        .is_ok_and(|owned| matches!(owned, Ok(false)))
+    }
+    pub(super) fn leave(&mut self) {
+        GONE.clone_into(&mut self.sender);
+    }
+    /// The sender of a message from an earlier session.
+    pub(super) fn earlier(
+        principal: String,
+        label: String,
+        icon: String,
+        app_icon: Option<PathBuf>,
+        desktop: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            sender: GONE.into(),
+            principal,
+            label,
+            icon,
+            app_icon,
+            desktop,
+            pid: 0,
+            start: 0,
+            device: 0,
+            inode: 0,
+            portal: false,
+        }
     }
 
     /// The sending process and its start time, which tell it apart from a
@@ -478,6 +532,8 @@ mod tests {
             assert!(app_desktop(group, 1000, desktop, desktop));
             let background = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/enzimos-phone-link.service";
             assert!(app_desktop(background, 1000, desktop, desktop));
+            let own_slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-dev.enzim.Files.slice/app-enzui-dev.enzim.Files-7f3a.scope";
+            assert!(app_desktop(own_slice, 1000, desktop, desktop));
             assert!(app_desktop(
                 &format!("1:net_cls:/\n{background}\n"),
                 1000,

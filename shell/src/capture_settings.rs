@@ -9,7 +9,7 @@ fn change(change: Capture) -> Message {
 }
 
 impl SettingsApp {
-    pub(super) fn capture_page<'a>(&'a self, body: Column<'a, Message>) -> Column<'a, Message> {
+    pub(super) fn capture_image_rows(&self) -> Column<'_, Message> {
         let capture = &self.settings.capture;
         let format = capture.image_format;
         let mut screenshots = column![
@@ -65,7 +65,7 @@ impl SettingsApp {
                 )
             }));
         }
-        let screenshots = screenshots
+        screenshots
             // A screenshot must go somewhere, so the last way cannot be turned off.
             .push(self.dependent(capture.save_screenshots, || {
                 self.switch_setting("capture/copy", capture.copy_to_clipboard, |on| {
@@ -81,9 +81,12 @@ impl SettingsApp {
                 self.switch_setting("capture/pointer", capture.show_pointer, |on| {
                     change(Capture::ShowPointer(on))
                 }),
-            );
+            )
+    }
+    pub(super) fn capture_recording_rows(&self) -> Column<'_, Message> {
+        let capture = &self.settings.capture;
         let codecs = capture.container.codecs();
-        let recording = column![
+        column![
             self.choice_setting(
                 "capture/container",
                 capture.container.label(),
@@ -135,15 +138,17 @@ impl SettingsApp {
                     .collect()
             ),
         ]
-        .spacing(2);
+        .spacing(2)
+    }
+    pub(super) fn capture_page<'a>(&'a self, body: Column<'a, Message>) -> Column<'a, Message> {
         body.push(
-            self.section_card_for("capture/format", screenshots)
+            self.section_card_for("capture/format", self.capture_image_rows())
                 .title(tr("shell-images"))
                 .description(tr("shell-press-print-to-choose-an-area-a-window-or-the-whole-screen-saved-in-pictures"))
                 .into_element(),
         )
         .push(
-            self.section_card_for("capture/container", recording)
+            self.section_card_for("capture/container", self.capture_recording_rows())
                 .title(tr("shell-screen-recording"))
                 .description(tr("shell-start-from-the-print-menu-or-press-ctrl-shift-alt-r-to-record-the-whole-scre"))
                 .into_element(),

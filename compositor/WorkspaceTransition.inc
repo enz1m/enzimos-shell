@@ -1,6 +1,52 @@
+// Match the spread picture and the original in the same frame. The
+// compositor's fadeSwitch channel otherwise keeps running after set_prop.
+static int settleSpreadOpacity(lua_State* L) {
+    if (const auto w = windowAddress(lua_tostring(L, 1)))
+        w->presentation().alpha(Desktop::View::WINDOW_ALPHA_ACTIVE)->warp();
+    return 0;
+}
+
 static PHLWORKSPACEREF wallpaperCurrent;
 static PHLWORKSPACE wallpaperPrevious;
-static Time::steady_tp wallpaperSwitchAt;
+// Forward native travel, including reversals before finger lift. The pinned
+// Activity surface moves its pages but keeps Search and the strip stationary.
+static void sampleWorkspacePosition(PHLMONITOR monitor) {
+    static std::map<std::string, std::pair<int, int>> moving;
+    const auto active = monitor->m_activeWorkspace;
+    if (!active || !workspacePositionEvent || monitor->m_size.x < 1)
+        return;
+    const int id = static_cast<int>(active->numberedID().value_or(0));
+    const int offset = static_cast<int>(std::round(active->m_renderOffset->value().x * 10000 / monitor->m_size.x));
+    const auto& name = monitor->m_name;
+    if (!offset) {
+        if (moving.erase(name))
+            (void)workspacePositionEvent->emit({name, id, 0, 0});
+        return;
+    }
+    const auto sample = std::pair{id, offset};
+    if (moving[name] == sample)
+        return;
+    moving[name] = sample;
+    int other = 0;
+    for (const auto& w : Desktop::windowState()->windows()) {
+        const auto ws = w->m_workspace;
+        if (ws && ws != active && ws->m_monitor == monitor && ws->m_renderOffset->value().x * offset < 0 &&
+            (ws->m_forceRendering || ws->m_renderOffset->isBeingAnimated())) {
+            other = static_cast<int>(ws->numberedID().value_or(0));
+            if (other)
+                break;
+        }
+    }
+    // Express the same two page locations relative to the predicted desktop.
+    // The Activity outline can then cross the threshold without moving a tile.
+    if (other && swipe.monitor == monitor && (swipe.timer ? swipe.release.target != 0 :
+            std::abs(swipe.motion.position) >= WorkspaceSwipe::threshold)) {
+        const int incoming = offset + (offset < 0 ? 10000 : -10000);
+        (void)workspacePositionEvent->emit({name, other, id, incoming});
+    } else {
+        (void)workspacePositionEvent->emit({name, id, other, offset});
+    }
+}
 static uint64_t wallpaperSwitches = 0, wallpaperPaintCalls = 0, wallpaperFrames = 0;
 static bool wallpaperSourceReady = false;
 
@@ -28,8 +74,7 @@ static SP<Render::ITexture> wallpaperTexture() {
 static void paintWorkspaceTransition() {
     // The previous workspace is held strongly so an emptied, destroyed workspace can still slide out;
     // release it as soon as the transition can no longer paint.
-    if (wallpaperPrevious && (!output || !ownerAlive() || !wallpaperCurrent ||
-                              std::chrono::duration<double>(Time::steadyNow() - wallpaperSwitchAt).count() > 1.0)) {
+    if (wallpaperPrevious && (!output || !ownerAlive() || !wallpaperCurrent)) {
         wallpaperPrevious.reset();
         return;
     }
@@ -42,9 +87,8 @@ static void paintWorkspaceTransition() {
         return;
     }
     ++wallpaperPaintCalls;
-    const double elapsed = std::chrono::duration<double>(Time::steadyNow() - wallpaperSwitchAt).count();
     const bool native = before->m_renderOffset->isBeingAnimated() || after->m_renderOffset->isBeingAnimated();
-    if (!native && elapsed >= .26) {
+    if (!native) {
         wallpaperPrevious.reset();
         return;
     }
@@ -60,34 +104,14 @@ static void paintWorkspaceTransition() {
         return;
     // Laid out in logical pixels; pass element boxes are physical.
     const auto px = [](CBox box) { return box.scale(output->m_scale); };
-    const auto previousId = before->numberedID();
-    const auto nextId = after->numberedID();
-    if (!previousId || !nextId)
-        return;
-    const double direction = *previousId < *nextId ? 1.0 : -1.0;
-    double oldX = before->m_renderOffset->value().x;
-    double newX = after->m_renderOffset->value().x;
-    if (!native && std::abs(oldX) < 1 && std::abs(newX) < 1) {
-        const double t = std::clamp(elapsed / .26, 0.0, 1.0);
-        const double eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
-        oldX = -direction * width * eased;
-        newX = direction * width * (1.0 - eased);
-    }
-    const double separation = std::min({std::abs(oldX), std::abs(newX), 40.0}) / 40.0 * 18.0;
-    oldX -= direction * separation / 2.0;
-    newX += direction * separation / 2.0;
-    g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(CRectPassElement::SRectData{
-        .box = px({0, 0, width, height}), .color = CHyprColor{0.035F, 0.065F, 0.11F, 1.F}, .round = 0}));
+    // A single shared physical edge avoids a subpixel gap on fractional
+    // outputs. Never synthesize a second transition once native motion ends.
+    const double newX = after->m_renderOffset->value().x;
+    const double oldX = newX + (before->m_renderOffset->value().x < newX ? -width : width);
     g_pHyprRenderer->addPassElement(makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
-        .tex = texture, .box = px({oldX, 0, width, height})}));
+        .tex = texture, .box = px({oldX, 0, width, height}).round()}));
     g_pHyprRenderer->addPassElement(makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
-        .tex = texture, .box = px({newX, 0, width, height})}));
-    if (separation > 2) {
-        const double seam = direction > 0 ? width + oldX + separation / 2.0 : width + newX + separation / 2.0;
-        if (seam >= 0 && seam < width)
-            g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(CRectPassElement::SRectData{
-                .box = px({seam - 1, 0, 2, height}), .color = CHyprColor{0.35F, 0.58F, 0.91F, 0.54F}, .round = 0}));
-    }
+        .tex = texture, .box = px({newX, 0, width, height}).round()}));
     ++wallpaperFrames;
     damage();
 }

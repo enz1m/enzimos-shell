@@ -18,6 +18,7 @@ pub(crate) struct ClockPanel {
     controller: MonthController,
     selected: Date,
     events: Option<Result<Vec<Event>, Failure>>,
+    generation: u64,
     clocks: Vec<WorldTime>,
     // One MCP Center session for the shell's lifetime (see calendar_events).
     client: Arc<tokio::sync::Mutex<Option<Client>>>,
@@ -28,8 +29,68 @@ pub(crate) struct ClockPanel {
 pub(crate) enum ClockMessage {
     Calendar(CalendarEvent),
     Events(Date, Result<Vec<Event>, Failure>),
-    Clocks(Vec<WorldTime>),
+    Clocks(u64, Vec<WorldTime>),
     OpenCalendar,
+}
+
+/// Moves the clock when a new time zone is set and when the computer wakes,
+/// not at the next minute. The timer for that minute stands still during sleep.
+pub(crate) fn time_zone_subscription() -> iced::Subscription<Message> {
+    iced::Subscription::run(|| {
+        iced::stream::channel(1, async |mut output| {
+            loop {
+                let _: Option<()> = follow_clock_changes(&mut output).await;
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            }
+        })
+    })
+}
+
+async fn follow_clock_changes(
+    output: &mut iced::futures::channel::mpsc::Sender<Message>,
+) -> Option<()> {
+    use iced::futures::{SinkExt, StreamExt};
+    let system = enzimos_shell::bus::system().await?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.timedate1")
+        .ok()?
+        .interface("org.freedesktop.DBus.Properties")
+        .ok()?
+        .member("PropertiesChanged")
+        .ok()?
+        .build();
+    let mut changes = zbus::MessageStream::for_match_rule(rule, &system, Some(4))
+        .await
+        .ok()?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.login1")
+        .ok()?
+        .interface("org.freedesktop.login1.Manager")
+        .ok()?
+        .member("PrepareForSleep")
+        .ok()?
+        .build();
+    let mut sleeps = zbus::MessageStream::for_match_rule(rule, &system, Some(4))
+        .await
+        .ok()?;
+    loop {
+        tokio::select! {
+            change = changes.next() => {
+                change?.ok()?;
+                // chrono rereads the local zone at most once a second.
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            sleep = sleeps.next() => {
+                let falling_asleep: bool = sleep?.ok()?.body().deserialize().ok()?;
+                if falling_asleep {
+                    continue;
+                }
+            }
+        }
+        output.send(Message::Tick).await.ok()?;
+    }
 }
 
 fn today() -> Date {
@@ -51,6 +112,7 @@ impl Default for ClockPanel {
             ),
             selected: today,
             events: None,
+            generation: 0,
             clocks: Vec::new(),
             client: Arc::default(),
             fetching: false,
@@ -92,19 +154,17 @@ impl Shell {
         ])
     }
 
-    fn clock_times(&self) -> Task<Message> {
+    fn clock_times(&mut self) -> Task<Message> {
+        self.clock_panel.generation = self.clock_panel.generation.wrapping_add(1);
+        let generation = self.clock_panel.generation;
         let zones = self.desired_settings.world_clocks.clone();
         if zones.is_empty() {
-            return Task::done(Message::Clock(ClockMessage::Clocks(Vec::new())));
+            return Task::done(Message::Clock(ClockMessage::Clocks(generation, Vec::new())));
         }
         let h24 = self.desired_settings.session.clock_24h;
         Task::perform(
-            async move {
-                tokio::task::spawn_blocking(move || enzimos_shell::world_clocks::now(&zones, h24))
-                    .await
-                    .unwrap_or_default()
-            },
-            |clocks| Message::Clock(ClockMessage::Clocks(clocks)),
+            async move { enzimos_shell::world_clocks::now(&zones, h24).await },
+            move |clocks| Message::Clock(ClockMessage::Clocks(generation, clocks)),
         )
     }
 
@@ -173,7 +233,10 @@ impl Shell {
                     self.clock_fetch()
                 }
             }
-            ClockMessage::Clocks(clocks) => {
+            ClockMessage::Clocks(generation, clocks) => {
+                if generation != self.clock_panel.generation {
+                    return Task::none();
+                }
                 let before = self.clock_panel_height();
                 self.clock_panel.clocks = clocks;
                 self.refit_calendar_panel(before)
@@ -185,17 +248,7 @@ impl Shell {
     /// Opens the installed app whose desktop entry is `id`, as Search does.
     fn open_desktop_app(&mut self, id: &str) -> Task<Message> {
         use enzimos_shell::search::{AppTarget, Target, catalogue};
-        let Some(path) = catalogue::installed_entry(id) else {
-            self.notice = Some(tr("shell-application-is-no-longer-installed").into());
-            return Task::none();
-        };
-        let identity = match catalogue::FileIdentity::capture(&path) {
-            Ok(identity) => identity,
-            Err(error) => {
-                self.notice = Some(error);
-                return Task::none();
-            }
-        };
+        let id = id.to_owned();
         if self.launching {
             return Task::none();
         }
@@ -205,9 +258,18 @@ impl Shell {
         let serial = self.panel_action_serial;
         let owner = self.launcher;
         self.launch_inflight = Some((serial, owner));
-        let target = Target::App(AppTarget::Desktop { path, identity });
         Task::perform(
-            async move { compositor.execute_search_target(&root, target).await },
+            async move {
+                let target = tokio::task::spawn_blocking(move || {
+                    let path = catalogue::installed_entry(&id)
+                        .ok_or_else(|| tr("shell-application-is-no-longer-installed").to_owned())?;
+                    let identity = catalogue::FileIdentity::capture(&path)?;
+                    Ok::<_, String>(Target::App(AppTarget::Desktop { path, identity }))
+                })
+                .await
+                .map_err(|_| tr("shell-application-is-no-longer-installed"))??;
+                compositor.execute_search_target(&root, target).await
+            },
             move |result| Message::Launched(serial, owner, result),
         )
     }
@@ -228,7 +290,8 @@ impl Shell {
         };
         // Scale the controls beneath the fixed month grid so the fallback note still fits.
         let scale = (f32::from(self.metrics.text) / 13.0).max(1.0);
-        (328.0 + 96.0 * (scale - 1.0) + (events + clocks) * scale).min(640.0)
+        (328.0 + 96.0 * (scale - 1.0) + (events + clocks) * scale + self.waiting_player_height())
+            .min(640.0)
     }
 
     pub(crate) fn clock_view(&self) -> Element<'_, Message> {
@@ -362,6 +425,9 @@ impl Shell {
                 );
             }
             content = content.push(clocks);
+        }
+        if let Some(player) = self.waiting_player_view() {
+            content = content.push(player);
         }
         content.into()
     }

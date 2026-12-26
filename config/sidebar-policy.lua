@@ -119,7 +119,7 @@ local function geometry(entry,anchor)
     local count=math.max(1,#entries+(has_error and 1 or 0))
     local rail_h=h-metrics.bar-metrics.frame
     if s.dock_shares_edge then
-        rail_h=math.min(math.floor(rail_h/2),math.max(96,16+count*slot+(count-1)*6))
+        rail_h=math.min(math.floor(rail_h/2),math.max(96,16+count*slot+(count-1)*6)+metrics.radius)
     end
     local group_top=8+(s.dock_shares_edge and 0 or math.max(0,(rail_h-16-count*slot-(count-1)*6)/2))
     local anchor=anchor or (m.y+top+group_top+(index-1)*(slot+6)+slot/2)
@@ -257,17 +257,20 @@ local function sync_rail_input()
     end
 end
 local function place_chrome(g)
+    -- The Shell resizes the rail window a moment later, which can bring back an older size
+    -- and move its top edge. Keep the fast tick for a second to correct that at once.
+    if s.rail_height~=g.rail_h then s.rail_height=g.rail_h;s.settle_ticks=25 end
     sync_rail_input()
     for _,w in ipairs(hl.get_windows())do
         if w.mapped and w.pid==s.owner and w.monitor and w.monitor.name==s.output then
-            local x,y
-            if w.class=="dev.enzim.Sidebar" then x,y=g.surface_x,g.canvas_y or g.rail_y
+            local x,y,width,height
+            if w.class=="dev.enzim.Sidebar" then
+                x,y,width,height=g.surface_x,g.canvas_y or g.rail_y,g.surface_w,g.canvas_h or g.rail_h
             elseif w.class=="dev.enzim.SidebarPane" or w.class=="dev.enzim.SidebarBacking" then
-                x,y=g.pane_x,g.pane_y
-                -- Size the backing explicitly because the compositor ignores floating resize
-                -- requests.
-                if w.size.x~=g.pane_w or w.size.y~=g.pane_h then checked(hl.dsp.window.resize({window=w,x=g.pane_w,y=g.pane_h})) end
+                x,y,width,height=g.pane_x,g.pane_y,g.pane_w,g.pane_h
             end
+            -- Size these explicitly because the compositor ignores floating resize requests.
+            if x and (math.abs(w.size.x-width)>=1 or math.abs(w.size.y-height)>=1) then checked(hl.dsp.window.resize({window=w,x=width,y=height})) end
             if x and (w.at.x~=x or w.at.y~=y) then checked(hl.dsp.window.move({window=w,x=x,y=y})) end
             if s.reveal and w.class=="dev.enzim.Sidebar" then checked(hl.dsp.window.alter_zorder({window=w,mode="top"})) end
         end
@@ -303,7 +306,7 @@ local function find(id)
 end
 local function original(w)
     local m=w.monitor
-    return {at=w.at,size=w.size,workspace=w.workspace.id,floating=w.floating,output=m.name,
+    return {at=w.at,size=w.size,title_bar=w.title_bar or 0,workspace=w.workspace.id,floating=w.floating,output=m.name,
         output_x=m.x,output_y=m.y,output_w=enzui_output_w(m),output_h=enzui_output_h(m)}
 end
 local function remove_sidebar_tags(e)
@@ -337,7 +340,8 @@ local function restore(e,detached,recovery_output)
         -- Islands have no frame; windows keep the islands' gaps from the screen edges.
         local side=metrics.islands and metrics.islands.side_gap or metrics.frame
         local far=metrics.islands and metrics.islands.edge_gap or metrics.frame
-        local top=s.bar=="top" and enzui_bar_band(metrics) or far
+        -- The compositor's title bar comes back above the restored window.
+        local top=(s.bar=="top" and enzui_bar_band(metrics) or far)+(e.original.title_bar or 0)
         local bottom=s.bar=="bottom" and enzui_bar_band(metrics) or far
         size={x=math.max(1,math.min(size.x,width-2*side)),
             y=math.max(1,math.min(size.y,height-top-bottom))}
@@ -497,7 +501,7 @@ function enzui_sidebar_pin_window(w,before)
     if not before then
         -- Taken mid-drag at the screen edge: keep the window on its output when it returns.
         first.at={x=math.max(first.output_x,math.min(first.at.x,first.output_x+first.output_w-first.size.x)),
-            y=math.max(first.output_y,math.min(first.at.y,first.output_y+first.output_h-first.size.y))}
+            y=math.max(first.output_y+first.title_bar,math.min(first.at.y,first.output_y+first.output_h-first.size.y))}
     end
     local e={window=w,id=s.next_id,pid=w.pid,stable_id=w.stable_id,original=first,desktop=w.workspace.id,pinned_size=s.saved_sizes[w.stable_id]}
     e.size_limits=read_size_limits(w)
@@ -519,6 +523,10 @@ function enzui_sidebar_pin_window(w,before)
 end
 local function inside(point,at,size)
     return point.x>=at.x and point.y>=at.y and point.x<at.x+size.x and point.y<at.y+size.y
+end
+local function on_frame(point,w)
+    local frame=enzui_window_frame(w)
+    return inside(point,frame,{x=frame.width,y=frame.height})
 end
 local function at_edge(point,g)
     return point.y>=g.rail_y and point.y<g.rail_y+g.rail_h and point.x>=g.rail_x and point.x<g.rail_x+g.rail_w
@@ -563,6 +571,20 @@ local function at_drop(point,g)
     local x=s.side=="left" and g.pane_x or g.pane_x+g.pane_w-width
     return inside(point,{x=x,y=g.pane_y},{x=width,y=g.pane_h})
 end
+-- Windows released in the outermost strip snap to the edge; the rest of the sidebar pins them.
+local EDGE_SNAP_DEPTH=12 -- drag-maximize.lua's TRIGGER_DEPTH
+local function at_pin_drop(point,g)
+    local m=g.monitor
+    local depth=s.side=="left" and point.x-m.x or m.x+enzui_output_w(m)-point.x
+    return depth>=EDGE_SNAP_DEPTH and at_drop(point,g)
+end
+function enzui_sidebar_takes_drop(output,point)
+    if s.enabled==false or s.output~=output then return false end
+    local g=geometry()
+    return g~=nil and at_pin_drop(point,g)
+end
+-- A touch leaves the mouse pointer where it was.
+local function cursor() return s.touch or hl.get_cursor_pos() end
 local function repin_entry(id)
     local e=find(id);local api=scene()
     if not e or not owned(e) or not api or (s.native_version or 0)<6 then return false end
@@ -594,12 +616,14 @@ end
 function enzui_sidebar_press()
     if not s.output or s.enabled==false then return end
     if s.pending and s.pending.window then s.pending=nil end
-    local point=hl.get_cursor_pos();local g=geometry();if not g then return end
+    local point=cursor();local g=geometry();if not g then return end
     if s.shown then
         local e=find(s.shown)
-        if e and owned(e) and inside(point,e.window.at,e.window.size) then
+        local api=scene()
+        local touched=s.touch and api and api.touch_handle and api.touch_handle(point.x,point.y)
+        if e and owned(e) and (touched or inside(point,e.window.at,e.window.size)) then
             local grip=s.side=="right" and e.window.at.x+6 or e.window.at.x+e.window.size.x-28
-            local resizing=e.window.size.y>=160 and point.x>=grip
+            local resizing=touched=="grip" or not touched and e.window.size.y>=160 and point.x>=grip
                 and point.x<grip+22
                 and point.y>=e.window.at.y+e.window.size.y-28
                 and point.y<e.window.at.y+e.window.size.y-6
@@ -610,7 +634,7 @@ function enzui_sidebar_press()
     end
     local candidates={}
     for _,w in ipairs(hl.get_windows()) do
-        if eligible(w,true) and inside(point,w.at,w.size) then
+        if eligible(w,true) and on_frame(point,w) then
             -- A maximized window keeps the restored geometry it has when pinned.
             candidates[#candidates+1]={window=w,before=w.fullscreen==0 and original(w) or nil,stable_id=w.stable_id,pid=w.pid}
         end
@@ -651,15 +675,15 @@ function enzui_sidebar_release()
                         end
                     end
                     local g=geometry()
-                    if detached and g and (at_drop(hl.get_cursor_pos(),g) or not moved(e.window,drag.before)) then
+                    if detached and g and (at_drop(cursor(),g) or not moved(e.window,drag.before)) then
                         s.pending={repin=e.id}
-                    else e.drop_point=hl.get_cursor_pos();s.pending={unpin=e.id} end
+                    else e.drop_point=cursor();s.pending={unpin=e.id} end
                 end
             end
         else
             local g=geometry()
-            if g and at_drop(hl.get_cursor_pos(),g) then
-                s.pending={candidates=drag.candidates or {},point=hl.get_cursor_pos()}
+            if g and at_pin_drop(cursor(),g) then
+                s.pending={candidates=drag.candidates or {},point=cursor()}
             end
         end
     end
@@ -756,7 +780,9 @@ end
 local tick_once
 function enzui_sidebar_tick()
     tick_once()
-    local next=sidebar_busy() and FAST_TICK or IDLE_TICK
+    local settling=(s.settle_ticks or 0)>0
+    if settling then s.settle_ticks=s.settle_ticks-1 end
+    local next=(settling or sidebar_busy()) and FAST_TICK or IDLE_TICK
     s.tick_ms=next
     if enzui_sidebar_timer then enzui_sidebar_timer:set_timeout(next) end
 end
@@ -853,8 +879,8 @@ tick_once=function()
             if waiting then s.pending=pending;pocket_hint(true,false);return end
         elseif pending.unpin then enzui_sidebar_unpin(pending.unpin,true)
         elseif pending.candidates then
-            local point=hl.get_cursor_pos();local g=geometry()
-            if g and at_drop(point,g) and math.abs(point.x-pending.point.x)+math.abs(point.y-pending.point.y)<=2 then
+            local point=cursor();local g=geometry()
+            if g and at_pin_drop(point,g) and math.abs(point.x-pending.point.x)+math.abs(point.y-pending.point.y)<=2 then
                 for _,candidate in ipairs(pending.candidates) do
                     local ok,result=pcall(candidate_drag,candidate,true)
                     if ok and result then
@@ -880,7 +906,10 @@ tick_once=function()
         end
     end
     local drag=s.drag
-    if not drag then return end
+    if not drag then
+        if not s.pending then s.touch=nil end
+        return
+    end
     if drag.entry then
         local e=find(drag.entry)
         local phase=e and owned(e) and scene() and scene().status(e.window.address)
@@ -895,7 +924,7 @@ tick_once=function()
         local g=geometry()
         if (s.native_version or 0)>=6 and phase=="dragging" and g then
             if not s.reveal then s.reveal=true;emit() end
-            pocket_hint(true,at_drop(hl.get_cursor_pos(),g))
+            pocket_hint(true,at_drop(cursor(),g))
         else
             if s.reveal then s.reveal=false;emit() end
             pocket_hint(false,false)
@@ -905,14 +934,14 @@ tick_once=function()
     end
     local g=geometry()
     local reveal=false
-    if g and (floating() or at_drop(hl.get_cursor_pos(),g)) then
+    if g and (floating() or at_pin_drop(cursor(),g)) then
         for _,candidate in ipairs(drag.candidates or {}) do
             local ok,result=pcall(candidate_drag,candidate,false)
             if ok and result then reveal=true;break end
         end
     end
     if reveal~=s.reveal then s.reveal=reveal;emit() end
-    pocket_hint(reveal,reveal and g and at_drop(hl.get_cursor_pos(),g))
+    pocket_hint(reveal,reveal and g and at_pin_drop(cursor(),g))
 end
 function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,pin_scope,enabled,dock_shares_edge)
     if enabled==nil then enabled=true end
@@ -959,6 +988,7 @@ function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,p
             assert(api.motion(owner,motion.rate,motion.windows),"Native sidebar motion rejected")
             local applied=api.motion_state(owner)
             assert(type(applied)=="table" and applied.rate==motion.rate and applied.windows==motion.windows,"Native sidebar motion was not applied")
+            if enzui_rest_motion then enzui_rest_motion() end
         end
         s.native=true;s.native_version=api.version()
     elseif s.native then
@@ -984,6 +1014,7 @@ function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,p
         end
     end
     assert(geometry(),"Sidebar output unavailable")
+    enzui_sidebar_wake()
     emit();return {ok=true}
 end
 function enzui_sidebar_snapshot()
@@ -1031,6 +1062,7 @@ function enzui_install_sidebar()
         for _,binding in ipairs(enzui_sidebar_bindings or {}) do binding:remove() end
         enzui_sidebar_bindings={}
         enzui_sidebar_pointer_binding=hl.on("enzui.pointer_button",function(button,state)
+            s.touch=nil
             if button==272 then if state==1 then enzui_sidebar_press() else enzui_sidebar_release() end
             elseif button==273 then
                 if state==1 and s.shown then
@@ -1038,6 +1070,14 @@ function enzui_install_sidebar()
                     if s.drag and s.drag.entry then s.drag.resizing=true else s.drag=nil end
                 elseif state==0 and s.drag and s.drag.resizing then enzui_sidebar_release() end
             end
+        end)
+    end
+    if not enzui_sidebar_touch_binding then
+        enzui_sidebar_touch_binding=hl.on("enzui.window_touch",function(phase,x,y)
+            if phase=="down" or phase=="motion" then s.touch={x=x,y=y} end
+            if phase=="down" then enzui_sidebar_press()
+            elseif phase=="up" then enzui_sidebar_release()
+            elseif phase=="cancel" then enzui_sidebar_cancel_drag() end
         end)
     end
     if not enzui_sidebar_timer then enzui_sidebar_timer=hl.timer(function()enzui_sidebar_tick()end,{timeout=40,type="repeat"}) end

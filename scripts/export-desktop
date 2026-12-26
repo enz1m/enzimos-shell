@@ -52,7 +52,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 
 EXECUTABLES = ["enzimos-shell", "enzimos-settings", "enzimos-welcome", "enzimos-shell-command", "enzimos-desktop-frame", "enzimos-maximize-preview", "enzimos-idle-inhibit",
-               "enzimos-wallpaper", "enzimos-polkit-agent", "enzimos-location-agent", "enzimos-keyring-prompt", "enzimos-pinentry", "enzimos-drive-unlock", "enzimos-agent-consent", "enzimos-share-picker", "enzimos-network-secrets", "enzimos-portal", "enzimos-lock", "enzimos-greeter", "enzimos-dev-tools", "enzimos-power-boost", "enzwall",
+               "enzimos-wallpaper", "enzimos-polkit-agent", "enzimos-polkit-agent-service", "enzimos-location-agent", "enzimos-keyring-prompt", "enzimos-key-page", "enzimos-pinentry", "enzimos-drive-unlock", "enzimos-agent-consent", "enzimos-share-picker", "enzimos-network-secrets", "enzimos-network-secrets-service", "enzimos-portal", "enzimos-lock", "enzimos-greeter", "enzimos-dev-tools", "enzimos-power-boost", "enzwall",
                "enzimos-plugin-worker", "enzimos-password-hash", "window-snapshot", "xdg-desktop-portal-enzimos-remote"]
 # Clear the text buffer while the graphical session owns the VT, before a later teardown can expose it.
 CLEAR_TERMINAL = "if [ -t 1 ]; then printf '\\033[H\\033[2J\\033[3J'; fi\n"
@@ -402,7 +402,7 @@ def main():
         target = share / "greeter/pam" / service
         copy(ROOT / "config/pam" / service, target, 0o644)
         track(target, "greeter")
-    for name in ("enzimos-fingerprint.socket", "enzimos-fingerprint@.service"):
+    for name in ("enzimos-fingerprint.socket", "enzimos-fingerprint@.service", "enzimos-fingerprint-sleep.service"):
         target = at(prefix / "lib/systemd/system" / name)
         copy(ROOT / "config/fingerprint" / name, target, 0o644)
         track(target, "greeter")
@@ -410,6 +410,13 @@ def main():
     socket.parent.mkdir(parents=True, exist_ok=True)
     socket.symlink_to("../enzimos-fingerprint.socket")
     track_link(socket, "greeter")
+    sleep = at(prefix / "lib/systemd/system/sleep.target.wants/enzimos-fingerprint-sleep.service")
+    sleep.parent.mkdir(parents=True, exist_ok=True)
+    sleep.symlink_to("../enzimos-fingerprint-sleep.service")
+    track_link(sleep, "greeter")
+    target = at(prefix / "lib/systemd/system/fprintd.service.d/enzimos-stop.conf")
+    copy(ROOT / "config/fingerprint/fprintd-stop.conf", target, 0o644)
+    track(target, "greeter")
     target = at(prefix / "lib/tmpfiles.d/enzimos-fingerprint.conf")
     copy(ROOT / "config/fingerprint/enzimos-fingerprint.conf", target, 0o644)
     track(target, "greeter")
@@ -507,6 +514,11 @@ def main():
     # Desktop-specific system defaults, ahead of the installer's own list.
     path = at(Path("/etc/xdg/enzui-mimeapps.list"))
     copy(ROOT / "config/defaults/enzui-mimeapps.list", path, 0o644)
+    track(path, "session")
+
+    # The compositor owns the active keyboard layout across input method groups.
+    path = at(Path("/etc/xdg/fcitx5/conf/wayland.conf"))
+    copy(ROOT / "config/defaults/wayland.conf", path, 0o644)
     track(path, "session")
 
     path = at(Path("/etc/pinentry/preexec"))

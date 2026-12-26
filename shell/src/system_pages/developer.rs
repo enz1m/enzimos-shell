@@ -71,17 +71,7 @@ fn profile_icon(id: &str) -> &'static str {
     }
 }
 
-pub(super) fn size_text(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1 << 30 => {
-            tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 30))))
-        }
-        b if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", b as f64 / f64::from(1u32 << 20))))
-        }
-        b => tr!("shell-kb-3", "arg0" => format!("{:}", b.div_ceil(1024))),
-    }
-}
+pub(super) use enzui_widgets::file_browser::format_bytes as size_text;
 
 fn names(list: &[String]) -> String {
     let shown: Vec<&str> = list.iter().take(6).map(String::as_str).collect();
@@ -212,7 +202,6 @@ impl SettingsApp {
             DeveloperMessage::Review(operation, profile) => {
                 if self.closing
                     || self.page != Category::Developer
-                    || !self.filter.trim().is_empty()
                     || !self.system.backend.writes_allowed
                     || state.reviewing.is_some()
                     || state.job.as_ref().is_some_and(|job| job.outcome.is_none())
@@ -310,7 +299,6 @@ impl SettingsApp {
                 if epoch != state.epoch
                     || self.closing
                     || self.page != Category::Developer
-                    || !self.filter.trim().is_empty()
                     || !self.system.backend.writes_allowed
                     || state.reviewing.is_some()
                     || state.job.as_ref().is_some_and(|job| job.outcome.is_none())
@@ -397,7 +385,6 @@ impl SettingsApp {
             DeveloperMessage::SetHandler(id) => {
                 if self.closing
                     || self.page != Category::Developer
-                    || !self.filter.trim().is_empty()
                     || !self.system.backend.writes_allowed
                     || state.handler_pending.is_some()
                     || !state

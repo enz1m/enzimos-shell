@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzui_core::form::SecretText;
@@ -310,6 +311,15 @@ impl SettingsApp {
         }
         Task::none()
     }
+    pub(super) fn backup_setup_form(&self) -> Option<OpenForm> {
+        // Closing only hides the setup, so a request under way doesn't hold it open.
+        self.system.backups.setup.open.then(|| OpenForm {
+            name: "drive".into(),
+            opener: "backup-setup-open".into(),
+            busy: false,
+            close: send(SetupMessage::Close),
+        })
+    }
     pub(super) fn backup_setup_view<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
         let setup = &self.system.backups.setup;
         let writable = self.system_writes() && !self.system.backend.demo;
@@ -321,50 +331,59 @@ impl SettingsApp {
                 .enabled(enabled)
                 .into_element()
         };
+        let open = button(
+            if setup.job.is_some() {
+                tr("shell-view-enrollment-status")
+            } else {
+                tr("shell-set-up-a-backup-drive")
+            }
+            .into(),
+            SetupMessage::Open,
+            writable
+                && !setup.open
+                && (setup.job.is_some() || safety.setup_available && !safety.local_configured),
+            "backup-setup-open".into(),
+        );
+        let opener = crate::settings_app::settings_row(tr("shell-backup-drive"))
+            .subtitle(if safety.remote_configured {
+                tr("shell-backup-drive-optional")
+            } else {
+                tr("shell-none-yet")
+            })
+            .subtitle_wrap(true)
+            .icon("hard-drive")
+            .id_prefix("backup-setup")
+            .control(open)
+            .into_element();
         if !setup.open {
-            let open = button(
-                if setup.job.is_some() {
-                    tr("shell-view-enrollment-status")
-                } else {
-                    tr("shell-set-up-a-backup-drive")
-                }
-                .into(),
-                SetupMessage::Open,
-                writable
-                    && (setup.job.is_some() || safety.setup_available && !safety.local_configured),
-                "backup-setup-open".into(),
-            );
-            return crate::settings_app::settings_row(tr("shell-backup-drive"))
-                .subtitle(if safety.remote_configured {
-                    tr("shell-backup-drive-optional")
-                } else {
-                    tr("shell-none-yet")
-                })
-                .subtitle_wrap(true)
-                .icon("hard-drive")
-                .id_prefix("backup-setup")
-                .control(open)
-                .into_element();
+            return opener;
         }
-        let mut body = column![self.caption_row(tr(
-            "shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files"
-        ))]
-        .spacing(8);
+        let mut body = column![];
+        // The one step forward from here.
+        let mut next = None;
+        let step = |label: &'static str, message, enabled, id: &'static str| {
+            Some(
+                enz_button(label, send(message))
+                    .id(id.into())
+                    .enabled(enabled),
+            )
+        };
         if let Some(selected) = &setup.selected {
-            body = body.push(self.info_row(
-                "hard-drive",
-                selected.model.clone(),
-                selected.label.clone(),
-            ));
+            body = body.push(
+                form_row(selected.model.clone())
+                    .icon("hard-drive")
+                    .subtitle(selected.label.clone())
+                    .into_element(),
+            );
         }
         if setup.job.is_none() {
             match &safety.candidates {
-                Some(rows) if rows.is_empty() => body = body.push(self.caption_row(tr("shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs"))),
+                Some(rows) if rows.is_empty() => body = body.push(self.caption(tr("shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs"))),
                 Some(rows) => {
                     let row_for = |index: usize, candidate: &backup_setup::Candidate| -> Element<'a, Parent> {
                         let label = if candidate.label.is_empty() { candidate.model.clone() } else { format!("{} · {}", candidate.model, candidate.label) };
                         let label = if label.trim().is_empty() { tr("shell-unnamed-drive").to_owned() } else { label };
-                        let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), |bytes| tr!("shell-gib-2", "arg0" => format!("{:}", bytes / (1 << 30))));
+                        let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), enzui_widgets::file_browser::format_bytes);
                         let reason = match candidate.reason.as_str() {
                             "unsupported-device-type" => tr("shell-this-device-type-is-not-supported"),
                             "existing-btrfs-required" => tr("shell-an-existing-btrfs-filesystem-is-required"),
@@ -375,7 +394,7 @@ impl SettingsApp {
                             _ if candidate.token.is_some() => tr("shell-filesystem-needs-read-only-review"),
                             _ => tr("shell-unavailable-for-enrollment"),
                         };
-                        let row = crate::settings_app::settings_row(label).id_prefix(format!("backup-drive-{index}"))
+                        let row = form_row(label).id_prefix(format!("backup-drive-{index}"))
                             .subtitle(format!("{size} · {reason}"));
                         if let Some(token) = &candidate.token {
                             row.control(button(if setup.selected.as_ref().and_then(|s| s.token.as_ref()) == Some(token) { tr("shell-selected") } else { tr("shell-choose") }.into(), SetupMessage::Select(token.clone()), !setup.busy, format!("backup-drive-choose-{index}"))).into_element()
@@ -384,19 +403,20 @@ impl SettingsApp {
                     let usable: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_some()).collect();
                     let other: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_none()).collect();
                     if usable.is_empty() {
-                        body = body.push(self.caption_row(tr("shell-no-drive-can-be-enrolled-right-now-connect-an-independent-btrfs-drive-a-driv")));
+                        body = body.push(self.caption(tr("shell-no-drive-can-be-enrolled-right-now-connect-an-independent-btrfs-drive-a-driv")));
                     }
                     for (index, candidate) in usable { body = body.push(row_for(index, candidate)); }
                     if !other.is_empty() {
                         let shown = setup.show_unusable;
-                        body = body.push(crate::settings_app::settings_row(match other.len() { 1 => tr("shell-1-other-drive-can-t-be-used").to_owned(), count => tr!("shell-other-drives-can-t-be-used", "arg0" => format!("{:}", count)) })
+                        body = body.push(form_row(match other.len() { 1 => tr("shell-1-other-drive-can-t-be-used").to_owned(), count => tr!("shell-other-drives-can-t-be-used", "arg0" => format!("{:}", count)) })
                             .subtitle(tr("shell-system-disks-drives-in-use-and-unsupported-devices"))
                             .control(button(if shown { tr("shell-hide") } else { tr("shell-show") }.into(), SetupMessage::ShowUnusable(!shown), true, "backup-drive-others".into()))
                             .into_element());
                         if shown { for (index, candidate) in other { body = body.push(row_for(index, candidate)); } }
                     }
                 }
-                None => body = body.push(self.caption_row(tr("shell-the-drive-list-is-unavailable-refresh-settings-to-check-it-again"))),
+                None if self.system.backups.listing => body = body.push(self.loading_row()),
+                None => body = body.push(self.caption(tr("shell-the-drive-list-is-unavailable-refresh-settings-to-check-it-again"))),
             }
             let chip = |label: &'static str, mode: Mode, id: &'static str| {
                 enzui_widgets::button::enz_filter_chip(
@@ -425,17 +445,17 @@ impl SettingsApp {
                 .wrap(),
             );
             if let Some(mode) = setup.mode {
-                body = body.push(self.caption_row(match mode { Mode::Initialize => tr("shell-chosen-create-a-new-repository-the-read-only-review-refuses-a-repository-wit"), Mode::Adopt => tr("shell-chosen-use-an-existing-repository-its-password-must-authenticate-before-cred") }));
+                body = body.push(self.caption(match mode { Mode::Initialize => tr("shell-chosen-create-a-new-repository-the-read-only-review-refuses-a-repository-wit"), Mode::Adopt => tr("shell-chosen-use-an-existing-repository-its-password-must-authenticate-before-cred") }));
             }
-            body = body.push(button(
-                tr("shell-review-drive").into(),
+            next = step(
+                tr("shell-review-drive"),
                 SetupMessage::Review,
                 writable && !setup.busy && setup.selected.is_some() && setup.mode.is_some(),
-                "backup-setup-review".into(),
-            ));
+                "backup-setup-review",
+            );
         }
         if let Some(status) = &setup.status {
-            body = body.push(self.caption_row(match setup.mode {
+            body = body.push(self.caption(match setup.mode {
                 Some(Mode::Initialize) => {
                     tr("shell-reviewed-operation-create-a-new-repository-on-the-selected-drive")
                 }
@@ -444,7 +464,7 @@ impl SettingsApp {
                 ),
                 None => tr("shell-reviewed-operation-is-unavailable"),
             }));
-            body = body.push(self.caption_row(status.label()));
+            body = body.push(self.caption(status.label()));
             if status.accepts_input() && setup.error.is_none() {
                 // Reserve field-caption height so errors do not move action buttons.
                 let entered = setup
@@ -519,21 +539,21 @@ impl SettingsApp {
                         .into_element(),
                     );
                 }
-                body = body.push(self.caption_row(tr("shell-confirm-enrollment-for-this-reviewed-drive-a-separate-administrator-approval")));
-                body = body.push(button(
-                    tr("shell-enroll-repository").into(),
+                body = body.push(self.caption(tr("shell-confirm-enrollment-for-this-reviewed-drive-a-separate-administrator-approval")));
+                next = step(
+                    tr("shell-enroll-repository"),
                     SetupMessage::Enroll,
                     writable && setup.input_ready(),
-                    "backup-setup-enroll".into(),
-                ));
+                    "backup-setup-enroll",
+                );
             }
             if status.restartable() {
-                body = body.push(button(
-                    tr("shell-start-a-new-drive-review").into(),
+                next = step(
+                    tr("shell-start-a-new-drive-review"),
                     SetupMessage::NewReview,
                     !setup.busy,
-                    "backup-setup-new-review".into(),
-                ));
+                    "backup-setup-new-review",
+                );
             }
             if status.cancellable && !status.settled() {
                 body = body.push(button(
@@ -545,12 +565,12 @@ impl SettingsApp {
             }
         }
         if setup.busy {
-            body = body.push(self.caption_row(tr(
+            body = body.push(self.caption(tr(
                 "shell-waiting-for-the-current-request-no-mutation-will-be-retried-automatically",
             )));
         }
         if let Some(error) = &setup.error {
-            body = body.push(self.caption_row(error.clone()));
+            body = body.push(self.caption(error.clone()));
         }
         if setup.job.is_some() && !setup.status.as_ref().is_some_and(Status::settled) {
             body = body.push(button(
@@ -560,12 +580,22 @@ impl SettingsApp {
                 "backup-setup-check".into(),
             ));
         }
-        body.push(button(
-            tr("shell-hide-setup").into(),
-            SetupMessage::Close,
-            true,
-            "backup-setup-hide".into(),
-        ))
-        .into()
+        RowForm::new(opener, body)
+            .lead(tr(
+                "shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files",
+            ))
+            .buttons(
+                enz_button(
+                    if setup.job.is_some() {
+                        tr("shell-hide-setup")
+                    } else {
+                        tr("shell-cancel")
+                    },
+                    send(SetupMessage::Close),
+                )
+                .id("backup-setup-hide".into()),
+                next,
+            )
+            .view(self)
     }
 }

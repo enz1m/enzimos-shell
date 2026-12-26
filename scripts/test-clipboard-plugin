@@ -237,12 +237,11 @@ class ClipboardTest(unittest.TestCase):
         self.assertTrue(any(m.get('request', {}).get('blobs') == [f'{1:032x}'] for m in self.messages))
         self.assertFalse(any(m.get('request', {}).get('operation') == 'clipboard.restore' for m in self.messages))
 
-    def test_routine_updates_cannot_erase_an_explicit_error(self):
+    def test_next_copy_clears_a_rejected_item(self):
         self.clipboard.handle({'type':'provider','data':{'provider':'clipboard','event':'error','message':'Rejected'}})
+        self.assertEqual(self.clipboard.copy_error, 'Rejected')
         self.entry(1)
-        self.clipboard.handle({'type':'provider','data':{'provider':'clipboard','event':'status','state':'collecting'}})
-        self.assertEqual(self.clipboard.error, 'Rejected')
-        self.actions('dismiss-error')
+        self.assertIsNone(self.clipboard.copy_error)
         self.assertIsNone(self.clipboard.error)
 
     def test_unavailable_and_revoked_entries_drop_stale_ui(self):

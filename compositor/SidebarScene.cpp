@@ -1,3 +1,7 @@
+#include "WorkspaceSwipe.hpp"
+#include "src/Compositor.hpp"
+#include "src/ipc/s2/S2.hpp"
+#include "src/managers/input/UnifiedWorkspaceSwipeGesture.hpp"
 #include "CommittedGeometry.hpp"
 #include "ContentReadiness.hpp"
 #include "FloatingChrome.hpp"
@@ -8,25 +12,36 @@
 #include "src/render/pass/RectPassElement.hpp"
 #include "src/workspace/HLWorkspace.hpp"
 #include "src/desktop/state/FocusState.hpp"
+#include "src/desktop/state/ViewHitTester.hpp"
+#include "src/desktop/state/ViewState.hpp"
 #include "src/desktop/state/WindowState.hpp"
+#include "src/devices/ITouch.hpp"
+#include "src/devices/Tablet.hpp"
 #include "src/desktop/view/Popup.hpp"
 #include "src/desktop/view/LayerSurface.hpp"
 #include "src/desktop/view/window/Window.hpp"
+#include "src/desktop/view/window/WindowPresentation.hpp"
 #include "src/desktop/view/window/WindowEffectsController.hpp"
+#include "src/animation/AnimationManager.hpp"
 #include "src/layout/LayoutManager.hpp"
 #include "src/layout/space/Space.hpp"
 #include "src/layout/algorithm/Algorithm.hpp"
 #include "src/layout/algorithm/TiledAlgorithm.hpp"
 #include "src/managers/SeatManager.hpp"
+#include "src/managers/SessionLockManager.hpp"
+#include "src/config/shared/monitor/MonitorRuleManager.hpp"
 #include "src/managers/fullscreen/FullscreenController.hpp"
 #include "src/managers/input/InputManager.hpp"
 #include "src/output/Monitor.hpp"
+#include "src/state/MonitorState.hpp"
 #include "src/plugins/PluginAPI.hpp"
 #include "src/pointer/cursor/CursorShapeOverrideController.hpp"
 #include "src/protocols/XDGShell.hpp"
 #include "src/protocols/LayerShell.hpp"
 #include "src/protocols/core/Compositor.hpp"
+#include "src/protocols/core/DataDevice.hpp"
 #include "src/render/Renderer.hpp"
+#include "src/render/decorations/CHyprTitleBarDecoration.hpp"
 #include "src/config/shared/complex/ComplexDataTypes.hpp"
 #include "src/render/pass/RendererHintsPassElement.hpp"
 #include <algorithm>
@@ -287,6 +302,15 @@ static PHLWINDOW find(lua_State *L) {
         if (address(w) == lua_tostring(L, 1))
             return w;
     return {};
+}
+static int windowParent(lua_State *L) {
+    const auto window = find(L);
+    const auto parent = window ? window->backend().parent() : nullptr;
+    if (parent)
+        lua_pushstring(L, address(parent).c_str());
+    else
+        lua_pushnil(L);
+    return 1;
 }
 static bool selected(lua_State *L) {
     return app && lua_isstring(L, 1) && address(app.lock()) == lua_tostring(L, 1);
@@ -1395,8 +1419,11 @@ static bool motionOwner(lua_State *L) {
 #include "ShellRegions.inc"
 #include "SidebarViewport.inc"
 #include "SidebarDrag.inc"
+#include "WorkspaceSwipe.inc"
+#include "SidebarTouch.inc"
 #include "TileDrop.inc"
 #include "IconFeedback.inc"
+#include "DockTravel.inc"
 #include "SidebarDetachTab.inc"
 #include "WorkspaceTransition.inc"
 #include "OverviewBackdrop.inc"

@@ -890,23 +890,30 @@ mod tests {
         });
 
         {
-            use std::os::unix::fs::PermissionsExt;
             let directory = tempfile::tempdir().unwrap();
             let worker = directory.path().join("worker");
             // POSIX shell fixtures: build and CI hosts need not provide a `python` interpreter.
-            std::fs::write(&worker,"#!/bin/sh\ncat >/dev/null\nhead -c 1100000 /dev/zero | tr '\\0' x\nexec sleep 20\n").unwrap();
-            std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o700)).unwrap();
+            crate::test_files::write_executable(
+                &worker,
+                "#!/bin/sh\ncat >/dev/null\nhead -c 1100000 /dev/zero | tr '\\0' x\nexec sleep 20\n",
+                0o700,
+            );
             let result =
                 tokio::time::timeout(Duration::from_secs(3), call_worker(worker, json!({}))).await;
             assert!(result.unwrap().unwrap_err().contains("too much"));
         }
         async {
-            use std::os::unix::fs::PermissionsExt;
             let directory = tempfile::tempdir().unwrap();
             let worker = directory.path().join("worker");
             let pid = directory.path().join("child.pid");
-            std::fs::write(&worker,format!("#!/bin/sh\ncat >/dev/null\nsleep 20 &\nprintf %s $! > '{}'\nsleep 20\n",pid.to_str().unwrap())).unwrap();
-            std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o700)).unwrap();
+            crate::test_files::write_executable(
+                &worker,
+                format!(
+                    "#!/bin/sh\ncat >/dev/null\nsleep 20 &\nprintf %s $! > '{}'\nsleep 20\n",
+                    pid.to_str().unwrap()
+                ),
+                0o700,
+            );
             let task = tokio::spawn(call_worker(worker, json!({})));
             // The worker creates the file before its contents reach disk.
             let mut child = String::new();

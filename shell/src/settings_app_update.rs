@@ -1,11 +1,25 @@
 use super::*;
 use enzimos_shell::i18n::tr;
+use enzui_core::theme_file::integration::ThemeEvent;
 
 impl SettingsApp {
     /// Shows the part of a page a route lives in when the page builds it only
     /// for the current choice, such as the wallpaper kind.
-    fn show_route_section(&mut self, route: &str) {
+    pub(super) fn show_route_section(&mut self, route: &str) {
         use enzimos_shell::desktop_preferences::WallpaperKind;
+        self.show_shortcut(route);
+        if route.starts_with("sizing/")
+            || route.starts_with("appearance/islands_")
+                && route != "appearance/islands_sidebar_behavior"
+        {
+            self.shell_sizes_open = true;
+        }
+        if ["ai/context", "ai/add-model", "ai/speed"].contains(&route) {
+            self.local_ai.open_advanced("ai/models");
+        }
+        if route == "ai/commands" {
+            self.local_ai.open_advanced("ai/permissions");
+        }
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }
@@ -53,7 +67,16 @@ impl SettingsApp {
             }
             _ => None,
         };
-        let mut task = self.update_message(message);
+        let previous = self.highlighted;
+        let (shown, forms) = ((self.page, self.shown_part()), self.open_forms());
+        let task = self.update_message(message);
+        if (self.page, self.shown_part()) != shown {
+            self.local_ai.close_account_forms();
+        }
+        let mut task = Task::batch([task, self.settle_forms(shown, &forms), self.settle_chat()]);
+        if self.highlighted != previous {
+            self.highlight = navigation::Highlight::Pending;
+        }
         if self.wallpaper.light != self.settings.light {
             // A bundled still's preview follows the appearance to its other variant.
             let before = self.wallpaper.displayed(&self.settings.wallpaper);
@@ -66,7 +89,7 @@ impl SettingsApp {
                 ]);
             }
         }
-        let capture = if self.page != super::Page::Keyboard || self.closing {
+        let capture = if !self.shortcuts_tab() || self.closing {
             self.cancel_shortcut_capture()
         } else {
             Task::none()
@@ -93,7 +116,7 @@ impl SettingsApp {
         }
     }
 
-    fn update_message(&mut self, message: Message) -> Task<Message> {
+    pub(super) fn update_message(&mut self, message: Message) -> Task<Message> {
         if matches!(
             &message,
             Message::Change(_)
@@ -162,20 +185,12 @@ impl SettingsApp {
                 ])
             }
             Message::WindowResized(id, size) => {
-                if self.window == Some(id)
-                    && size.width.is_finite()
-                    && size.height.is_finite()
-                    && size.width >= 240.0
-                    && size.height >= 240.0
-                    && !self.chrome.fullscreen()
-                {
-                    self.window_size = Some(size);
+                if self.window != Some(id) || !(size.height.is_finite() && size.height > 0.0) {
+                    return window::invalidate(window::Invalidation::none());
                 }
-                if self.window == Some(id)
-                    && size.height.is_finite()
-                    && size.height > 0.0
-                    && self.viewport_height != size.height
-                {
+                let detail = self.search_detail_shown();
+                self.viewport_width = size.width;
+                if self.viewport_height != size.height || detail != self.search_detail_shown() {
                     self.viewport_height = size.height;
                     Task::none()
                 } else {
@@ -191,6 +206,10 @@ impl SettingsApp {
                 }
             }
             Message::Category(_, _) => Task::none(),
+            Message::ShellSizes(open) => {
+                self.shell_sizes_open = open;
+                Task::none()
+            }
             Message::Collapse => {
                 self.navigation.expanded = None;
                 Task::none()
@@ -200,6 +219,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.dev_tools_launch.cancel(false);
                 self.section(route)
             }
@@ -213,7 +233,6 @@ impl SettingsApp {
             }
             Message::SectionObserved(revision, route) => {
                 if revision == self.navigation.spy_revision
-                    && self.filter.trim().is_empty()
                     && !self.navigation.moving()
                     && let Some((route, offset)) = route.filter(|(route, _)| {
                         self.sections(self.page)
@@ -244,65 +263,47 @@ impl SettingsApp {
                     && self.highlighted.is_some()
                     && (self.navigation.moving() || self.navigation.resting());
                 self.navigation.interrupt_scroll(reason);
+                let dismiss = matches!(reason, navigation::Interruption::User)
+                    && self.highlighted.is_some()
+                    && self.highlight.opacity() > 0.0;
                 if matches!(reason, navigation::Interruption::User) {
                     self.reveal_pending = false;
                     self.restore_view = None;
+                    self.highlight = navigation::Highlight::Hidden;
                 } else if relocate {
                     self.reveal_pending = true;
                 }
-                if relocate {
+                if relocate || dismiss {
                     Task::none()
                 } else {
                     window::invalidate(window::Invalidation::none())
                 }
             }
-            Message::FindSetting => return iced::widget::operation::focus(SEARCH_FIELD),
+            Message::Escape if !self.filter.is_empty() => {
+                return self.update_message(Message::Filter(String::new()));
+            }
+            Message::Escape => {
+                let terminal = self.update_message(Message::Assistant(
+                    super::assistant_settings::Message::Terminal(
+                        enzimos_shell::agent_harness::terminal::Action::Cancel,
+                    ),
+                ));
+                return Task::batch([terminal, self.escape_form()]);
+            }
+            Message::FindSetting => {
+                return Task::batch([
+                    iced::widget::operation::focus(SEARCH_FIELD),
+                    self.open_search(),
+                ]);
+            }
             Message::Traverse(direction, window) => {
                 return self.traverse_focus(direction, window);
             }
-            Message::ToggleSearchGroup(route) => {
-                if !self.expanded_search_groups.remove(route) {
-                    self.expanded_search_groups.insert(route);
-                }
-                Task::none()
-            }
+            Message::SearchPopup(message) => return self.search_popup_message(message),
             Message::Filter(value) => {
-                if self.filter.trim().is_empty() && !value.trim().is_empty() {
-                    self.navigation.pre_filter = Some(self.current_location());
-                } else if value.trim().is_empty() {
-                    self.navigation.pre_filter = None;
-                }
-                self.file_chooser_leave();
-                self.users_leave();
-                self.sandbox_leave();
-                self.developer_leave();
-                self.remote_leave();
-                self.phone_leave();
-                self.backup_setup_leave();
-                self.dev_tools_launch.cancel(false);
-                // Reuse the keyed search cards while refining a query at the top.
-                // Replacing the scroll tree also drops every shaped paragraph.
-                if self.filter.trim().is_empty()
-                    || value.trim().is_empty()
-                    || self.navigation.scroll.get().y != 0.0
-                {
-                    self.navigation.reset_scroll();
-                }
-                self.navigation.cancel();
-                self.navigation.selected = None;
-                self.controls.navigation();
-                self.numeric.cancel();
-                self.nav.dismiss_overlay();
-                if !self.wallpaper.busy {
-                    self.image_purpose = super::ImagePurpose::Desktop;
-                }
                 self.filter = value.chars().take(128).collect();
-                self.expanded_search_groups.clear();
-                self.highlighted = None;
-                self.reveal_pending = true;
-                self.restore_view = None;
-                self.menu = None;
-                self.read_local_ai_for_search()
+                self.search_popup.open |= !self.filter.trim().is_empty();
+                Task::batch([self.list_search(), self.read_local_ai_for_search()])
             }
             Message::Menu(key, open) => {
                 if open && self.menu.as_ref() == Some(&key) {
@@ -318,20 +319,22 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Reveal(route) | Message::RevealSection(route) => {
-                let section = matches!(message, Message::RevealSection(_));
+                let section = matches!(message, Message::RevealSection(_))
+                    || tabs::subpage_of(route) == Some(route);
                 self.dev_tools_launch.cancel(false);
-                if let Some(entry) = enzimos_shell::settings_catalog::find(route)
+                let shown = if let Some(entry) = enzimos_shell::settings_catalog::find(route)
                     .filter(|entry| !self.route_refused(entry.route))
                 {
                     self.record_history(entry.category(), Some(entry.route));
+                    self.leave_page_error(entry.category());
                     self.sandbox_leave();
                     self.developer_leave();
                     self.remote_leave();
                     self.phone_leave();
+                    self.servers_leave();
                     self.backup_setup_leave();
                     self.navigation.reset_scroll();
                     self.navigation.cancel();
-                    self.navigation.selected = None;
                     self.controls.navigation();
                     self.numeric.cancel();
                     self.nav.dismiss_overlay();
@@ -342,24 +345,39 @@ impl SettingsApp {
                         self.disk_unlock_leave();
                     }
                     self.page = entry.category();
+                    self.select_tab(entry.route);
                     self.navigation.expanded = Some(self.page);
+                    self.highlight = navigation::Highlight::Pending;
                     self.highlighted = (!section).then_some(entry.route);
                     self.show_route_section(entry.route);
                     self.reveal_pending = !section;
                     self.restore_view = None;
-                    if section {
-                        self.navigation.request_search_section(entry.route);
-                    }
-                    self.filter.clear();
+                    let shown = if section {
+                        self.go_to_section(entry.route, true)
+                    } else {
+                        Task::none()
+                    };
+                    self.leave_search();
                     self.menu = None;
-                }
+                    shown
+                } else {
+                    Task::none()
+                };
                 Task::batch([
+                    shown,
                     self.read_controls(),
                     self.read_system(true),
                     self.read_users(),
                     self.read_wallpaper_gallery(),
                     self.warm_wallpaper_preview(),
                 ])
+            }
+            Message::HighlightFrame => {
+                self.highlight.advance(
+                    std::time::Instant::now(),
+                    self.tokens().motion.reduced_motion,
+                );
+                Task::none()
             }
             Message::RevealFrame => {
                 let selected = self.navigation.selected;
@@ -407,6 +425,10 @@ impl SettingsApp {
                 } else if self.window.is_some() {
                     self.reveal_pending = false;
                     if let Some(route) = self.highlighted {
+                        self.highlight.start(
+                            std::time::Instant::now(),
+                            self.tokens().motion.reduced_motion,
+                        );
                         self.reveal_route(route)
                     } else if let Some(y) = self.take_restored_scroll() {
                         iced::widget::operation::scroll_to(
@@ -517,8 +539,13 @@ impl SettingsApp {
             Message::Plugin(message) => self.plugin_settings_message(message),
             Message::Shortcuts(event) => self.shortcuts_message(event),
             Message::Sandbox(message) => self.sandbox_message(message),
+            Message::Removal(message) => self.removal_message(message),
             Message::Assistant(message) => self.assistant_message(message),
-            Message::LocalAi(message) => self.local_ai_message(message),
+            Message::LocalAi(message) => {
+                let task = self.local_ai_message(message);
+                self.refresh_search();
+                task
+            }
             Message::Noop => Task::none(),
             Message::Prewarm(page) => {
                 let prewarm = (page != self.page).then_some(page);
@@ -539,9 +566,11 @@ impl SettingsApp {
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
             Message::NavigateBack => self.navigate_history(false),
             Message::NavigateForward => self.navigate_history(true),
+            Message::LeaveSubpage => self.leave_subpage(),
             Message::HistoryButton(forward) => self.history_button(forward),
             Message::Page(page) => {
                 self.record_history(page, None);
+                self.leave_page_error(page);
                 self.prewarm = None;
                 self.file_chooser_leave();
                 self.startup.close();
@@ -549,6 +578,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.dev_tools_launch.cancel(false);
                 if page != Page::Backups {
                     self.backup_setup_leave();
@@ -569,7 +599,7 @@ impl SettingsApp {
                 }
                 self.page = page;
                 self.navigation.expanded = Some(page);
-                self.filter.clear();
+                self.leave_search();
                 self.navigation.selected = self.sections(page).first().map(|section| section.route);
                 self.menu = None;
                 self.highlighted = None;
@@ -744,7 +774,8 @@ impl SettingsApp {
                         }
                         self.settings = settings;
                         self.publish_text_size();
-                        if let Some(next) = self.pending.pop_front() {
+                        let mode = self.follow_desktop_mode();
+                        let next = if let Some(next) = self.pending.pop_front() {
                             self.write(next)
                         } else if self.closing
                             && !self.plugins.busy()
@@ -754,7 +785,8 @@ impl SettingsApp {
                             iced::exit()
                         } else {
                             Task::none()
-                        }
+                        };
+                        Task::batch([mode, next])
                     }
                     Err(error) => {
                         self.wallpaper.native_drop = None;
@@ -767,6 +799,7 @@ impl SettingsApp {
                     }
                 }
             }
+            Message::LoginSharing(message) => self.login_sharing_message(message),
             Message::Loaded(generation, result) => {
                 if generation != self.generation {
                     // An edit made while the newest read was in flight outdates its
@@ -794,7 +827,10 @@ impl SettingsApp {
                             {
                                 self.show_route_section(route);
                             }
-                            agent = self.agent_settings_read(true);
+                            agent = Task::batch([
+                                self.agent_settings_read(true),
+                                self.follow_desktop_mode(),
+                            ]);
                         }
                         Err(error) => {
                             self.error = Some(error);
@@ -811,6 +847,10 @@ impl SettingsApp {
             }
             Message::FilesChanged if !self.busy && !self.reading => self.read_files(),
             Message::FilesChanged => Task::none(),
+            Message::AssistantAi(ai) => {
+                self.assistant_ai = ai;
+                Task::none()
+            }
             // With the folder watched, the files are read again only as a
             // safety net for a change the watch missed.
             Message::Tick
@@ -838,18 +878,15 @@ impl SettingsApp {
                 self.tick()
             }
             Message::Connectivity => self.network_changed(),
+            Message::AudioChanged => self.audio_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
-                if let Some(size) = self
-                    .window_size
-                    .filter(|size| !super::fills_work_area(*size, super::launch_work_area()))
-                {
-                    super::navigation::save_window_size(size);
+                if let Some(wait) = self.finish_opt_out() {
+                    return wait;
                 }
-                if self.filter.trim().is_empty()
-                    && let Some(route) = self
-                        .navigation
-                        .selected
-                        .or_else(|| self.sections(self.page).first().map(|s| s.route))
+                if let Some(route) = self
+                    .navigation
+                    .selected
+                    .or_else(|| self.sections(self.page).first().map(|s| s.route))
                 {
                     super::navigation::save_last_view(route, self.navigation.scroll.get().y);
                 }
@@ -860,6 +897,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.dev_tools_launch.cancel(true);
                 self.backup_setup_leave();
                 self.navigation.cancel();
@@ -891,15 +929,26 @@ impl SettingsApp {
             Message::Window(command) => self.chrome.run_command(command),
             Message::WindowState(event) => self.chrome.update(event).map(Message::WindowState),
             Message::LockFontOpen(open) => self.lock_font_open(open),
-            Message::LightBarCustom(open) => {
-                self.light_bar_custom = open;
+            Message::LightBarTarget(target) => {
+                self.light_bar_target = target;
+                self.light_bar_editor.open = None;
                 Task::none()
             }
-            Message::LightBarPreset(color) => {
-                self.light_bar_custom = false;
-                Task::done(Message::Change(enzimos_shell::settings::Change::LightBar(
-                    enzimos_shell::googlebook_light_bar::Change::Color(color),
-                )))
+            Message::LightBarCustom(target) => {
+                self.light_bar_editor.toggle(target);
+                Task::none()
+            }
+            Message::LightBarPreset(target, rgb) => {
+                self.light_bar_editor.reset(target);
+                self.update(Message::Change(Change::LightBar(target.change(rgb))))
+            }
+            Message::LightBarPick(target, color) => {
+                let rgb = self.light_bar_editor.pick(target, color);
+                if target.rgb(self.settings.light_bar) == rgb {
+                    Task::none()
+                } else {
+                    self.update(Message::Change(Change::LightBar(target.change(rgb))))
+                }
             }
             Message::LockFontMove(movement) => self.lock_font_move(movement),
             Message::LockFontSelect(family) => {
@@ -966,8 +1015,16 @@ impl SettingsApp {
                     return Task::none();
                 };
                 let generation = themes.theme_generation();
+                let event = match *event {
+                    // The settings file decides light or dark once it is read: the
+                    // portal's answer can be late or missing.
+                    ThemeEvent::OsBootstrap(_) | ThemeEvent::OsChanged(_) if !self.opening => {
+                        desktop_mode(self.settings.light)
+                    }
+                    event => event,
+                };
                 let task = themes
-                    .update(*event)
+                    .update(event)
                     .map(|event| Message::SharedTheme(Box::new(event)));
                 if themes.theme_generation() == generation {
                     return task;
@@ -1096,8 +1153,24 @@ impl SettingsApp {
     }
 }
 
+fn desktop_mode(light: bool) -> ThemeEvent {
+    ThemeEvent::OsChanged(Box::new(if light {
+        EnzTheme::light()
+    } else {
+        EnzTheme::dark()
+    }))
+}
+
 impl SettingsApp {
+    fn follow_desktop_mode(&mut self) -> Task<Message> {
+        self.update_message(Message::SharedTheme(Box::new(desktop_mode(
+            self.settings.light,
+        ))))
+    }
     fn tick(&mut self) -> Task<Message> {
+        if !self.ai_page_shown() {
+            self.local_ai.close_channel();
+        }
         Task::batch([
             self.read_controls(),
             self.system_tick(),

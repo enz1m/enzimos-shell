@@ -11,8 +11,10 @@ mod background;
 mod background_settings;
 #[path = "capture_settings.rs"]
 mod capture_settings;
+#[path = "clipboard_settings.rs"]
+mod clipboard_settings;
 #[path = "settings_components.rs"]
-mod components;
+pub(super) mod components;
 #[path = "control_editor.rs"]
 mod control_editor;
 #[path = "settings_dev_tools.rs"]
@@ -21,14 +23,16 @@ mod dev_tools;
 mod fonts;
 #[path = "settings_googlebook.rs"]
 mod googlebook;
+#[path = "agent_account_settings.rs"]
+mod agent_account_settings;
 #[path = "local_ai_extensions.rs"]
 mod local_ai_extensions;
 #[path = "local_ai_settings.rs"]
 mod local_ai_settings;
-#[path = "local_ai_translate.rs"]
-mod local_ai_translate;
 #[path = "settings_lock.rs"]
 mod lock_settings;
+#[path = "settings_login_sharing.rs"]
+mod login_sharing;
 #[path = "model_downloads.rs"]
 mod model_downloads;
 #[path = "settings_navigation.rs"]
@@ -45,10 +49,18 @@ mod plugins_settings;
 mod previews;
 #[path = "quick_search_settings.rs"]
 mod quick_search_settings;
+#[path = "settings_removal.rs"]
+mod removal;
+#[path = "settings_row_form.rs"]
+mod row_form;
 #[path = "sandbox_settings.rs"]
 mod sandbox_settings;
+#[path = "settings_search_popup.rs"]
+mod search_popup;
 #[path = "settings_sections.rs"]
 mod sections;
+#[path = "settings_tabs.rs"]
+mod tabs;
 mod settings_app_center;
 #[cfg(test)]
 mod settings_app_tests;
@@ -127,6 +139,7 @@ enum Message {
     Plugin(plugins_settings::Message),
     Shortcuts(shortcuts_settings::Message),
     Sandbox(sandbox_settings::Message),
+    Removal(removal::Message),
     Background(background_settings::Message),
     Assistant(assistant_settings::Message),
     LocalAi(local_ai_settings::Message),
@@ -136,21 +149,26 @@ enum Message {
     NavigateForward,
     /// A titlebar history button; `true` is Forward.
     HistoryButton(bool),
+    /// Back from a subpage to the page it belongs to.
+    LeaveSubpage,
     Prewarm(Page),
     Category(enzimos_shell::settings_catalog::Category, bool),
     Collapse,
+    ShellSizes(bool),
     Section(&'static str),
     SectionLocated(u64, Option<navigation::Position>),
     PageScrolled,
     SectionObserved(u64, Option<(&'static str, f32)>),
     InterruptScroll(navigation::Interruption),
     FindSetting,
+    Escape,
     Traverse(enzui_core::focus::Traversal, window::Id),
-    ToggleSearchGroup(&'static str),
+    SearchPopup(search_popup::Message),
     RevealSection(&'static str),
     Filter(String),
     Reveal(&'static str),
     RevealFrame,
+    HighlightFrame,
     Opened(window::Id),
     WindowResized(window::Id, iced::Size),
     Menu(String, bool),
@@ -158,12 +176,17 @@ enum Message {
     Change(Change),
     Layout(enzimos_shell::settings_layout::Action),
     Saved(Result<Settings, String>),
+    LoginSharing(login_sharing::Message),
     Loaded(u64, Result<Settings, String>),
     DismissError(String),
     Tick,
     /// A file in the settings folder changed.
     FilesChanged,
+    /// Whether an AI is set up that the Assistant can use.
+    AssistantAi(bool),
     Connectivity,
+    /// A level, device or audio stream changed outside Settings.
+    AudioChanged,
     Close,
     OpenDevTools,
     DevToolsToken(u64, window::Id, Option<String>),
@@ -193,8 +216,10 @@ enum Message {
     AgentCommitted(u64, Result<(), (&'static str, String)>),
     AgentDeadline,
     LockFontOpen(bool),
-    LightBarCustom(bool),
-    LightBarPreset([u8; 3]),
+    LightBarTarget(Option<usize>),
+    LightBarCustom(googlebook::Target),
+    LightBarPreset(googlebook::Target, [u8; 3]),
+    LightBarPick(googlebook::Target, enzui_widgets::color_picker::Hsva),
     LockFontMove(i32),
     LockFontSelect(String),
     LockBackgroundChoose,
@@ -210,7 +235,9 @@ struct SettingsApp {
     search: quick_search_settings::State,
     shortcuts: shortcuts_settings::State,
     sandbox: sandbox_settings::State,
+    removal: Option<removal::State>,
     assistant: assistant_settings::State,
+    assistant_ai: bool,
     local_ai: local_ai_settings::State,
     numeric: numeric::State,
     controls: control_editor::State,
@@ -257,16 +284,18 @@ struct SettingsApp {
     prewarm: Option<Page>,
     navigation: navigation::Navigation,
     filter: String,
-    expanded_search_groups: std::collections::HashSet<&'static str>,
+    search_popup: search_popup::State,
     menu: Option<String>,
     background: background_settings::State,
     highlighted: Option<&'static str>,
+    highlight: navigation::Highlight,
     reveal_pending: bool,
+    shell_sizes_open: bool,
     // The page offset to restore once the reopened page has its content.
     restore_view: Option<(Option<&'static str>, f32)>,
     window: Option<window::Id>,
-    window_size: Option<iced::Size>,
     pending_activation: Vec<enzui_core::activation::ActivationContext>,
+    viewport_width: f32,
     viewport_height: f32,
     nav: NavSplitState,
     busy: bool,
@@ -284,10 +313,12 @@ struct SettingsApp {
     // Retain the drag host's measured rows across bar-editor views.
     layout_drag: enzui_widgets::drag_drop_host::DragHostChannel,
     preview_notification_busy: bool,
+    login_sharing: login_sharing::LoginSharing,
     dev_tools_launch: dev_tools::DevToolsLaunch,
     // Disable governed rows while building an inactive settings group.
     suspended: std::cell::Cell<bool>,
-    light_bar_custom: bool,
+    light_bar_target: Option<usize>,
+    light_bar_editor: googlebook::Editor,
 }
 impl SettingsApp {
     pub(super) fn new(store: Store) -> (Self, Task<Message>) {
@@ -313,7 +344,16 @@ impl SettingsApp {
         restored: Option<(&'static str, f32)>,
     ) -> Self {
         let plugins = plugins_settings::State::new(&store);
-        let requested = requested.or_else(|| restored.map(|(route, _)| route.to_owned()));
+        let requested = requested
+            .map(|route| {
+                enzimos_shell::settings_catalog::former_section(&route)
+                    .filter(|_| {
+                        enzimos_shell::settings_catalog::SearchDestination::section(&route)
+                            .is_none()
+                    })
+                    .map_or(route, |entry| entry.route.to_owned())
+            })
+            .or_else(|| restored.map(|(route, _)| route.to_owned()));
         let section = requested
             .as_deref()
             .and_then(enzimos_shell::settings_catalog::SearchDestination::section)
@@ -323,14 +363,22 @@ impl SettingsApp {
             .as_deref()
             .filter(|_| restored.is_none())
             .and_then(enzimos_shell::settings_catalog::find);
+        // A link to a subpage opens its top, like a link to a section.
+        let subpage = target.and_then(|entry| {
+            tabs::subpage_of(entry.route).filter(|subpage| *subpage == entry.route)
+        });
+        let section = section.or(subpage);
+        let target = target.filter(|_| subpage.is_none());
         let mut app = Self {
             store,
             plugins,
             search: Default::default(),
             shortcuts: Default::default(),
             sandbox: Default::default(),
+            removal: None,
             background: Default::default(),
             assistant: Default::default(),
+            assistant_ai: enzimos_shell::ai_readiness::remembered(),
             local_ai: Default::default(),
             numeric: Default::default(),
             controls: Default::default(),
@@ -364,15 +412,17 @@ impl SettingsApp {
             page,
             navigation: Default::default(),
             filter: String::new(),
-            expanded_search_groups: Default::default(),
+            search_popup: search_popup::State::read(),
             menu: None,
+            highlight: navigation::Highlight::Pending,
             highlighted: target.map(|entry| entry.route),
             reveal_pending: target.is_some() || restored.is_some(),
+            shell_sizes_open: false,
             restore_view: restored.map(|(route, offset)| (Some(route), offset)),
             window: None,
-            window_size: None,
             pending_activation: Vec::new(),
             chrome: enzui_widgets::app_shell::ShellWindowState::deferred(),
+            viewport_width: 1024.0,
             viewport_height: 768.0,
             nav: NavSplitState::new(),
             prewarm: None,
@@ -386,14 +436,17 @@ impl SettingsApp {
             closing: false,
             stop_requested: false,
             suspended: std::cell::Cell::new(false),
-            light_bar_custom: false,
+            light_bar_target: Some(0),
+            light_bar_editor: Default::default(),
             pending: VecDeque::new(),
             layout_preview,
             layout_drag: Default::default(),
             preview_notification_busy: false,
+            login_sharing: Default::default(),
             dev_tools_launch: Default::default(),
         };
         app.sync_night_labels();
+        let _ = app.list_search();
         if page == Page::Backups
             && let Some(id) = background::launch_share()
         {
@@ -406,9 +459,12 @@ impl SettingsApp {
                     .is_some_and(|entry| entry.category() == page)
             })
         {
-            app.navigation.request_search_section(route);
+            let _ = app.go_to_section(route, true);
         } else {
-            app.navigation.selected = app.sections(page).first().map(|section| section.route);
+            // A setting on a subpage shows that page from the first frame.
+            app.navigation.selected = target
+                .and_then(|entry| tabs::subpage_of(entry.route))
+                .or_else(|| app.sections(page).first().map(|section| section.route));
         }
         app
     }
@@ -423,6 +479,8 @@ impl SettingsApp {
                 Some(service)
             });
         }
+        // The first key press then finds the index ready.
+        std::thread::spawn(enzimos_shell::settings_catalog::prepare_search);
         let read = self.refresh_settings_read();
         let theme_boot = if self.themes.is_none() {
             let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzim.Settings") {
@@ -441,9 +499,11 @@ impl SettingsApp {
             self.read_desktop_status(),
             self.read_controls(),
             self.read_wallpaper_gallery(),
+            self.live_read(false),
             self.read_system(true),
             self.read_users(),
             self.detect_platform(),
+            self.read_login_sharing(),
         ])
     }
     pub(super) fn process_subscription(&self) -> Subscription<Message> {
@@ -505,7 +565,8 @@ impl SettingsApp {
     pub(super) fn write(&mut self, change: Change) -> Task<Message> {
         self.busy = true;
         let store = self.store.clone();
-        let login_display = (matches!(&change, Change::PrimaryDisplay(_))
+        use enzimos_shell::desktop_preferences::DisplayChange;
+        let login_display = (matches!(&change, Change::PrimaryDisplay(_) | Change::Display(DisplayChange::RoundedCorners(_) | DisplayChange::ExternalCorners(_)))
             && enzimos_shell::desktop_session::mode()
                 == enzimos_shell::desktop_session::Mode::Installed)
             .then(|| store.clone());
@@ -537,66 +598,6 @@ impl SettingsApp {
     }
 }
 
-fn requested_window_size(width: Option<&str>, height: Option<&str>) -> Option<iced::Size> {
-    let width = width?
-        .parse::<u16>()
-        .ok()
-        .filter(|value| (240..=1024).contains(value))?;
-    let height = height?
-        .parse::<u16>()
-        .ok()
-        .filter(|value| (240..=768).contains(value))?;
-    Some(iced::Size::new(f32::from(width), f32::from(height)))
-}
-
-/// The remembered size, kept inside the work area the launcher reports, or
-/// within the default size when the work area is unknown.
-fn initial_window_size(
-    saved: Option<iced::Size>,
-    requested: Option<iced::Size>,
-    work_area: Option<iced::Size>,
-) -> Option<iced::Size> {
-    let Some(saved) = saved else {
-        return requested;
-    };
-    let bound = work_area
-        .or(requested)
-        .unwrap_or(iced::Size::new(1024.0, 768.0));
-    Some(iced::Size::new(
-        saved.width.min(bound.width),
-        saved.height.min(bound.height),
-    ))
-}
-
-/// The work area the launcher reported for this process.
-fn launch_work_area() -> Option<iced::Size> {
-    static AREA: std::sync::OnceLock<Option<iced::Size>> = std::sync::OnceLock::new();
-    *AREA.get_or_init(|| {
-        work_area_size(
-            std::env::var("ENZUI_SETTINGS_MAX_WIDTH").ok().as_deref(),
-            std::env::var("ENZUI_SETTINGS_MAX_HEIGHT").ok().as_deref(),
-        )
-    })
-}
-
-/// The compositor marks every window maximized, so a maximized window is
-/// recognized by filling the work area; its size is not remembered.
-fn fills_work_area(size: iced::Size, work_area: Option<iced::Size>) -> bool {
-    work_area.is_some_and(|area| {
-        size.width >= area.width - 2.0 && size.height >= area.height - 2.0
-    })
-}
-
-fn work_area_size(width: Option<&str>, height: Option<&str>) -> Option<iced::Size> {
-    let dimension = |value: Option<&str>| {
-        value?
-            .parse::<u16>()
-            .ok()
-            .filter(|value| (240..=16384).contains(value))
-            .map(f32::from)
-    };
-    Some(iced::Size::new(dimension(width)?, dimension(height)?))
-}
 pub(crate) fn main() -> std::process::ExitCode {
     use enzui_agent_app::LaunchMode;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -644,17 +645,6 @@ fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
         }
     }
     let mut settings = enz_window_settings(ShellLayout::TitlebarSidebarContent);
-    let env = |name: &str| std::env::var(name).ok();
-    if let Some(size) = initial_window_size(
-        navigation::read_window_size(),
-        requested_window_size(
-            env("ENZUI_SETTINGS_WIDTH").as_deref(),
-            env("ENZUI_SETTINGS_HEIGHT").as_deref(),
-        ),
-        launch_work_area(),
-    ) {
-        settings.size = size;
-    }
     settings.platform_specific.application_id = "dev.enzim.Settings".into();
     settings.exit_on_close_request = false;
     let pending = std::cell::RefCell::new(presented);

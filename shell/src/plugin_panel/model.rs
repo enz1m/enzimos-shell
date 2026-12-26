@@ -23,17 +23,45 @@ pub(crate) struct Live {
     pub snapshot: Arc<Snapshot>,
     pub(crate) authority: Arc<Authority>,
 }
+/// What a pane draws. The clipboard history is the Shell's own and shares the plugins' window.
+#[derive(Clone)]
+pub(super) enum Content {
+    Clipboard,
+    Plugin {
+        manifest: Arc<Manifest>,
+        view: Arc<Panel>,
+        revision: u64,
+    },
+}
+impl Content {
+    pub(super) fn plugin(&self) -> Option<(&Arc<Manifest>, &Arc<Panel>, u64)> {
+        match self {
+            Self::Clipboard => None,
+            Self::Plugin {
+                manifest,
+                view,
+                revision,
+            } => Some((manifest, view, *revision)),
+        }
+    }
+}
+/// The history's owner; no plugin id can hold a colon.
+pub(super) fn clipboard_owner() -> Owner {
+    Owner {
+        id: ":clipboard".into(),
+        activation: 0,
+        run: 0,
+    }
+}
 pub(crate) struct Pane {
     pub window: window::Id,
     pub(super) owner: Owner,
     pub(super) element: String,
-    pub(super) manifest: Arc<Manifest>,
-    pub(super) view: Arc<Panel>,
-    pub(super) revision: u64,
+    pub(super) content: Content,
     pub(super) geometry: ControlGeometry,
-    pub(super) visible: bool,
+    pub(crate) visible: bool,
     pub(super) started: bool,
-    pub(super) anchor: iced::Rectangle,
+    pub(super) anchor: Option<iced::Rectangle>,
     pub(super) applied_body: iced::Size,
     pub(super) actual_size: iced::Size,
     pub(super) resizing: bool,
@@ -45,7 +73,7 @@ pub(crate) struct Pane {
 pub(super) struct Target {
     pub(super) owner: Owner,
     pub(super) element: String,
-    pub(super) placement: Option<(iced::Rectangle, iced::Size)>,
+    pub(super) placement: Option<(Option<iced::Rectangle>, iced::Size)>,
 }
 #[derive(Clone)]
 pub(super) struct LayoutRequest {
@@ -114,7 +142,6 @@ pub(crate) enum Message {
         result: Result<(), String>,
     },
 }
-impl State {}
 impl std::fmt::Debug for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("PluginPanelMessage")

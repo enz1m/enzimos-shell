@@ -1,6 +1,6 @@
 use crate::{accounts, background, handle, ui};
-use enzui_core::app_runtime::{self, AccessibilityWake};
 use enzimos_shell::i18n::{self, tr};
+use enzui_core::app_runtime::{self, AccessibilityWake};
 use enzui_widgets::a11y_actions::{apply_accessibility_wake, apply_pending_accessibility_actions};
 use iced::{
     Element, Subscription, Task,
@@ -162,9 +162,8 @@ impl Preview {
 
     fn show_layout(&mut self) {
         let active = self.layouts.get(self.layout);
-        self.ui.layout_badge = active
-            .filter(|_| self.layouts.len() > 1)
-            .map(|(code, name, _)| (code.clone(), name.clone()));
+        self.ui.can_switch_layout = self.layouts.len() > 1;
+        self.ui.layout_badge = active.map(|(code, name, _)| (code.clone(), name.clone()));
         self.ui.letters = active.map(|(_, _, letters)| std::sync::Arc::clone(letters));
     }
 
@@ -179,26 +178,11 @@ impl Preview {
                 self.show_layout();
             }
             ui::Message::Submit if self.ui.phase == ui::Phase::Idle => {
+                self.ui.visible_until = None;
                 self.accepted = self.ui.password == "preview";
                 self.ui.password.clear();
                 self.ui.phase = ui::Phase::Checking;
                 self.checking = Some(now);
-            }
-            ui::Message::PreviousUser | ui::Message::NextUser => {
-                let g = self
-                    .ui
-                    .greeter
-                    .as_mut()
-                    .expect("the greeter preview owns its initialized state");
-                let step = if action == ui::Message::NextUser {
-                    1
-                } else {
-                    g.users.len() - 1
-                };
-                g.user = (g.user + step) % g.users.len();
-                g.notice = None;
-                self.ui.password.clear();
-                self.ui.error = None;
             }
             ui::Message::NextSession => {
                 let g = self
@@ -239,13 +223,11 @@ impl Preview {
         if key == keyboard::Key::Named(Named::F1) {
             self.checking = None;
             self.ui.phase = ui::Phase::Idle;
-            self.ui.password.clear();
-            self.ui.error = None;
-            self.ui.keyboard = false;
             self.ui.power_menu = false;
-            self.ui.last_input = None;
-            self.ui.focus_visible = false;
-            self.ui.target = ui::Target::Field;
+            self.ui.dismiss_prompt();
+            if self.ui.choosing() {
+                self.ui.target = ui::Target::Account(0);
+            }
             return;
         }
         if key == keyboard::Key::Named(Named::F5) {
@@ -343,20 +325,27 @@ impl Preview {
                 self.ui.target = ui::Target::PowerMenu;
             }
             keyboard::Key::Named(Named::Escape) => {
-                self.ui.dismiss_prompt();
+                if self.ui.greeter.is_some() {
+                    self.control(ui::Message::Accounts);
+                } else {
+                    self.ui.dismiss_prompt();
+                }
             }
             keyboard::Key::Named(Named::ArrowUp) if self.ui.password.is_empty() => {
-                self.control(ui::Message::PreviousUser);
+                self.control(ui::Message::MoveAccount(false));
             }
             keyboard::Key::Named(Named::ArrowDown) if self.ui.password.is_empty() => {
-                self.control(ui::Message::NextUser);
+                self.control(ui::Message::MoveAccount(true));
             }
             keyboard::Key::Named(Named::CapsLock) => self.ui.caps_lock = !self.ui.caps_lock,
             _ if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => {
                 if let Some(text) = text {
                     if text.as_str() == " " && self.ui.target != ui::Target::Field {
                         self.control(self.ui.target.message());
-                    } else if !self.ui.power_menu && self.ui.password.chars().count() < 256 {
+                    } else if !self.ui.choosing()
+                        && !self.ui.power_menu
+                        && self.ui.password.chars().count() < 256
+                    {
                         self.ui.target = ui::Target::Field;
                         self.ui.password.extend(
                             text.chars()
@@ -384,6 +373,10 @@ impl Preview {
                 ..
             })) => {
                 return Task::batch([actions, screenshot()]);
+            }
+            Message::Input(iced::Event::Window(iced::window::Event::Unfocused)) => {
+                self.ui.discard_answer();
+                self.animating = true;
             }
             Message::Input(iced::Event::Window(iced::window::Event::Resized(size))) => {
                 self.dimensions = (size.width.max(16.0) as u32, size.height.max(16.0) as u32);
@@ -431,17 +424,18 @@ impl Preview {
             }
             Message::Tick(now) => {
                 if now.saturating_duration_since(self.preferences_read) >= Duration::from_secs(1) {
-                    if let Some(settings) =
-                        enzimos_shell::settings::Store::from_environment().and_then(|s| s.load().ok())
+                    if let Some(settings) = enzimos_shell::settings::Store::from_environment()
+                        .and_then(|s| s.load().ok())
                     {
                         let wallpaper = background::selected(
                             &settings.wallpaper,
                             &settings.session.lock_clock,
                             settings.light,
                         );
-                        let (theme, light_theme, reduced) = crate::appearance::theme();
+                        let (theme, palettes, reduced) = crate::appearance::theme();
                         self.theme = theme;
-                        self.ui.light_theme = light_theme;
+                        self.ui.palettes = palettes;
+                        self.ui.light = Some(settings.light);
                         self.ui.reduced_motion = reduced || !settings.compositor.animations;
                         self.ui.high_contrast = crate::appearance::high_contrast(&settings);
                         let policy = (
@@ -504,7 +498,8 @@ impl Preview {
                         ui::Phase::Idle
                     };
                     if !self.accepted {
-                        self.ui.error = Some((tr("shell-authentication-failed").into(), now));
+                        self.ui
+                            .fail(tr("shell-incorrect-password-try-again").into());
                     }
                 }
                 if matches!(self.ui.phase, ui::Phase::Leaving(at) if now.duration_since(at) > Duration::from_millis(1500))
@@ -567,7 +562,7 @@ impl Preview {
             };
             let base = self
                 .ui
-                .view(images, true, size, Instant::now())
+                .view(images, None, true, size, Instant::now())
                 .map(Message::Control);
             if !self.lens_probe
                 || self.ui.last_input.is_some()
@@ -603,7 +598,9 @@ impl Preview {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Window(iced::window::Event::Resized(_))
+                iced::Event::Window(
+                    iced::window::Event::Resized(_) | iced::window::Event::Unfocused,
+                )
                 | iced::Event::Keyboard(keyboard::Event::KeyPressed { .. })
                 | iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
                     Some(Message::Input(event))
@@ -679,8 +676,10 @@ fn fixture() -> ui::Ui {
         .unwrap_or_default();
     let mut ui = ui::Ui::new(tr("shell-alex-morgan").into(), settings.session.clock_24h);
     ui.high_contrast = crate::appearance::high_contrast(&settings);
+    ui.light = Some(settings.light);
     ui.clock = settings.session.lock_clock;
     ui.greeter = Some(ui::Greeter {
+        choosing: std::env::var_os("ENZUI_GREETER_PREVIEW_STATE").is_none(),
         users: vec![
             accounts::User {
                 uid: 1000,
@@ -716,12 +715,18 @@ fn fixture() -> ui::Ui {
         face: false,
         face_waiting: false,
         power: true,
-        existing: None,
+        pending_users: None,
     });
     if std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() == Ok("lock") {
         ui.greeter = None;
     }
-    preview_face(&mut ui, &std::env::var("ENZUI_GREETER_PREVIEW_FACE").unwrap_or_default());
+    if ui.choosing() {
+        ui.target = ui::Target::Account(0);
+    }
+    preview_face(
+        &mut ui,
+        &std::env::var("ENZUI_GREETER_PREVIEW_FACE").unwrap_or_default(),
+    );
     ui
 }
 

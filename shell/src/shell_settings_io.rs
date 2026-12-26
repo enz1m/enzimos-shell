@@ -57,6 +57,42 @@ impl Shell {
         )
     }
 
+    pub(crate) fn publish_login_appearance(&self) -> Task<Message> {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
+            return Task::none();
+        }
+        let Some(store) = self.settings_store.clone() else {
+            return Task::none();
+        };
+        Task::future(async move {
+            if let Err(error) = enzimos_shell::settings::publish_login_appearance(store).await {
+                eprintln!("Unable to publish login appearance to the login screen: {error}");
+            }
+        })
+        .discard()
+    }
+
+    pub(crate) fn stop_login_sharing() -> Task<Message> {
+        Task::future(async {
+            if let Err(error) = enzimos_shell::settings::stop_login_sharing().await {
+                eprintln!("Unable to turn off sharing with the login screen: {error}");
+            }
+        })
+        .discard()
+    }
+
+    /// Settings as they apply now: without an AI the Assistant is off.
+    pub(crate) fn with_assistant(
+        &mut self,
+        result: Result<Settings, String>,
+    ) -> Result<Settings, String> {
+        result.map(|mut settings| {
+            self.assistant.wanted = settings.assistant_enabled;
+            settings.assistant_enabled = settings.assistant_shown(self.assistant.ai);
+            settings
+        })
+    }
+
     pub(crate) fn accept_settings(&mut self, result: Result<Settings, String>) -> Task<Message> {
         self.settings_read = true;
         let settings = match result {
@@ -95,7 +131,14 @@ impl Shell {
         }
         let mirror_changed = self.desired_settings.display_mirror != settings.display_mirror;
         let primary_changed = self.desired_settings.primary_display != settings.primary_display;
-        let publish_display = if (primary_changed || !self.chrome_styled)
+        let corners_changed = self.desired_settings.compositor.rounded_screen_corners != settings.compositor.rounded_screen_corners
+            || self.desired_settings.compositor.external_screen_corners != settings.compositor.external_screen_corners;
+        let appearance_changed = self.desired_settings.wallpaper != settings.wallpaper
+            || self.desired_settings.light != settings.light
+            || self.desired_settings.session.clock_24h != settings.session.clock_24h
+            || self.desired_settings.session.lock_clock != settings.session.lock_clock
+            || self.desired_settings.compositor.animations != settings.compositor.animations;
+        let publish_display = if (primary_changed || corners_changed || !self.chrome_styled)
             && enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             && let Some(store) = self.settings_store.clone()
         {
@@ -105,6 +148,11 @@ impl Shell {
                 }
             })
             .discard()
+        } else {
+            Task::none()
+        };
+        let publish_appearance = if appearance_changed || !self.chrome_styled {
+            self.publish_login_appearance()
         } else {
             Task::none()
         };
@@ -224,7 +272,16 @@ impl Shell {
         } else {
             Task::none()
         };
+        self.reconcile_stay_awake();
+        let clipboard = Task::batch([
+            self.clipboard_native_sync(),
+            self.sync_clipboard_picker(false),
+        ]);
+        if self.clipboard_forget() {
+            self.clipboard.entries.current = None;
+        }
         Task::batch([
+            clipboard,
             primary,
             secondary,
             redraw,
@@ -238,6 +295,7 @@ impl Shell {
             mirror,
             publish_locale,
             publish_display,
+            publish_appearance,
             self.notification_preferences(),
             self.search_preferences(),
             self.sync_input_method(),
@@ -308,7 +366,8 @@ impl Shell {
     pub(crate) fn sync_desktop_preferences(&mut self) -> Task<Message> {
         if !self.settings_read
             || self.preferences_busy
-            || self.desktop_applied.as_ref() == Some(&self.desired_settings.compositor)
+            || (!self.hdr_safety.pending
+                && self.desktop_applied.as_ref() == Some(&self.desired_settings.compositor))
             || self
                 .desktop_retry_at
                 .is_some_and(|time| Instant::now() < time)
@@ -316,17 +375,42 @@ impl Shell {
             return Task::none();
         }
         let wanted = self.desired_settings.compositor.clone();
+        let apply_desktop = self.desktop_applied.as_ref() != Some(&wanted);
+        let mut safety = self.hdr_safety.clone();
         let input = wanted.clone();
         let compositor = self.compositor.clone();
         let store = self.settings_store.clone();
         self.preferences_busy = true;
+        self.outputs_changed = false;
         Task::perform(
             async move {
-                let result = compositor.apply_desktop_preferences(&input).await;
+                let mut result = if apply_desktop {
+                    compositor.apply_desktop_preferences(&input).await
+                } else {
+                    Ok(())
+                };
                 if let Some(store) = store {
                     let islands = compositor.islands_supported().await;
-                    let colors = compositor.color_support().await.unwrap_or_default();
-                    let status = serde_json::json!({"preferences": input, "error": result.as_ref().err(), "outputs": colors});
+                    let hdr = compositor.sync_hdr(&input, &store, &mut safety).await;
+                    let profiles = if hdr.is_ok() {
+                        compositor.sync_profiles(&safety.profile_targets(&input)).await
+                    } else {
+                        compositor.color_support().await
+                    };
+                    let error = result
+                        .as_ref()
+                        .err()
+                        .or_else(|| hdr.as_ref().err())
+                        .or_else(|| profiles.as_ref().err())
+                        .cloned();
+                    if let Err(e) = hdr {
+                        result = Err(e);
+                    }
+                    safety.pending |= profiles.is_err();
+                    let mut colors = profiles.unwrap_or_default();
+                    safety.observe_profiles(&input,&colors);
+                    safety.annotate(&mut colors);
+                    let status = serde_json::json!({"preferences": input, "error": error, "outputs": colors});
                     let _ = tokio::task::spawn_blocking(move || {
                         let mut status = status;
                         status["motion_version"] = serde_json::json!(1);
@@ -347,9 +431,9 @@ impl Shell {
                     })
                     .await;
                 }
-                result
+                (safety, result)
             },
-            move |result| Message::DesktopPreferencesApplied(wanted, result),
+            move |(safety, result)| Message::DesktopPreferencesApplied(safety, wanted, result),
         )
     }
     pub(crate) fn apply_bar(&mut self) -> Task<Message> {

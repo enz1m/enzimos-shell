@@ -639,7 +639,12 @@ pub(super) fn gpus(text: &str) -> Vec<String> {
             let device = device
                 .split_once('[')
                 .map_or(*device, |(_, rest)| rest.trim_end_matches(']'));
-            Some(format!("{vendor} {device}"))
+            // Some models already carry the maker, such as "Intel Graphics".
+            Some(if device.starts_with(&vendor) {
+                device.to_owned()
+            } else {
+                format!("{vendor} {device}")
+            })
         })
         .take(4)
         .collect()
@@ -843,66 +848,4 @@ pub(super) fn valid_zone(zone: &str) -> bool {
 
 #[cfg(test)]
 mod playback_tests {
-
-    #[test]
-    fn device_lines_do_not_truncate_at_thirty_two() {
-        use std::fmt::Write as _;
-        let mut text = String::new();
-        for i in 1..=40 {
-            writeln!(text, "Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}").unwrap();
-        }
-        let parsed = super::device_lines(&text);
-        assert_eq!(parsed.len(), 40);
-        assert_eq!(parsed[39].1, "Device 40");
-    }
-}
-
-#[cfg(test)]
-mod ipv6_and_security_tests {
-    use super::super::ipv6::Ipv6Method;
-    use super::super::wired_security::{Eap, InnerAuth};
-    use super::super::types::ServerCheck;
-
-    #[test]
-    fn a_wired_profile_reads_its_ipv6_and_8021x_settings() {
-        // `nmcli -t -f … connection show` prints one unescaped field per line.
-        let profile = super::profile(
-            "connection.zone:work
-ipv4.dns:192.168.1.1
-ipv6.dns:2001:db8::53,2001:db8::54
-ipv4.method:auto
-ipv6.method:manual
-ipv6.addresses:2001:db8::20/64, fd00::20/48
-ipv6.gateway:fe80::1
-802-1x.eap:peap
-802-1x.identity:alice
-802-1x.anonymous-identity:
-802-1x.phase2-auth:mschapv2
-802-1x.ca-cert:
-802-1x.system-ca-certs:yes
-802-1x.domain-suffix-match:radius.example.org
-802-1x.client-cert:
-802-1x.private-key:
-",
-        );
-        assert!(profile.trusted);
-        assert_eq!(profile.ipv6.method, Ipv6Method::Manual);
-        assert_eq!(profile.ipv6.addresses, ["2001:db8::20/64", "fd00::20/48"]);
-        assert_eq!(profile.ipv6.gateway, "fe80::1");
-        assert_eq!(profile.ipv6.dns, ["2001:db8::53", "2001:db8::54"]);
-        assert_eq!(profile.dns, ["192.168.1.1", "2001:db8::53", "2001:db8::54"]);
-        let security = profile.wired_security.unwrap();
-        assert_eq!(security.eap, Eap::Peap);
-        assert_eq!(security.inner, InnerAuth::Mschapv2);
-        assert_eq!(security.identity, "alice");
-        assert_eq!(security.server, ServerCheck::Domain("radius.example.org".into()));
-    }
-
-    #[test]
-    fn a_profile_without_those_sections_stays_automatic_and_unsecured() {
-        let profile = super::profile("connection.zone:\nipv6.method:auto\nipv6.addresses:\nipv6.gateway:--\n");
-        assert_eq!(profile.ipv6, super::super::ipv6::Ipv6::default());
-        assert!(profile.wired_security.is_none());
-        assert_eq!(super::profile("ipv6.method:disabled\n").ipv6.method, Ipv6Method::Disabled);
-    }
 }

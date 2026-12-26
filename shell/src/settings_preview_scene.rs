@@ -1,7 +1,7 @@
 use super::css;
 use enzimos_shell::{
     notifications::preferences::Position,
-    settings::{BarEdge, Settings, SidebarEdge},
+    settings::{AssistantEntry, BarEdge, Settings, SidebarEdge},
     shell_style::ShellStyle,
 };
 use enzui_theme::palette::Palette;
@@ -278,6 +278,35 @@ fn windows(area: Rect, settings: &Settings, tiled: bool) -> [Rect; 2] {
     }
 }
 
+/// The panel under the bell and the rows in it.
+fn bell_panel(settings: &Settings, style: ShellStyle) -> (Rect, Vec<Rect>) {
+    const ROW: f32 = 26.0;
+    let p = &settings.notifications;
+    let (edge, side) = match style {
+        ShellStyle::Frame => (
+            f32::from(settings.metrics.bar),
+            f32::from(settings.metrics.frame),
+        ),
+        ShellStyle::Islands => (
+            f32::from(settings.islands.height) + f32::from(settings.islands.edge_gap) + 4.0,
+            f32::from(settings.islands.edge_gap),
+        ),
+    };
+    let width = f32::from(p.width) * WIDTH / 1440.0;
+    let count = p.maximum_toasts.clamp(1, 3);
+    let height = f32::from(count) * ROW + 8.0;
+    let x = WIDTH - side - width;
+    let y = if settings.bar == BarEdge::Bottom {
+        HEIGHT - edge - height
+    } else {
+        edge
+    };
+    let rows = (0..count)
+        .map(|i| [x, y + 4.0 + f32::from(i) * ROW, width, ROW])
+        .collect();
+    ([x, y, width, height], rows)
+}
+
 fn toasts(settings: &Settings, style: ShellStyle) -> Vec<Rect> {
     let p = &settings.notifications;
     let bottom = p.position.is_bottom(settings.bar);
@@ -316,6 +345,149 @@ fn toasts(settings: &Settings, style: ShellStyle) -> Vec<Rect> {
         .collect()
 }
 
+fn star(scene: &mut Scene<'_>, cx: f32, cy: f32, r: f32) {
+    let _ = write!(
+        scene.body,
+        r#"<path d="M{cx} {} Q{cx} {cy} {} {cy} Q{cx} {cy} {cx} {} Q{cx} {cy} {} {cy} Q{cx} {cy} {cx} {} Z" fill="{}"/>"#,
+        cy - r,
+        cx + r,
+        cy + r,
+        cx - r,
+        cy - r,
+        css(scene.palette.accent),
+    );
+}
+
+/// Draws the Assistant's button where it is set to be, with a microphone
+/// beside the star when `talk`.
+fn assistant(
+    scene: &mut Scene<'_>,
+    settings: &Settings,
+    style: ShellStyle,
+    panels: &[(Rect, f32)],
+    talk: bool,
+) {
+    let p = scene.palette;
+    let corner = settings.assistant_corner;
+    let on_bar = corner.bottom() == (settings.bar == BarEdge::Bottom);
+    if settings.assistant_entry() == AssistantEntry::Bar {
+        if let Some(([x, y, w, h], _)) = panels.last() {
+            // Clear of the status dots.
+            let end = if style == ShellStyle::Frame {
+                70.0
+            } else {
+                78.0
+            };
+            star(scene, x + w - end, y + h / 2.0, (h * 0.38).min(9.0));
+        }
+        return;
+    }
+    let (side, edge, bar) = match style {
+        ShellStyle::Frame => {
+            let frame = f32::from(settings.metrics.frame);
+            (frame, frame, f32::from(settings.metrics.bar))
+        }
+        ShellStyle::Islands => {
+            let islands = settings.islands;
+            (
+                f32::from(islands.side_gap),
+                f32::from(islands.side_gap),
+                f32::from(islands.height) + f32::from(islands.edge_gap),
+            )
+        }
+    };
+    let side =
+        if settings.sidebar_enabled && corner.right() == (settings.sidebar == SidebarEdge::Right) {
+            side + match style {
+                ShellStyle::Frame => f32::from(settings.metrics.rail),
+                ShellStyle::Islands => {
+                    f32::from(settings.islands.rail) + f32::from(settings.islands.gap)
+                }
+            }
+        } else {
+            side
+        };
+    let edge = if on_bar { edge + bar } else { edge };
+    let (height, target): (f32, f32) = match style {
+        ShellStyle::Frame => (38.0, 34.0),
+        ShellStyle::Islands => (30.0, 30.0),
+    };
+    let width = if talk {
+        target * 2.0
+    } else {
+        target.max(height)
+    };
+    let x = if corner.right() {
+        WIDTH - side - width
+    } else {
+        side
+    };
+    let y = if corner.bottom() {
+        HEIGHT - edge - height
+    } else {
+        edge
+    };
+    let round = if style == ShellStyle::Frame {
+        14.0
+    } else {
+        height / 2.0
+    };
+    if style == ShellStyle::Islands {
+        scene.shadow([x, y, width, height], round, 0.22);
+    }
+    scene.rect([x, y, width, height], round, p.surface, None);
+    if style == ShellStyle::Frame {
+        // Only the corner that points into the desktop is round.
+        let far_x = if corner.right() { x + width / 2.0 } else { x };
+        let far_y = if corner.bottom() { y + height / 2.0 } else { y };
+        scene.rect([x, far_y, width, height / 2.0], 0.0, p.surface, None);
+        scene.rect([far_x, y, width / 2.0, height], 0.0, p.surface, None);
+    }
+    let cy = y + height / 2.0;
+    // The star stays in the corner; the microphone is on its inner side.
+    let inward = if corner.right() { -1.0 } else { 1.0 };
+    let outer = if corner.right() { x + width } else { x };
+    let first = outer
+        + inward
+            * if talk {
+                target / 2.0 + 2.0
+            } else {
+                width / 2.0
+            };
+    star(scene, first, cy, 10.0);
+    if talk {
+        let mic = first + inward * (target - 4.0);
+        let _ = write!(
+            scene.body,
+            r#"<rect x="{}" y="{}" width="6" height="11" rx="3" fill="{ink}"/><path d="M{} {} a5.5 5.5 0 0 0 11 0 M{mic} {} v3" fill="none" stroke="{ink}" stroke-width="1.6"/>"#,
+            mic - 3.0,
+            cy - 9.0,
+            mic - 5.5,
+            cy - 2.0,
+            cy + 3.5,
+            ink = css(p.text),
+        );
+    }
+}
+
+/// The desktop with the Assistant's button in its place.
+#[allow(
+    dead_code,
+    reason = "Settings and Welcome each build this file as their own module."
+)]
+pub(super) fn desktop_with_assistant(
+    settings: &Settings,
+    palette: &Palette,
+    style: ShellStyle,
+    tiled: bool,
+    talk: bool,
+) -> String {
+    let mut scene = draw(settings, palette, style, tiled, false);
+    let (panels, ..) = chrome(settings, style);
+    assistant(&mut scene, settings, style, &panels, talk);
+    scene.finish()
+}
+
 pub(super) fn desktop(
     settings: &Settings,
     palette: &Palette,
@@ -323,6 +495,16 @@ pub(super) fn desktop(
     tiled: bool,
     notifications: bool,
 ) -> String {
+    draw(settings, palette, style, tiled, notifications).finish()
+}
+
+fn draw<'a>(
+    settings: &Settings,
+    palette: &'a Palette,
+    style: ShellStyle,
+    tiled: bool,
+    notifications: bool,
+) -> Scene<'a> {
     let mut scene = Scene {
         palette,
         body: String::new(),
@@ -451,9 +633,20 @@ pub(super) fn desktop(
         }
     }
     if notifications {
-        for bounds in toasts(settings, style) {
-            scene.shadow(bounds, 8.0, 0.22);
-            scene.rect(bounds, 8.0, palette.surface, None);
+        let joined = settings.notifications.position == Position::BarEnd;
+        let rows = if joined {
+            let (panel, rows) = bell_panel(settings, style);
+            scene.shadow(panel, 8.0, 0.22);
+            scene.rect(panel, 8.0, palette.surface, None);
+            rows
+        } else {
+            toasts(settings, style)
+        };
+        for bounds in rows {
+            if !joined {
+                scene.shadow(bounds, 8.0, 0.22);
+                scene.rect(bounds, 8.0, palette.surface, None);
+            }
             let [x, y, width, height] = bounds;
             let icon = (height * 0.36).clamp(8.0, 14.0);
             scene.rect(
@@ -469,7 +662,7 @@ pub(super) fn desktop(
                 4.0,
                 palette.text,
             );
-            if height > 26.0 {
+            if joined || height > 26.0 {
                 scene.line(
                     x + 14.0 + icon,
                     y + 8.0 + icon + 5.0,
@@ -480,5 +673,5 @@ pub(super) fn desktop(
             }
         }
     }
-    scene.finish()
+    scene
 }

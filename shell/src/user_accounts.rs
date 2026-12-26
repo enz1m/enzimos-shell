@@ -77,6 +77,24 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
         && !["root", "nobody", "greetd", "greeter"].contains(&name)
 }
+/// A username from the first word of a full name. Empty when it has letters without a Latin base.
+pub fn suggested_name(display: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    let first = display.split_whitespace().next().unwrap_or_default();
+    let folded = first
+        .nfd()
+        .filter(|c| c.is_alphanumeric() && !is_combining_mark(*c))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if !folded.is_ascii() {
+        return String::new();
+    }
+    folded
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .chars()
+        .take(32)
+        .collect()
+}
 fn valid_display(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 160 && !name.chars().any(char::is_control)
 }
@@ -124,21 +142,7 @@ async fn user(c: &Connection, uid: u32) -> Result<Proxy<'_>, String> {
 }
 /// Persist the desktop language for the installed login screen.
 pub async fn set_language(language: enzimos_shell::i18n::Language) -> Result<(), String> {
-    use enzimos_shell::i18n::Language;
-    let locale = match language {
-        Language::Automatic => "",
-        Language::English => "en_US.UTF-8",
-        Language::BritishEnglish => "en_GB.UTF-8",
-        Language::German => "de_DE.UTF-8",
-        Language::Spanish => "es_ES.UTF-8",
-        Language::French => "fr_FR.UTF-8",
-        Language::Italian => "it_IT.UTF-8",
-        Language::Hungarian => "hu_HU.UTF-8",
-        Language::Dutch => "nl_NL.UTF-8",
-        Language::Polish => "pl_PL.UTF-8",
-        Language::BrazilianPortuguese => "pt_BR.UTF-8",
-        Language::Swedish => "sv_SE.UTF-8",
-    };
+    let locale = language.posix_locale();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let connection = connection().await?;
         let profile = user(&connection, rustix::process::getuid().as_raw()).await?;
@@ -562,6 +566,9 @@ mod tests {
                 assert!(!valid_name(name));
             }
             assert!(valid_name("alex-2"));
+            assert_eq!(suggested_name("Zoë O’Neil"), "zoe");
+            assert_eq!(suggested_name("3D-Ágnes"), "dagnes");
+            assert_eq!(suggested_name("Ольга Smith"), "");
         }
     }
 }

@@ -100,6 +100,12 @@ impl Setup {
         }
     }
 
+    /// Shows the PIN fields, the step's tallest state, for screenshots.
+    #[cfg(feature = "welcome-capture")]
+    pub(super) fn show_pin(&mut self) {
+        self.use_pin = true;
+    }
+
     fn password(&self) -> &str {
         self.password.as_ref().map_or("", SecretText::expose_secret)
     }

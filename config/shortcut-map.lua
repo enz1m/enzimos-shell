@@ -3,8 +3,15 @@ enzui_raw_unbind = enzui_raw_unbind or hl.unbind
 local choices, records, custom = {}, {}, {}
 local custom_handles = {}
 
+local function chord_for(tbl, key)
+    local chosen = tbl[key]
+    if chosen ~= nil then return chosen end
+    if key:sub(1, 8) == "unbound:" then return "" end
+    return key
+end
+
 function enzui_shortcut_chord(key)
-    return choices[key] or key
+    return chord_for(choices, key)
 end
 
 local function remove(record)
@@ -66,7 +73,7 @@ end
 function enzui_set_shortcuts(map, rows)
     local moved = {}
     for record in pairs(records) do
-        if (map[record.key] or record.key) ~= enzui_shortcut_chord(record.key) then
+        if chord_for(map, record.key) ~= enzui_shortcut_chord(record.key) then
             remove(record)
             moved[#moved + 1] = record
         end

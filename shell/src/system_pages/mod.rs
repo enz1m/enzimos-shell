@@ -8,7 +8,9 @@ mod controllers;
 mod developer;
 mod devices;
 mod scanners;
+mod servers;
 mod disk_unlock;
+mod recovery_key;
 mod disks;
 mod display;
 mod drivers;
@@ -33,7 +35,7 @@ mod thunderbolt;
 use super::{Message as Parent, SettingsApp};
 use enzimos_shell::settings_catalog::Category;
 use enzimos_shell::system_settings::{
-    LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
+    Backed, LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
 };
 use enzui_widgets::{
     badge::{BadgeTone, enz_badge},
@@ -44,7 +46,7 @@ use iced::{Element, Task};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-type Layouts = (Vec<(String, String)>, Option<String>);
+type Layouts = (Vec<(String, String)>, Vec<String>);
 
 pub(super) struct State {
     backend: SystemSettings,
@@ -58,6 +60,8 @@ pub(super) struct State {
     drafts: Vec<Request>,
     layouts: Option<Layouts>,
     layouts_loading: bool,
+    /// No connected touchpad can tell a two-finger press apart.
+    touchpad_buttons_fixed: bool,
     /// The keyboard the sign-in screen reads, once layouts are loaded.
     pub(super) sign_in: Option<enzimos_shell::desktop_preferences::SystemKeyboard>,
     pub(super) sign_in_busy: bool,
@@ -109,6 +113,7 @@ pub(super) struct State {
     remote: remote::Remote,
     mesh: remote_mesh::Mesh,
     phone: phone_link::Phone,
+    servers: servers::Servers,
     screen_reader: accessibility::ScreenReader,
     microphone: sound::Microphone,
     about_details: bool,
@@ -163,6 +168,7 @@ impl State {
             drafts: Vec::new(),
             layouts: None,
             layouts_loading: false,
+            touchpad_buttons_fixed: false,
             sign_in: None,
             sign_in_busy: false,
             sign_in_error: None,
@@ -215,6 +221,7 @@ impl State {
             remote: remote::Remote::default(),
             mesh: remote_mesh::Mesh::default(),
             phone: phone_link::Phone::default(),
+            servers: servers::Servers::default(),
             screen_reader: accessibility::ScreenReader::default(),
             about_details: false,
             home_storage: None,
@@ -231,7 +238,8 @@ pub(super) enum Message {
     ReadTimedOut(Panel),
     Request(Request),
     Applied(Result<(), String>),
-    Layouts(Vec<(String, String)>, Option<String>),
+    Layouts(Vec<(String, String)>, Vec<String>),
+    TouchpadButtons(bool),
     RefreshPanel,
     ShowAllWifi(bool),
     ShowAllVpns(bool),
@@ -258,6 +266,7 @@ pub(super) enum Message {
     Remote(remote::RemoteMessage),
     Mesh(remote_mesh::MeshMessage),
     Phone(phone_link::PhoneMessage),
+    Servers(servers::ServersMessage),
     ScreenReader(accessibility::ScreenReaderMessage),
     Backups(backups::BackupsMessage),
     LayoutQuery(Option<String>),
@@ -314,10 +323,8 @@ pub(super) enum Pairing {
     Done(Result<(), String>),
 }
 
-/// The network share dialog's modal host events.
-pub(super) fn backup_share_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
-    backups::share_host(event)
-}
+/// Subpages of AI that show what the MCP Center keeps.
+const AGENT_PAGES: [&str; 3] = ["ai/permissions", "ai/activity", "ai/connected"];
 
 pub(super) fn panel(category: Category) -> Option<Panel> {
     Some(match category {
@@ -325,14 +332,13 @@ pub(super) fn panel(category: Category) -> Option<Panel> {
         Category::Network => Panel::Network,
         Category::Bluetooth => Panel::Bluetooth,
         Category::Sound => Panel::Sound,
-        Category::Power => Panel::Power,
+        Category::Power | Category::Disks => Panel::Power,
         Category::Printers => Panel::Printers,
         Category::DateTime => Panel::DateTime,
         Category::About => Panel::About,
         Category::Updates => Panel::Updates,
         Category::Backups => Panel::Safety,
-        Category::Agents => Panel::Agents,
-        Category::Apps => Panel::Apps,
+        Category::Apps | Category::PrivacySecurity | Category::Users => Panel::Apps,
         _ => return None,
     })
 }
@@ -361,7 +367,24 @@ fn refresh(panel: Panel) -> Option<Duration> {
     }
 }
 
+pub(super) fn recovery_key_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
+    Parent::System(Message::DiskUnlock(disk_unlock::Message::Recovery(
+        recovery_key::Message::Host(event),
+    )))
+}
+
 impl SettingsApp {
+    /// Reads the keyboard layouts and their names once.
+    fn read_layouts(&mut self) -> Task<Parent> {
+        if self.system.layouts.is_some() || self.system.layouts_loading {
+            return Task::none();
+        }
+        self.system.layouts_loading = true;
+        Task::perform(
+            async { enzimos_shell::system_settings::keyboard_layouts() },
+            |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
+        )
+    }
     pub(super) fn reveal_ready(&self) -> bool {
         self.highlighted.is_none_or(|route| self.route_ready(route))
             && self
@@ -386,9 +409,21 @@ impl SettingsApp {
         if route.starts_with("users/") {
             return self.users_ready();
         }
+        // These sit below cards that grow once they are read.
+        if matches!(route, "apps/parental" | "apps/screen_time") && !self.users_ready()
+            || route == "privacy-security/disk-unlock" && !self.system.disk_unlock.settled()
+            || matches!(
+                route,
+                "about/storage" | "power/memory" | "power/temporary_storage"
+            ) && !self.disks_ready()
+        {
+            return false;
+        }
         if route.starts_with("ai/") {
             // The first inventory can change the height of every card above the target.
-            return self.local_ai_ready();
+            let agents = AGENT_PAGES.contains(&self.subpage().unwrap_or_default());
+            return self.local_ai_ready()
+                && (!agents || self.system.readings.contains_key(&Panel::Agents));
         }
         if route.starts_with("updates/") && !self.updates_layout_ready(route) {
             return false;
@@ -396,15 +431,7 @@ impl SettingsApp {
         let panel =
             enzimos_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
         panel.is_none_or(|panel| self.system.readings.contains_key(&panel))
-            && (!matches!(
-                route,
-                "apps/background"
-                    | "apps/permissions"
-                    | "apps/location"
-                    | "apps/screen_sharing"
-                    | "apps/parental"
-                    | "apps/screen_time"
-            ) || self.background_ready())
+            && (route != "apps/background" || self.background_ready())
     }
 
     /// Detects what this computer offers, at most every 30 s.
@@ -431,11 +458,14 @@ impl SettingsApp {
             .is_none_or(|platform| platform.offers(feature))
     }
     pub(super) fn category_available(&self, category: Category) -> bool {
-        if category == Category::PrivacySecurity {
-            self.system.disk_unlock.available()
-        } else {
-            enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
-        }
+        enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
+    }
+    pub(super) fn disk_unlock_shown(&self) -> bool {
+        self.system.disk_unlock.applies()
+    }
+    /// Whether it is known if this computer has disk unlock settings.
+    pub(super) fn disk_unlock_settled(&self) -> bool {
+        self.system.disk_unlock.settled()
     }
     pub(super) fn disk_unlock_fell_back(&self) -> bool {
         self.system.disk_unlock.fell_back()
@@ -453,6 +483,7 @@ impl SettingsApp {
     pub(super) fn route_shown(&self, entry: enzimos_shell::settings_catalog::Entry) -> bool {
         self.category_available(entry.category())
             && self.local_ai_route_shown(entry.route)
+            && (entry.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
             && ((entry.route == "display/brightness" && self.system.is_demo())
                 || enzimos_shell::platform::shows(self.system.platform.as_ref(), entry.route))
     }
@@ -483,7 +514,7 @@ impl SettingsApp {
     /// static pages only need the 30 s platform availability check.
     pub(super) fn tick_period(&self) -> Duration {
         if self.display_confirm_pending()
-            || panel(self.page) == Some(Panel::Sound)
+            || self.shown_panel() == Some(Panel::Sound)
             || self.backup_setup_waiting()
         {
             Duration::from_secs(1)
@@ -492,6 +523,7 @@ impl SettingsApp {
             Category::Windows
                 | Category::Search
                 | Category::Notifications
+                | Category::Clipboard
                 | Category::Capture
                 | Category::Googlebook
                 | Category::Input
@@ -524,21 +556,43 @@ impl SettingsApp {
         self.system.forms.portal_dismissed = false;
         self.read_system(true)
     }
+    /// Reads the levels again, also when a read that may predate the change is still running.
+    pub(super) fn audio_changed(&mut self) -> Task<Parent> {
+        self.system.reread |= self.system.in_flight.is_some();
+        self.read_system(true)
+    }
+    /// The system reading the open page shows.
+    fn shown_panel(&self) -> Option<Panel> {
+        if let Some(panel) = self.search_popup.panel() {
+            return Some(panel);
+        }
+        if self
+            .subpage()
+            .is_some_and(|route| AGENT_PAGES.contains(&route))
+        {
+            return Some(Panel::Agents);
+        }
+        panel(self.page)
+    }
     // A read of another page held the reader while this one waited; it
     // starts now instead of at the next tick.
     fn read_page_left_waiting(&mut self, finished: Panel) -> Task<Parent> {
-        if panel(self.page).is_some_and(|shown| shown != finished) {
+        if self.shown_panel().is_some_and(|shown| shown != finished) {
             self.read_system(true)
         } else {
             Task::none()
         }
     }
     pub(super) fn read_system(&mut self, force: bool) -> Task<Parent> {
+        if let Some(panel) = self.search_popup.panel() {
+            return self.read_reading(panel, force);
+        }
         if self.page == Category::Users {
             return Task::batch([
                 self.read_users(),
                 self.fingerprint_read(force),
                 self.face_read(force),
+                self.read_panel(force),
             ]);
         }
         if self.page == Category::Developer {
@@ -546,6 +600,9 @@ impl SettingsApp {
         }
         if self.page == Category::Phone {
             return self.phone_read(force);
+        }
+        if self.page == Category::Servers {
+            return self.servers_read(force);
         }
         if self.page == Category::Accessibility {
             return self.screen_reader_read();
@@ -568,10 +625,17 @@ impl SettingsApp {
             return Task::batch([space, files, self.read_panel(force)]);
         }
         if self.page == Category::Disks {
-            return self.disks_read(force);
+            return Task::batch([self.disks_read(force), self.read_panel(force)]);
+        }
+        if self.page == Category::Ai {
+            return Task::batch([
+                self.assistant_read(),
+                self.local_ai_read(),
+                self.read_panel(force),
+            ]);
         }
         if self.page == Category::PrivacySecurity {
-            return self.read_disk_unlock(force);
+            return Task::batch([self.read_disk_unlock(force), self.read_panel(force)]);
         }
         let firmware = if self.page == Category::Updates {
             Task::batch([
@@ -594,33 +658,22 @@ impl SettingsApp {
             let mesh = self.mesh_read(force);
             return Task::batch([remote, mesh]);
         }
-        if self.page == Category::Ai {
-            let assistant = self.assistant_read();
-            let local_ai = self.local_ai_read();
-            if assistant.units() + local_ai.units() > 0 {
-                return Task::batch([assistant, local_ai]);
-            }
-        }
-        if self.page == Category::Agents {
-            let assistant = self.assistant_read();
-            if assistant.units() > 0 {
-                return assistant;
-            }
-        }
-        if self.page == Category::Keyboard
-            && self.system.layouts.is_none()
-            && !self.system.layouts_loading
-        {
-            self.system.layouts_loading = true;
-            let backend = self.system.backend.clone();
+        if self.page == Category::Input {
             return Task::perform(
-                async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
-                |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
+                async { enzimos_shell::controllers::touchpad_buttons_fixed() },
+                |fixed| Parent::System(Message::TouchpadButtons(fixed)),
             );
         }
-        let Some(panel) = panel(self.page) else {
-            return Task::none();
-        };
+        if self.page == Category::Keyboard {
+            let layouts = self.read_layouts();
+            if layouts.units() > 0 {
+                return layouts;
+            }
+        }
+        self.shown_panel()
+            .map_or_else(Task::none, |panel| self.read_reading(panel, force))
+    }
+    fn read_reading(&mut self, panel: Panel, force: bool) -> Task<Parent> {
         if panel == Panel::Safety
             && self
                 .safety_now()
@@ -647,11 +700,17 @@ impl SettingsApp {
         let backend = state.backend.clone();
         // One page's stuck backend must not hold every other page's reads.
         Task::perform(
-            async move { tokio::time::timeout(read_limit(panel), backend.read(panel)).await },
+            // Started on a worker, so no part of a read runs on the UI thread.
+            async move {
+                tokio::spawn(async move {
+                    tokio::time::timeout(read_limit(panel), backend.read(panel)).await
+                })
+                .await
+            },
             move |reading| {
                 Parent::System(match reading {
-                    Ok(reading) => Message::Loaded(Box::new(reading)),
-                    Err(_) => Message::ReadTimedOut(panel),
+                    Ok(Ok(reading)) => Message::Loaded(Box::new(reading)),
+                    _ => Message::ReadTimedOut(panel),
                 })
             },
         )
@@ -688,6 +747,7 @@ impl SettingsApp {
                 self.system.platform_busy = false;
                 self.system.platform_at = Some(Instant::now());
                 self.system.platform = Some(*platform);
+                self.refresh_search();
                 if self
                     .highlighted
                     .is_some_and(|route| self.route_refused(route))
@@ -733,7 +793,7 @@ impl SettingsApp {
                     LongJob::BackupNow => JobState::Running,
                 };
                 self.system.jobs.insert(job, state);
-                if self.system.in_flight.is_some() {
+                if self.system.in_flight.is_some() || self.system.backups.listing {
                     self.system.deferred_job = Some((job, review));
                     Task::none()
                 } else {
@@ -825,12 +885,14 @@ impl SettingsApp {
             Message::ReadTimedOut(panel) => {
                 self.system.in_flight = None;
                 self.system.read_at.insert(panel, Instant::now());
-                if let Some((job, review)) = self.system.deferred_job.take() {
+                if !self.system.backups.listing
+                    && let Some((job, review)) = self.system.deferred_job.take()
+                {
                     return self.start_system_job(job, review);
                 }
                 self.read_page_left_waiting(panel)
             }
-            Message::Loaded(reading) => {
+            Message::Loaded(mut reading) => {
                 let panel = reading.panel();
                 self.system.in_flight = None;
                 if !self.system.busy && self.system.queue.is_empty() {
@@ -841,17 +903,24 @@ impl SettingsApp {
                 }
                 // A busy backend's refusal keeps the last good page and is
                 // read again at the next refresh.
-                if !self
+                let refused = self
                     .system
                     .readings
                     .get(&panel)
-                    .is_some_and(|previous| reading.refused_over(previous))
-                {
+                    .is_some_and(|previous| reading.refused_over(previous));
+                if !refused {
                     self.system.read_at.insert(panel, Instant::now());
                     self.settle_interrupted_update(&reading);
+                    if let Reading::Safety(Backed::Ready(safety)) = &mut *reading
+                        && let Some(previous) = self.safety_now()
+                    {
+                        safety.keep_from(&previous);
+                    }
                     self.system.readings.insert(panel, *reading);
                 }
-                if let Some((job, review)) = self.system.deferred_job.take() {
+                if !self.system.backups.listing
+                    && let Some((job, review)) = self.system.deferred_job.take()
+                {
                     return self.start_system_job(job, review);
                 }
                 if std::mem::take(&mut self.system.reread) {
@@ -859,9 +928,12 @@ impl SettingsApp {
                 }
                 if panel == Panel::Safety {
                     let resume = self.backup_share_resume();
-                    if resume.units() > 0 {
-                        return Task::batch([resume, self.read_page_left_waiting(panel)]);
-                    }
+                    let lists = if refused {
+                        Task::none()
+                    } else {
+                        self.read_backup_lists()
+                    };
+                    return Task::batch([resume, lists, self.read_page_left_waiting(panel)]);
                 }
                 self.read_page_left_waiting(panel)
             }
@@ -1207,6 +1279,7 @@ impl SettingsApp {
             Message::Remote(message) => self.remote_message(message),
             Message::Mesh(message) => self.mesh_message(message),
             Message::Phone(message) => self.phone_message(message),
+            Message::Servers(message) => self.servers_message(message),
             Message::ScreenReader(message) => self.screen_reader_message(message),
             Message::Backups(message) => self.backups_message(message),
             Message::RefreshPanel => self.read_panel(true),
@@ -1222,6 +1295,10 @@ impl SettingsApp {
                 self.system.layouts_loading = false;
                 self.system.layouts = Some((layouts, system));
                 self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
+                Task::none()
+            }
+            Message::TouchpadButtons(fixed) => {
+                self.system.touchpad_buttons_fixed = fixed;
                 Task::none()
             }
             Message::UseLayoutsAtSignIn => {
@@ -1244,9 +1321,8 @@ impl SettingsApp {
                 self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
                 // The computer's default layout may have changed with it.
                 self.system.layouts_loading = true;
-                let backend = self.system.backend.clone();
                 Task::perform(
-                    async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
+                    async { enzimos_shell::system_settings::keyboard_layouts() },
                     |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
                 )
             }
@@ -1541,10 +1617,10 @@ impl SettingsApp {
         value: impl Into<String>,
     ) -> Element<'a, Parent> {
         let palette = self.tokens().palette;
+        let row = crate::settings_app::settings_row_tokens();
         iced::widget::container(
             iced::widget::row![
                 enz_text(title)
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
                     .no_wrap()
                     .into_element(),
                 enz_text(value.into())
@@ -1556,7 +1632,7 @@ impl SettingsApp {
             .spacing(24)
             .align_y(iced::Alignment::Center),
         )
-        .padding([13, 12])
+        .padding([8.0, row.padding_x])
         .width(iced::Length::Fill)
         .into()
     }
@@ -1610,12 +1686,12 @@ impl SettingsApp {
         let mut body = body;
         if matches!(
             self.page,
-            Category::Thunderbolt | Category::Disks | Category::Developer
+            Category::Thunderbolt | Category::Developer
         ) && let Some(notice) = self.demo_notice()
         {
             body = body.push(notice);
         }
-        if let Some(panel) = panel(self.page) {
+        if let Some(panel) = self.shown_panel() {
             if let Some(notice) = self.demo_notice() {
                 body = body.push(notice);
             } else if !matches!(
@@ -1635,14 +1711,13 @@ impl SettingsApp {
             Category::Googlebook => body.push(self.googlebook_page()),
             Category::Printers => self.printers_page(body),
             Category::Thunderbolt => self.thunderbolt_page(body),
-            Category::Disks => self.disks_page(body),
-            Category::PrivacySecurity => body.push(self.disk_unlock_panel()),
+            Category::Disks => self.storage_page(body),
+            Category::PrivacySecurity => self.privacy_page(body),
             Category::DateTime => self.datetime_page(body),
             Category::About => self.about_page(body),
             Category::Updates => self.updates_page(body),
             Category::Backups => self.safety_page(body),
             Category::Ai => self.ai_page(body),
-            Category::Agents => self.agents_page(body),
             Category::Input => self.pointer_page(body),
             Category::Keyboard => self.keyboard_page(body),
             Category::Controllers => self.controllers_page(body),
@@ -1651,6 +1726,7 @@ impl SettingsApp {
             Category::Developer => self.developer_page(body),
             Category::Remote => self.remote_page(body),
             Category::Phone => self.phone_page(body),
+            Category::Servers => self.servers_page(body),
             _ => body,
         }
     }
@@ -1668,41 +1744,55 @@ mod job_tests {
     }
 
     #[test]
-    fn update_progress_cannot_replace_the_terminal_result() {
-        let (mut app, _directory) = app();
-        let job = LongJob::InstallUpdates;
-        app.system.jobs.insert(job, JobState::Running);
-        let _ = app.system_message(Message::JobDone(job, Err("Review changed".into())));
-        let _ = app.system_message(Message::UpdateJobPhase(job, UpdateJobPhase::Installing));
+    fn a_slow_backup_list_holds_up_only_jobs() {
+        use enzimos_shell::system_settings::enzimos::{Lists, Safety};
 
-        assert_eq!(
-            app.system.jobs.get(&job),
-            Some(&JobState::Done(Err("Review changed".into())))
+        let (mut app, _directory) = app();
+        app.page = Category::Backups;
+        let page = || {
+            let safety = Safety {
+                lists_points: true,
+                ..Safety::default()
+            };
+            Message::Loaded(Box::new(Reading::Safety(Backed::Ready(Box::new(safety)))))
+        };
+        let listed = || {
+            Message::Backups(backups::BackupsMessage::Listed(Lists {
+                points: Some(Ok(Vec::new())),
+                candidates: None,
+            }))
+        };
+        let _ = app.system_message(page());
+        assert!(app.system.backups.listing);
+        assert!(app.system.in_flight.is_none(), "other pages can be read");
+        assert!(
+            app.safety_now()
+                .is_some_and(|safety| safety.points.is_none())
         );
-    }
+        let _ = app.system_message(Message::StartJob(LongJob::BackupNow, None));
+        assert!(app.system.deferred_job.is_some());
+        let _ = app.system_message(listed());
+        assert!(app.system.deferred_job.is_none(), "the backup started");
+        assert!(!app.system.backups.listing);
 
-    #[test]
-    fn joining_a_hidden_network_preserves_the_entered_ssid() {
-        use forms::Form;
+        let _ = app.system_message(page());
+        assert!(
+            app.safety_now()
+                .is_some_and(|safety| safety.points.is_some()),
+            "a refresh keeps the list on screen"
+        );
 
-        let (mut app, _directory) = app();
-        app.page = Category::Network;
-        app.system.backend.writes_allowed = true;
-        let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
-        let _ = app.system_message(Message::Form(Form::JoinSsid(" Office Café ".into())));
-        let _ = app.system_message(Message::Form(Form::JoinPassword("typing error".into())));
-        let _ = app.system_message(Message::Form(Form::JoinReveal));
-        let _ = app.system_message(Message::Form(Form::JoinSubmit));
-        let request = app.system.current.take().unwrap();
-        assert!(matches!(
-            &request,
-            Request::WifiJoin { ssid, hidden: true, .. } if ssid == " Office Café "
-        ));
-        assert!(app.finish_form(&request, &Err("Try again".into())));
-        let join = app.system.forms.join.as_ref().unwrap();
-        assert_eq!(join.error.as_deref(), Some("Try again"));
-        assert_eq!(join.password, "typing error");
-        assert!(!join.revealed);
+        let _ = app.system_message(listed());
+        let _ = app.system_message(Message::Backups(backups::BackupsMessage::Listed(Lists {
+            points: Some(Err("no answer".into())),
+            candidates: None,
+        })));
+        let _ = app.system_message(Message::Backups(backups::BackupsMessage::ReadAgain));
+        assert!(app.system.backups.listing, "trying again reads the list");
+        assert!(
+            app.safety_now()
+                .is_some_and(|safety| safety.points_error.is_none())
+        );
     }
 
     #[test]

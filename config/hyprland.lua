@@ -2,6 +2,9 @@ local mod = "SUPER"
 local directory = debug.getinfo(1, "S").source:sub(2):match("^(.*)/")
 dofile(directory .. "/shortcut-map.lua")
 dofile(directory .. "/shell-metrics.lua")
+dofile(directory .. "/motion.lua")
+dofile(directory .. "/output-size.lua")
+dofile(directory .. "/dock-policy.lua")
 dofile(directory .. "/desktop-policy.lua")
 dofile(directory .. "/panel-policy.lua")
 dofile(directory .. "/display-frame.lua")
@@ -28,7 +31,7 @@ end
 hl.config({
     general = {
         gaps_in = 6, gaps_out = 12, float_gaps = 12, border_size = 2, resize_on_border = true,
-        col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d30)" },
+        col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d00)" },
     },
     decoration = {
         rounding = 12,
@@ -42,7 +45,7 @@ hl.config({
     animations = { enabled = true },
     binds = { drag_center_window = false },
     input = { follow_mouse = 2, float_switch_override_focus = 0 },
-    render = { direct_scanout = "auto" },
+    render = { direct_scanout = "auto", cm_auto_hdr = 0 },
     misc = {
         protect_fullscreen_focus = true,
         vrr = "fullscreen_game",
@@ -66,9 +69,7 @@ hl.config({
     -- compositor log instead of a bar across the screen.
     debug = { disable_scale_checks = true, suppress_errors = true },
 })
-hl.curve("desktop-ease", { type = "bezier", points = { { 0.2, 0.8 }, { 0.2, 1.0 } } })
-hl.animation({ leaf = "global", enabled = true, speed = 3, bezier = "desktop-ease" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3, bezier = "desktop-ease", style = "slide" })
+enzui_apply_motion(100)
 
 hl.window_rule({
     name = "desktop-panel", match = { class = "^dev[.]enzim[.]Desktop$" },
@@ -167,6 +168,25 @@ hl.window_rule({
     name = "desktop-agent-consent", match = { class = "^dev[.]enzim[.]AgentConsent$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
+})
+
+-- The recorder's controls: pinned above everything, and captures show what lies beneath them.
+hl.window_rule({
+    name = "desktop-recorder-controls", match = { class = "^dev[.]enzim[.]Studio[.]Control$" },
+    float = true, pin = true, outside_captures = true, border_size = 0, rounding = 16,
+    move = "((monitor_w-window_w)/2) (monitor_h-window_h-24)",
+    decorate = false, no_anim = true, no_initial_focus = true,
+})
+
+-- Every app, but no panels and dialogs of the desktop itself.
+hl.window_rule({
+    name = "desktop-remember-size", match = { class = "negative:^dev[.]enzim[.].*$" },
+    persistent_size = true,
+})
+hl.window_rule({
+    name = "desktop-remember-size-own", match = { class = "^dev[.]enzim[.](Browser|Calculator|Calendar|Clock|Files|Mail|Maps"
+        .. "|Messages|Music|Passwords|Photos|Reader|Record|Remote|Settings|Store|TaskManager|Terminal|Text|Video|Weather)$" },
+    persistent_size = true,
 })
 
 local search_press = hl.dsp.event("enzui-command:pointer-press")

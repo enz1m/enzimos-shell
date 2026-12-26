@@ -3,12 +3,13 @@
     reason = "The optional CUPS 2 client is loaded at runtime."
 )]
 
-use super::{Duplex, Paper, Printer, Selection};
+use super::{Duplex, Paper, Printer, Route, Selection};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fs::File;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 #[repr(C)]
 struct Destination {
@@ -34,6 +35,21 @@ struct Media {
     left: c_int,
     right: c_int,
     top: c_int,
+}
+
+#[repr(C)]
+struct Job {
+    id: c_int,
+    dest: *const c_char,
+    title: *const c_char,
+    user: *const c_char,
+    format: *const c_char,
+    state: c_int,
+    size: c_int,
+    priority: c_int,
+    completed: libc::time_t,
+    created: libc::time_t,
+    processed: libc::time_t,
 }
 
 type Handle = *mut c_void;
@@ -92,6 +108,9 @@ struct Cups {
         c_int,
         *const OptionPair,
     ) -> c_int,
+    jobs: unsafe extern "C" fn(Handle, *mut *mut Job, *const c_char, c_int, c_int) -> c_int,
+    free_jobs: unsafe extern "C" fn(c_int, *mut Job),
+    cancel_job: unsafe extern "C" fn(Handle, *const c_char, c_int, c_int) -> c_int,
     error: unsafe extern "C" fn() -> *const c_char,
     _library: libloading::Library,
 }
@@ -128,6 +147,9 @@ impl Cups {
                     get_string: *lib.get(b"ippGetString\0")?,
                     check_supported: *lib.get(b"cupsCheckDestSupported\0")?,
                     print_file: *lib.get(b"cupsPrintFile2\0")?,
+                    jobs: *lib.get(b"cupsGetJobs2\0")?,
+                    free_jobs: *lib.get(b"cupsFreeJobs\0")?,
+                    cancel_job: *lib.get(b"cupsCancelJob2\0")?,
                     error: *lib.get(b"cupsLastErrorString\0")?,
                     _library: lib,
                 })
@@ -263,6 +285,7 @@ unsafe fn printer(connection: &Connection<'_>, dest: *mut Destination) -> Option
         let name = read_string((*dest).name)?;
         let label = option_value(&*dest, c"printer-info").unwrap_or_else(|| name.clone());
         let mut printer = Printer {
+            route: Route::of(option_value(&*dest, c"device-uri").as_deref()),
             name,
             label,
             is_default: (*dest).is_default != 0,
@@ -418,5 +441,56 @@ pub(super) fn submit(
         Ok(job as u32)
     } else {
         Err(cups.error())
+    }
+}
+
+/// Delete a private job from the printing service, with its document, once it has printed.
+///
+/// CUPS otherwise keeps printed documents for a day. A job that still waits after an hour is
+/// deleted unprinted.
+pub(super) fn forget_when_printed(queue: &str, job: u32) {
+    const INTERVAL: Duration = Duration::from_secs(3);
+    const LIMIT: Duration = Duration::from_secs(60 * 60);
+    let (Ok(queue), Ok(cups)) = (CString::new(queue), Cups::get()) else {
+        return;
+    };
+    let started = Instant::now();
+    loop {
+        std::thread::sleep(INTERVAL);
+        let late = started.elapsed() >= LIMIT;
+        if let Ok(connection) = cups.connect()
+            && (late || connection.finished(&queue, job) == Some(true))
+        {
+            // SAFETY: The connection and the queue name are live. 1 asks for the job's data to be deleted.
+            let status =
+                unsafe { (cups.cancel_job)(connection.http, queue.as_ptr(), job as c_int, 1) };
+            // IPP reports success below 0x100, and 0x406 for a job that no longer exists.
+            if (0..0x100).contains(&status) || status == 0x406 {
+                return;
+            }
+        }
+        if late {
+            eprintln!("enzimos-portal: Print: a private job could not be deleted");
+            return;
+        }
+    }
+}
+
+impl Connection<'_> {
+    /// Whether a job has left the queue. None when CUPS did not answer.
+    fn finished(&self, queue: &CStr, job: u32) -> Option<bool> {
+        let mut jobs = null_mut();
+        // SAFETY: CUPS allocates a count-sized array of this user's waiting and printing jobs, freed below.
+        unsafe {
+            let count = (self.cups.jobs)(self.http, &mut jobs, queue.as_ptr(), 1, 0);
+            let length = usize::try_from(count).ok()?;
+            let waiting = length > 0
+                && !jobs.is_null()
+                && std::slice::from_raw_parts(jobs, length)
+                    .iter()
+                    .any(|waiting| waiting.id == job as c_int);
+            (self.cups.free_jobs)(count, jobs);
+            Some(!waiting)
+        }
     }
 }

@@ -34,11 +34,14 @@ impl Profile {
             });
         }
         let uid = rustix::process::getuid().as_raw().to_string();
-        let output = tokio::process::Command::new("getent")
-            .args(["passwd", &uid])
-            .output()
-            .await
-            .ok()?;
+        let output = crate::bus::bounded(
+            tokio::process::Command::new("getent")
+                .kill_on_drop(true)
+                .args(["passwd", &uid])
+                .output(),
+        )
+        .await?
+        .ok()?;
         if !output.status.success() {
             return None;
         }

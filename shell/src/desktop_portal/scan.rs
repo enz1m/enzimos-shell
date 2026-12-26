@@ -36,7 +36,7 @@ impl Scanner {
     /// Open a local save dialog. The caller never receives document data.
     fn open(&self, preferred: String) -> zbus::fdo::Result<()> {
         self.0
-            .send(Event::Scan(preferred, None))
+            .send(Event::Scan(preferred, None, None))
             .map_err(|_| zbus::fdo::Error::Failed("Scan dialog unavailable".into()))
     }
     /// Only a separate, explicit Share action returns read-only descriptors.
@@ -54,7 +54,7 @@ impl Scanner {
             .unwrap_or_else(|| crate::i18n::tr("shell-scan-unknown-app").to_owned());
         let (tx, rx) = oneshot::channel();
         self.0
-            .send(Event::Scan(String::new(), Some((caller, tx))))
+            .send(Event::Scan(String::new(), Some((caller, tx)), None))
             .map_err(|_| zbus::fdo::Error::Failed("Scan dialog unavailable".into()))?;
         Ok(rx.await.unwrap_or_default())
     }

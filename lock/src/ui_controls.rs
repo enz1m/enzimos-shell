@@ -1,5 +1,6 @@
 use super::*;
 use enzimos_shell::osk_letters::{OskLetters, shifted};
+use enzui_widgets::focus_button::{FocusButton, FocusStatus, focus_button_maybe};
 use iced::widget::{column, row, stack};
 
 impl Ui {
@@ -109,6 +110,11 @@ pub(super) struct OskSize {
 }
 
 impl OskSize {
+    /// The height of the whole keyboard panel.
+    pub(super) fn panel(self) -> f32 {
+        5.0 * self.height + 44.0 * self.width
+    }
+
     /// Scales the keyboard to the output; `letters` widens it for layouts
     /// with more than ten keys in a row.
     pub(super) fn fitting(output: iced::Size, letters: Option<&OskLetters>) -> Self {
@@ -142,35 +148,15 @@ pub(super) fn key<'a>(
     alpha: f32,
     active: bool,
 ) -> Element<'a, Message> {
-    button(
-        container(
-            text(label)
-                .size((height * 0.39).clamp(10.0, 20.0))
-                .color(ink.text(0.95 * alpha)),
-        )
-        .center_x(width)
-        .center_y(height),
+    let label = container(
+        text(label)
+            .size((height * 0.39).clamp(10.0, 20.0))
+            .color(ink.text(0.95 * alpha)),
     )
-    .padding(0)
-    .on_press_maybe(message)
-    .style(move |_, status| button::Style {
-        background: Some(
-            ink.wash(
-                match (status, active) {
-                    (button::Status::Pressed, _) => 0.36,
-                    (_, true) | (button::Status::Hovered, _) => 0.26,
-                    _ => 0.14,
-                } * alpha,
-            )
-            .into(),
-        ),
-        border: Border {
-            radius: 8.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    })
-    .into()
+    .center_x(width)
+    .center_y(height);
+    let rest = if active { 0.24 } else { 0.13 };
+    control(ink, label, message, 8.0, rest, false, alpha).into()
 }
 
 pub(super) fn placeholder(question: &str) -> String {
@@ -182,63 +168,140 @@ pub(super) fn placeholder(question: &str) -> String {
     }
 }
 
-pub(super) fn ring(ink: Ink, focused: bool, radius: f32, alpha: f32) -> Border {
-    if focused {
-        Border {
-            radius: radius.into(),
-            width: 2.0,
-            color: ink.text(0.95 * alpha),
-        }
-    } else {
-        Border {
-            radius: radius.into(),
-            ..Default::default()
-        }
-    }
-}
-
-/// Text drawn on the lock's glass: white on the dark glass, slate on the
-/// light glass over a light backdrop.
+/// Colours drawn on the lock's glass: pale on dark glass, slate on light glass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ink {
+    /// Light glass, which takes slate ink.
     pub light: bool,
+    pub accent: Color,
+    /// The accent as the fill of a lit button, under `on_accent`.
+    pub fill: Color,
+    pub on_accent: Color,
+    /// The ring of the field after a refusal.
+    pub alert: Color,
+    danger: Color,
+    warning: Color,
+    success: Color,
+    /// State changes land at once instead of fading.
+    pub still: bool,
 }
 
 impl Ink {
+    pub(crate) fn new(palette: &enzui_theme::Palette, light: bool, high_contrast: bool) -> Self {
+        use enzui_theme::Palette;
+        // Mid-tones of the two glasses. Dark glass is mostly darker still, so its accent,
+        // which only rings and fills, need not be washed out for it.
+        let (glass, ring) = if light { (0.78, 0.78) } else { (0.35, 0.27) };
+        let read = |on: f32, color, target| {
+            Palette::with_contrast_on(Color::from_rgb(on, on, on), color, target)
+        };
+        let accent = read(ring, palette.accent, 3.0);
+        // White marks the lit button, unless the accent is too pale to carry it.
+        let on_accent = palette.clone().with_accent(accent).on_accent();
+        let pale = Palette::with_contrast_on(Color::WHITE, accent, 2.6) != accent;
+        let mut ink = Self {
+            light,
+            accent,
+            fill: if pale {
+                accent
+            } else {
+                Palette::with_contrast_on(Color::WHITE, accent, 3.4)
+            },
+            on_accent: if pale { on_accent } else { Color::WHITE },
+            alert: read(ring, palette.danger, 3.0),
+            danger: read(glass, palette.tone_error_fg, 4.5),
+            warning: read(glass, palette.tone_warning_fg, 4.5),
+            success: read(glass, palette.tone_success_fg, 4.5),
+            still: false,
+        };
+        if high_contrast {
+            ink.accent = ink.text(1.0);
+            ink.alert = ink.danger;
+            ink.fill = ink.accent;
+            ink.on_accent = if light { Color::WHITE } else { Color::BLACK };
+        }
+        ink
+    }
+
     pub(crate) fn text(self, alpha: f32) -> Color {
         if self.light {
-            let [r, g, b] = crate::legibility::DARK;
-            Color::from_rgba(r, g, b, alpha)
+            Color::from_rgba(0.115, 0.140, 0.205, alpha)
         } else {
-            Color::from_rgba(1.0, 1.0, 1.0, alpha)
+            Color::from_rgba(0.965, 0.972, 0.99, alpha)
         }
+    }
+
+    /// Placeholders and second lines.
+    pub(crate) fn quiet(self, alpha: f32) -> Color {
+        self.text(if self.light { 0.86 } else { 0.78 } * alpha)
+    }
+
+    pub(crate) fn danger(self, alpha: f32) -> Color {
+        self.danger.scale_alpha(alpha)
+    }
+
+    pub(crate) fn warning(self, alpha: f32) -> Color {
+        self.warning.scale_alpha(alpha)
+    }
+
+    pub(crate) fn success(self, alpha: f32) -> Color {
+        self.success.scale_alpha(alpha)
     }
 
     /// The fill of a control on the glass, given as its strength on the dark
     /// glass; slate reads stronger, so the light glass takes less of it.
     pub(crate) fn wash(self, alpha: f32) -> Color {
-        self.text(if self.light { alpha * 0.45 } else { alpha })
+        self.text(if self.light { alpha * 0.55 } else { alpha })
     }
 }
 
-/// The lock's glass: its material, and over a light backdrop the light
-/// theme it takes.
-#[derive(Clone)]
+/// The lock's glass: its material, and the ink of its light or dark version.
+#[derive(Clone, Copy)]
 pub(crate) struct Glass {
     pub material: LockMaterial,
-    pub light: Option<iced::Theme>,
     pub ink: Ink,
+    /// Whether the account uses light mode, whichever ink its glass carries.
+    pub light: bool,
+    /// How bright the backdrop is, `0..=1`. Light glass needs less white in it over a bright
+    /// one, where more would hide that it is glass.
+    pub bright: f32,
 }
 
-impl Glass {
-    pub(crate) fn new(material: LockMaterial, light: Option<&iced::Theme>) -> Self {
-        Self {
-            material,
-            light: light.cloned(),
-            ink: Ink {
-                light: light.is_some(),
-            },
-        }
+/// The fill and ring every control on the glass shares: `rest` is its fill
+/// when idle, hover and press add to it, and keyboard focus rings it.
+pub(super) fn control<'a>(
+    ink: Ink,
+    content: impl Into<Element<'a, Message>>,
+    message: Option<Message>,
+    radius: f32,
+    rest: f32,
+    focused: bool,
+    alpha: f32,
+) -> FocusButton<'a, Message> {
+    focus_button_maybe(content, message)
+        .embedded(true)
+        // The fade would trail a surface that is itself fading in.
+        .reduced_motion(ink.still || alpha < 1.0)
+        .style_focus(move |_, status| {
+            let strength = match status {
+                FocusStatus::Hovered => rest + 0.12,
+                FocusStatus::Pressed => rest + 0.24,
+                _ => rest,
+            };
+            button::Style {
+                background: Some(ink.wash(strength * alpha).into()),
+                border: ring(ink, focused, radius, alpha),
+                text_color: ink.text(alpha),
+                ..Default::default()
+            }
+        })
+}
+
+pub(super) fn ring(ink: Ink, focused: bool, radius: f32, alpha: f32) -> Border {
+    Border {
+        radius: radius.into(),
+        width: 2.0,
+        color: ink.accent.scale_alpha(if focused { alpha } else { 0.0 }),
     }
 }
 
@@ -248,11 +311,54 @@ pub(super) fn frosted<'a>(
     radius: f32,
     alpha: f32,
 ) -> Element<'a, Message> {
-    use enzui_theme::{GlassInk, MaterialStyle};
-    let material = glass.material;
     let light = glass.ink.light;
-    if material == LockMaterial::Simple {
-        return container(content)
+    raised(
+        glass,
+        content,
+        radius,
+        alpha,
+        Shadow {
+            color: Color::from_rgba(0.02, 0.03, 0.07, if light { 0.16 } else { 0.30 } * alpha),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 18.0,
+        },
+    )
+}
+
+/// [`frosted`] with its own shadow or glow.
+pub(super) fn raised<'a>(
+    glass: &Glass,
+    content: impl Into<Element<'a, Message>>,
+    radius: f32,
+    alpha: f32,
+    shadow: Shadow,
+) -> Element<'a, Message> {
+    use enzui_theme::{GlassInk, MaterialStyle};
+    // Light glass is pale under dark ink and clear under pale ink.
+    let (light, bright_mode) = (glass.ink.light, glass.light);
+    let simple = glass.material == LockMaterial::Simple;
+    let rim = move |background| container::Style {
+        background,
+        border: Border {
+            radius: radius.into(),
+            width: 1.0,
+            color: Color::from_rgba(
+                1.0,
+                1.0,
+                1.0,
+                if light {
+                    0.50
+                } else if bright_mode {
+                    0.30
+                } else {
+                    0.16
+                } * alpha,
+            ),
+        },
+        ..Default::default()
+    };
+    let surface: Element<'a, Message> = if simple {
+        container(content)
             .style(move |theme| {
                 let accent = enzui_widgets::theme_lookup::palette(theme).accent;
                 let (base, mix) = if light {
@@ -260,56 +366,73 @@ pub(super) fn frosted<'a>(
                 } else {
                     ([0.075, 0.085, 0.11], 0.12)
                 };
-                container::Style {
-                    background: Some(
-                        Color::from_rgba(
-                            base[0] + accent.r * mix,
-                            base[1] + accent.g * mix,
-                            base[2] + accent.b * mix,
-                            alpha,
-                        )
-                        .into(),
-                    ),
-                    border: Border {
-                        radius: radius.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
+                rim(Some(
+                    Color::from_rgba(
+                        base[0] + accent.r * mix,
+                        base[1] + accent.g * mix,
+                        (base[2] + accent.b * mix).min(1.0),
+                        alpha,
+                    )
+                    .into(),
+                ))
             })
-            .into();
-    }
-    let mut tokens = MaterialStyle::Frosted.tokens();
-    tokens.blur_sigma = if material == LockMaterial::Glass {
-        0.0
+            .into()
     } else {
-        9.0 * alpha
+        let clear = glass.material == LockMaterial::Glass;
+        let mut tokens = MaterialStyle::Frosted.tokens();
+        tokens.blur_sigma = if clear { 4.0 } else { 14.0 } * alpha;
+        tokens.refraction = 0.30 * alpha;
+        tokens.bevel_width = 9.0 * alpha;
+        tokens.highlight = if glass.light { 0.34 } else { 0.26 } * alpha;
+        tokens.saturation = 1.0
+            + if glass.light {
+                0.60 * (1.0 - glass.bright)
+            } else {
+                0.35
+            } * alpha;
+        tokens.brightness = 0.0;
+        // Labels need the backdrop rolled off towards the glass's own tone.
+        tokens.contrast_protection = alpha;
+        tokens.tint_opacity = match (light, clear) {
+            (true, true) => 0.32,
+            (true, false) => 0.42,
+            (false, true) if glass.light => 0.50,
+            (false, false) if glass.light => 0.62,
+            (false, true) => 0.22 + 0.32 * glass.bright,
+            (false, false) => 0.32 + 0.24 * glass.bright,
+        } * alpha;
+        let tint = if light {
+            // White glass on a white picture would vanish, so there it is faintly blue.
+            let shade = |full: f32| 1.0 - (1.0 - full) * glass.bright;
+            Color::from_rgb(shade(0.80), shade(0.85), shade(0.93))
+        } else if glass.light {
+            Color::from_rgb(0.34, 0.38, 0.47)
+        } else {
+            Color::from_rgb(0.11, 0.13, 0.18)
+        };
+        enzui_widgets::glass::enz_glass(container(content).style(move |_| rim(None)))
+            .tint(tint)
+            .style(MaterialStyle::Frosted)
+            .material_tokens(tokens)
+            .radius(radius)
+            .elevation(0)
+            .ink(if light {
+                GlassInk::Dark
+            } else {
+                GlassInk::Light
+            })
+            .into()
     };
-    tokens.refraction = 0.05 * alpha;
-    tokens.bevel_width = 4.0 * alpha;
-    tokens.highlight = 0.22 * alpha;
-    tokens.brightness = 0.0;
-    // Labels need the backdrop rolled off towards the glass's own tone and a
-    // deeper tint to stay legible.
-    tokens.contrast_protection = alpha;
-    tokens.tint_opacity = match (light, material == LockMaterial::Glass) {
-        (false, true) => 0.22,
-        (false, false) => 0.24,
-        (true, true) => 0.46,
-        (true, false) => 0.52,
-    } * alpha;
-    let surface = enzui_widgets::glass::enz_glass(content)
-        .style(MaterialStyle::Frosted)
-        .material_tokens(tokens)
-        .radius(radius)
-        .elevation(0);
-    match &glass.light {
-        // Theme ink keeps the light theme's pale glass behind the slate labels.
-        Some(theme) => {
-            iced::widget::themer(Some(theme.clone()), surface.ink(GlassInk::Theme)).into()
-        }
-        None => surface.ink(GlassInk::Light).into(),
-    }
+    container(surface)
+        .style(move |_| container::Style {
+            border: Border {
+                radius: radius.into(),
+                ..Default::default()
+            },
+            shadow,
+            ..Default::default()
+        })
+        .into()
 }
 
 /// The active keyboard layout inside the password field; a press moves to
@@ -320,40 +443,34 @@ pub(super) fn layout_badge<'a>(
     focused: bool,
     alpha: f32,
 ) -> Element<'a, Message> {
-    button(
-        container(
-            text(code)
-                .size(13)
-                .font(iced::Font {
-                    weight: iced::font::Weight::Semibold,
-                    ..iced::Font::DEFAULT
-                })
-                .color(ink.text(0.95 * alpha)),
-        )
-        .center_x(44)
-        .center_y(30),
+    let label = container(
+        text(code)
+            .size(13)
+            .font(face(iced::font::Weight::Semibold))
+            .color(ink.text(alpha)),
     )
-    .padding(0)
-    .on_press(Message::NextLayout)
-    .style(move |_, status| button::Style {
-        background: Some(
-            ink.wash(
-                match status {
-                    button::Status::Hovered | button::Status::Pressed => 0.28,
-                    _ => 0.16,
-                } * alpha,
-            )
-            .into(),
-        ),
-        border: ring(ink, focused, 15.0, alpha),
-        ..Default::default()
-    })
+    .center_x(44)
+    .center_y(30);
+    control(
+        ink,
+        label,
+        Some(Message::NextLayout),
+        15.0,
+        0.12,
+        focused,
+        alpha,
+    )
     .into()
 }
 
-fn hover(ink: Ink, status: button::Status, strength: f32) -> Option<iced::Background> {
-    matches!(status, button::Status::Hovered | button::Status::Pressed)
-        .then(|| ink.wash(strength).into())
+/// The desktop's text face at `weight`. A bare weight would fall through the
+/// generic family to whichever installed face has it.
+pub(super) fn face(weight: iced::font::Weight) -> iced::Font {
+    iced::Font {
+        family: iced::font::Family::Name(enzimos_shell::font_settings::default_sans()),
+        weight,
+        ..Default::default()
+    }
 }
 
 pub(super) fn chevron<'a>(
@@ -363,21 +480,12 @@ pub(super) fn chevron<'a>(
     alpha: f32,
     focused: bool,
 ) -> Element<'a, Message> {
-    let ink = glass.ink;
+    let glyph = container(icon(glass.ink, glyph, 18.0, alpha))
+        .center_x(32)
+        .center_y(32);
     frosted(
         glass,
-        button(
-            container(icon(ink, glyph, 18.0, alpha))
-                .center_x(32)
-                .center_y(32),
-        )
-        .padding(0)
-        .on_press(message)
-        .style(move |_, status| button::Style {
-            background: hover(ink, status, 0.16 * alpha),
-            border: ring(ink, focused, 16.0, alpha),
-            ..Default::default()
-        }),
+        control(glass.ink, glyph, Some(message), 16.0, 0.0, focused, alpha),
         16.0,
         alpha,
     )
@@ -390,18 +498,13 @@ pub(super) fn chip<'a>(
     alpha: f32,
     focused: bool,
 ) -> Element<'a, Message> {
-    let ink = glass.ink;
+    let label = text(label)
+        .size(13)
+        .font(face(iced::font::Weight::Medium))
+        .color(glass.ink.text(0.95 * alpha));
     frosted(
         glass,
-        button(text(label).size(13).color(ink.text(0.92 * alpha)))
-            .padding([7, 14])
-            .on_press_maybe(message)
-            .style(move |_, status| button::Style {
-                background: hover(ink, status, 0.10 * alpha),
-                border: ring(ink, focused, 15.0, alpha),
-                text_color: ink.text(0.92 * alpha),
-                ..Default::default()
-            }),
+        control(glass.ink, label, message, 15.0, 0.0, focused, alpha).padding([7, 14]),
         15.0,
         alpha,
     )
@@ -420,53 +523,114 @@ pub(super) fn icon_button<'a>(
     message: Message,
     alpha: f32,
     focused: bool,
+    open: bool,
 ) -> Element<'a, Message> {
-    let ink = glass.ink;
+    let glyph = container(icon(glass.ink, name, 20.0, alpha))
+        .center_x(40)
+        .center_y(40);
+    let rest = if open { 0.16 } else { 0.0 };
     frosted(
         glass,
-        button(
-            container(icon(ink, name, 20.0, alpha))
-                .center_x(40)
-                .center_y(40),
-        )
-        .padding(0)
-        .on_press(message)
-        .style(move |_, status| button::Style {
-            background: hover(ink, status, 0.10 * alpha),
-            border: ring(ink, focused, 20.0, alpha),
-            ..Default::default()
-        }),
+        control(glass.ink, glyph, Some(message), 20.0, rest, focused, alpha),
         20.0,
         alpha,
     )
 }
 
+/// The line under the field. Its glass keeps it legible over any wallpaper.
+pub(super) fn status_chip<'a>(
+    glass: &Glass,
+    status: String,
+    tint: Color,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let line = text(status)
+        .size(13)
+        .font(face(iced::font::Weight::Medium))
+        .color(tint)
+        .align_x(iced::alignment::Horizontal::Center);
+    frosted(
+        glass,
+        container(line).padding([5, 12]).center_y(Length::Shrink),
+        STATUS_HEIGHT * 0.5,
+        alpha,
+    )
+}
+
+/// One account in the chooser; the current one is lit in the accent colour.
+pub(super) fn account_button<'a>(
+    ink: Ink,
+    item: Element<'a, Message>,
+    message: Message,
+    current: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    control(ink, item, Some(message), 20.0, 0.0, current, alpha)
+        .style_focus(move |_, status| {
+            let extra = match status {
+                FocusStatus::Hovered => 0.10,
+                FocusStatus::Pressed => 0.20,
+                _ => 0.0,
+            };
+            let fill = if current {
+                ink.accent.scale_alpha((0.20 + extra) * alpha)
+            } else {
+                ink.wash(extra * alpha)
+            };
+            button::Style {
+                background: Some(fill.into()),
+                border: Border {
+                    width: 1.5,
+                    ..ring(ink, current, 20.0, alpha)
+                },
+                ..Default::default()
+            }
+        })
+        .width(300)
+        .padding([8, 14])
+        .content_align_x(Alignment::Start)
+        .into()
+}
+
+/// A corner button's label, its icon, and whether the icon follows the label.
+pub(super) struct Caption<'a> {
+    pub icon: &'a str,
+    pub label: &'a str,
+    pub trailing: bool,
+    /// What the button opens is open.
+    pub open: bool,
+}
+
 pub(super) fn icon_chip<'a>(
     glass: &Glass,
-    name: &str,
-    label: &str,
+    caption: &Caption<'_>,
     message: Message,
     alpha: f32,
     focused: bool,
-    trailing: bool,
 ) -> Element<'a, Message> {
     let ink = glass.ink;
-    let label = text(label.to_owned()).size(13).color(ink.text(alpha));
-    let content = if trailing {
-        row![label, icon(ink, name, 14.0, alpha)]
+    let label = text(caption.label.to_owned())
+        .size(13)
+        .font(face(iced::font::Weight::Medium))
+        .color(ink.text(0.95 * alpha));
+    let content = if caption.trailing {
+        row![label, icon(ink, caption.icon, 14.0, 0.85 * alpha)]
     } else {
-        row![icon(ink, name, 16.0, alpha), label]
+        row![icon(ink, caption.icon, 16.0, alpha), label]
     };
+    let rest = if caption.open { 0.16 } else { 0.0 };
     frosted(
         glass,
-        button(content.spacing(8).align_y(Alignment::Center))
-            .padding([9, 14])
-            .on_press(message)
-            .style(move |_, status| button::Style {
-                background: hover(ink, status, 0.10 * alpha),
-                border: ring(ink, focused, 18.0, alpha),
-                ..Default::default()
-            }),
+        control(
+            ink,
+            content.spacing(8).align_y(Alignment::Center),
+            Some(message),
+            18.0,
+            rest,
+            focused,
+            alpha,
+        )
+        .padding([9, 14]),
         18.0,
         alpha,
     )
@@ -481,95 +645,81 @@ impl Ui {
     ) -> Element<'_, Message> {
         let progress = ease_out(self.power_reveal);
         let alpha = content * progress;
-        let light = glass.ink;
+        let ink = glass.ink;
         let option = |name: &str, title: &str, target: Target, destructive: bool| {
-            let ink = match (destructive, light.light) {
-                (true, false) => Color::from_rgba(1.0, 0.64, 0.62, alpha),
-                (true, true) => Color::from_rgba(0.70, 0.13, 0.12, alpha),
-                (false, false) => Color::from_rgba(0.96, 0.96, 0.99, alpha),
-                (false, true) => light.text(alpha),
+            let tint = if destructive {
+                ink.danger(alpha)
+            } else {
+                ink.text(alpha)
             };
             let glyph = enzui_widgets::icon::enz_icon(name)
                 .size(18.0)
-                .tint(ink)
+                .tint(tint)
                 .into_element::<Message>();
-            button(
+            let focused = self.focus_visible && self.target == target;
+            control(
+                ink,
                 row![
                     container(glyph).center_x(28).center_y(28),
-                    text(title.to_owned()).size(14).color(ink),
+                    text(title.to_owned())
+                        .size(14)
+                        .font(face(iced::font::Weight::Medium))
+                        .color(tint),
                     Space::new().width(Length::Fill)
                 ]
                 .spacing(9)
                 .align_y(Alignment::Center),
+                self.power_menu.then(|| target.message()),
+                12.0,
+                0.0,
+                focused,
+                alpha,
             )
             .width(Length::Fill)
             .padding([8, 10])
-            .on_press_maybe(self.power_menu.then(|| target.message()))
-            .style(move |_, status| button::Style {
-                background: hover(light, status, 0.09 * alpha),
-                border: ring(
-                    light,
-                    self.focus_visible && self.target == target,
-                    12.0,
-                    alpha,
-                ),
-                ..Default::default()
-            })
         };
         let divider = container(Space::new().height(1).width(Length::Fill)).style(move |_| {
             container::Style {
-                background: Some(light.wash(0.10 * alpha).into()),
+                background: Some(ink.wash(0.16 * alpha).into()),
                 ..Default::default()
             }
         });
-        let card = frosted(
+        let menu = container(
+            column![
+                option(
+                    "moon",
+                    enzimos_shell::i18n::tr("shell-sleep"),
+                    Target::Sleep,
+                    false
+                ),
+                option(
+                    "rotate-cw",
+                    enzimos_shell::i18n::tr("shell-restart"),
+                    Target::Restart,
+                    false
+                ),
+                container(divider).padding([5, 10]),
+                option("power", tr("shell-shut-down-3"), Target::PowerOff, true),
+            ]
+            .spacing(2),
+        )
+        .width((size.width - 48.0).min(248.0))
+        .padding(10);
+        let card = raised(
             glass,
-            container(
-                column![
-                    option(
-                        "moon",
-                        enzimos_shell::i18n::tr("shell-sleep"),
-                        Target::Sleep,
-                        false
-                    ),
-                    option(
-                        "rotate-cw",
-                        enzimos_shell::i18n::tr("shell-restart"),
-                        Target::Restart,
-                        false
-                    ),
-                    container(divider).padding([5, 10]),
-                    option("power", tr("shell-shut-down-3"), Target::PowerOff, true),
-                ]
-                .spacing(2),
-            )
-            .width((size.width - 48.0).min(248.0))
-            .padding(10)
-            .style(move |_| container::Style {
-                background: None,
-                border: Border {
-                    radius: 22.0.into(),
-                    width: 1.0,
-                    color: if light.light {
-                        light.text(0.10 * alpha)
-                    } else {
-                        Color::from_rgba(0.9, 0.92, 1.0, 0.20 * alpha)
-                    },
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(
-                        0.0,
-                        0.0,
-                        0.0,
-                        if light.light { 0.18 } else { 0.38 } * alpha,
-                    ),
-                    offset: Vector::new(0.0, 10.0),
-                    blur_radius: 36.0,
-                },
-                ..Default::default()
-            }),
+            menu,
             22.0,
             alpha,
+            Shadow {
+                color: Color::from_rgba(
+                    0.02,
+                    0.03,
+                    0.07,
+                    if ink.light { 0.22 } else { 0.40 } * alpha,
+                ),
+                offset: Vector::new(0.0, 10.0),
+                blur_radius: 36.0,
+            },
         );
         let outside: Element<'_, Message> = if self.power_menu {
             iced::widget::mouse_area(Space::new().width(Length::Fill).height(Length::Fill))

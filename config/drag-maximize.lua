@@ -10,7 +10,7 @@ local shell_classes = {
     ["dev.enzim.NotificationToasts"] = true, ["dev.enzim.RemotePlaceholder"] = true,
 }
 
--- Arm within this depth below the reserved top band.
+-- Arm within this depth below the reserved top band and of the side edges.
 local TRIGGER_DEPTH = 12
 
 -- A press without pointer travel must not become a drag-to-maximize gesture.
@@ -56,17 +56,28 @@ local function estimated_rect(monitor)
     return { x = math.floor(x), y = math.floor(y), width = math.floor(width), height = math.floor(height) }
 end
 
+-- A touch drag leaves the mouse pointer where it was.
+local function cursor()
+    return enzui_drag_maximize.touch or hl.get_cursor_pos()
+end
+
+local function window_rect(window)
+    if not (window and window.at and window.size) then return nil end
+    return enzui_window_frame(window)
+end
+
 local function at_press(window, point)
-    local at, size = window and window.at, window and window.size
-    return at and size and point and point.x >= at.x and point.y >= at.y
-        and point.x < at.x + size.x and point.y < at.y + size.y
+    local rect = window_rect(window)
+    return rect and point and point.x >= rect.x and point.y >= rect.y
+        and point.x < rect.x + rect.width and point.y < rect.y + rect.height
 end
 
 local function pressed_candidates(point)
     local found = {}
     for _,window in ipairs(hl.get_windows()) do
         if (eligible(window) or restorable(window)) and at_press(window, point) then
-            found[#found+1] = {window=window, at={x=window.at.x,y=window.at.y}}
+            found[#found+1] = {window=window, at={x=window.at.x,y=window.at.y},
+                size=window.fullscreen==0 and {x=window.size.x,y=window.size.y} or nil}
         end
     end
     return found
@@ -82,13 +93,13 @@ end
 
 local function learn(window)
     if not (window and window.mapped and window.monitor) then return end
-    local at, size = window.at, window.size
-    if not (at and size) or size.x < 1 or size.y < 1 then return end
+    local frame = window_rect(window)
+    if not frame or frame.width < 1 or frame.height < 1 then return end
     if window.fullscreen ~= 1 then return end
     local rect = {
         key = geometry_key(window.monitor),
-        x = math.floor(at.x), y = math.floor(at.y),
-        width = math.floor(size.x), height = math.floor(size.y),
+        x = math.floor(frame.x), y = math.floor(frame.y),
+        width = math.floor(frame.width), height = math.floor(frame.height),
     }
     enzui_drag_maximize.target = rect
 end
@@ -122,6 +133,12 @@ local function hide_preview()
     if state.preview then send("hide") end
     state.preview = false
     state.armed = false
+    state.zone = nil
+    state.rect = nil
+end
+
+local function same_rect(a, b)
+    return a and b and a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
 end
 
 enzui_drag_maximize_accent = enzui_drag_maximize_accent or "4a90d9"
@@ -132,12 +149,18 @@ local function window_travel(window, start)
     return at and start and math.max(math.abs(at.x - start.x), math.abs(at.y - start.y)) or 0
 end
 
+-- Pulling a window's edge also moves it, but only a drag keeps its size.
+local function resized(candidate)
+    local before, size = candidate.size, candidate.window.size
+    return before and size and (before.x ~= size.x or before.y ~= size.y)
+end
+
 local function moved_target(state)
     local chosen
     for _,candidate in ipairs(state.candidates or {}) do
         local window = candidate.window
         if window and window.mapped and (eligible(window) or restorable(window))
-            and window_travel(window, candidate.at) > RESTORE_THRESHOLD then
+            and window_travel(window, candidate.at) > RESTORE_THRESHOLD and not resized(candidate) then
             if chosen then return nil end
             chosen = candidate
         end
@@ -146,23 +169,107 @@ local function moved_target(state)
 end
 
 local function pointer_travel(press)
-    local pointer = hl.get_cursor_pos()
+    local pointer = cursor()
     if not press or not pointer then return nil end
     return math.max(math.abs(pointer.x - press.x), math.abs(pointer.y - press.y))
 end
 
-local function in_band(window)
+local function drag_zone(window)
     local monitor = window.monitor
-    local pointer = hl.get_cursor_pos()
-    if not (monitor and monitor.reserved and pointer) then return false end
-    local floor = monitor.y + monitor.reserved.top
-    return pointer.y >= monitor.y and pointer.y < floor + TRIGGER_DEPTH
+    local pointer = cursor()
+    if not (monitor and monitor.reserved and pointer) then return nil end
+    local reserved = monitor.reserved
+    local top_floor = monitor.y + (reserved.top or 0)
+    if pointer.y >= monitor.y and pointer.y < top_floor + TRIGGER_DEPTH then
+        return "maximize"
+    end
+    if enzui_sidebar_takes_drop and enzui_sidebar_takes_drop(monitor.name, pointer) then return nil end
+    local left_edge = monitor.x + (reserved.left or 0)
+    if pointer.x >= monitor.x and pointer.x < left_edge + TRIGGER_DEPTH then
+        return "left"
+    end
+    local out_w = enzui_output_w(monitor)
+    local right_edge = monitor.x + out_w - (reserved.right or 0)
+    if pointer.x <= monitor.x + out_w and pointer.x > right_edge - TRIGGER_DEPTH then
+        return "right"
+    end
+    return nil
 end
 
-local function window_rect(window)
-    if not (window.at and window.size) then return nil end
-    return { x = window.at.x, y = window.at.y,
-        width = window.size.x, height = window.size.y }
+local function snap_rect(window, side)
+    local monitor = window.monitor
+    if not (monitor and monitor.reserved) then return nil end
+    local wx, wy, ww, wh = enzui_app_work_area(monitor, monitor.reserved)
+    if ww < 2 or wh < 1 then return nil end
+    local gap_in = hl.get_config and hl.get_config("general.gaps_in") or 6
+    if type(gap_in) == "table" then gap_in = gap_in.left or 6 end
+    gap_in = math.max(0, tonumber(gap_in) or 6)
+    local half_w = math.floor((ww - gap_in) / 2)
+    if half_w < 1 then return nil end
+    local x = side == "left" and wx or (wx + ww - half_w)
+    return { x = math.floor(x), y = math.floor(wy), width = half_w, height = math.floor(wh) }
+end
+
+local function zone_rect(window, zone)
+    if zone == "maximize" then return target_rect(window) end
+    if zone == "left" or zone == "right" then return snap_rect(window, zone) end
+    return nil
+end
+
+local function has_neighbor(monitor, edge, at, size)
+    if not (hl.get_monitors and monitor) then return false end
+    local out_w, out_h = enzui_output_w(monitor), enzui_output_h(monitor)
+    local top_h = math.min(size.y, 48)
+    for _, other in ipairs(hl.get_monitors() or {}) do
+        if other.name ~= monitor.name then
+            local ow, oh = enzui_output_w(other), enzui_output_h(other)
+            if edge == "left" and math.abs((other.x + ow) - monitor.x) <= 2
+                and at.y >= other.y and at.y + top_h <= other.y + oh
+                and at.x >= other.x then
+                return true
+            end
+            if edge == "right" and math.abs(other.x - (monitor.x + out_w)) <= 2
+                and at.y >= other.y and at.y + top_h <= other.y + oh
+                and at.x + size.x <= other.x + ow then
+                return true
+            end
+            if edge == "top" and math.abs((other.y + oh) - monitor.y) <= 2
+                and at.x >= other.x and at.x + size.x <= other.x + ow
+                and at.y >= other.y then
+                return true
+            end
+            if edge == "bottom" and math.abs(other.y - (monitor.y + out_h)) <= 2
+                and at.x >= other.x and at.x + size.x <= other.x + ow
+                and at.y + size.y <= other.y + oh then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function clamp_floating(window)
+    local monitor = window and window.monitor
+    local frame = window_rect(window)
+    if not (monitor and monitor.reserved and frame) then return end
+    local at, size = { x = frame.x, y = frame.y }, { x = frame.width, y = frame.height }
+    if not (hl.dsp and hl.dsp.window and hl.dsp.window.move) then return end
+    local wx, wy, ww, wh = enzui_app_work_area(monitor, monitor.reserved)
+    local x, y = at.x, at.y
+    if x < wx and not has_neighbor(monitor, "left", at, size) then x = wx end
+    if not has_neighbor(monitor, "right", at, size) then
+        local max_x = size.x <= ww and (wx + ww - size.x) or wx
+        if x > max_x then x = max_x end
+    end
+    if y < wy and not has_neighbor(monitor, "top", at, size) then y = wy end
+    if not has_neighbor(monitor, "bottom", at, size) then
+        local max_y = size.y <= wh and (wy + wh - size.y) or wy
+        if y > max_y then y = max_y end
+    end
+    x, y = math.floor(x), math.floor(y)
+    if x ~= math.floor(at.x) or y ~= math.floor(at.y) then
+        hl.dispatch(hl.dsp.window.move({ window = window, x = x, y = y + (window.title_bar or 0) }))
+    end
 end
 
 local function sample()
@@ -172,21 +279,26 @@ local function sample()
     if state.window ~= window then hide_preview() end
     state.window = window
     state.start_at = target and target.at
-    state.rect = window and target_rect(window)
-    if not (window and state.rect) then
+    if not window then
+        state.rect = nil
         hide_preview()
         return
     end
     local moved = pointer_travel(state.press_pointer)
-    local inside = in_band(window) and moved and moved > RESTORE_THRESHOLD
-    state.armed = inside
-    if not inside and state.preview then hide_preview() end
-    local from, target = window_rect(window), state.rect
-    if inside and not state.preview and from and target and window.fullscreen == 0 then
+    local zone = moved and moved > RESTORE_THRESHOLD and drag_zone(window) or nil
+    local rect = zone and zone_rect(window, zone) or nil
+    if not rect then zone = nil end
+    if zone ~= state.zone or not same_rect(rect, state.rect) then hide_preview() end
+    state.rect = rect
+    state.zone = zone
+    state.armed = zone ~= nil
+    if not zone and state.preview then hide_preview() end
+    local from = window_rect(window)
+    if zone and not state.preview and from and rect and window.fullscreen == 0 then
         state.preview = send(string.format("show %d %d %d %d %d %d %d %d %s %d",
             math.floor(from.x), math.floor(from.y),
             math.floor(from.width), math.floor(from.height),
-            target.x, target.y, target.width, target.height,
+            rect.x, rect.y, rect.width, rect.height,
             enzui_drag_maximize_accent, enzui_drag_maximize_radius))
     end
 end
@@ -203,7 +315,7 @@ local function press()
     local state = enzui_drag_maximize
     -- A fresh grab invalidates delayed maximize work from the previous release.
     state.generation = (state.generation or 0) + 1
-    local pointer = hl.get_cursor_pos()
+    local pointer = cursor()
     stop_timer()
     hide_preview()
     state.window = nil
@@ -213,6 +325,7 @@ local function press()
     if #state.candidates == 0 then return end
     state.rect = nil
     state.press_pointer = pointer
+    if state.touch then return end
     state.timer = hl.timer(function()
         if not enzui_drag_maximize.press_pointer then return end
         sample()
@@ -224,25 +337,41 @@ local function release()
     stop_timer()
     local target = moved_target(state)
     local window = target and target.window
+    local start_at = target and target.at
     local moved = pointer_travel(state.press_pointer)
-    local armed = window and target_rect(window) and in_band(window)
-        and moved and moved > RESTORE_THRESHOLD
+    local zone = window and moved and moved > RESTORE_THRESHOLD and drag_zone(window) or nil
+    local rect = zone and zone_rect(window, zone) or nil
+    if not rect then zone = nil end
     state.window = nil
     state.press_pointer = nil
     state.start_at = nil
     state.candidates = nil
     hide_preview()
-    if not (armed and window.mapped and eligible(window)) then return end
+    if not (window and window.mapped and eligible(window)) then return end
     local ticket = state.generation
-    -- Defer maximize until compositor drag-end completes, preserving the saved floating
+    -- Defer snap/clamp until compositor drag-end completes, preserving the saved floating
     -- geometry.
     hl.timer(function()
         local live = enzui_drag_maximize
         if live.generation ~= ticket then return end
         if not (window and window.mapped) then return end
         if not eligible(window) then return end
-        hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "set" }))
-        hl.timer(function() learn(window) end, { timeout = 150, type = "oneshot" })
+        if zone == "maximize" then
+            hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "set" }))
+            hl.timer(function() learn(window) end, { timeout = 150, type = "oneshot" })
+        elseif (zone == "left" or zone == "right") and hl.dsp and hl.dsp.window
+            and hl.dsp.window.resize and hl.dsp.window.move then
+            enzui_snap_saved = enzui_snap_saved or {}
+            if not enzui_snap_saved[window.address] and window.size then
+                enzui_snap_saved[window.address] = {
+                    at = { x = (start_at and start_at.x) or window.at.x, y = (start_at and start_at.y) or window.at.y },
+                    size = { x = window.size.x, y = window.size.y },
+                }
+            end
+            enzui_place_window(window, rect)
+        else
+            clamp_floating(window)
+        end
     end, { timeout = 50, type = "oneshot" })
 end
 
@@ -269,10 +398,27 @@ function enzui_drag_maximize_install(command)
     state.start_at = nil
     state.candidates = nil
     if state.binding then state.binding:remove() end
+    if state.touch_binding then state.touch_binding:remove() end
     if state.close_binding then state.close_binding:remove() end
     state.binding = hl.on("enzui.pointer_button", function(button, value)
         if button ~= 272 then return end
+        enzui_drag_maximize.touch = nil
         if value == 1 then press() else release() end
+    end)
+    state.touch_binding = hl.on("enzui.window_touch", function(phase, x, y)
+        local live = enzui_drag_maximize
+        if phase == "down" then
+            live.touch = { x = x, y = y }
+            press()
+        elseif live.touch and phase == "motion" then
+            live.touch = { x = x, y = y }
+            if live.press_pointer then sample() end
+        elseif live.touch then
+            if phase == "up" then release() else hide_preview() end
+            live.press_pointer = nil
+            live.candidates = nil
+            live.touch = nil
+        end
     end)
     state.close_binding = hl.on("window.close", function(window)
         local address = window and window.address
@@ -287,7 +433,7 @@ function enzui_drag_maximize_install(command)
             state.candidates = nil
         end
     end)
-    assert(state.binding and state.close_binding, "Drag-maximize pointer bindings were rejected")
+    assert(state.binding and state.touch_binding and state.close_binding, "Drag-maximize pointer bindings were rejected")
     return true
 end
 
@@ -300,7 +446,7 @@ function enzui_drag_maximize_theme(accent, radius)
         enzui_apply_window_borders()
     elseif hl.window_rule then
         pcall(hl.window_rule, { name = "enzui-tiled-focus", match = { float = false },
-            border_color = "rgba(" .. accent .. "cc) rgba(55585d33)" })
+            border_color = "rgba(" .. accent .. "cc) rgba(55585d00)" })
     end
     return true
 end

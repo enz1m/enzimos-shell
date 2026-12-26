@@ -15,6 +15,9 @@ fn badge(entry: &str) -> String {
 }
 
 impl SettingsApp {
+    pub(crate) fn touchpad_buttons_fixed(&self) -> bool {
+        self.system.touchpad_buttons_fixed
+    }
     pub(super) fn pointer_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -34,6 +37,7 @@ impl SettingsApp {
             column![take("windows/natural_scroll"), take("windows/scroll_speed")].spacing(2);
         let touchpad = column![
             take("windows/tap_to_click"),
+            take("windows/touchpad_press"),
             take("windows/disable_while_typing"),
             take("windows/gestures")
         ]
@@ -72,7 +76,7 @@ impl SettingsApp {
             return self.mark_setting(route, self.loading_row());
         };
         let name = |code: &str| self.system.layout_label(code);
-        let current: Vec<String> = self
+        let mut current: Vec<String> = self
             .settings
             .compositor
             .layouts()
@@ -81,17 +85,8 @@ impl SettingsApp {
             .collect();
         let own = !current.is_empty();
         let mut rows = column![].spacing(2);
-        if current.is_empty() {
-            let code = system.clone().unwrap_or_else(|| "us".into());
-            rows = rows.push(
-                self.mark_setting(
-                    route,
-                    crate::settings_app::settings_row(name(&code))
-                        .subtitle(tr("shell-this-computer-s-keyboard-layout"))
-                        .icon("keyboard")
-                        .into_element(),
-                ),
-            );
+        if !own {
+            current.clone_from(system);
         }
         let badges = layout_badges(current.iter().map(|entry| split_layout_entry(entry).0));
         for (index, (code, badge)) in current.iter().zip(badges).enumerate() {
@@ -112,14 +107,13 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            // Removing the last one goes back to this computer's layout.
-            {
+            if own || current.len() > 1 {
                 let mut remaining = current.clone();
                 remaining.remove(index);
                 controls = controls.push(
                     enz_toolbar_icon("x", Parent::Change(Change::KeyboardLayouts(remaining)))
                         .aria_label(tr!("shell-remove-3", "arg0" => name(code).clone()))
-                        .tooltip(tr("shell-remove"))
+                        .tooltip("")
                         .id(format!("layout-remove-{code}").into())
                         .enabled(self.controls_live())
                         .into_element(),
@@ -141,11 +135,7 @@ impl SettingsApp {
             });
         }
         if current.len() < enzimos_shell::desktop_preferences::MAX_LAYOUTS {
-            let base = if current.is_empty() {
-                vec![system.clone().unwrap_or_else(|| "us".into())]
-            } else {
-                current
-            };
+            let base = current;
             match &self.system.layout_query {
                 None => {
                     rows = rows.push(
@@ -214,14 +204,13 @@ impl SettingsApp {
         let mut matches: Vec<(&String, &str)> = all
             .iter()
             .filter(|(code, label)| {
-                code != "custom"
-                    && !base.contains(code)
-                    && (needle.is_empty()
-                        || localized_layout_name(label)
-                            .to_lowercase()
-                            .contains(&needle)
-                        || label.to_lowercase().contains(&needle)
-                        || *code == needle)
+                !base.contains(code)
+                    && enzimos_shell::system_settings::layout_matches(
+                        code,
+                        label,
+                        localized_layout_name(label),
+                        &needle,
+                    )
             })
             .map(|(code, label)| (code, localized_layout_name(label)))
             .collect();
@@ -249,10 +238,11 @@ impl SettingsApp {
         if matches.is_empty() {
             picker = picker.push(self.caption(tr("shell-no-layouts-match")));
         }
-        for (code, label) in matches.into_iter().take(6) {
+        let mut results = column![];
+        for (code, label) in matches {
             let mut next = base.to_vec();
             next.push(code.clone());
-            picker = picker.push(
+            results = results.push(
                 crate::settings_app::settings_row(label.to_owned())
                     .subtitle(badge(code))
                     .action(tr("shell-add-2"), Parent::System(Message::SetLayouts(next)))
@@ -261,6 +251,11 @@ impl SettingsApp {
                     .into_element(),
             );
         }
+        picker = picker.push(
+            enzui_widgets::scroll_view::enz_scroll_view(results)
+                .height(iced::Length::Shrink.max(330.0))
+                .into_element(),
+        );
         iced::widget::container(picker).padding([8, 12]).into()
     }
     /// The Fcitx5 engine that Ctrl+Space switches to, among those installed.
@@ -329,7 +324,14 @@ impl SettingsApp {
             take("windows/compose_key")
         ]
         .spacing(2);
-        let several = self.settings.compositor.layouts().len() > 1;
+        let several = match self.settings.compositor.layouts().len() {
+            0 => self
+                .system
+                .layouts
+                .as_ref()
+                .is_some_and(|(_, system)| system.len() > 1),
+            n => n > 1,
+        };
         // Shown inactive without the OS's Fcitx5 service, so it can be found.
         let available = enzimos_shell::input_method::available();
         let on = available && enzimos_shell::input_method::wanted(self.settings.input_method);
@@ -353,8 +355,11 @@ impl SettingsApp {
         if on && let Some(engine) = self.input_engine_row() {
             layouts = layouts.push(engine);
         }
-        let body = body
-            .push(
+        let body = body.push(self.tab_bar(enzimos_shell::settings_catalog::Category::Keyboard));
+        let body = if self.shortcuts_tab() {
+            body.push(self.shortcuts_view())
+        } else {
+            body.push(
                 self.section_card_for("keyboard/layouts", layouts)
                     .title(tr("shell-layouts"))
                     .description(tr("shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the-n"))
@@ -366,7 +371,7 @@ impl SettingsApp {
                     .description(tr("shell-keys-repeat-when-held-and-what-caps-lock-does"))
                     .into_element(),
             )
-            .push(self.shortcuts_view());
+        };
         match self.desktop_status_note() {
             Some(note) => body.push(note),
             None => body,

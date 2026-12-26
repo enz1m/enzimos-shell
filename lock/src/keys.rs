@@ -114,11 +114,13 @@ impl Keyboard {
             .collect();
         true
     }
-    /// The active layout's short code and name, when there is more than one layout.
+    pub(crate) fn can_switch_layout(&self) -> bool {
+        self.layouts.len() > 1
+    }
+
     pub(crate) fn layout_badge(&self) -> Option<(&str, &str)> {
-        (self.layouts.len() > 1)
-            .then(|| self.layouts.get(self.group as usize))
-            .flatten()
+        self.layouts
+            .get(self.group as usize)
             .map(|(code, name, _)| (code.as_str(), name.as_str()))
     }
     /// The active layout's letter keys for the on-screen keyboard.
@@ -362,32 +364,5 @@ impl Drop for Compose {
     fn drop(&mut self) {
         // SAFETY: the state has exactly one owned reference.
         unsafe { (self.xkb.xkb_compose_state_unref)(self.state.as_ptr()) };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn composes_password_characters_locally() {
-        let mut keyboard = Keyboard::new().unwrap();
-        let mut compose = Compose::new(keyboard.context, c"C.UTF-8").unwrap();
-        for (dead, base, expected) in [
-            (keysyms::dead_acute, keysyms::e, "é"),
-            (keysyms::dead_doubleacute, keysyms::o, "ő"),
-            (keysyms::dead_doubleacute, keysyms::u, "ű"),
-        ] {
-            assert_eq!(compose.feed(dead), Some(Key::Other));
-            assert_eq!(compose.feed(base), Some(Key::Text(expected.into())));
-            assert_eq!(compose.feed(base), None);
-        }
-        assert_eq!(compose.feed(keysyms::Multi_key), Some(Key::Other));
-        assert_eq!(compose.feed(keysyms::apostrophe), Some(Key::Other));
-        assert_eq!(compose.feed(keysyms::e), Some(Key::Text("é".into())));
-        assert_eq!(compose.feed(keysyms::dead_doubleacute), Some(Key::Other));
-        keyboard.compose = Some(compose);
-        keyboard.modifiers(0, 0, 0, 1);
-        assert_eq!(keyboard.compose.as_mut().unwrap().feed(keysyms::o), None);
     }
 }

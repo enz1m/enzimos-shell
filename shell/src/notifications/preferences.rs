@@ -111,10 +111,24 @@ pub struct Preferences {
     pub width: u16,
     pub maximum_toasts: u8,
     pub images: bool,
+    /// Whether unseen senders wait beside the bell.
+    pub bar_senders: bool,
     pub silence_game_mode: bool,
     pub applications: BTreeMap<String, Application>,
 }
 impl Preferences {
+    /// The width notifications are shown at with shell text of `text` pixels.
+    /// Text above the usual size widens them, by less than it grows, so their
+    /// lines hold about as many words, up to the widest allowed.
+    pub fn shown_width(&self, text: f32) -> f32 {
+        const USUAL_TEXT: f32 = 13.0;
+        const SHARE: f32 = 0.6;
+        let growth = (text / USUAL_TEXT - 1.0).max(0.0);
+        (f32::from(self.width) * (1.0 + growth * SHARE))
+            .round()
+            .min(640.0)
+    }
+
     pub fn game_mode_active(&self, observed: Option<bool>, previous: Option<&Policy>) -> bool {
         observed.unwrap_or_else(|| {
             previous.is_some_and(|policy| policy.dnd && self.silence_game_mode && !self.policy.dnd)
@@ -123,6 +137,7 @@ impl Preferences {
     pub fn effective_policy(&self, game_mode_active: bool) -> Policy {
         let mut policy = self.policy.clone();
         policy.dnd |= self.silence_game_mode && game_mode_active;
+        policy.rows = self.position == Position::BarEnd;
         policy
     }
 }
@@ -135,6 +150,7 @@ impl Default for Preferences {
             width: 416,
             maximum_toasts: 3,
             images: true,
+            bar_senders: false,
             silence_game_mode: false,
             applications: BTreeMap::new(),
         }
@@ -155,6 +171,7 @@ pub enum Change {
     Width(u16),
     MaximumToasts(u8),
     Images(bool),
+    BarSenders(bool),
     History(bool),
     HistoryMinutes(u32),
     HistoryMiB(u32),
@@ -254,6 +271,7 @@ impl Preferences {
             u8::try_from(number("maximum_toasts", preferences.maximum_toasts.into())?)
                 .map_err(|_| tr("shell-invalid-toast-count"))?;
         preferences.images = boolean("images", true)?;
+        preferences.bar_senders = boolean("bar_senders", false)?;
         if let Some(position) = value.get("position") {
             preferences.position = Position::ALL
                 .into_iter()
@@ -347,6 +365,7 @@ impl Preferences {
             Change::Width(value) => self.width = *value,
             Change::MaximumToasts(value) => self.maximum_toasts = *value,
             Change::Images(value) => self.images = *value,
+            Change::BarSenders(value) => self.bar_senders = *value,
             Change::History(value) => {
                 if self.policy.history != *value {
                     self.policy.history_generation = self
@@ -444,6 +463,7 @@ impl Preferences {
             Change::Width(value) => document["width"] = (*value).into(),
             Change::MaximumToasts(value) => document["maximum_toasts"] = (*value).into(),
             Change::Images(value) => document["images"] = (*value).into(),
+            Change::BarSenders(value) => document["bar_senders"] = (*value).into(),
             Change::History(value) => {
                 document["history"] = (*value).into();
                 document["history_generation"] = after.policy.history_generation.into();

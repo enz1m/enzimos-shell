@@ -260,7 +260,7 @@ pub fn panel<'a, Message: Clone + 'a>(
         let footer = row![
             enz_toolbar_icon("settings", inspect)
                 .aria_label(enzimos_shell::tr!("shell-a11y-plugin-open-plugin-settings", "arg0" => enzimos_shell::i18n::argument(&(plugin_name))))
-                .tooltip(enzimos_shell::tr!("shell-a11y-plugin-settings", "arg0" => enzimos_shell::i18n::argument(&(plugin_name))))
+                .tooltip("")
                 .into_element(),
             iced::widget::space().width(Length::Fill),
             keyed_row(children(
@@ -632,6 +632,7 @@ fn node<'a, Message: Clone + 'a>(
                 enz_toolbar_icon("trash-2", command(delete, None))
                     .id(format!("{widget_id}/delete").into())
                     .aria_label(enzimos_shell::tr!("shell-a11y-delete", "arg0" => enzimos_shell::i18n::argument(&(label))))
+                    .tooltip("")
                     .into_element(),
                 enz_toolbar_icon(
                     if *pinned { "pin-off" } else { "pin" },
@@ -639,10 +640,12 @@ fn node<'a, Message: Clone + 'a>(
                 )
                 .id(format!("{widget_id}/pin").into())
                 .aria_label(format!("{} {label}", if *pinned { enzimos_shell::i18n::tr("shell-a11y-unpin") } else { enzimos_shell::i18n::tr("shell-a11y-pin") }))
+                .tooltip("")
                 .into_element(),
                 enz_toolbar_icon("copy", command(copy, None))
                     .id(format!("{widget_id}/copy").into())
                     .aria_label(enzimos_shell::tr!("shell-a11y-copy", "arg0" => enzimos_shell::i18n::argument(&(label))))
+                    .tooltip("")
                     .into_element()
             ]
             .spacing(2);

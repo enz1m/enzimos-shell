@@ -1,6 +1,7 @@
 # Video opens films once it is installed, and Photos otherwise. A default
 # chosen in Settings or Files takes precedence over this list.
 [Default Applications]
+application/pdf=dev.enzim.Reader.desktop;
 video/3gpp=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
 video/3gpp2=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
 video/matroska=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
@@ -16,3 +17,15 @@ video/x-m4v=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
 video/x-matroska=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
 video/x-ms-wmv=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
 video/x-msvideo=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+audio/mpeg=dev.enzim.Music.desktop;
+audio/flac=dev.enzim.Music.desktop;
+audio/x-flac=dev.enzim.Music.desktop;
+audio/mp4=dev.enzim.Music.desktop;
+audio/ogg=dev.enzim.Music.desktop;
+audio/opus=dev.enzim.Music.desktop;
+audio/x-opus+ogg=dev.enzim.Music.desktop;
+audio/vnd.wave=dev.enzim.Music.desktop;
+audio/x-wav=dev.enzim.Music.desktop;
+audio/wav=dev.enzim.Music.desktop;
+audio/aac=dev.enzim.Music.desktop;
+audio/x-ms-wma=dev.enzim.Music.desktop;

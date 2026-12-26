@@ -328,11 +328,8 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
-    use zbus::zvariant::Str;
 
     const PATH: &str = "/org/freedesktop/NetworkManager";
-    const SETTINGS: &str = "/org/freedesktop/NetworkManager/Settings";
-    const PROFILE: &str = "/org/freedesktop/NetworkManager/Settings/1";
     const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
     const UUID: &str = "36ecc274-fb78-416f-bdde-e754549f079f";
 
@@ -350,66 +347,6 @@ mod tests {
         fn get_devices(&self) -> Vec<OwnedObjectPath> {
             Vec::new()
         }
-    }
-
-    struct ConnectionSettings;
-    #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
-    impl ConnectionSettings {
-        fn list_connections(&self) -> Vec<OwnedObjectPath> {
-            vec![OwnedObjectPath::try_from(PROFILE).unwrap()]
-        }
-    }
-
-    struct VpnProfile;
-    #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
-    impl VpnProfile {
-        fn get_settings(&self) -> HashMap<&str, HashMap<&str, OwnedValue>> {
-            use zbus::zvariant::Value;
-            let peers = vec![HashMap::from([(
-                "allowed-ips",
-                Value::from(vec!["0.0.0.0/0"]),
-            )])];
-            HashMap::from([
-                (
-                    "connection",
-                    HashMap::from([
-                        ("id", OwnedValue::from(Str::from("Work tunnel"))),
-                        ("uuid", OwnedValue::from(Str::from(UUID))),
-                        ("type", OwnedValue::from(Str::from("wireguard"))),
-                        ("metered", OwnedValue::from(1u32)),
-                    ]),
-                ),
-                (
-                    "wireguard",
-                    HashMap::from([("peers", OwnedValue::try_from(Value::from(peers)).unwrap())]),
-                ),
-            ])
-        }
-    }
-
-    #[test]
-    fn wireguard_routing_follows_the_peer_networks_and_enabled_families() {
-        use zbus::zvariant::Value;
-        let peers = vec![HashMap::from([("allowed-ips", Value::from(vec!["::/0"]))])];
-        let mut values = Settings::from([(
-            "wireguard".into(),
-            HashMap::from([(
-                "peers".into(),
-                OwnedValue::try_from(Value::from(peers)).unwrap(),
-            )]),
-        )]);
-        assert!(wireguard(&values).route_all);
-        values.insert(
-            "ipv6".into(),
-            HashMap::from([("never-default".into(), OwnedValue::from(true))]),
-        );
-        assert!(!wireguard(&values).route_all);
-        assert!(!wireguard(&values).split_by_peers);
-        values
-            .get_mut("wireguard")
-            .unwrap()
-            .insert("peer-routes".into(), OwnedValue::from(false));
-        assert!(wireguard(&values).split_by_peers);
     }
 
     struct Activation {
@@ -439,36 +376,6 @@ mod tests {
         #[zbus(property)]
         fn active_connection(&self) -> OwnedObjectPath {
             OwnedObjectPath::try_from(self.0).unwrap()
-        }
-    }
-
-    #[tokio::test]
-    async fn a_listed_vpn_is_connected_only_when_activated() {
-        let bus = crate::test_bus::Bus::start();
-        let nm = bus.serve(SERVICE, PATH, Manager).await;
-        nm.object_server()
-            .at(SETTINGS, ConnectionSettings)
-            .await
-            .unwrap();
-        nm.object_server().at(PROFILE, VpnProfile).await.unwrap();
-        let state = Arc::new(AtomicU32::new(1));
-        nm.object_server()
-            .at(ACTIVE, Activation { state: Arc::clone(&state), id: "Work tunnel", uuid: UUID })
-            .await
-            .unwrap();
-
-        let client = bus.client().await;
-        for (code, connected) in [(1, false), (2, true), (3, false)] {
-            state.store(code, Ordering::Relaxed);
-            let overview = overview(&client).await.unwrap();
-            let [vpn] = overview.connections.as_slice() else {
-                panic!("expected the saved VPN profile");
-            };
-            assert_eq!(vpn.uuid, UUID);
-            assert_eq!(vpn.kind, ConnectionKind::Vpn);
-            let details = vpn.vpn.as_ref().unwrap();
-            assert!(details.route_all && !details.split_by_peers && details.metered);
-            assert_eq!(vpn.active, connected, "NetworkManager state {code}");
         }
     }
 

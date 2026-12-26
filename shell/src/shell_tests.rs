@@ -1,6 +1,6 @@
 use super::*;
 
-fn controls_shell() -> Shell {
+pub(super) fn controls_shell() -> Shell {
     let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
     let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
     shell.control_center = Some(window::Id::unique());
@@ -446,3 +446,4 @@ fn capture_sources_hide_the_clipboard_preview_but_a_sharing_grant_does_not() {
     shell.compositor_capture = true;
     assert!(shell.screen_may_be_seen());
 }
+

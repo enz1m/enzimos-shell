@@ -14,6 +14,8 @@ use std::{
     time::Duration,
 };
 
+pub mod terminal;
+
 const MAX_FRAME: usize = 1 << 20;
 const MAX_CONFIG: u64 = 65536;
 pub const UNIT: &str = "enzimos-agent-harness.service";
@@ -35,10 +37,19 @@ pub fn config_path() -> Option<PathBuf> {
 
 #[must_use]
 pub fn socket_path() -> Option<PathBuf> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+    Some(runtime_dir()?.join("enzimos-agent-harness/service.sock"))
+}
+
+fn runtime_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .filter(|path| path.is_absolute())?;
-    Some(runtime.join("enzimos-agent-harness/service.sock"))
+        .filter(|path| path.is_absolute())
+}
+
+fn stop_marker() -> Result<PathBuf, String> {
+    runtime_dir()
+        .map(|dir| dir.join("enzimos-agent-harness.stopped"))
+        .ok_or_else(|| tr("shell-no-runtime-folder").to_owned())
 }
 
 /// Whether the harness is installed on this system.
@@ -73,10 +84,14 @@ pub fn starter() -> Value {
 /// The stored configuration, `None` when there is none yet.
 pub fn load() -> Result<Option<Value>, String> {
     let path = config_path().ok_or_else(|| tr("shell-no-home-folder"))?;
+    load_at(&path)
+}
+
+fn load_at(path: &Path) -> Result<Option<Value>, String> {
     let file = match std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(&path)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
+        .open(path)
     {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -109,10 +124,37 @@ pub fn load() -> Result<Option<Value>, String> {
 }
 
 /// Writes the configuration atomically, private to this user.
-pub fn save(value: &Value) -> Result<(), String> {
+pub fn save(value: &Value, expected: Option<&Value>) -> Result<(), String> {
     let path = config_path().ok_or_else(|| tr("shell-no-home-folder"))?;
     let home = home().ok_or_else(|| tr("shell-no-home-folder"))?;
-    save_at(&path, &home, value)
+    save_checked(&path, &home, value, expected)
+}
+
+// Serialize cooperating writers and reject stale edits, particularly one made
+// before another window revoked terminal access.
+fn save_checked(
+    path: &Path,
+    home: &Path,
+    value: &Value,
+    expected: Option<&Value>,
+) -> Result<(), String> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| tr("shell-no-configuration-folder"))?;
+    std::fs::create_dir_all(directory)
+        .map_err(|_| tr("shell-the-configuration-folder-cannot-be-created"))?;
+    let guard = std::fs::File::open(directory)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written"))?;
+    guard
+        .lock()
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written"))?;
+    if load_at(path)?.as_ref() != expected {
+        return Err(tr("shell-agent-config-changed").into());
+    }
+    if expected.is_some() && !terminal::writable(path) {
+        return Err(tr("shell-agent-terminal-locked").into());
+    }
+    save_at(path, home, value)
 }
 
 fn save_at(path: &Path, home: &Path, value: &Value) -> Result<(), String> {
@@ -292,6 +334,9 @@ pub enum Edit {
     /// Add an explicitly selected provider from the gateway to the allowlist.
     ApproveProvider(String),
     Provider(String),
+    /// Offer an agent account beside the default provider.
+    AddAgent(String),
+    RemoveAgent(String),
     Model(String),
     AddRoot(String),
     RemoveRoot(String),
@@ -434,6 +479,39 @@ fn strings<'a>(value: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>, St
         .ok_or_else(|| tr("shell-invalid-configuration").to_owned())
 }
 
+/// Leaves no provider chosen, so a new chat asks for one. Another service never
+/// takes over by itself.
+fn choose_none(config: &mut Value) {
+    config["default_provider"] = json!("");
+    config["enzui"]["model"] = json!("");
+}
+
+/// Lists the gateway's providers `names`, and keeps the agent programs, which the
+/// gateway doesn't know, and the paired servers, which it reads elsewhere. Returns whether the configuration changed.
+pub(crate) fn follow_gateway(config: &mut Value, names: impl Iterator<Item = String>) -> bool {
+    let mut providers: Vec<Value> = names.map(Value::from).collect();
+    providers.extend(
+        config["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|id| {
+                id.as_str().is_some_and(|id| {
+                    crate::agent_accounts::name(id).is_some() || crate::server_link::offers_ai(id)
+                })
+            })
+            .cloned(),
+    );
+    if config["providers"] == json!(providers) {
+        return false;
+    }
+    if !providers.contains(&config["default_provider"]) {
+        choose_none(config);
+    }
+    config["providers"] = json!(providers);
+    true
+}
+
 pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
     match edit {
         Edit::ApproveProvider(name) => {
@@ -448,6 +526,18 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
                 providers.push(json!(name));
             }
             return apply(config, &Edit::Provider(name.clone()));
+        }
+        Edit::AddAgent(name) | Edit::RemoveAgent(name) => {
+            if crate::agent_accounts::name(name).is_none() {
+                return Err(tr("shell-that-provider-is-not-approved-in-this-configuration").into());
+            }
+            let providers = strings(config, "providers")?;
+            providers.retain(|provider| provider.as_str() != Some(name));
+            if matches!(edit, Edit::AddAgent(_)) {
+                providers.push(json!(name));
+            } else if config["default_provider"].as_str() == Some(name) {
+                choose_none(config);
+            }
         }
         Edit::Provider(name) => {
             if !config["providers"]
@@ -487,6 +577,9 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
             config["enzui"]["approval_default"] = json!(mode.wire());
         }
         Edit::TerminalCommands(on) => {
+            if !config["enzui"].is_null() && !config["enzui"].is_object() {
+                return Err(tr("shell-invalid-configuration").into());
+            }
             config["enzui"]["terminal_commands"] = json!(on);
         }
         Edit::AddSkills(path) | Edit::RemoveSkills(path) => {
@@ -609,32 +702,126 @@ pub fn summary(config: &Value) -> Summary {
 
 /// Whether the service is running now.
 pub async fn running() -> bool {
-    tokio::process::Command::new("systemctl")
-        .args(["--user", "is-active", "--quiet", UNIT])
-        .status()
-        .await
-        .is_ok_and(|status| status.success())
+    crate::bus::bounded(
+        tokio::process::Command::new("systemctl")
+            .args(["--user", "is-active", "--quiet", UNIT])
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await
+    .is_some_and(|result| result.is_ok_and(|status| status.success()))
+}
+
+fn ensure_config_at(path: &Path, home: &Path, starter: &Value) -> Result<(), String> {
+    if load_at(path)?.is_some() {
+        return Ok(());
+    }
+    match save_checked(path, home, starter, None) {
+        Ok(()) => Ok(()),
+        Err(error) if error == tr("shell-agent-config-changed") && load_at(path)?.is_some() => {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes the starter configuration when no configuration exists yet, treating
+/// a concurrent first write as success.
+pub fn ensure_starter_config() -> Result<(), String> {
+    let path = config_path().ok_or_else(|| tr("shell-no-home-folder"))?;
+    let home = home().ok_or_else(|| tr("shell-no-home-folder"))?;
+    ensure_config_at(&path, &home, &starter())
+}
+
+/// Has new chats answered by `provider`, creating the configuration if needed.
+pub fn use_provider(provider: &str) -> Result<(), String> {
+    ensure_starter_config()?;
+    let before = load()?;
+    let mut config = before.clone().unwrap_or_else(starter);
+    apply(&mut config, &Edit::ApproveProvider(provider.to_owned()))?;
+    save(&config, before.as_ref())
+}
+
+async fn ensure_start_prerequisites() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        ensure_starter_config()?;
+        crate::local_ai::ensure_gateway_ready()
+    })
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-start").to_owned())?
 }
 
 /// Starts or stops the service for this login only.
 pub async fn set_running(on: bool) -> Result<(), String> {
-    let status = tokio::process::Command::new("systemctl")
-        .args(["--user", if on { "start" } else { "stop" }, UNIT])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .await
-        .map_err(|_| tr("shell-systemctl-is-unavailable"))?;
-    if status.success() {
-        Ok(())
+    let marker = stop_marker()?;
+    let stopped = marker.exists();
+    crate::local_ai::set_marker(&marker, !on).map_err(|error| error.to_string())?;
+    let result = if on {
+        match ensure_start_prerequisites().await {
+            Ok(()) => change_running(true).await,
+            Err(error) => Err(error),
+        }
     } else {
-        Err(if on {
+        change_running(false).await
+    };
+    if result.is_err() && (!on || !running().await) {
+        let _ = crate::local_ai::set_marker(&marker, stopped);
+    }
+    result
+}
+
+/// A Settings stop lasts for this login, even while the panel is polling.
+pub async fn start_on_demand() -> Result<(), String> {
+    if stop_marker()?.exists() {
+        return Err(tr("shell-the-assistant-service-is-not-running").to_owned());
+    }
+    ensure_start_prerequisites().await?;
+    change_running(true).await
+}
+
+/// Starts the service if it is not running and waits until it answers.
+pub async fn ready() -> Result<(), String> {
+    if !running().await {
+        start_on_demand().await?;
+    }
+    for _ in 0..100 {
+        if connect().is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(tr("shell-the-assistant-service-is-not-running").into())
+}
+
+async fn change_running(on: bool) -> Result<(), String> {
+    let output = tokio::time::timeout(
+        Duration::from_secs(15),
+        tokio::process::Command::new("systemctl")
+            .kill_on_drop(true)
+            .args(["--user", if on { "start" } else { "stop" }, UNIT])
+            .stdin(std::process::Stdio::null())
+            .output(),
+    )
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+    .map_err(|_| tr("shell-systemctl-is-unavailable"))?;
+    if !output.status.success() {
+        let base = if on {
             tr("shell-the-assistant-service-did-not-start")
         } else {
             tr("shell-the-assistant-service-did-not-stop")
-        }
-        .into())
+        };
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if detail.is_empty() {
+            base.into()
+        } else {
+            format!("{base}: {detail}")
+        });
     }
+    if on && !running().await {
+        return Err(tr("shell-the-assistant-service-did-not-start").into());
+    }
+    Ok(())
 }
 
 pub(crate) fn private_socket(path: &Path) -> Result<UnixStream, String> {
@@ -667,7 +854,10 @@ pub fn connect() -> Result<UnixStream, String> {
 }
 
 /// Localized recovery guidance for actionable turn failures.
-pub fn turn_error(code: &str) -> Option<&'static str> {
+pub fn turn_error(code: &str) -> Option<String> {
+    if let Some(text) = crate::agent_accounts::error(code) {
+        return Some(text);
+    }
     let key = match code {
         "gateway-unavailable" => "shell-assistant-gateway-unavailable",
         "local-models-unavailable" => "shell-assistant-local-models-unavailable",
@@ -686,7 +876,7 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
         "stale-turn-revision" => "shell-assistant-stale-revision",
         _ => return None,
     };
-    Some(tr(key))
+    Some(tr(key).to_owned())
 }
 
 /// The Settings page that resolves a turn failure shown as `text`: the
@@ -694,6 +884,9 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
 /// own, so Try again stays its only action.
 #[must_use]
 pub fn turn_error_settings(text: &str) -> Option<&'static str> {
+    if crate::agent_accounts::needs_account(text) {
+        return Some("ai/accounts");
+    }
     [
         "shell-assistant-local-models-unavailable",
         "shell-assistant-local-model-missing",
@@ -822,7 +1015,7 @@ pub fn request(method: &str, fields: Value) -> Result<Value, String> {
         .map_err(|_| tr("shell-the-service-answered-in-an-unknown-form"))?;
     match reply["ok"].as_bool() {
         Some(true) => Ok(reply["result"].clone()),
-        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-service-refused-the-request").to_owned(), |error| tr!("shell-the-service-refused", "arg0" => error.chars().take(160).collect::<String>()))),
+        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-service-refused-the-request").to_owned(), |error| crate::agent_accounts::error(error).unwrap_or_else(|| tr!("shell-the-service-refused", "arg0" => error.chars().take(160).collect::<String>())))),
     }
 }
 
@@ -863,8 +1056,8 @@ pub fn chat_providers(setup: &Summary) -> Result<Vec<(String, String)>, String> 
     let result = gateway_get(&setup.gateway, "/v1/providers")?;
     Ok(result["providers"]
         .as_array()
-        .into_iter()
-        .flatten()
+        .ok_or_else(|| tr("shell-the-ai-gateway-answered-in-an-unknown-form").to_owned())?
+        .iter()
         .filter_map(|provider| {
             let id = provider["id"].as_str()?;
             let kind = provider["kind"].as_str()?;
@@ -879,9 +1072,105 @@ pub fn chat_providers(setup: &Summary) -> Result<Vec<(String, String)>, String> 
         .collect())
 }
 
+/// None means a confirmed logout. A locked keyring or a failed request is
+/// inconclusive. The opaque sign-in ID changes on login, not token rotation.
+pub fn plan_identity(gateway: &str) -> Result<Option<String>, String> {
+    let status = gateway_get(gateway, "/v1/accounts/chatgpt")?;
+    match status["signed_in"].as_bool() {
+        Some(true) => Ok(Some(
+            status["catalogue_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        )),
+        Some(false)
+            if status["account_known"] == true
+                || (status["account_known"].is_null() && status["error"].is_null()) =>
+        {
+            Ok(None)
+        }
+        _ => Err(tr("shell-the-ai-gateway-did-not-list-its-models").into()),
+    }
+}
+
 /// Lists the chat models offered by a gateway provider.
 pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
+    Ok(model_catalogue(gateway, provider)?
+        .into_iter()
+        .map(|m| m.id)
+        .collect())
+}
+
+/// Only expose levels explicitly advertised by this model. Compatible APIs
+/// commonly return IDs alone, which must not imply reasoning support.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChatModel {
+    pub id: String,
+    pub name: Option<String>,
+    /// What the provider says the model is for.
+    pub description: Option<String>,
+    pub default: bool,
+    pub levels: Vec<String>,
+    pub default_level: Option<String>,
+}
+
+impl ChatModel {
+    fn parse(model: &Value) -> Option<Self> {
+        let id = model["id"].as_str()?;
+        if model["kind"] == "speech"
+            || !(1..=128).contains(&id.chars().count())
+            || id.chars().any(char::is_control)
+        {
+            return None;
+        }
+        let mut levels = Vec::new();
+        for entry in model["supported_reasoning_levels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(level) = entry.as_str().or_else(|| entry["effort"].as_str())
+                && (1..=32).contains(&level.len())
+                && level.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                && !levels.iter().any(|v| v == level)
+            {
+                levels.push(level.to_owned());
+            }
+        }
+        let default_level = model["default_reasoning_level"]
+            .as_str()
+            .filter(|v| levels.iter().any(|l| l == v))
+            .map(str::to_owned);
+        let text = |value: &Value| {
+            value
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+                .map(str::to_owned)
+        };
+        Some(Self {
+            id: id.to_owned(),
+            name: text(&model["display_name"]).or_else(|| text(&model["name"])),
+            description: text(&model["description"]),
+            default: model["default"] == true,
+            levels,
+            default_level,
+        })
+    }
+}
+
+pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, String> {
     use std::fmt::Write as _;
+    if crate::agent_accounts::name(provider).is_some() {
+        let listed = request("agents.models", json!({"agent": provider}))?;
+        let mut models: Vec<_> = listed["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(ChatModel::parse)
+            .collect();
+        models.sort_by_key(|model| !model.default);
+        return Ok(models);
+    }
     let mut query = String::new();
     for byte in provider.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -891,20 +1180,110 @@ pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
         }
     }
     let value = gateway_get(gateway, &format!("/v1/models?provider={query}"))?;
-    Ok(value["data"]
+    let rows = value["data"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|model| model["kind"] != "speech")
-        .filter_map(|model| model["id"].as_str())
-        .filter(|id| (1..=128).contains(&id.chars().count()) && !id.chars().any(char::is_control))
-        .map(str::to_owned)
-        .collect())
+        .ok_or_else(|| tr("shell-the-ai-gateway-answered-in-an-unknown-form").to_owned())?;
+    Ok(rows.iter().filter_map(ChatModel::parse).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_online_account_keeps_the_programs_and_never_picks_another_ai() {
+        let mut config = starter();
+        config["providers"] = json!(["local", "openai", "agent-codex"]);
+        config["default_provider"] = json!("agent-codex");
+        config["enzui"]["model"] = json!("model-a");
+        let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+
+        assert!(follow_gateway(
+            &mut config,
+            names(&["groq", "local", "openai"]).into_iter()
+        ));
+        assert_eq!(
+            config["providers"],
+            json!(["groq", "local", "openai", "agent-codex"])
+        );
+        assert_eq!(config["default_provider"], "agent-codex");
+        assert_eq!(config["enzui"]["model"], "model-a");
+
+        apply(&mut config, &Edit::Provider("openai".into())).unwrap();
+        config["enzui"]["model"] = json!("model-b");
+        assert!(follow_gateway(
+            &mut config,
+            names(&["groq", "local"]).into_iter()
+        ));
+        assert_eq!(config["default_provider"], "");
+        assert_eq!(config["enzui"]["model"], "");
+    }
+
+    #[test]
+    fn concurrent_ensure_config_at_treats_racing_first_write_as_success() {
+        let home = tempfile::tempdir().unwrap();
+        let config_path = home.path().join(".config/enzimos/agent-harness.json");
+        let skills = home.path().join(".config/enzimos/skills");
+        let config = json!({
+            "gateway_socket": "/run/user/1000/enzimos-ai-gateway/service.sock",
+            "providers": ["local"],
+            "default_provider": "local",
+            "profiles": {"default": {"workspace_roots": []}},
+            "skill_directories": [skills.to_string_lossy()],
+            "writable_skill_directories": [skills.to_string_lossy()],
+            "mcp_servers": {}
+        });
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+        let handles: Vec<_> = (0..16)
+            .map(|_| {
+                let path = config_path.clone();
+                let home_path = home.path().to_path_buf();
+                let starter = config.clone();
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    ensure_config_at(&path, &home_path, &starter)
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().unwrap(), Ok(()));
+        }
+        assert!(load_at(&config_path).unwrap().is_some());
+    }
+
+    #[test]
+    fn effort_requires_valid_advertised_levels() {
+        let plain = ChatModel::parse(&json!({"id":"gpt-5"})).unwrap();
+        assert!(plain.levels.is_empty());
+        let m=ChatModel::parse(&json!({"id":"m","supported_reasoning_levels":["low",{"effort":"high"},"low","bad level"],"default_reasoning_level":"medium"})).unwrap();
+        assert_eq!(m.levels, ["low", "high"]);
+        assert!(m.default_level.is_none());
+        assert!(ChatModel::parse(&json!({"kind":"speech","id":"asr"})).is_none());
+    }
+
+    #[tokio::test]
+    async fn manual_stop_blocks_panel_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", dir.path().join("systemctl")).unwrap();
+        if std::env::var_os("ENZIM_STOP_TEST").is_none() {
+            assert!(
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .env("ENZIM_STOP_TEST", "1")
+                    .env("PATH", dir.path())
+                    .env("XDG_RUNTIME_DIR", dir.path())
+                    .arg("manual_stop_blocks_panel_restarts")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            return;
+        }
+        set_running(false).await.unwrap();
+        assert!(start_on_demand().await.is_err());
+        set_running(true).await.unwrap();
+        start_on_demand().await.unwrap();
+    }
 
     #[test]
     fn agent_harness_behaviour() {

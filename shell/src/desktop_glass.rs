@@ -400,10 +400,13 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for MenuGla
     }
 }
 
-// Changes in glass availability or ink require another frame until the drawn state agrees.
+/// What glass was drawn with: its style, ink and tint.
+type Appearance = (Option<MaterialStyle>, Option<u8>, [u8; 4]);
+
+// A change of the glass requires another frame until the drawn state agrees.
 #[derive(Default)]
 struct Drawn {
-    appearance: Cell<Option<(bool, Option<u8>)>>,
+    appearance: Cell<Option<Appearance>>,
     fixed_regions: RefCell<Vec<(Rectangle, iced::border::Radius)>>,
     menu_glass: Cell<bool>,
 }
@@ -420,11 +423,12 @@ impl WindowGlass {
         }
     }
 
-    fn drawn(&self, material: Option<MaterialStyle>) -> (bool, Option<u8>) {
+    fn drawn(&self, material: Option<MaterialStyle>) -> Appearance {
         (
-            material.is_some(),
+            material,
             self.light_ink
                 .map(|ink| (ink.clamp(0.0, 1.0) * 16.0).round() as u8),
+            self.tint.into_rgba8(),
         )
     }
 }

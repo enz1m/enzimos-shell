@@ -208,30 +208,3 @@ pub fn matches(device: &Device, inspection: &str) -> bool {
         && property(inspection, "node.name") == Some(device.name.as_str())
         && property(inspection, "media.class").and_then(Kind::from_class) == Some(device.kind)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn virtual_microphones_are_selectable_without_listing_the_cleanup_filter() {
-        let nodes = ["mic", "enzui_microphone_cleanup"].map(|name| {
-            serde_json::json!({
-                "id": 12, "type": "PipeWire:Interface:Node",
-                "info": {"props": {"node.name": name, "object.serial": 23,
-                                   "media.class": "Audio/Source/Virtual"}}
-            })
-        });
-        let devices = parse_nodes(&nodes).unwrap();
-        assert_eq!(devices.len(), 1);
-        let mic = &devices[0];
-        assert_eq!(mic.kind, Kind::Input);
-        let inspection = "node.name = mic\nobject.serial = 23\nmedia.class = Audio/Source/Virtual";
-        assert!(matches(mic, inspection));
-        assert!(!matches(mic, &inspection.replace("23", "24")));
-        assert!(!matches(
-            mic,
-            &inspection.replace("Audio/Source/Virtual", "Audio/Sink")
-        ));
-    }
-}

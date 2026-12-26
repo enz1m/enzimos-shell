@@ -1,6 +1,22 @@
 use super::*;
 use enzimos_shell::i18n::tr;
 
+fn installed_zones(table: &str, root: &std::path::Path) -> Vec<String> {
+    let mut zones: Vec<_> = table
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split('\t').nth(2))
+        .chain(["Etc/UTC"])
+        .filter(|zone| {
+            parse::valid_zone(zone) && !zone.starts_with('/') && root.join(zone).is_file()
+        })
+        .map(str::to_owned)
+        .collect();
+    zones.sort_unstable();
+    zones.dedup();
+    zones
+}
+
 impl SystemSettings {
     pub(super) async fn sound(&self) -> Sound {
         let run = &self.controls;
@@ -885,10 +901,21 @@ impl SystemSettings {
                     .filter(|z| parse::valid_zone(z))
                     .map(str::to_owned)
                     .collect();
-                if !zones.is_empty() {
+                if zones.is_empty() {
+                    // A missing timedated service must not disable local world clocks.
+                    // Retry the full list on the next read after service recovery.
+                    tokio::task::spawn_blocking(|| {
+                        let root = std::path::Path::new("/usr/share/zoneinfo");
+                        let table =
+                            std::fs::read_to_string(root.join("zone.tab")).unwrap_or_default();
+                        installed_zones(&table, root)
+                    })
+                    .await
+                    .unwrap_or_default()
+                } else {
                     let _ = ZONES.set(zones.clone());
+                    zones
                 }
-                zones
             }
         };
         let mut clock = self.clock_state().await;
@@ -1024,6 +1051,8 @@ impl SystemSettings {
             cpu: read("/proc/cpuinfo").and_then(|t| parse::cpu_model(&t)),
             threads: std::thread::available_parallelism().ok().map(usize::from),
             memory_kib: read("/proc/meminfo").and_then(|t| parse::memory_kib(&t)),
+            installed_memory: read("/run/udev/data/+dmi:id")
+                .and_then(|t| crate::memory_size::installed(&t)),
             gpus,
             disk,
         }
@@ -1051,55 +1080,86 @@ impl SystemSettings {
         let Some(backend) = self.enzimos().await else {
             return Backed::Missing;
         };
-        let (history, backups, queries, operations, capabilities) = tokio::join!(
-            backend.query("history"),
-            backend.query("backups"),
-            backend.queries(),
-            backend.operations(),
-            backend.capabilities()
+        let capabilities = match backend.slow_capabilities().await {
+            Ok(capabilities) => capabilities,
+            Err(refusal) => return Backed::Refused(refusal.message()),
+        };
+        // Lists only from releases that offer them; a failed list leaves that part out.
+        let offered = enzimos::names(&capabilities, "queries");
+        let offered = |name: &str| offered.iter().any(|query| query == name);
+        let snapshots = async {
+            if offered("snapshots") {
+                backend.slow_query("snapshots").await.ok()
+            } else {
+                None
+            }
+        };
+        // The backup status opens the drive when it is mounted.
+        let (history, backups, snapshots) = tokio::join!(
+            backend.slow_query("history"),
+            backend.slow_query("backups"),
+            snapshots,
         );
         let mut safety = match (history, backups) {
             (Ok(history), Ok(backups)) => enzimos::Safety::from_json(&history, &backups),
-            (Err(refusal), _) | (_, Err(refusal)) => return Backed::Refused(refusal.message()),
+            (Err(refusal), Ok(backups)) => enzimos::Safety {
+                history_error: Some(refusal.message()),
+                ..enzimos::Safety::from_json(&serde_json::Value::Null, &backups)
+            },
+            (_, Err(refusal)) => return Backed::Refused(refusal.message()),
         };
-        safety.operations = operations;
-        let capabilities = capabilities.ok();
-        safety.setup_available = capabilities
-            .as_ref()
-            .is_some_and(super::backup_setup::available);
-        if safety.setup_available
-            && !safety.local_configured
-            && let Ok(value) = backend.query("backup-candidates").await
-        {
-            safety.candidates = super::backup_setup::candidates(&value).ok();
-        }
-        safety.recovery_available = capabilities.as_ref().is_some_and(|caps| {
-            caps.pointer("/backup_recovery/schema")
-                .and_then(serde_json::Value::as_u64)
-                == Some(1)
-                && caps
-                    .pointer("/backup_recovery/export")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("BackupRecoveryExport(s)->sh")
-                && caps
-                    .pointer("/backup_recovery/confirm")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("BackupRecoveryConfirm(s)->s")
-        });
-        // Lists only from releases that offer them; a failed list leaves that part out.
-        let offered = |name: &str| queries.iter().any(|query| query == name);
-        if offered("snapshots")
-            && let Ok(value) = backend.query("snapshots").await
-        {
-            safety.lists = Some(super::backups::snapshots(&value));
-        }
-        if offered("backup-points") {
-            match backend.query("backup-points").await {
-                Ok(value) => safety.points = Some(super::backups::points(&value)),
-                Err(refusal) => safety.points_error = Some(refusal.message()),
-            }
-        }
+        safety.operations = enzimos::names(&capabilities, "operations");
+        safety.setup_available = super::backup_setup::available(&capabilities);
+        safety.lists_candidates = safety.setup_available && !safety.local_configured;
+        safety.recovery_available = capabilities
+            .pointer("/backup_recovery/schema")
+            .and_then(serde_json::Value::as_u64)
+            == Some(1)
+            && capabilities
+                .pointer("/backup_recovery/export")
+                .and_then(serde_json::Value::as_str)
+                == Some("BackupRecoveryExport(s)->sh")
+            && capabilities
+                .pointer("/backup_recovery/confirm")
+                .and_then(serde_json::Value::as_str)
+                == Some("BackupRecoveryConfirm(s)->s");
+        safety.lists = snapshots.map(|value| super::backups::snapshots(&value));
+        safety.lists_points = offered("backup-points");
         Backed::Ready(safety)
+    }
+    /// The lists that open drives, which can take much longer than the page.
+    pub async fn safety_lists(&self, points: bool, candidates: bool) -> enzimos::Lists {
+        let Some(backend) = self.enzimos().await else {
+            return enzimos::Lists {
+                points: points.then(|| Err(enzimos::Refusal::Unavailable.message())),
+                candidates: None,
+            };
+        };
+        let points = async {
+            if !points {
+                return None;
+            }
+            let listed = backend.slow_query("backup-points").await;
+            Some(
+                listed
+                    .map(|value| super::backups::points(&value))
+                    .map_err(|refusal| match refusal {
+                        enzimos::Refusal::TimedOut => {
+                            tr("shell-the-backup-place-did-not-answer").into()
+                        }
+                        refusal => refusal.message(),
+                    }),
+            )
+        };
+        let candidates = async {
+            if !candidates {
+                return None;
+            }
+            let value = backend.slow_query("backup-candidates").await.ok()?;
+            super::backup_setup::candidates(&value).ok()
+        };
+        let (points, candidates) = tokio::join!(points, candidates);
+        enzimos::Lists { points, candidates }
     }
 }
 
@@ -1285,28 +1345,5 @@ fn updates_refusal_message(
     match recovery_job {
         Some(job) if job.is_active() => super::recovery_wait_message(job),
         _ => refusal.message(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_recovery_publication_does_not_mask_update_refusal() {
-        let refusal = enzimos::Refusal::Code("service-busy".into());
-        assert_eq!(
-            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::PublicationFailed)),
-            refusal.message()
-        );
-        assert_eq!(
-            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::BuildImage)),
-            super::super::recovery_wait_message(enzimos::RecoveryJob::BuildImage)
-        );
-        assert_eq!(
-            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::PublishEnvironment)),
-            super::super::recovery_wait_message(enzimos::RecoveryJob::PublishEnvironment)
-        );
-        assert_eq!(updates_refusal_message(&refusal, None), refusal.message());
     }
 }

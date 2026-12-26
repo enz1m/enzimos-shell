@@ -310,6 +310,19 @@ impl Dispatch<ExtSessionLockSurfaceV1, usize> for State {
         }
     }
 }
+
+impl State {
+    fn lose_keyboard_focus(&mut self) {
+        // Leave and re-entry can arrive in one dispatch. Keep only input after the leave.
+        self.keys.clear();
+        self.lost_focus = true;
+        self.held = None;
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.reset_compose();
+        }
+    }
+}
+
 impl Dispatch<wl_seat::WlSeat, ()> for State {
     fn event(
         state: &mut Self,
@@ -330,11 +343,8 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                     state.wl_keyboard = Some(seat.get_keyboard(qh, ()));
                 }
             } else if let Some(keyboard) = state.wl_keyboard.take() {
+                state.lose_keyboard_focus();
                 keyboard.release();
-                state.held = None;
-                if let Some(keyboard) = &mut state.keyboard {
-                    keyboard.reset_compose();
-                }
             }
             if caps.contains(wl_seat::Capability::Pointer) {
                 if state.pointer.is_none() {
@@ -527,12 +537,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                 }
             }
             wl_keyboard::Event::RepeatInfo { rate, delay } => state.repeat = (rate, delay),
-            wl_keyboard::Event::Leave { .. } => {
-                state.held = None;
-                if let Some(keyboard) = &mut state.keyboard {
-                    keyboard.reset_compose();
-                }
-            }
+            wl_keyboard::Event::Leave { .. } => state.lose_keyboard_focus(),
             _ => {}
         }
     }

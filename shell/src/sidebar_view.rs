@@ -227,6 +227,11 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             } else {
                 0.0
             },
+            bottom: if shared_edge {
+                f32::from(shell.metrics.radius)
+            } else {
+                0.0
+            },
             ..Default::default()
         })
         .width(Length::Fill)
@@ -238,6 +243,8 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
     };
     let reveal = enzimos_shell::reveal::Reveal {
         shape_input: false,
+        open_input: false,
+        column: None,
         shape: if shell.metrics.islands.is_some() {
             enzimos_shell::reveal::Shape::FloatingRail {
                 right: state.side == SidebarEdge::Right,
@@ -246,6 +253,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             enzimos_shell::reveal::Shape::Rail {
                 right: state.side == SidebarEdge::Right,
                 frame: f32::from(shell.metrics.frame),
+                short: shared_edge,
             }
         },
         radius: if shell.metrics.islands.is_some() {

@@ -8,7 +8,10 @@ use enzimos_shell::{
     settings,
 };
 use enzui_widgets::button::{ButtonKind, enz_button};
-use iced::{Element, widget::column};
+use iced::{
+    Element,
+    widget::{Column, column},
+};
 
 fn change(value: Change) -> Message {
     Message::Change(settings::Change::Notification(value))
@@ -46,11 +49,9 @@ pub(super) async fn send_preview() -> Result<(), String> {
     .map_err(|_| tr("shell-preview-notification-timed-out").to_owned())?
 }
 impl SettingsApp {
-    pub(super) fn notification_settings(&self) -> Element<'_, Message> {
-        let p = &self.settings.notifications;
-        let policy = &p.policy;
-        let enabled = !self.closing;
-        let delivery = column![
+    pub(super) fn notification_delivery_rows(&self) -> Column<'_, Message> {
+        let policy = &self.settings.notifications.policy;
+        column![
             self.switch_setting("notifications/dnd", policy.dnd, |value| change(
                 Change::Dnd(value)
             )),
@@ -66,7 +67,12 @@ impl SettingsApp {
                 |value| change(Change::HoldFullscreen(value))
             ),
         ]
-        .spacing(2);
+        .spacing(2)
+    }
+    pub(super) fn notification_toast_rows(&self) -> Column<'_, Message> {
+        let p = &self.settings.notifications;
+        let policy = &p.policy;
+        let enabled = !self.closing;
         let positions = [
             (Position::BarEnd, tr("shell-follow-bar")),
             (Position::TopLeft, tr("shell-top-left")),
@@ -74,8 +80,10 @@ impl SettingsApp {
             (Position::BottomLeft, tr("shell-bottom-left")),
             (Position::BottomRight, tr("shell-bottom-right")),
         ];
-        let appearance = column![
-            self.toast_placement_preview(),
+        // The panel under the bell holds three rows; floating cards can be more.
+        let most: u8 = if p.position == Position::BarEnd { 3 } else { 5 };
+        column![
+            self.page_only(|| self.toast_placement_preview()),
             self.choice_setting(
                 "notifications/position",
                 positions
@@ -88,7 +96,7 @@ impl SettingsApp {
                     .map(|(value, label)| (label.into(), change(Change::Position(value))))
                     .collect()
             ),
-            self.notification_style_preview(),
+            self.page_only(|| self.notification_style_preview()),
             self.number_setting(
                 "notifications/duration",
                 (policy.toast_ms / 1000) as i32,
@@ -107,16 +115,22 @@ impl SettingsApp {
             ),
             self.number_setting(
                 "notifications/count",
-                p.maximum_toasts.into(),
+                i32::from(p.maximum_toasts.min(most)),
                 1,
-                5,
+                most.into(),
                 "",
                 |value| change(Change::MaximumToasts(value as u8))
             ),
             self.switch_setting("notifications/images", p.images, |value| change(
                 Change::Images(value)
             )),
-            crate::settings_app::settings_row(tr("shell-try-it"))
+            self.switch_setting_noted(
+                "notifications/senders",
+                p.bar_senders,
+                tr("shell-notifications-senders-note"),
+                |value| change(Change::BarSenders(value)),
+            ),
+            self.page_only(|| crate::settings_app::settings_row(tr("shell-try-it"))
                 .icon("bell-ring")
                 .subtitle(tr(
                     "shell-shows-a-few-sample-notifications-with-these-settings"
@@ -128,16 +142,19 @@ impl SettingsApp {
                         .id("notifications-preview".into())
                         .into_element(),
                 )
-                .into_element(),
+                .into_element()),
         ]
-        .spacing(2);
+        .spacing(2)
+    }
+    pub(super) fn notification_history_rows(&self) -> Column<'_, Message> {
+        let policy = &self.settings.notifications.policy;
         // Preserve unlisted retention periods stored by older versions.
         let mut retention = vec![60, 1440, 10080, 43200];
         if !retention.contains(&policy.history_minutes) {
             retention.push(policy.history_minutes);
             retention.sort_unstable();
         }
-        let history = column![
+        column![
             self.switch_setting("notifications/history", policy.history, |value| change(
                 Change::History(value)
             )),
@@ -171,7 +188,12 @@ impl SettingsApp {
             ]
             .spacing(2)),
         ]
-        .spacing(2);
+        .spacing(2)
+    }
+    pub(super) fn notification_settings(&self) -> Element<'_, Message> {
+        let p = &self.settings.notifications;
+        let policy = &p.policy;
+        let enabled = !self.closing;
         let mut apps = column![].spacing(2);
         for (principal, application) in &p.applications {
             let rule = policy.rule(principal);
@@ -230,19 +252,19 @@ impl SettingsApp {
             apps
         };
         column![
-            self.section_card_for("notifications/dnd", delivery)
+            self.section_card_for("notifications/dnd", self.notification_delivery_rows())
                 .title(enzimos_shell::i18n::tr("shell-delivery"))
                 .description(tr(
                     "shell-do-not-disturb-hides-pop-ups-they-still-wait-in-the-notification-center"
                 ))
                 .into_element(),
-            self.section_card_for("notifications/position", appearance)
+            self.section_card_for("notifications/position", self.notification_toast_rows())
                 .title(tr("shell-toast-appearance"))
                 .description(tr(
                     "shell-how-notification-pop-ups-look-and-where-they-appear"
                 ))
                 .into_element(),
-            self.section_card_for("notifications/history", history)
+            self.section_card_for("notifications/history", self.notification_history_rows())
                 .title(enzimos_shell::i18n::tr("shell-history-privacy"))
                 .description(tr(
                     "shell-keeps-closed-notifications-text-and-pictures-so-you-can-find-them-again"

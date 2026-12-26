@@ -26,8 +26,9 @@ fn node_of(target: Target) -> NodeId {
         Target::Fingerprint => NodeId(19),
         Target::Face => NodeId(25),
         Target::Layout => NodeId(20),
-        Target::PreviousUser => NodeId(10),
-        Target::NextUser => NodeId(11),
+        Target::Account(index) => NodeId(100 + index as u64),
+        Target::Accounts => NodeId(10),
+        Target::Visibility => NodeId(11),
         Target::Keyboard => NodeId(12),
         Target::Session => NodeId(13),
         Target::Restart => NodeId(14),
@@ -38,12 +39,15 @@ fn node_of(target: Target) -> NodeId {
         Target::MediaPrevious => NodeId(21),
         Target::MediaPlayPause => NodeId(22),
         Target::MediaNext => NodeId(23),
+        Target::AlarmSnooze => NodeId(26),
+        Target::AlarmDismiss => NodeId(27),
     }
 }
 
 #[derive(Clone, PartialEq)]
 struct Snapshot {
     greeter: bool,
+    choosing: bool,
     clock: String,
     name: String,
     question: String,
@@ -64,14 +68,15 @@ impl Snapshot {
             .filter(|t| *t != Target::Field)
             .map(|target| {
                 let label = match target {
-                    Target::PreviousUser => tr("shell-previous-account").to_owned(),
+                    Target::Account(index) => ui.greeter.as_ref().and_then(|g| g.users.get(index)).map_or_else(String::new, |u| format!("{} ({})", u.display, u.name)),
+                    Target::Accounts => tr("shell-switch-user").to_owned(),
                     Target::Fingerprint if ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting) => tr("shell-fingerprint-use-password").to_owned(),
                     Target::Fingerprint => tr("shell-fingerprint-use-sign-in-action").to_owned(),
                     Target::Face if ui.greeter.as_ref().is_some_and(|g| g.face_waiting) => tr("shell-fingerprint-use-password").to_owned(),
                     Target::Face if ui.greeter.is_some() => tr("shell-face-use-sign-in-action").to_owned(),
                     Target::Face => tr("shell-face-try").to_owned(),
                     Target::Layout => tr!("shell-keyboard-layout-press-to-switch", "layout" => ui.layout_badge.as_ref().map_or_else(String::new, |(_, name)| enzimos_shell::osk_letters::layout_name_translator()(name).to_owned())),
-                    Target::NextUser => tr("shell-next-account").to_owned(),
+                    Target::Visibility => if ui.visible_until.is_some() { tr("shell-hide-password") } else { tr("shell-show-password") }.to_owned(),
                     Target::Keyboard if ui.keyboard => tr("shell-hide-on-screen-keyboard").to_owned(),
                     Target::Keyboard => tr("shell-show-on-screen-keyboard").to_owned(),
                     Target::Session => tr!("shell-session-press-to-choose-the-next-one", "arg0" => ui.session_name().unwrap_or("none").to_owned()),
@@ -88,6 +93,11 @@ impl Snapshot {
                         [action, title].into_iter().chain(subtitle).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
                     }),
                     Target::MediaNext => tr("shell-next-track").to_owned(),
+                    Target::AlarmSnooze => tr("shell-alarm-snooze").to_owned(),
+                    // The alarm rides on the button that every one has.
+                    Target::AlarmDismiss => ui.alarm_lines().map_or_else(String::new, |(title, detail)| {
+                        format!("{}, {title}, {detail}", tr("shell-alarm-dismiss"))
+                    }),
                     Target::Field => String::new(),
                 };
                 (target, label)
@@ -98,7 +108,7 @@ impl Snapshot {
         let media = ui
             .media
             .as_ref()
-            .filter(|now| ui.greeter.is_none() && !now.player.can_play_pause)
+            .filter(|now| ui.greeter.is_none() && ui.alarm.is_none() && !now.player.can_play_pause)
             .map(|now| {
                 let (title, subtitle) = now.lines();
                 [tr("shell-a11y-now-playing"), title]
@@ -112,6 +122,7 @@ impl Snapshot {
         let now = chrono::Local::now();
         Self {
             greeter: ui.greeter.is_some(),
+            choosing: ui.choosing(),
             clock: [
                 ui.clock.show_time.then(|| i18n::time(&now, ui.clock_24h)),
                 ui.clock
@@ -173,6 +184,10 @@ impl Snapshot {
             (FIELD, field),
             (STATUS, status),
         ];
+        if self.choosing {
+            children.retain(|id| *id != FIELD && *id != NAME);
+            nodes.retain(|(id, _)| *id != FIELD && *id != NAME);
+        }
         if !self.media.is_empty() {
             let mut media = Node::new(Role::Label);
             media.set_value(self.media.clone());

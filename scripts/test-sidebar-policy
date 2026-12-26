@@ -100,11 +100,15 @@ assert(enzui_sidebar_toggle(id).ok and app.size.x==480 and app.size.y==420)
 assert(enzui_sidebar_hide().ok and enzui_sidebar_toggle(id).ok and app.size.x==480 and app.size.y==420)
 assert(enzui_sidebar_unpin(id,false).ok and app.size.x==700 and app.size.y==500)
 enzui_sidebar.saved_sizes[app.stable_id]=nil
-point={x=500,y=300};subscriptions["enzui.pointer_button"](272,1);assert(#enzui_sidebar.entries==0)
+app.title_bar=37;point={x=500,y=200};subscriptions["enzui.pointer_button"](272,1);assert(#enzui_sidebar.entries==0)
 point={x=18,y=350};app.at={x=-100,y=268};enzui_sidebar_tick();assert(enzui_sidebar.reveal)
 subscriptions["enzui.pointer_button"](272,0);assert(app.workspace.id==1 and #enzui_sidebar.entries==0 and enzui_sidebar.reveal)
 enzui_sidebar_tick();assert(#enzui_sidebar.entries==1 and app.workspace.id==nil and not enzui_sidebar.reveal)
-id=enzui_sidebar.entries[1].id;assert(enzui_sidebar.entries[1].original.at.x==370)
+id=enzui_sidebar.entries[1].id;assert(enzui_sidebar.entries[1].original.at.x==370);app.title_bar=nil
+-- A finger pins it too, and leaves the mouse pointer alone.
+assert(enzui_sidebar_unpin(id,false).ok);app.at={x=370,y=218};point={x=1200,y=700}
+local touch=subscriptions["enzui.window_touch"];touch("down",500,230);app.at={x=-100,y=268};touch("motion",18,350);touch("up",0,0)
+enzui_sidebar_tick();assert(#enzui_sidebar.entries==1 and app.workspace.id==nil);id=enzui_sidebar.entries[1].id
 assert(enzui_sidebar_toggle(id).ok)
 point={x=60,y=170};enzui_sidebar_press();app.at={x=242,y=200};point={x=260,y=222};enzui_sidebar_release();enzui_sidebar_tick()
 assert(#enzui_sidebar.entries==0 and app.size.x==700 and app.at.x==242)
@@ -138,11 +142,11 @@ local chrome={class="dev.enzim.Desktop",pid=888,mapped=true,monitor=output,at={x
 local foreign={class="dev.enzim.Sidebar",pid=999,mapped=true,monitor=output,at={x=99,y=99}}
 windows[2]=chrome;windows[3]=foreign;enzui_sidebar_tick()
 assert(chrome.at.x==0 and chrome.at.y==1 and foreign.at.x==99 and foreign.at.y==99)
-windows[4]={class="dev.enzim.Sidebar",pid=888,mapped=true,monitor=output,at={x=0,y=56},tags={}}
+windows[4]={class="dev.enzim.Sidebar",pid=888,mapped=true,monitor=output,at={x=0,y=56},size={x=1,y=1},tags={}}
 assert(rail_updates==0)
 enzui_sidebar_snapshot();assert(rail_rule.no_focus and windows[4].tags[1]=="enzui-sidebar-chrome-888" and foreign.tags==nil)
 local updates=rail_updates;enzui_sidebar_snapshot();assert(rail_updates==updates)
-assert(raised==0);enzui_sidebar.reveal=true;enzui_sidebar_tick();assert(raised==1 and foreign.at.x==99 and rail_rule.no_focus==false)
+assert(raised==0);enzui_sidebar.reveal=true;enzui_sidebar_tick();assert(raised==1 and windows[4].size.x>1 and windows[4].size.y>1 and foreign.at.x==99 and rail_rule.no_focus==false)
 enzui_sidebar.reveal=false;enzui_sidebar_snapshot();assert(rail_rule.no_focus)
 enzui_sidebar.error="fixture";enzui_sidebar_snapshot();assert(rail_rule.no_focus==false)
 enzui_sidebar.error="";enzui_sidebar_snapshot();assert(rail_rule.no_focus)
@@ -365,6 +369,10 @@ enzui_sidebar_cancel_drag();assert(enzui_sidebar.pending.repin==id and held_pock
 enzui_sidebar_tick();assert(enzui_sidebar.pending.repin==id and phase=="dragging")
 phase="detached";enzui_sidebar_tick();assert(repins==3 and phase=="opening")
 phase="open";enzui_sidebar_tick()
+-- A finger beside the pane can hold its handle.
+native.touch_handle=function(x)return x>=app.at.x+app.size.x and "handle" or nil end
+touch("down",app.at.x+app.size.x+10,app.at.y+app.size.y/2)
+assert(enzui_sidebar.shown==id and enzui_sidebar.drag.entry==id and not enzui_sidebar.drag.resizing);touch("cancel",0,0)
 point={x=app.at.x+20,y=app.at.y+20};enzui_sidebar_press()
 phase="dragging";app.at={x=500,y=240};point={x=520,y=260};enzui_sidebar_tick()
 enzui_sidebar_release();phase="detached";enzui_sidebar_tick()
@@ -536,7 +544,9 @@ local initial_pocket_calls=pocket_calls
 point={x=250,y=130};enzui_sidebar_press();app.at={x=300,y=100};point={x=500,y=200};enzui_sidebar_tick()
 assert(enzui_sidebar.reveal and not enzui_sidebar.drop_hover and pocket_calls==initial_pocket_calls)
 assert(enzui_sidebar_snapshot():find('"rail":[12,200,40,120]',1,true))
-point={x=16,y=80};enzui_sidebar_tick()
+point={x=3,y=80};enzui_sidebar_tick()
+assert(not enzui_sidebar.drop_hover and not enzui_sidebar_takes_drop("TEST",point),"The screen edge belongs to snapping")
+point={x=16,y=80};enzui_sidebar_tick();assert(enzui_sidebar_takes_drop("TEST",point))
 assert(enzui_sidebar.drop_hover and pocket_calls==initial_pocket_calls)
 assert(point.y<200 and point.y>=rail_source.y)
 enzui_sidebar_release();enzui_sidebar_tick()
@@ -596,7 +606,7 @@ function hl.monitor(args)
     assert(args.output=="TEST" and args.mode=="800x480@60.000000" and args.scale==1 and args.position=="0x0")
     output.reserved=args.reserved
 end
-enzui_sidebar_tick();assert(enzui_sidebar_timer.timeout==2000)
+for _=1,25 do enzui_sidebar_tick() end;assert(enzui_sidebar_timer.timeout==2000)
 subscriptions["window.fullscreen"]();assert(enzui_sidebar_timer.timeout==40)
 other.fullscreen=2;other.at={x=0,y=0};other.size={x=800,y=480};point={x=500,y=400}
 assert(enzui_sidebar_configure("TEST","left","top",888,floating,nil,{visibility="fullscreen",fullscreen_padding=8}).ok)
@@ -622,7 +632,7 @@ point={x=500,y=400};other.fullscreen=0;other.at={x=400,y=80};other.size={x=320,y
 assert(enzui_sidebar_configure("TEST","left","top",888,floating,nil,{visibility="overlap",fullscreen_padding=8}).ok)
 enzui_sidebar_snapshot();assert(rail_source.visible and output.reserved.left==0)
 other.at={x=0,y=50};clock.now=13;enzui_sidebar_snapshot();clock.now=13.3;enzui_sidebar_snapshot();assert(not rail_source.visible)
-windows[3]={class="dev.enzim.Sidebar",pid=888,mapped=true,monitor=output,at={x=12,y=50},tags={}}
+windows[3]={class="dev.enzim.Sidebar",pid=888,mapped=true,monitor=output,at={x=12,y=50},size={x=1,y=1},tags={}}
 local dispatch=hl.dispatch
 function hl.dispatch(args)
     if args.action_name=="focus" and args.window==windows[3] then clock.keyboard=true end

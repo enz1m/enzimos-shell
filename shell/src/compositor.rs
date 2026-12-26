@@ -5,7 +5,10 @@ pub use core::{OutputChange, announce_capture, restart_for_new_output, screen_re
 pub use policy::fitted_toasts;
 mod assistant;
 mod popups;
-pub use assistant::{FRAME_TAB, ISLAND_BUTTON, TriggerLayout, panel_layout, trigger_layout};
+pub use assistant::{
+    BUTTON_WIDTH, Dock, PanelLayout, Spot, Surroundings,
+    TriggerLayout, Zone, panel_layout, trigger_layout,
+};
 mod sidebar;
 #[cfg(test)]
 mod tests;

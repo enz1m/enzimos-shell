@@ -26,6 +26,10 @@ pub struct Said {
     pub reminded: Option<i64>,
     /// The space limit problem was announced (cleared when it goes away).
     pub budget: bool,
+    /// Since when copies to the paired server fail.
+    pub server_failing: Option<i64>,
+    /// The server whose stopped backups were announced.
+    pub server: Option<String>,
 }
 impl Said {
     fn from_json(v: &Value) -> Self {
@@ -34,10 +38,13 @@ impl Said {
             failed: v["failed"].as_i64(),
             reminded: v["reminded"].as_i64(),
             budget: v["budget"].as_bool().unwrap_or(false),
+            server_failing: v["server_failing"].as_i64(),
+            server: v["server"].as_str().map(str::to_owned),
         }
     }
     fn to_json(&self) -> Value {
-        json!({"waiting": self.waiting, "failed": self.failed, "reminded": self.reminded, "budget": self.budget})
+        json!({"waiting": self.waiting, "failed": self.failed, "reminded": self.reminded, "budget": self.budget,
+            "server_failing": self.server_failing, "server": self.server})
     }
 }
 
@@ -108,6 +115,42 @@ pub fn decide(status: &Value, said: &mut Said, now: i64) -> Option<Notice> {
     None
 }
 
+/// Whether backups to the paired server stopped: it was renamed or removed this
+/// computer, so System1's certificate for it no longer works, or copies have
+/// failed for a week. The server being away for a while is normal. Returns
+/// what to show, and `false` when an earlier notice no longer applies.
+fn decide_server(
+    status: &Value,
+    paired: &[crate::server_link::Server],
+    said: &mut Said,
+    now: i64,
+) -> (Option<Notice>, bool) {
+    let remote = crate::system_settings::backup_remote::RemoteShare::from_json(&status["remote"]);
+    if !remote.to_server() {
+        (said.server_failing, said.server) = (None, None);
+        return (None, false);
+    }
+    said.server_failing =
+        (status["remote_copy"]["state"] == "failed").then(|| said.server_failing.unwrap_or(now));
+    let gone = paired
+        .iter()
+        .any(|s| remote.is_device(&s.device_id) && (s.removed || s.id != remote.server_id));
+    if !gone && said.server_failing.is_none_or(|since| now - since < WEEK) {
+        said.server = None;
+        return (None, false);
+    }
+    let server = Some(format!("{}/{}", remote.server_id, remote.repository));
+    if said.server == server {
+        return (None, true);
+    }
+    said.server = server;
+    let notice = Notice {
+        summary: tr("shell-backup-notice-server-title").to_owned(),
+        body: tr("shell-backup-notice-server-body").to_owned(),
+    };
+    (Some(notice), true)
+}
+
 fn state_path() -> Option<std::path::PathBuf> {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
@@ -140,14 +183,21 @@ pub async fn check(
     let resolved = status["schedule_enabled"] == false
         || status["local_configured"] == false
         || (status["run"]["state"] == "ok" && status["budget"]["over"] != true);
+    // While Server Link doesn't answer, an earlier notice stays as it is.
+    let paired = if status["remote"]["transport"] == "enzimos-server" {
+        crate::server_link::list().await.ok()
+    } else {
+        Some(Vec::new())
+    };
+    let (server, stopped) = paired.map_or((None, true), |paired| {
+        decide_server(&status, &paired, &mut said, now)
+    });
+    use crate::notifications::server::Command;
     if notice.is_some() || resolved {
-        let (ack, mut result) = tokio::sync::mpsc::channel(1);
-        let unavailable = || tr("shell-notification-service-is-unavailable").to_owned();
-        channel
-            .ok_or_else(unavailable)?
-            .try_send(crate::notifications::server::Command::Backup(notice, ack))
-            .map_err(|_| unavailable())?;
-        result.recv().await.ok_or_else(unavailable)??;
+        send(channel.as_ref(), |ack| Command::Backup(notice, ack)).await?;
+    }
+    if server.is_some() || !stopped {
+        send(channel.as_ref(), |ack| Command::ServerBackup(server, ack)).await?;
     }
     if said != before {
         enzui_core::atomic_state::save_atomic_raw(&path, said.to_json().to_string().as_bytes())
@@ -156,8 +206,29 @@ pub async fn check(
     Ok(())
 }
 
+async fn send(
+    channel: Option<&tokio::sync::mpsc::Sender<crate::notifications::server::Command>>,
+    command: impl FnOnce(
+        tokio::sync::mpsc::Sender<Result<(), String>>,
+    ) -> crate::notifications::server::Command,
+) -> Result<(), String> {
+    let (ack, mut result) = tokio::sync::mpsc::channel(1);
+    let unavailable = || tr("shell-notification-service-is-unavailable").to_owned();
+    channel
+        .ok_or_else(unavailable)?
+        .try_send(command(ack))
+        .map_err(|_| unavailable())?;
+    result.recv().await.ok_or_else(unavailable)?
+}
+
 /// Shows a desktop notification when a user-requested Shell action fails.
 pub async fn post_shell_notice(text: String) -> Result<(), String> {
+    crate::bus::bounded(deliver(text))
+        .await
+        .ok_or_else(|| tr("shell-no-notification-service").to_owned())?
+}
+
+async fn deliver(text: String) -> Result<(), String> {
     let connection = zbus::Connection::session()
         .await
         .map_err(|_| tr("shell-no-session-bus").to_owned())?;
@@ -219,5 +290,33 @@ mod tests {
         assert_eq!(decide(&status, &mut saved, 4), None);
         status["run"]["since"] = json!(5);
         assert!(decide(&status, &mut saved, 6).is_some());
+    }
+
+    #[test]
+    fn stopped_backups_to_the_server_are_announced_once() {
+        let mut status = json!({"remote":{"state":"configured","transport":"enzimos-server",
+            "host":"tower.local","repository":"dev1","server_id":"aa"},
+            "remote_copy":{"state":"ok"}});
+        let mut paired = vec![crate::server_link::Server {
+            id: "aa".into(),
+            device_id: "dev1".into(),
+            ..Default::default()
+        }];
+        let mut said = Said::default();
+        assert_eq!(decide_server(&status, &paired, &mut said, 1), (None, false));
+        // A rename says so at once, and once.
+        paired[0].id = "bb".into();
+        assert!(decide_server(&status, &paired, &mut said, 2).0.is_some());
+        let mut said = Said::from_json(&said.to_json());
+        assert_eq!(decide_server(&status, &paired, &mut said, 3), (None, true));
+        // Turned on again, a server that is away for a while says nothing.
+        status["remote"]["server_id"] = json!("bb");
+        status["remote_copy"]["state"] = json!("failed");
+        assert_eq!(decide_server(&status, &paired, &mut said, 4), (None, false));
+        assert!(
+            decide_server(&status, &paired, &mut said, 4 + WEEK)
+                .0
+                .is_some()
+        );
     }
 }

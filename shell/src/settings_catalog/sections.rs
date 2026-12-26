@@ -74,18 +74,23 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Shell,
+        label: "shell-color-shadows",
+        route: "shell/chrome_color",
+    },
+    Section {
+        category: Category::Shell,
         label: "shell-placement",
         route: "shell/bar",
     },
     Section {
         category: Category::Shell,
-        label: "shell-ai-assistant",
-        route: "shell/assistant_enabled",
+        label: "shell-bar-contents",
+        route: "bar-layout/items",
     },
     Section {
         category: Category::Shell,
-        label: "shell-bar-contents",
-        route: "bar-layout/items",
+        label: "shell-sidebar",
+        route: "shell/sidebar_enabled",
     },
     Section {
         category: Category::Shell,
@@ -161,6 +166,11 @@ pub const SECTIONS: &[Section] = &[
         category: Category::Notifications,
         label: "shell-apps",
         route: "notifications/applications",
+    },
+    Section {
+        category: Category::Clipboard,
+        label: "shell-clipboard-history",
+        route: "clipboard/history",
     },
     Section {
         category: Category::Capture,
@@ -239,6 +249,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Display,
+        label: "shell-rounded-screen-corners",
+        route: "display/rounded_corners",
+    },
+    Section {
+        category: Category::Display,
         label: "shell-legacy-apps",
         route: "display/x11_sharp",
     },
@@ -283,16 +298,6 @@ pub const SECTIONS: &[Section] = &[
         route: "power/blank",
     },
     Section {
-        category: Category::Power,
-        label: "shell-memory-protection",
-        route: "power/memory",
-    },
-    Section {
-        category: Category::Power,
-        label: "shell-tmp-storage-heading",
-        route: "power/temporary_storage",
-    },
-    Section {
         category: Category::Input,
         label: "shell-mouse",
         route: "windows/pointer_speed",
@@ -329,6 +334,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Accessibility,
+        label: "shell-access-typing",
+        route: "accessibility/sticky_keys",
+    },
+    Section {
+        category: Category::Accessibility,
         label: "shell-bar-buttons",
         route: "accessibility/keyboard",
     },
@@ -341,6 +351,11 @@ pub const SECTIONS: &[Section] = &[
         category: Category::Printers,
         label: "shell-your-printers",
         route: "printers/list",
+    },
+    Section {
+        category: Category::Printers,
+        label: "shell-scanners",
+        route: "printers/scanners",
     },
     Section {
         category: Category::Printers,
@@ -358,9 +373,19 @@ pub const SECTIONS: &[Section] = &[
         route: "disks/list",
     },
     Section {
-        category: Category::PrivacySecurity,
-        label: "shell-disk-unlock",
-        route: "privacy-security/disk-unlock",
+        category: Category::Disks,
+        label: "shell-personal-storage",
+        route: "about/storage",
+    },
+    Section {
+        category: Category::Disks,
+        label: "shell-tmp-storage-heading",
+        route: "power/temporary_storage",
+    },
+    Section {
+        category: Category::Disks,
+        label: "shell-memory-protection",
+        route: "power/memory",
     },
     Section {
         category: Category::DateTime,
@@ -404,7 +429,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Backups,
-        label: "shell-overview",
+        label: "shell-backup-status",
         route: "backups/overview",
     },
     Section {
@@ -429,7 +454,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Backups,
-        label: "shell-restore-from-a-backup",
+        label: "shell-files-and-folders",
         route: "backups/points",
     },
     Section {
@@ -448,58 +473,68 @@ pub const SECTIONS: &[Section] = &[
         route: "apps/background",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
         label: "shell-app-permissions",
         route: "apps/permissions",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
         label: "shell-location",
         route: "apps/location",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
         label: "shell-screen-sharing",
         route: "apps/screen_sharing",
     },
     Section {
-        category: Category::Apps,
+        category: Category::PrivacySecurity,
+        label: "shell-disk-unlock",
+        route: "privacy-security/disk-unlock",
+    },
+    Section {
+        category: Category::Users,
         label: "shell-parental-controls",
         route: "apps/parental",
     },
     Section {
-        category: Category::Apps,
+        category: Category::Users,
         label: "shell-screen-time",
         route: "apps/screen_time",
     },
     Section {
         category: Category::Ai,
-        label: "ai-services-title",
+        label: "ai-does-title",
         route: "ai/services",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-chat",
+        label: "ai-chat-title",
         route: "ai/chat",
     },
     Section {
         category: Category::Ai,
-        label: "writing-tools",
+        label: "ai-accounts-title",
+        route: "ai/accounts",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-writing-title",
         route: "ai/writing-tools",
     },
     Section {
         category: Category::Ai,
-        label: "shell-voice-typing",
+        label: "ai-dictation-title",
         route: "ai/voice-typing",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-speech",
+        label: "ai-read-aloud-title",
         route: "ai/text-to-speech",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-ocr",
+        label: "ai-text-in-pictures-title",
         route: "ai/ocr",
     },
     Section {
@@ -509,63 +544,53 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-detection",
-        route: "ai/object-detection",
+        label: "ai-photos-title",
+        route: "ai/photos",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-object-selection",
-        route: "ai/object-selection",
+        label: "ai-chat-models",
+        route: "ai/models",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-labels",
-        route: "ai/image-labels",
+        label: "ai-space-title",
+        route: "ai/space",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-background-removal",
-        route: "ai/background-removal",
+        label: "ai-advanced-title",
+        route: "ai/advanced",
     },
     Section {
         category: Category::Ai,
-        label: "ai-service-embeddings",
-        route: "ai/embeddings",
-    },
-    Section {
-        category: Category::Ai,
-        label: "ai-apps-title",
+        label: "ai-apps-here-title",
         route: "ai/apps",
     },
     Section {
         category: Category::Ai,
-        label: "ai-cloud-title",
-        route: "ai/cloud",
+        label: "ai-may-title",
+        route: "ai/permissions",
     },
     Section {
-        category: Category::Agents,
-        label: "shell-assistant",
-        route: "agents/assistant",
+        category: Category::Ai,
+        label: "ai-activity-title",
+        route: "ai/activity",
     },
     Section {
-        category: Category::Agents,
-        label: "ai-assistant-extensions-title",
-        route: "agents/skills",
+        category: Category::Ai,
+        label: "ai-window-title",
+        route: "ai/assistant-window",
     },
     Section {
-        category: Category::Agents,
-        label: "shell-permissions",
-        route: "agents/permissions",
+        category: Category::Ai,
+        label: "ai-tools-title",
+        route: "ai/tools",
     },
     Section {
-        category: Category::Agents,
-        label: "shell-identities",
-        route: "agents/identities",
-    },
-    Section {
-        category: Category::Agents,
-        label: "shell-activity",
-        route: "agents/activity",
+        category: Category::Ai,
+        label: "ai-connected-title",
+        route: "ai/connected",
     },
     Section {
         category: Category::About,

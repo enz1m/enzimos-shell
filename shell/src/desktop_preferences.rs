@@ -17,12 +17,14 @@ pub enum OptionKey {
     AnimationRate,
     AnimationStyle,
     FocusPointer,
+    SwitcherAllDesktops,
     NaturalScroll,
     PointerSpeed,
     PointerAcceleration,
     LeftHanded,
     ScrollSpeed,
     TapToClick,
+    TouchpadPress,
     DisableWhileTyping,
     RepeatDelay,
     RepeatRate,
@@ -39,7 +41,7 @@ pub enum OptionKey {
     SuperKey,
 }
 impl OptionKey {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 34] = [
         Self::InnerGap,
         Self::OuterGap,
         Self::Border,
@@ -52,12 +54,14 @@ impl OptionKey {
         Self::AnimationRate,
         Self::AnimationStyle,
         Self::FocusPointer,
+        Self::SwitcherAllDesktops,
         Self::NaturalScroll,
         Self::PointerSpeed,
         Self::PointerAcceleration,
         Self::LeftHanded,
         Self::ScrollSpeed,
         Self::TapToClick,
+        Self::TouchpadPress,
         Self::DisableWhileTyping,
         Self::RepeatDelay,
         Self::RepeatRate,
@@ -87,12 +91,14 @@ impl OptionKey {
             Self::AnimationRate => "animation_rate",
             Self::AnimationStyle => "animation_style",
             Self::FocusPointer => "focus_pointer",
+            Self::SwitcherAllDesktops => "switcher_all_desktops",
             Self::NaturalScroll => "natural_scroll",
             Self::PointerSpeed => "pointer_speed",
             Self::PointerAcceleration => "pointer_acceleration",
             Self::LeftHanded => "left_handed",
             Self::ScrollSpeed => "scroll_speed",
             Self::TapToClick => "tap_to_click",
+            Self::TouchpadPress => "touchpad_press",
             Self::DisableWhileTyping => "disable_while_typing",
             Self::RepeatDelay => "repeat_delay",
             Self::RepeatRate => "repeat_rate",
@@ -122,6 +128,7 @@ impl OptionKey {
             Self::AnimationStyle => (0, 3),
             Self::PointerSpeed => (-100, 100),
             Self::ScrollSpeed => (25, 300),
+            Self::TouchpadPress => (0, TouchpadPress::ALL.len() as i32 - 1),
             Self::RepeatDelay => (150, 1000),
             Self::RepeatRate => (10, 80),
             Self::CapsLock => (0, CapsLock::ALL.len() as i32 - 1),
@@ -139,6 +146,7 @@ impl OptionKey {
             self,
             Self::Animations
                 | Self::FocusPointer
+                | Self::SwitcherAllDesktops
                 | Self::NaturalScroll
                 | Self::PointerAcceleration
                 | Self::LeftHanded
@@ -183,6 +191,29 @@ impl BorderColor {
             Self::Neutral => tr("shell-border-color-neutral"),
             Self::White => tr("shell-border-color-white"),
             Self::Custom => tr("shell-border-color-custom"),
+        }
+    }
+}
+/// How pressing a touchpad that is one large button makes a right click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchpadPress {
+    /// The fingers on it choose the button: two for right, three for middle.
+    TwoFingers,
+    /// The place of the press chooses the button.
+    Corner,
+}
+impl TouchpadPress {
+    pub const ALL: [Self; 2] = [Self::TwoFingers, Self::Corner];
+    pub fn from_value(value: i32) -> Self {
+        usize::try_from(value)
+            .ok()
+            .and_then(|index| Self::ALL.get(index).copied())
+            .unwrap_or(Self::TwoFingers)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TwoFingers => tr("shell-touchpad-press-two-fingers"),
+            Self::Corner => tr("shell-touchpad-press-corner"),
         }
     }
 }
@@ -302,7 +333,7 @@ impl LayoutSwitch {
         Self::ALL
             .get(value as usize)
             .copied()
-            .unwrap_or(Self::AltShift)
+            .unwrap_or(Self::CtrlSpace)
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -342,12 +373,16 @@ pub struct CompositorPreferences {
     pub animation_rate: u16,
     pub animation_style: u8,
     pub focus_pointer: bool,
+    /// The window switcher lists the windows of every desktop, not only the current one's.
+    pub switcher_all_desktops: bool,
     pub natural_scroll: bool,
     pub pointer_speed: i16,
     pub pointer_acceleration: bool,
     pub left_handed: bool,
     pub scroll_speed: u16,
     pub tap_to_click: bool,
+    /// How a press makes a right click (`TouchpadPress`).
+    pub touchpad_press: u8,
     pub disable_while_typing: bool,
     pub repeat_delay: u16,
     pub repeat_rate: u16,
@@ -372,7 +407,14 @@ pub struct CompositorPreferences {
     /// X11 apps draw at the display's full resolution (sharp, sized by the
     /// app) instead of being scaled up by the compositor.
     pub x11_sharp: bool,
-    /// Colour mode per output name (`wide`, `hdr`); absent is standard sRGB.
+    pub rounded_screen_corners: bool,
+    pub external_screen_corners: bool,
+    /// An unconfirmed request is valid only for this Shell session and connection.
+    pub hdr_trial: Option<HdrTrial>,
+    pub hdr_enabled: std::collections::BTreeSet<String>,
+    /// Paper white in cd/m² per EDID identity.
+    pub sdr_white: std::collections::BTreeMap<String, u16>,
+    /// Profile per EDID identity. Connector keys are retained for older settings.
     pub color_modes: std::collections::BTreeMap<String, String>,
     /// Chosen chords per changeable action (`crate::shortcut_map`); an
     /// action not listed keeps its default.
@@ -390,24 +432,26 @@ impl Default for CompositorPreferences {
             border_color: 0,
             border_custom: 0x0a84ff,
             border_opacity: 80,
-            border_inactive_opacity: 20,
+            border_inactive_opacity: 0,
             rounding: None,
             animations: true,
             animation_rate: 150,
             animation_style: 0,
             focus_pointer: false,
+            switcher_all_desktops: false,
             natural_scroll: false,
             pointer_speed: 0,
             pointer_acceleration: true,
             left_handed: false,
             scroll_speed: 100,
             tap_to_click: true,
+            touchpad_press: 0,
             disable_while_typing: true,
             repeat_delay: 600,
             repeat_rate: 25,
             caps_lock: 0,
             compose_key: 0,
-            layout_switch: 1,
+            layout_switch: 2,
             gestures: true,
             zoom: 100,
             cursor_size: 24,
@@ -418,6 +462,11 @@ impl Default for CompositorPreferences {
             keyboard_layouts: String::new(),
             terminal: String::new(),
             x11_sharp: false,
+            rounded_screen_corners: false,
+            external_screen_corners: false,
+            hdr_trial: None,
+            hdr_enabled: Default::default(),
+            sdr_white: Default::default(),
             color_modes: std::collections::BTreeMap::new(),
             shortcuts: std::collections::BTreeMap::new(),
             custom_shortcuts: std::collections::BTreeMap::new(),
@@ -470,12 +519,14 @@ impl CompositorPreferences {
             OptionKey::AnimationRate => self.animation_rate.into(),
             OptionKey::AnimationStyle => self.animation_style.into(),
             OptionKey::FocusPointer => self.focus_pointer.into(),
+            OptionKey::SwitcherAllDesktops => self.switcher_all_desktops.into(),
             OptionKey::NaturalScroll => self.natural_scroll.into(),
             OptionKey::PointerSpeed => self.pointer_speed.into(),
             OptionKey::PointerAcceleration => self.pointer_acceleration.into(),
             OptionKey::LeftHanded => self.left_handed.into(),
             OptionKey::ScrollSpeed => self.scroll_speed.into(),
             OptionKey::TapToClick => self.tap_to_click.into(),
+            OptionKey::TouchpadPress => self.touchpad_press.into(),
             OptionKey::DisableWhileTyping => self.disable_while_typing.into(),
             OptionKey::RepeatDelay => self.repeat_delay.into(),
             OptionKey::RepeatRate => self.repeat_rate.into(),
@@ -512,12 +563,14 @@ impl CompositorPreferences {
             OptionKey::AnimationRate => self.animation_rate = value as u16,
             OptionKey::AnimationStyle => self.animation_style = value as u8,
             OptionKey::FocusPointer => self.focus_pointer = value != 0,
+            OptionKey::SwitcherAllDesktops => self.switcher_all_desktops = value != 0,
             OptionKey::NaturalScroll => self.natural_scroll = value != 0,
             OptionKey::PointerSpeed => self.pointer_speed = value as i16,
             OptionKey::PointerAcceleration => self.pointer_acceleration = value != 0,
             OptionKey::LeftHanded => self.left_handed = value != 0,
             OptionKey::ScrollSpeed => self.scroll_speed = value as u16,
             OptionKey::TapToClick => self.tap_to_click = value != 0,
+            OptionKey::TouchpadPress => self.touchpad_press = value as u8,
             OptionKey::DisableWhileTyping => self.disable_while_typing = value != 0,
             OptionKey::RepeatDelay => self.repeat_delay = value as u16,
             OptionKey::RepeatRate => self.repeat_rate = value as u16,
@@ -580,7 +633,19 @@ impl CompositorPreferences {
         if !valid_terminal(&self.terminal) {
             return Err(tr("shell-invalid-terminal").into());
         }
-        if self.color_modes.len() > 8
+        if self.hdr_enabled.len() > 128
+            || self.sdr_white.len() > 128
+            || !self
+                .hdr_enabled
+                .iter()
+                .chain(self.sdr_white.keys())
+                .chain(self.hdr_trial.iter().map(|t| &t.key))
+                .all(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            || self
+                .sdr_white
+                .values()
+                .any(|white| !(80..=400).contains(white))
+            || self.color_modes.len() > 128
             || !self.color_modes.iter().all(|(output, mode)| {
                 valid_output_name(output) && COLOR_MODES.contains(&mode.as_str())
             })
@@ -677,28 +742,73 @@ impl CompositorPreferences {
         Ok(())
     }
 
+    pub fn retire_port_modes(&mut self, change: &DisplayChange) {
+        if let DisplayChange::ColorMode { output, .. } = change
+            && output.len() == 64
+        {
+            self.color_modes
+                .retain(|_, mode| !matches!(mode.as_str(), "wide" | "hdr"));
+        }
+    }
+
+    pub fn set_display(&mut self, change: &DisplayChange) {
+        self.retire_port_modes(change);
+        match change {
+            DisplayChange::TryHdr(t) => self.hdr_trial = Some(t.clone()),
+            DisplayChange::KeepHdr(t) => {
+                if let Some(trial) = &mut self.hdr_trial
+                    && trial == t
+                {
+                    trial.keep = true;
+                }
+            }
+            DisplayChange::FinishHdr(t, keep) => {
+                if self.hdr_trial.as_ref() == Some(t) {
+                    self.hdr_trial = None;
+                    if *keep && t.keep {
+                        self.hdr_enabled.insert(t.key.clone());
+                    }
+                }
+            }
+            DisplayChange::HdrOff(key) => {
+                if self.hdr_trial.as_ref().is_some_and(|t| &t.key == key) {
+                    self.hdr_trial = None;
+                }
+                self.hdr_enabled.remove(key);
+            }
+            DisplayChange::SdrWhite(key, value) => {
+                self.sdr_white.insert(key.clone(), *value);
+            }
+            DisplayChange::RoundedCorners(on) => self.rounded_screen_corners = *on,
+            DisplayChange::ExternalCorners(on) => self.external_screen_corners = *on,
+            DisplayChange::X11Sharp(on) => self.x11_sharp = *on,
+            DisplayChange::ColorMode {
+                output,
+                mode: Some(mode),
+            } => {
+                self.color_modes.insert(output.clone(), mode.clone());
+            }
+            DisplayChange::ColorMode { output, mode: None } => {
+                self.color_modes.remove(output);
+            }
+        }
+    }
     pub fn update_display_json(
         value: &mut serde_json::Value,
         change: &DisplayChange,
     ) -> Result<(), String> {
         let mut next = Self::from_json(value.get("compositor"))?;
-        match change {
-            DisplayChange::X11Sharp(on) => next.x11_sharp = *on,
-            DisplayChange::ColorMode {
-                output,
-                mode: Some(mode),
-            } => {
-                next.color_modes.insert(output.clone(), mode.clone());
-            }
-            DisplayChange::ColorMode { output, mode: None } => {
-                next.color_modes.remove(output);
-            }
-        }
+        next.set_display(change);
         next.validate()?;
         if value.get("compositor").is_none() {
             value["compositor"] = serde_json::json!({});
         }
         value["compositor"]["x11_sharp"] = next.x11_sharp.into();
+        value["compositor"]["rounded_screen_corners"] = next.rounded_screen_corners.into();
+        value["compositor"]["external_screen_corners"] = next.external_screen_corners.into();
+        value["compositor"]["hdr_trial"] = serde_json::json!(next.hdr_trial);
+        value["compositor"]["hdr_enabled"] = serde_json::json!(next.hdr_enabled);
+        value["compositor"]["sdr_white"] = serde_json::json!(next.sdr_white);
         value["compositor"]["color_modes"] = serde_json::to_value(&next.color_modes)
             .map_err(|_| tr("shell-cannot-encode-colour-modes"))?;
         Ok(())
@@ -894,9 +1004,12 @@ pub fn bundled_counterpart(path: &std::path::Path) -> Option<std::path::PathBuf>
     };
     let parent = path.parent()?;
     parent
-        .ends_with("assets/wallpapers")
+        .ends_with(BUNDLED_PICTURES)
         .then(|| parent.join(other))
 }
+
+/// The folder of the bundled stills, under the desktop root.
+pub const BUNDLED_PICTURES: &str = "assets/wallpapers";
 
 /// The picture a new profile starts with, under the desktop root; it follows
 /// the light or dark appearance like any bundled still.
@@ -930,7 +1043,7 @@ pub fn bundled_for_shape(path: &std::path::Path, width: u32, height: u32) -> std
     else {
         return fallback;
     };
-    let Some(parent) = path.parent().filter(|p| p.ends_with("assets/wallpapers")) else {
+    let Some(parent) = path.parent().filter(|p| p.ends_with(BUNDLED_PICTURES)) else {
         return fallback;
     };
     if width == 0 || height == 0 {
@@ -1108,6 +1221,12 @@ impl SystemKeyboard {
         loss
     }
 
+    pub fn entries(&self) -> Vec<String> {
+        (0..self.layout.split(',').count())
+            .map(|i| self.layout_entry(i))
+            .collect()
+    }
+
     fn layout_entry(&self, index: usize) -> String {
         let layout = self.layout.split(',').nth(index).unwrap_or_default();
         match self.variant.split(',').nth(index).unwrap_or_default() {
@@ -1199,7 +1318,7 @@ fn parse_system_keyboard(text: &str) -> SystemKeyboard {
         .filter(|v| {
             v.len() <= 256
                 && v.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_,-".contains(&b))
+                    .all(|b| b.is_ascii_alphanumeric() || b"_,-".contains(&b))
         })
         .unwrap_or_default();
     let model = xkb_option(text, "XkbModel")
@@ -1253,21 +1372,13 @@ fn keyboard(
         )
         .collect();
     if own_layouts {
-        let mut system_variants = system.variant.split(',');
-        let variants: std::collections::HashMap<&str, &str> = system
-            .layout
-            .split(',')
-            .map(|layout| (layout, system_variants.next().unwrap_or("")))
-            .collect();
         let (layouts, chosen): (Vec<&str>, Vec<&str>) = preferences
             .layouts()
             .into_iter()
-            .map(
-                |entry| match crate::system_settings::split_layout_entry(entry) {
-                    (layout, Some(variant)) => (layout, variant),
-                    (layout, None) => (layout, variants.get(layout).copied().unwrap_or("")),
-                },
-            )
+            .map(|entry| {
+                let (layout, variant) = crate::system_settings::split_layout_entry(entry);
+                (layout, variant.unwrap_or_default())
+            })
             .unzip();
         let variant = if chosen.iter().all(|v| v.is_empty()) {
             String::new()
@@ -1360,10 +1471,35 @@ impl CompositorPreferences {
 impl crate::compositor::Compositor {
     /// What each output can show, and its colour preset now.
     pub async fn color_support(&self) -> Result<Vec<ColorSupport>, String> {
-        let monitors: serde_json::Value =
-            serde_json::from_str(&self.request(&["-j", "monitors", "all"]).await?)
-                .map_err(|_| tr("shell-invalid-output-list"))?;
-        Ok(color_support(&monitors))
+        let monitors: serde_json::Value = serde_json::from_str(
+            &self
+                .request_within(
+                    &["-j", "monitors", "all"],
+                    std::time::Duration::from_secs(8),
+                )
+                .await?,
+        )
+        .map_err(|_| tr("shell-invalid-output-list"))?;
+        let query = concat!(
+            "repl local p=hl.plugin.enzui_sidebar_scene local rows={} ",
+            "if p and p.colour_state then for name,value in pairs(p.colour_state()) do ",
+            r#"table.insert(rows,name.."="..value) end end return table.concat(rows,",")"#,
+        );
+        let policy = self
+            .request_within(&["--batch", query], std::time::Duration::from_secs(8))
+            .await?;
+        if policy.trim().is_empty() {
+            return Err(tr("shell-invalid-output-list").into());
+        }
+        tokio::task::spawn_blocking(move || {
+            let mut outputs = color_support(&monitors);
+            for output in &mut outputs {
+                output.read_policy(&policy);
+            }
+            outputs
+        })
+        .await
+        .map_err(|_| tr("shell-invalid-output-list").to_owned())
     }
     pub async fn apply_desktop_preferences(
         &self,
@@ -1380,7 +1516,8 @@ impl crate::compositor::Compositor {
             .map(|devices| keyboard_groups(&devices))
             .unwrap_or_default();
         let command = format!(
-            "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            "{}\n{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},clickfinger={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},switcher_all_desktops={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            include_str!("../../config/motion.lua"),
             include_str!("../../config/desktop-preferences.lua"),
             p.gaps_inner,
             p.gaps_outer,
@@ -1395,6 +1532,7 @@ impl crate::compositor::Compositor {
             p.left_handed,
             p.scroll_speed,
             p.tap_to_click,
+            TouchpadPress::from_value(p.touchpad_press.into()) == TouchpadPress::TwoFingers,
             p.disable_while_typing,
             p.repeat_delay,
             p.repeat_rate,
@@ -1411,6 +1549,9 @@ impl crate::compositor::Compositor {
             p.border_inactive_opacity,
             terminal(p),
             p.x11_sharp,
+            p.rounded_screen_corners,
+            p.external_screen_corners,
+            p.switcher_all_desktops,
             keyboard.2,
             keyboard.0,
             keyboard.1,
@@ -1435,16 +1576,6 @@ impl crate::compositor::Compositor {
             _ => {
                 return Err(tr("shell-keyboard-shortcuts-were-rejected").into());
             }
-        }
-        let colors = color_lua(p, &self.color_support().await?);
-        if !colors.is_empty()
-            && self
-                .request(&["eval", &format!("{colors}return \"ok\"")])
-                .await?
-                .trim()
-                != "ok"
-        {
-            return Err(tr("shell-colour-modes-were-rejected").into());
         }
         // The pointer the compositor draws (and the cursor-shape pointers of
         // apps) changes size at once; new apps also get it in XCURSOR_SIZE.
@@ -1526,14 +1657,21 @@ fn restored_groups(before: &[KeyboardGroup], after: &[KeyboardGroup]) -> Vec<(St
         .collect()
 }
 
-/// The colour modes Settings offers beyond standard sRGB.
-pub const COLOR_MODES: [&str; 2] = ["wide", "hdr"];
+/// Older files can contain connector-scoped wide and HDR requests.
+pub const COLOR_MODES: [&str; 4] = ["wide", "hdr", "natural", "vibrant"];
 
 /// A display-wide preference the shell gives the compositor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayChange {
+    TryHdr(HdrTrial),
+    KeepHdr(HdrTrial),
+    FinishHdr(HdrTrial, bool),
+    HdrOff(String),
+    SdrWhite(String, u16),
     X11Sharp(bool),
-    /// `None` returns the output to standard sRGB.
+    RoundedCorners(bool),
+    ExternalCorners(bool),
+    /// `None` restores the display default.
     ColorMode {
         output: String,
         mode: Option<String>,
@@ -1550,73 +1688,165 @@ pub fn valid_output_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// What one output can show, from `hyprctl -j monitors`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+mod connector;
+mod edid;
+mod hdr;
+pub use hdr::{HdrSafety, HdrTrial};
+mod profiles;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorSupport {
     pub name: String,
-    /// The compositor's preset now (`srgb`, `wide`, `hdr`, …).
+    pub key: String,
     pub mode: String,
-    /// The display's EDID describes HDR, or BT.2020 primaries.
+    pub gamut: Option<String>,
     pub hdr: bool,
-    pub wide: bool,
+    pub panel_hdr: bool,
+    pub driver_hdr: Option<bool>,
+    pub natural: Option<String>,
+    pub wide_signal: bool,
+    pub deep_color: bool,
+    pub failed: bool,
+    pub wide_override: Option<i32>,
+    pub disabled: bool,
+    pub pq: bool,
+    pub peak: u16,
+    pub average: u16,
+    pub minimum: u16,
+    pub sdr_white: u16,
+    pub active_pq: bool,
+    pub signal_clear: bool,
+    pub connection: u64,
+    pub paused: bool,
+    pub session: u64,
+    pub hdr_note: String,
+    pub confirm_seconds: u64,
+    pub trial_id: u64,
+    pub bt2020: bool,
+    pub bad_link: bool,
+    pub ten_bit: bool,
+    pub direct_scanout: bool,
+}
+
+impl ColorSupport {
+    #[must_use]
+    pub fn profile(&self, preferences: &CompositorPreferences) -> &'static str {
+        if self.natural.is_some()
+            && !preferences
+                .color_modes
+                .get(&self.key)
+                .is_some_and(|mode| mode == "vibrant")
+        {
+            "natural"
+        } else {
+            "vibrant"
+        }
+    }
 }
 
 #[must_use]
 pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
-    monitors
+    let mut outputs: Vec<_> = monitors
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|m| {
-            let name = m["name"]
-                .as_str()
-                .filter(|n| valid_output_name(n))?
-                .to_owned();
+            let name = m["name"].as_str().filter(|n| valid_output_name(n))?;
             let details = &m["hardwareDetails"];
-            Some(ColorSupport {
+            let (panel, driver_hdr) = if details["backend"] == "drm" {
+                connector::read(name).unwrap_or_default()
+            } else {
+                Default::default()
+            };
+            let mut output = describe_color(
                 name,
-                mode: m["colorManagementPreset"]
-                    .as_str()
-                    .unwrap_or("srgb")
-                    .chars()
-                    .take(16)
-                    .collect(),
-                hdr: details["hdr"].as_bool().unwrap_or(false),
-                wide: details["bt2020"].as_bool().unwrap_or(false),
-            })
+                m["colorManagementPreset"].as_str().unwrap_or_default(),
+                details["chroma"] == true,
+                panel,
+                driver_hdr.capable,
+            );
+            output.active_pq = driver_hdr.pq;
+            output.signal_clear = driver_hdr.clear;
+            output.paused = m["dpmsStatus"] == false;
+            output.bt2020 = driver_hdr.bt2020;
+            output.bad_link = driver_hdr.bad_link;
+            output.sdr_white = m["sdrMaxLuminance"].as_f64().unwrap_or(80.) as u16;
+            // The compositor reports a hexadecimal surface address, or "0".
+            output.direct_scanout = m["directScanoutTo"]
+                .as_str()
+                .and_then(|id| u64::from_str_radix(id, 16).ok())
+                .is_some_and(|id| id != 0);
+            output.ten_bit = m["currentFormat"]
+                .as_str()
+                .is_some_and(|format| format.contains("2101010") || format.contains("1010102"));
+            output.disabled = m["disabled"] == true;
+            Some(output)
         })
-        .take(8)
-        .collect()
+        .collect();
+    if let Some(store) = crate::settings::Store::from_environment() {
+        profiles::disambiguate(
+            &mut outputs,
+            &store.path().with_file_name("duplicate-displays"),
+        );
+    }
+    outputs
 }
 
-/// Lua that gives each output its wanted preset, for outputs whose preset
-/// differs (a change reconfigures the output).
+fn describe_color(
+    name: &str,
+    mode: &str,
+    chroma: bool,
+    panel: edid::Panel,
+    driver_hdr: Option<bool>,
+) -> ColorSupport {
+    let natural = match panel.gamut {
+        Some("sRGB") | None => None,
+        _ if chroma && panel.native.is_some() => Some("edid"),
+        _ => panel.estimate,
+    };
+    // Units without individual serial numbers remain tied to their connector.
+    let key = if panel.serial || panel.key.is_empty() {
+        panel.key
+    } else {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(format!("{}:{name}", panel.key)))
+    };
+    ColorSupport {
+        name: name.to_owned(),
+        key,
+        failed: false,
+        wide_override: Some(if mode == "edid" { -1 } else { 0 }),
+        disabled: false,
+        mode: mode.chars().take(16).collect(),
+        gamut: panel.gamut.map(str::to_owned),
+        panel_hdr: panel.hdr,
+        driver_hdr,
+        hdr: panel.hdr && driver_hdr == Some(true),
+        natural: natural.map(str::to_owned),
+        wide_signal: panel.wide_signal,
+        deep_color: panel.deep_color,
+        pq: panel.pq && driver_hdr == Some(true),
+        peak: panel.peak,
+        average: panel.average,
+        minimum: panel.minimum,
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod color_tests;
+
 #[must_use]
 pub fn color_lua(preferences: &CompositorPreferences, support: &[ColorSupport]) -> String {
     let mut lua = String::new();
     for output in support {
-        let wanted = preferences
-            .color_modes
-            .get(&output.name)
-            .map_or("srgb", String::as_str);
-        // Only what the display reports it can show; anything else is sRGB.
-        let wanted = match wanted {
-            "hdr" if output.hdr => "hdr",
-            "wide" if output.wide || output.hdr => "wide",
-            _ => "srgb",
-        };
-        let current = if output.mode == "auto" {
-            "srgb"
-        } else {
-            output.mode.as_str()
-        };
-        if current != wanted {
-            let depth = if wanted == "srgb" { 8 } else { 10 };
-            let _ = writeln!(
-                lua,
-                "hl.monitor({{output = \"{}\", cm = \"{wanted}\", bitdepth = {depth}}})",
-                output.name
-            );
+        if !output.manageable() || output.using_hdr(preferences) || !valid_output_name(&output.name) {
+            continue;
+        }
+        let wanted = output.target(preferences);
+        if !output.matches_mode(wanted) {
+            output.rule(&mut lua, wanted);
         }
     }
     lua
@@ -1655,14 +1885,19 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
     let Some(leaves) = value.get(0).and_then(serde_json::Value::as_array) else {
         return false;
     };
-    ["global", "workspaces"].into_iter().all(|name| {
+    [
+        ("global", 240.0, "desktop-ease"),
+        ("workspaces", 300.0, "spring:desktop-move"),
+    ]
+    .into_iter()
+    .all(|(name, ms, curve)| {
         let matches: Vec<_> = leaves.iter().filter(|leaf| leaf["name"] == name).collect();
         matches.len() == 1
             && matches[0]["speed"]
                 .as_f64()
-                .is_some_and(|speed| (speed - 300.0 / f64::from(rate)).abs() <= 0.011)
+                .is_some_and(|speed| (speed - ms / f64::from(rate)).abs() <= 0.011)
             && matches[0]["enabled"] == true
-            && matches[0]["bezier"] == "desktop-ease"
+            && matches[0]["bezier"] == curve
             && (name != "workspaces" || matches[0]["style"] == "slide")
     })
 }

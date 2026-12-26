@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "554552f590cc2a104f7675539768c1759070f01d",
+    "revision": "ad4eafd7c17fcb232edc45f8e35c8b3cd891f6b7",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -15,7 +15,7 @@
   },
   "aquamarine": {
     "url": "https://github.com/enz1m/enzim-aquamarine.git",
-    "revision": "4dbfa664ec9f573357e3c0293e4078006a857ed0",
+    "revision": "b764cddb0846aaa9ca9452a732c4822738e62dda",
     "destination": "vendor/aquamarine",
     "variants": {
       "headless-render-node": "e0eaba6cde8d1ae7c74a50677b629fa401128990"
@@ -23,16 +23,16 @@
   },
   "framework": {
     "url": "https://github.com/enz1m/enzui.git",
-    "revision": "191d2eaf19c33317d20122a03505fe98e12a3307"
+    "revision": "6afcaff31c3aafc0efe3250154e45522c61b38f4"
   },
   "iced": {
     "url": "https://github.com/enz1m/enzim-iced.git",
-    "revision": "2c35c2f0acee4ba6196640b16e3cce02d51b614a",
+    "revision": "04f31d4cd3311dc6a442a949f26bb7212ab6c067",
     "destination": "vendor/iced"
   },
   "winit": {
     "url": "https://github.com/enz1m/enzim-winit.git",
-    "revision": "405e1caca89357f6da20eafe7ed8abc686567092"
+    "revision": "bebc72558b1dd3318db5d6f8857004ba56a3a1e7"
   },
   "enzwall": {
     "url": "https://github.com/enz1m/enzwall.git",
@@ -41,13 +41,13 @@
   },
   "remote_desktop_portal": {
     "url": "https://github.com/enz1m/enzim-xdg-desktop-portal-hyprland.git",
-    "revision": "9b91ab33146d2062b7a3a7bd2f1158482f9cb027",
+    "revision": "14e203892d62adea69fb39d97333160dfa835f40",
     "upstream_revision": "0e832b50ecc49d4bae01a29845c1b3fafc5c5c99",
     "destination": "vendor/xdg-desktop-portal-hyprland"
   },
   "phone_link_client": {
     "url": "https://github.com/enz1m/enzimos-phone-link.git",
-    "revision": "615e048c4c57af793effa0b9bb0dff3d9f8891f8",
+    "revision": "cbf9bdc8e3dcd65800fd74be6c2df86e2b108a36",
     "destination": "vendor/phone-link"
   }
 }

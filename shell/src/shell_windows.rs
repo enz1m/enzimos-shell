@@ -46,6 +46,11 @@ impl Shell {
             Message::Window(id, event) if self.writing.owns(id) => self.writing_window(&event),
             Message::Escape(id) if self.writing.owns(id) => self.close_writing_tools(),
             Message::Opened(id) if self.writing.owns(id) => self.bind_transient_glass(id),
+            Message::Window(id, event) if self.clipboard.picker.owns(id) => {
+                self.clipboard_picker_window(&event)
+            }
+            Message::Escape(id) if self.clipboard.picker.owns(id) => self.close_clipboard_picker(),
+            Message::Opened(id) if self.clipboard.picker.owns(id) => self.bind_transient_glass(id),
             Message::Window(id, event) if self.emoji.owns(id) => self.emoji_window(&event),
             Message::Window(id, event) if self.osk.owns(id) => self.osk_window(&event),
             Message::Escape(id) if self.emoji.owns(id) => self.close_emoji_picker(),
@@ -253,6 +258,8 @@ impl Shell {
             Message::Escape(id) if Some(id) == self.control_center => {
                 if self.control_details_open {
                     self.update(Message::ControlDetails(None))
+                } else if super::control_center::tray_page_shown(self) {
+                    self.tray_update(crate::shell_tray::TrayMessage::Back)
                 } else {
                     self.close_controls()
                 }

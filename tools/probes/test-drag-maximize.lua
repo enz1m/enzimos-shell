@@ -8,7 +8,7 @@ local window = {
     monitor = {name = "WAYLAND-1", x = 0, y = 0, width = 1440, height = 900, scale = 1, transform = 0,
         reserved = {top = 36, bottom = 0, left = 0, right = 0}},
 }
-local binding, closed, pressed_at
+local binding, touch, closed, pressed_at
 local active_window = window
 local windows = {window}
 local old_popen = io.popen
@@ -32,6 +32,7 @@ hl = {
     config = function(values) assert(values.binds.drag_threshold == 6) end,
     on = function(event, fn)
         if event == "enzui.pointer_button" then binding = fn
+        elseif event == "enzui.window_touch" then touch = fn
         elseif event == "window.close" then closed = fn
         else error(event) end
         return {remove = function() end}
@@ -42,8 +43,22 @@ hl = {
         timers[#timers + 1] = t
         return t
     end,
-    dsp = {window = {fullscreen = function(args) return args end}},
-    dispatch = function(args)
+    dsp = {
+        window = {
+            fullscreen = function(args) return {kind = "fullscreen", args = args} end,
+            resize = function(args) return {kind = "resize", args = args} end,
+            move = function(args) return {kind = "move", args = args} end,
+        },
+    },
+    dispatch = function(cmd)
+        if cmd.kind == "resize" then
+            cmd.args.window.size = {x = cmd.args.x, y = cmd.args.y}
+            return true
+        elseif cmd.kind == "move" then
+            cmd.args.window.at = {x = cmd.args.x, y = cmd.args.y}
+            return true
+        end
+        local args = cmd.args or cmd
         if args.action == "set" then
             window.fullscreen = 1
             window.at = {x = 12, y = 48}
@@ -176,5 +191,82 @@ local ninth=#lines
 press();pointer={x=360,y=44};step(2);release();step(4)
 expect(window.fullscreen==0 and other.fullscreen==0 and not events(ninth):find("show ",1,true),
     "pointer motion alone never maximizes an unmoved window",ninth)
+
+windows = {window}; active_window = window
+window.fullscreen = 0; window.at = {x = 300, y = 200}; window.size = {x = 700, y = 520}
+pointer = {x = 350, y = 230}
+local tenth = #lines
+press(); move(1438, 450)
+expect(events(tenth):find("show ", 1, true), "right edge drag shows snap preview", tenth)
+release(); step(4)
+expect(window.fullscreen == 0 and window.at.x > 700 and window.at.x + window.size.x <= 1440,
+    "right edge drop snaps to right half", tenth)
+
+window.at = {x = 300, y = 200}; window.size = {x = 700, y = 520}
+pointer = {x = 350, y = 230}
+local eleventh = #lines
+press(); move(2, 450)
+expect(events(eleventh):find("show ", 1, true), "left edge drag shows snap preview", eleventh)
+release(); step(4)
+expect(window.fullscreen == 0 and window.at.x <= 20 and window.size.x < 720,
+    "left edge drop snaps to left half", eleventh)
+
+window.at = {x = 500, y = 200}; window.size = {x = 700, y = 520}
+pointer = {x = 550, y = 230}
+local twelfth = #lines
+press(); move(1350, 600)
+expect(not events(twelfth):find("show ", 1, true), "interior drop does not arm snap preview", twelfth)
+release(); step(4)
+expect(window.at.x + window.size.x <= 1440 and window.at.y + window.size.y <= 900,
+    "off-screen floating drop clamps back onto the output", twelfth)
+
+local primary = window.monitor
+local staggered = {name = "WAYLAND-2", x = 1440, y = 500, width = 800, height = 400, scale = 1, transform = 0,
+    reserved = {top = 0, bottom = 0, left = 0, right = 0}}
+hl.get_monitors = function() return {primary, staggered} end
+window.monitor = primary
+window.at = {x = 500, y = 100}; window.size = {x = 700, y = 300}
+pointer = {x = 550, y = 130}
+press(); move(1350, 130); release(); step(4)
+expect(window.at.x + window.size.x <= 1440,
+    "staggered lower-right monitor does not disable clamping above it")
+
+window.at = {x = 500, y = 520}; window.size = {x = 700, y = 300}
+pointer = {x = 550, y = 550}
+press(); move(1350, 550); release(); step(4)
+expect(window.at.x + window.size.x > 1440 and window.at.x + window.size.x <= 2240,
+    "touching neighbor covering the window allows spanning across the shared edge")
+
+window.at = {x = 500, y = 520}; window.size = {x = 700, y = 300}
+pointer = {x = 550, y = 550}
+local thirteenth = #lines
+press(); move(1438, 550)
+window.monitor = staggered
+move(2238, 600)
+local preview_count = 0
+for i = thirteenth + 1, #lines do
+    if lines[i]:find("^show ") then preview_count = preview_count + 1 end
+end
+expect(preview_count == 2, "moving to another output's same edge refreshes the preview", thirteenth)
+release(); step(4)
+hl.get_monitors = nil
+window.monitor = primary
+
+windows = {window}; window.title_bar = 40
+for _, by_touch in ipairs({false, true}) do
+    window.at = {x = 300, y = 200}; window.size = {x = 700, y = 520}
+    if by_touch then
+        pointer = {x = 700, y = 450}
+        touch("down", 350, 180); window.at = {x = -48, y = 420}; touch("motion", 2, 400); touch("up", 0, 0)
+    else
+        pointer = {x = 350, y = 180}
+        press(); move(2, 400); release()
+    end
+    step(4)
+    expect(window.at.x == 14 and window.at.y == 36 + 14 + 40 and window.at.y + window.size.y == 900 - 14,
+        "a compositor title bar snaps inside the work area")
+end
+window.title_bar = nil
+
 io.popen = old_popen
-print("drag-maximize: maximize-only overlay, repeated grow/restore, quick reverse, cancel and click OK")
+print("drag-maximize: maximize, edge snap, clamp, repeated grow/restore, quick reverse, cancel and click OK")

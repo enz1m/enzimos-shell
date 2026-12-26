@@ -66,20 +66,34 @@ struct Theme {
 
 /// Where icon themes live, in lookup order.
 pub fn base_directories() -> Vec<PathBuf> {
+    base_directories_from(
+        std::env::var_os("HOME"),
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("XDG_DATA_DIRS"),
+        std::env::var_os("FLATPAK_USER_DIR"),
+    )
+}
+
+fn base_directories_from(
+    home: Option<std::ffi::OsString>,
+    data_home: Option<std::ffi::OsString>,
+    data_dirs: Option<std::ffi::OsString>,
+    flatpak_user_dir: Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
     let mut bases = Vec::new();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let data_home = std::env::var_os("XDG_DATA_HOME")
+    let home = home.map(PathBuf::from);
+    let data_home = data_home
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
-    if let Some(data) = data_home {
+    if let Some(data) = &data_home {
         bases.push(data.join("icons"));
     }
     if let Some(home) = &home {
         bases.push(home.join(".icons"));
     }
-    let dirs = std::env::var("XDG_DATA_DIRS")
-        .ok()
+    let dirs = data_dirs
+        .and_then(|value| value.into_string().ok())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     for dir in dirs
@@ -93,7 +107,13 @@ pub fn base_directories() -> Vec<PathBuf> {
         }
     }
     // Flatpak exports may be added after this process started.
+    let user_flatpak = flatpak_user_dir
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|dir| dir.join("exports/share"));
     for data in [
+        user_flatpak,
+        data_home.map(|p| p.join("flatpak/exports/share")),
         home.map(|p| p.join(".local/share/flatpak/exports/share")),
         Some(PathBuf::from("/var/lib/flatpak/exports/share")),
     ]
@@ -143,11 +163,7 @@ fn load_theme(id: &str, bases: &[PathBuf]) -> Option<Theme> {
     if !valid_id(id) {
         return None;
     }
-    let roots: Vec<PathBuf> = bases
-        .iter()
-        .map(|base| base.join(id))
-        .filter(|dir| dir.is_dir())
-        .collect();
+    let roots: Vec<PathBuf> = bases.iter().map(|base| base.join(id)).collect();
     let index = roots
         .iter()
         .find_map(|root| read_small(&root.join("index.theme"), MAX_INDEX_BYTES))?;
@@ -296,10 +312,18 @@ struct Resolver {
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
 
 struct Listing {
-    stamp: (u64, u64, i64, i64),
+    // Absent while the folder is.
+    stamp: Option<(u64, u64, i64, i64)>,
     settled: bool,
     checked: u64,
-    names: HashSet<OsString>,
+    // A searchable directory can deny listing while allowing access by name.
+    names: Option<HashSet<OsString>>,
+}
+
+impl Listing {
+    fn may_contain(&self, name: &OsStr) -> bool {
+        self.stamp.is_some() && self.names.as_ref().is_none_or(|names| names.contains(name))
+    }
 }
 
 // Recheck directory identity and mtime so new icons appear without an explicit refresh.
@@ -310,59 +334,47 @@ struct Listings {
 }
 
 impl Listings {
-    fn names(&mut self, folder: &Path) -> Option<&HashSet<OsString>> {
-        let lookup = self.lookup;
-        let key = folder.as_os_str();
-        if self
+    fn listing(&mut self, folder: &Path) -> &Listing {
+        let checked = self.lookup;
+        let listing = self
             .folders
-            .get(key)
-            .is_none_or(|listing| listing.checked != lookup)
-        {
-            let Some(metadata) = std::fs::metadata(folder)
-                .ok()
-                .filter(std::fs::Metadata::is_dir)
-            else {
-                self.folders.remove(key);
-                return None;
-            };
-            let stamp = (
-                metadata.dev(),
-                metadata.ino(),
-                metadata.mtime(),
-                metadata.mtime_nsec(),
-            );
-            match self.folders.get_mut(key) {
-                Some(listing) if listing.settled && listing.stamp == stamp => {
-                    listing.checked = lookup;
-                }
-                _ => {
-                    let read = SystemTime::now();
-                    let Ok(names) = std::fs::read_dir(folder).and_then(|entries| {
-                        entries
-                            .map(|entry| entry.map(|entry| entry.file_name()))
-                            .collect::<std::io::Result<_>>()
-                    }) else {
-                        self.folders.remove(key);
-                        return None;
-                    };
-                    let settled = metadata
-                        .modified()
-                        .ok()
-                        .and_then(|modified| read.duration_since(modified).ok())
-                        .is_some_and(|age| age > SETTLED_AFTER);
-                    self.folders.insert(
-                        key.to_owned(),
-                        Listing {
-                            stamp,
-                            settled,
-                            checked: lookup,
-                            names,
-                        },
-                    );
-                }
-            }
+            .entry(folder.as_os_str().to_owned())
+            .or_insert_with(|| Listing {
+                stamp: None,
+                settled: false,
+                checked: checked.wrapping_sub(1),
+                names: None,
+            });
+        if listing.checked == checked {
+            return listing;
         }
-        self.folders.get(key).map(|listing| &listing.names)
+        listing.checked = checked;
+        let metadata = std::fs::metadata(folder)
+            .ok()
+            .filter(std::fs::Metadata::is_dir);
+        let stamp = metadata
+            .as_ref()
+            .map(|m| (m.dev(), m.ino(), m.mtime(), m.mtime_nsec()));
+        if listing.settled && listing.stamp == stamp {
+            return listing;
+        }
+        let read = SystemTime::now();
+        listing.stamp = stamp;
+        listing.names = metadata.as_ref().and_then(|_| {
+            std::fs::read_dir(folder)
+                .and_then(|entries| {
+                    entries
+                        .map(|entry| entry.map(|entry| entry.file_name()))
+                        .collect::<std::io::Result<_>>()
+                })
+                .ok()
+        });
+        listing.settled = listing.names.is_some()
+            && metadata
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| read.duration_since(modified).ok())
+                .is_some_and(|age| age > SETTLED_AFTER);
+        listing
     }
 
     // A missing subfolder is known from its parent's listing, without a metadata read.
@@ -371,19 +383,16 @@ impl Listings {
         for part in Path::new(folder).components() {
             match part {
                 Component::CurDir => {}
-                Component::Normal(part)
-                    if self.names(&path).is_none_or(|names| names.contains(part)) =>
-                {
+                Component::Normal(part) if self.listing(&path).may_contain(part) => {
                     path.push(part);
                 }
                 _ => return None,
             }
         }
-        // A searchable directory can deny listing while allowing access by name.
-        let names = self.names(&path);
+        let listing = self.listing(&path);
         files
             .iter()
-            .filter(|file| names.is_none_or(|names| names.contains(OsStr::new(file))))
+            .filter(|file| listing.may_contain(OsStr::new(file)))
             .map(|file| path.join(file))
             .find(|file| usable(file))
     }
@@ -422,7 +431,32 @@ pub fn select(theme: Option<&str>) -> bool {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Listings::default();
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::app_icons::refresh();
     true
+}
+
+/// The theme in use: the chosen one, else the desktop's.
+pub(crate) fn current() -> String {
+    let theme = selected()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    theme.unwrap_or_else(default_theme)
+}
+
+/// The folders and caches of `theme` that package managers update along with icons.
+pub(crate) fn watched(theme: &str) -> Vec<PathBuf> {
+    base_directories()
+        .into_iter()
+        .flat_map(|base| {
+            let mut paths = vec![base.clone()];
+            for id in [theme, "hicolor"] {
+                paths.push(base.join(id));
+                paths.push(base.join(id).join("icon-theme.cache"));
+            }
+            paths
+        })
+        .collect()
 }
 
 /// Refresh directory metadata and misses after applications are installed or removed.
@@ -431,6 +465,7 @@ pub fn refresh() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::app_icons::refresh();
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -535,7 +570,9 @@ impl Resolver {
             .iter()
             .find_map(|theme| Self::in_theme(listings, theme, &files, size, pixels))
             .or_else(|| listings.file(Path::new("/usr/share/pixmaps"), "", &files));
-        self.found.insert(key, path.clone());
+        if path.is_some() {
+            self.found.insert(key, path.clone());
+        }
         path
     }
 }

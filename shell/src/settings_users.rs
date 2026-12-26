@@ -1,4 +1,5 @@
 use super::automatic_login;
+use super::row_form::{OpenForm, RowForm, form_row};
 use super::{ImagePurpose, Message as Parent, SettingsApp};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::{
@@ -17,6 +18,11 @@ use iced::{
     widget::{column, container, row},
 };
 
+const OWN_PASSWORD: &str = "user-change-password";
+
+/// How long a success notice stays before it goes away by itself.
+const NOTICE_TIME: std::time::Duration = std::time::Duration::from_secs(6);
+
 #[derive(Default)]
 pub(super) struct Users {
     pub unlocked: bool,
@@ -31,16 +37,18 @@ pub(super) struct Users {
     notice_detail: Option<String>,
     /// The notice reports a partial success.
     notice_warning: bool,
+    /// Counts notices, so an earlier one's timer leaves a later one alone.
+    notice_epoch: u64,
     pending: Option<Pending>,
     selected: Option<u32>,
     name: Option<String>,
     new: Option<NewUser>,
     password: Option<(u32, PasswordFields)>,
-    confirm: Option<u32>,
 }
 #[derive(Clone)]
 enum Pending {
     Create(String),
+    Remove,
     Rename,
     Profile,
 }
@@ -113,9 +121,8 @@ pub(super) enum Message {
     CurrentReveal,
     OwnPasswordChanged(Result<user_accounts::PasswordChange, String>),
     DismissNotice,
+    NoticeExpired(u64),
     Create,
-    Remove(Option<u32>),
-    ConfirmRemove,
 }
 fn msg(value: Message) -> Parent {
     Parent::Users(value)
@@ -126,6 +133,23 @@ impl SettingsApp {
         self.users.new = None;
         self.users.password = None;
         self.users.last_read = None;
+        self.users.error = None;
+        self.clear_users_notice();
+    }
+    fn clear_users_notice(&mut self) {
+        self.users.notice = None;
+        self.users.notice_detail = None;
+        self.users.notice_warning = false;
+    }
+    /// Reports a success for long enough to read it.
+    fn show_users_success(&mut self, text: &str) -> Task<Parent> {
+        self.clear_users_notice();
+        self.users.notice = Some(text.into());
+        self.users.notice_epoch = self.users.notice_epoch.wrapping_add(1);
+        let epoch = self.users.notice_epoch;
+        Task::perform(async { tokio::time::sleep(NOTICE_TIME).await }, move |()| {
+            msg(Message::NoticeExpired(epoch))
+        })
     }
     fn password_fields<'a>(
         &'a self,
@@ -152,52 +176,76 @@ impl SettingsApp {
         } else {
             "user-password"
         };
-        let fields_value = fields.value.expose_secret();
-        let fields_row = row![
-            container(
-                enz_secure_field(
-                    fields.value.expose_secret(),
-                    move |v| changed(false, v),
-                    fields.revealed[0],
-                    reveal(false)
-                )
-                .label(enzimos_shell::i18n::current().text("shell-password"))
-                .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
-                .id(format!("{prefix}-secret").into())
-                .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
-                .into_element()
+        let mut first = column![
+            enz_secure_field(
+                fields.value.expose_secret(),
+                move |v| changed(false, v),
+                fields.revealed[0],
+                reveal(false)
             )
-            .width(Length::Fill),
-            container(
-                enz_secure_field(
-                    fields.confirmation.expose_secret(),
-                    move |v| changed(true, v),
-                    fields.revealed[1],
-                    reveal(true)
-                )
-                .label(enzimos_shell::i18n::current().text("shell-confirm-password"))
-                .placeholder(enzimos_shell::i18n::current().text("shell-enter-the-same-password"))
-                .id(format!("{prefix}-confirmation").into())
-                .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
-                .into_element()
-            )
-            .width(Length::Fill),
+            .label(enzimos_shell::i18n::current().text(if creating {
+                "shell-password"
+            } else {
+                "shell-new-password"
+            }))
+            .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
+            .id(format!("{prefix}-secret").into())
+            .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
+            .into_element()
         ]
-        .spacing(12);
-        // The fields keep their place in the tree when the hint appears, so typing keeps
-        // its cursor.
-        let mut fields = column![fields_row].spacing(6);
-        if let Some((text, tone)) = strength_hint(fields_value) {
-            fields = fields.push(
+        .spacing(6);
+        // The hint shares a column with its field, so typing keeps its cursor when
+        // the hint appears.
+        if let Some((text, tone)) = strength_hint(fields.value.expose_secret()) {
+            first = first.push(
                 if tone == enzui_widgets::text::TextTone::Muted {
                     enz_text(text).tone(tone)
                 } else {
-                    enz_text(text).tone_on(tone, self.tokens().palette.background)
+                    enz_text(text).tone_on(tone, self.tokens().palette.surface_alt)
                 }
                 .into_element(),
             );
         }
-        fields.into()
+        let second = enz_secure_field(
+            fields.confirmation.expose_secret(),
+            move |v| changed(true, v),
+            fields.revealed[1],
+            reveal(true),
+        )
+        .label(enzimos_shell::i18n::current().text("shell-confirm-password"))
+        .placeholder(enzimos_shell::i18n::current().text("shell-enter-the-same-password"))
+        .id(format!("{prefix}-confirmation").into())
+        .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
+        .into_element();
+        column![first, second].spacing(12).into()
+    }
+    pub(super) fn user_forms(&self) -> Vec<OpenForm> {
+        let u = &self.users;
+        let Some(data) = &u.data else {
+            return Vec::new();
+        };
+        let form = |name: String, opener: String, close| OpenForm {
+            name,
+            opener,
+            busy: u.busy,
+            close: msg(close),
+        };
+        let password = u.password.as_ref().map(|(uid, _)| {
+            form(
+                format!("password/{uid}"),
+                if *uid == data.current {
+                    OWN_PASSWORD.into()
+                } else {
+                    format!("user-set-password-{uid}")
+                },
+                Message::PasswordDialog(None),
+            )
+        });
+        let new = u
+            .new
+            .as_ref()
+            .map(|_| form("new".into(), "user-add".into(), Message::New(false)));
+        password.into_iter().chain(new).collect()
     }
     pub(super) fn users_pending(&self) -> bool {
         self.users.pending.is_some()
@@ -259,12 +307,16 @@ impl SettingsApp {
             self.highlighted = None;
             self.reveal_pending = false;
         }
+        let mut expiry = Task::none();
         match event {
             Message::DismissNotice => {
                 self.users.error = None;
-                self.users.notice = None;
-                self.users.notice_detail = None;
-                self.users.notice_warning = false;
+                self.clear_users_notice();
+            }
+            Message::NoticeExpired(epoch) => {
+                if epoch == self.users.notice_epoch && !self.users.notice_warning {
+                    self.clear_users_notice();
+                }
             }
             Message::AutomaticLoginRead(state) => {
                 if !self.users.automatic_login_busy {
@@ -322,7 +374,7 @@ impl SettingsApp {
                             }
                         }
                         if let Some(action) = self.users.pending.take() {
-                            match action {
+                            let notice = match action {
                                 Pending::Create(name) => {
                                     self.users.selected = data
                                         .users
@@ -335,10 +387,16 @@ impl SettingsApp {
                                     self.users.password = None;
                                     self.highlighted = Some("users/profile");
                                     self.reveal_pending = true;
+                                    tr("shell-account-created-the-user-can-sign-in-with-the-chosen-password")
                                 }
-                                Pending::Rename => self.users.name = None,
-                                _ => {}
-                            }
+                                Pending::Remove => tr("shell-account-removed-home-files-were-kept"),
+                                Pending::Rename => {
+                                    self.users.name = None;
+                                    tr("shell-profile-updated")
+                                }
+                                Pending::Profile => tr("shell-profile-updated"),
+                            };
+                            expiry = self.show_users_success(notice);
                         }
                         self.users.data = Some(data);
                         self.users.error = None;
@@ -392,7 +450,6 @@ impl SettingsApp {
                 self.users.new = None;
                 self.users.password = None;
                 self.users.name = None;
-                self.users.confirm = None;
                 self.users.notice = None;
                 self.users.notice_detail = None;
             }
@@ -401,7 +458,6 @@ impl SettingsApp {
                 if self.users.selected != Some(uid) {
                     self.users.selected = Some(uid);
                     self.users.password = None;
-                    self.users.confirm = None;
                 }
                 self.users.name = Some(name.chars().take(160).collect());
             }
@@ -427,6 +483,7 @@ impl SettingsApp {
                 }
                 self.users.pending = Some(match &action {
                     Action::Create { name, .. } => Pending::Create(name.clone()),
+                    Action::Remove(_) => Pending::Remove,
                     Action::Rename(..) => Pending::Rename,
                     _ => Pending::Profile,
                 });
@@ -440,14 +497,7 @@ impl SettingsApp {
                 }
                 self.users.busy = true;
                 self.users.error = None;
-                let notice = match &action {
-                    Action::Create { .. } => {
-                        tr("shell-account-created-the-user-can-sign-in-with-the-chosen-password")
-                    }
-                    Action::Remove(_) => tr("shell-account-removed-home-files-were-kept"),
-                    _ => tr("shell-profile-updated"),
-                };
-                self.users.notice = Some(notice.into());
+                self.users.notice = None;
                 self.users.notice_detail = None;
                 self.users.notice_warning = false;
                 let demo = self.system_backend().demo;
@@ -474,11 +524,6 @@ impl SettingsApp {
             Message::New(open) => {
                 self.users.new = open.then(NewUser::default);
                 self.users.password = None;
-                self.users.confirm = None;
-                if open {
-                    self.highlighted = Some("users/new");
-                    self.reveal_pending = true;
-                }
             }
             Message::NewSecret(confirm, value) => {
                 if let Some(new) = &mut self.users.new {
@@ -493,21 +538,6 @@ impl SettingsApp {
             Message::PasswordDialog(uid) => {
                 self.users.password = uid.map(|id| (id, PasswordFields::default()));
                 self.users.new = None;
-                if uid.is_some() {
-                    self.highlighted = Some(
-                        if self
-                            .users
-                            .data
-                            .as_ref()
-                            .is_some_and(|data| uid == Some(data.current))
-                        {
-                            "users/password"
-                        } else {
-                            "users/profile"
-                        },
-                    );
-                    self.reveal_pending = true;
-                }
             }
             Message::PasswordSecret(confirm, value) => {
                 if let Some((_, fields)) = &mut self.users.password {
@@ -578,19 +608,16 @@ impl SettingsApp {
                 self.users.busy = false;
                 match result {
                     Ok(change) => {
-                        let keyring = change == user_accounts::PasswordChange::KeyringNotUpdated;
-                        self.users.notice = Some(
-                            tr(if keyring {
-                                "shell-own-password-changed-keyring-title"
-                            } else {
-                                "shell-own-password-changed"
-                            })
-                            .into(),
-                        );
-                        self.users.notice_detail =
-                            keyring.then(|| tr("shell-own-password-changed-keyring-detail").into());
-                        self.users.notice_warning = keyring;
                         self.fingerprint_password_changed();
+                        if change == user_accounts::PasswordChange::KeyringNotUpdated {
+                            self.users.notice =
+                                Some(tr("shell-own-password-changed-keyring-title").into());
+                            self.users.notice_detail =
+                                Some(tr("shell-own-password-changed-keyring-detail").into());
+                            self.users.notice_warning = true;
+                        } else {
+                            expiry = self.show_users_success(tr("shell-own-password-changed"));
+                        }
                     }
                     Err(error) => {
                         self.users.error = Some(error.clone());
@@ -608,7 +635,11 @@ impl SettingsApp {
             }
             Message::NewDisplay(name) => {
                 if let Some(n) = &mut self.users.new {
+                    let derived = n.name == user_accounts::suggested_name(&n.display);
                     n.display = name.chars().take(160).collect();
+                    if derived {
+                        n.name = user_accounts::suggested_name(&n.display);
+                    }
                 }
             }
             Message::NewAdmin(on) => {
@@ -628,12 +659,6 @@ impl SettingsApp {
                     }));
                 }
             }
-            Message::Remove(uid) => self.users.confirm = uid,
-            Message::ConfirmRemove => {
-                if let Some(uid) = self.users.confirm.take() {
-                    return self.users_message(Message::Apply(Action::Remove(uid)));
-                }
-            }
             _ => {}
         }
         if self.closing
@@ -644,7 +669,7 @@ impl SettingsApp {
         {
             return iced::exit();
         }
-        Task::none()
+        expiry
     }
     fn avatar<'a>(&self, account: &Account) -> Element<'a, Parent> {
         let picture = account
@@ -757,11 +782,16 @@ impl SettingsApp {
         account: &'a Account,
         writable: bool,
     ) -> Element<'a, Parent> {
-        let mut controls =
-            column![self.identity_editor(account, writable && account.local, true)].spacing(12);
+        let inset = super::settings_row_tokens().padding_x;
+        let identity = self.identity_editor(account, writable && account.local, true);
+        let mut controls = column![container(identity).padding([0.0, inset])].spacing(12);
         if !account.local {
             controls = controls.push(
-                enz_text(tr("shell-this-account-is-managed-by-your-organization")).into_element(),
+                container(
+                    enz_text(tr("shell-this-account-is-managed-by-your-organization"))
+                        .into_element(),
+                )
+                .padding([0.0, inset]),
             );
         }
         if account.local {
@@ -771,51 +801,52 @@ impl SettingsApp {
                 .as_ref()
                 .filter(|(uid, _)| *uid == account.uid)
                 .map(|(_, fields)| fields);
-            let mut password = column![
-                super::settings_row(tr("shell-password"))
-                    .icon("key-round")
+            let password = super::settings_row(tr("shell-password"))
+                .icon("key-round")
+                .id(OWN_PASSWORD.into())
+                .enabled(writable);
+            let password = if let Some(fields) = fields {
+                let form = column![
+                    enz_secure_field(
+                        fields.current.expose_secret(),
+                        |value| msg(Message::CurrentSecret(SecretText::new(value))),
+                        fields.current_revealed,
+                        msg(Message::CurrentReveal),
+                    )
+                    .label(tr("shell-current-password"))
+                    .id("user-current-password".into())
+                    .enabled(writable)
+                    .into_element(),
+                    self.password_fields(fields, false),
+                ];
+                RowForm::new(
+                    password
+                        .disclosure(true, msg(Message::PasswordDialog(None)))
+                        .into_element(),
+                    form,
+                )
+                .buttons(
+                    enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
+                        .id("user-password-cancel".into()),
+                    enz_button(tr("shell-save-password"), msg(Message::SavePassword))
+                        .id("user-password-save".into())
+                        .enabled(
+                            writable
+                                && fields.valid()
+                                && user_accounts::valid_current_password(
+                                    fields.current.expose_secret(),
+                                ),
+                        ),
+                )
+                .view(self)
+            } else {
+                password
                     .action(
                         tr("shell-change-own-password"),
-                        msg(Message::PasswordDialog(Some(account.uid)))
+                        msg(Message::PasswordDialog(Some(account.uid))),
                     )
-                    .enabled(writable && fields.is_none())
                     .into_element()
-            ]
-            .spacing(8);
-            if let Some(fields) = fields {
-                password = password
-                    .push(
-                        enz_secure_field(
-                            fields.current.expose_secret(),
-                            |value| msg(Message::CurrentSecret(SecretText::new(value))),
-                            fields.current_revealed,
-                            msg(Message::CurrentReveal),
-                        )
-                        .label(tr("shell-current-password"))
-                        .id("user-current-password".into())
-                        .enabled(writable)
-                        .into_element(),
-                    )
-                    .push(self.password_fields(fields, false))
-                    .push(
-                        row![
-                            iced::widget::Space::new().width(Length::Fill),
-                            enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
-                                .kind(ButtonKind::Secondary)
-                                .into_element(),
-                            enz_button(tr("shell-save-password"), msg(Message::SavePassword))
-                                .enabled(
-                                    writable
-                                        && fields.valid()
-                                        && user_accounts::valid_current_password(
-                                            fields.current.expose_secret()
-                                        )
-                                )
-                                .into_element(),
-                        ]
-                        .spacing(8),
-                    );
-            }
+            };
             controls = controls.push(self.mark_setting("users/password", password));
         }
         // An unlocked administrator may still hand the role on.
@@ -833,8 +864,10 @@ impl SettingsApp {
         }
         controls.into()
     }
+    /// The details of another account, under its row.
     fn manage_editor<'a>(
         &'a self,
+        opener: Element<'a, Parent>,
         data: &'a Accounts,
         account: &'a Account,
         writable: bool,
@@ -842,7 +875,10 @@ impl SettingsApp {
         let u = &self.users;
         let admin = data.administrator && u.unlocked;
         let edit = writable && admin && account.local;
-        let mut controls = column![self.identity_editor(account, edit, false)].spacing(12);
+        let inset = super::settings_row_tokens().padding_x;
+        let mut controls =
+            column![container(self.identity_editor(account, edit, false)).padding([0.0, inset])]
+                .spacing(12);
         if data.administrator && !u.unlocked && account.local {
             controls = controls.push(
                 super::settings_row(tr("shell-unlock-to-manage-account"))
@@ -861,11 +897,15 @@ impl SettingsApp {
         }
         if !account.local {
             controls = controls.push(
-                enz_text(tr("shell-this-account-is-managed-by-your-organization")).into_element(),
+                container(
+                    enz_text(tr("shell-this-account-is-managed-by-your-organization"))
+                        .into_element(),
+                )
+                .padding([0.0, inset]),
             );
         }
         if admin && account.local {
-            let mut rows = column![
+            let rows = column![
                 super::settings_row(tr("shell-administrator"))
                     .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
                     .icon("shield-check")
@@ -896,50 +936,49 @@ impl SettingsApp {
                 .password
                 .as_ref()
                 .is_some_and(|(uid, _)| *uid == account.uid);
-            rows = rows.push(
-                super::settings_row(tr("shell-password"))
-                    .subtitle(tr(
-                        "shell-setting-a-password-enables-sign-in-for-this-account",
-                    ))
-                    .icon("key-round")
-                    .control(
-                        enz_button(
-                            tr("shell-set-password"),
-                            msg(Message::PasswordDialog(Some(account.uid))),
-                        )
-                        .id(format!("user-set-password-{}", account.uid).into())
-                        .kind(ButtonKind::Secondary)
-                        .size(enzui_widgets::button::ButtonSize::Sm)
-                        .enabled(writable && !editing_password)
-                        .into_element(),
-                    )
-                    .into_element(),
-            );
-            controls = controls.push(rows);
-            if let Some((_, fields)) = u.password.as_ref().filter(|(uid, _)| *uid == account.uid) {
-                // A reset without the previous password cannot re-encrypt the saved passwords.
-                if account.uid != data.current && account.password_mode == 0 {
-                    controls = controls.push(
-                        enz_banner(tr("shell-password-reset-keyring-warning"))
-                            .tone(BannerTone::Warning)
-                            .into_element(),
-                    );
-                }
-                controls = controls.push(self.password_fields(fields, false)).push(
-                    row![
-                        iced::widget::Space::new().width(Length::Fill),
-                        enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
-                            .id("user-password-cancel".into())
-                            .kind(ButtonKind::Secondary)
-                            .into_element(),
-                        enz_button(tr("shell-save-password"), msg(Message::SavePassword))
-                            .id("user-password-save".into())
-                            .enabled(writable && fields.valid())
-                            .into_element()
-                    ]
-                    .spacing(8),
-                );
+            let mut password = super::settings_row(tr("shell-password")).icon("key-round");
+            if account.locked || account.password_mode != 0 {
+                password = password.subtitle(tr(
+                    "shell-setting-a-password-enables-sign-in-for-this-account",
+                ));
             }
+            let password = password
+                .control(
+                    enz_button(
+                        tr("shell-set-password"),
+                        msg(Message::PasswordDialog(Some(account.uid))),
+                    )
+                    .id(format!("user-set-password-{}", account.uid).into())
+                    .kind(ButtonKind::Secondary)
+                    .size(enzui_widgets::button::ButtonSize::Sm)
+                    .enabled(writable && !editing_password)
+                    .into_element(),
+                )
+                .into_element();
+            let password = match u.password.as_ref().filter(|(uid, _)| *uid == account.uid) {
+                Some((_, fields)) => {
+                    let mut form = column![];
+                    // A reset without the previous password cannot re-encrypt the saved passwords.
+                    if account.uid != data.current && account.password_mode == 0 {
+                        form = form.push(
+                            enz_banner(tr("shell-password-reset-keyring-warning"))
+                                .tone(BannerTone::Warning)
+                                .into_element(),
+                        );
+                    }
+                    RowForm::new(password, form.push(self.password_fields(fields, false)))
+                        .buttons(
+                            enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
+                                .id("user-password-cancel".into()),
+                            enz_button(tr("shell-save-password"), msg(Message::SavePassword))
+                                .id("user-password-save".into())
+                                .enabled(writable && fields.valid()),
+                        )
+                        .view(self)
+                }
+                None => password,
+            };
+            controls = controls.push(rows.push(password));
             controls = controls.push(
                 super::settings_row(tr("shell-remove-account-2"))
                     .subtitle(tr("shell-remove-account-detail"))
@@ -947,44 +986,31 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-remove-2"),
-                            msg(Message::Remove(Some(account.uid))),
+                            super::removal::remove(
+                                &account.display,
+                                tr("shell-remove-account-loss"),
+                                format!("user-remove-{}", account.uid),
+                                msg(Message::Apply(Action::Remove(account.uid))),
+                            ),
                         )
                         .id(format!("user-remove-{}", account.uid).into())
                         .kind(ButtonKind::DestructiveOutlined)
                         .size(enzui_widgets::button::ButtonSize::Sm)
-                        .enabled(writable && data.removable(account.uid) && u.confirm.is_none())
+                        .enabled(writable && data.removable(account.uid))
                         .into_element(),
                     )
                     .into_element(),
             );
         }
-        if u.confirm == Some(account.uid) {
-            controls = controls.push(enz_banner(tr("shell-remove-this-account-its-home-files-will-remain-on-disk-this-cannot-be-undone")).tone(BannerTone::Warning).into_element());
-            controls = controls.push(
-                row![
-                    iced::widget::Space::new().width(Length::Fill),
-                    enz_button(tr("shell-cancel"), msg(Message::Remove(None)))
-                        .id("user-remove-cancel".into())
-                        .kind(ButtonKind::Secondary)
-                        .into_element(),
-                    enz_button(tr("shell-remove-account-2"), msg(Message::ConfirmRemove))
-                        .id("user-remove-confirm".into())
-                        .kind(ButtonKind::Destructive)
-                        .enabled(writable && admin && data.removable(account.uid))
-                        .into_element()
-                ]
-                .spacing(8),
-            );
-        }
-        controls = controls.push(row![
-            iced::widget::Space::new().width(Length::Fill),
-            enz_button(tr("shell-done"), msg(Message::Select(data.current)))
-                .kind(ButtonKind::Secondary)
-                .size(enzui_widgets::button::ButtonSize::Sm)
-                .id("user-manage-done".into())
-                .into_element(),
-        ]);
-        controls.into()
+        RowForm::new(opener, controls)
+            .panel()
+            .buttons(
+                enz_button(tr("shell-done"), msg(Message::Select(data.current)))
+                    .size(enzui_widgets::button::ButtonSize::Sm)
+                    .id("user-manage-done".into()),
+                None,
+            )
+            .view(self)
     }
     /// The outcome of the last change on the Users page.
     pub(super) fn users_notice(&self) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
@@ -1015,23 +1041,28 @@ impl SettingsApp {
     pub(super) fn users_page(&self) -> Element<'_, Parent> {
         let u = &self.users;
         let mut body = column![].spacing(32);
-        // Once the accounts are shown, a save's outcome appears in the notice overlay instead,
-        // where it stays visible when the save was made further down the page.
-        if u.data.is_none()
-            && let Some(error) = &u.error
-        {
-            body = body.push(enz_banner(error).tone(BannerTone::Danger).into_element());
-        }
         let Some(data) = &u.data else {
-            let notice = if u.busy {
-                tr("shell-reading-local-accounts")
-            } else {
-                tr("shell-your-os-needs-accountsservice-to-manage-local-users")
+            let row = match &u.error {
+                Some(error) if !u.busy => super::settings_row(tr("shell-accounts-cannot-be-managed"))
+                    .icon("circle-alert")
+                    .subtitle(error)
+                    .subtitle_wrap(true)
+                    .control(
+                        enz_button(tr("shell-retry"), msg(Message::Refresh))
+                            .id("users-retry".into())
+                            .kind(ButtonKind::Secondary)
+                            .size(enzui_widgets::button::ButtonSize::Sm)
+                            .into_element(),
+                    ),
+                _ => super::settings_row(tr("shell-reading-local-accounts")).icon("users"),
             };
             return body
-                .push(self.user_section("users/profile",enz_text(tr("shell-select-an-available-account-to-edit-its-profile")).into_element()).title(tr("shell-profile")).into_element())
-                .push(self.user_section("users/accounts",column![enz_text(notice).into_element(),enz_button(enzimos_shell::i18n::tr("shell-retry"),msg(Message::Refresh)).id("users-retry".into()).enabled(!u.busy).into_element()].spacing(10)).title(tr("shell-accounts")).into_element())
-                .push(self.user_section("users/new",enz_text(tr("shell-account-creation-needs-the-system-account-service-and-administrator-authoriz")).into_element()).title(tr("shell-add-user")).into_element()).into();
+                .push(
+                    self.user_section("users/accounts", row.into_element())
+                        .title(tr("shell-accounts"))
+                        .into_element(),
+                )
+                .into();
         };
         let writable =
             self.system_writes_allowed() && !u.busy && !self.wallpaper.busy && !self.closing;
@@ -1095,15 +1126,21 @@ impl SettingsApp {
                     "user-round"
                 })
                 .id_prefix(format!("user-account-{}", account.uid));
-            let row = if own {
-                row
+            people = people.push(if own {
+                row.into_element()
+            } else if u.selected == Some(account.uid) {
+                let row = row
+                    .disclosure(true, msg(Message::Select(data.current)))
+                    .enabled(!u.busy)
+                    .into_element();
+                self.manage_editor(row, data, account, writable)
             } else {
                 row.action(tr("shell-manage"), msg(Message::Select(account.uid)))
                     .enabled(!u.busy)
-            };
-            people = people.push(row.into_element());
+                    .into_element()
+            });
         }
-        if !(admin && u.new.is_some()) {
+        {
             let locked = data.administrator && !u.unlocked;
             let mut add = super::settings_row(tr("shell-add-a-person"))
                 .subtitle(if admin {
@@ -1132,11 +1169,15 @@ impl SettingsApp {
                     .kind(ButtonKind::Secondary)
                     .size(enzui_widgets::button::ButtonSize::Sm)
                     .id("user-add".into())
-                    .enabled(writable)
+                    .enabled(writable && u.new.is_none())
                     .into_element(),
                 );
             }
-            people = people.push(self.anchor_setting("users/new", add.into_element()));
+            let add = match &u.new {
+                Some(new) => self.new_user_form(add.into_element(), new, writable),
+                None => add.into_element(),
+            };
+            people = people.push(self.anchor_setting("users/new", add));
         }
         body = body.push(
             self.user_section("users/accounts", people)
@@ -1144,75 +1185,58 @@ impl SettingsApp {
                 .description(tr("shell-accounts-description"))
                 .into_element(),
         );
-        if admin && let Some(n) = &u.new {
-            body = body.push(
-                self.user_section(
-                    "users/new",
-                    column![
-                        enz_text_field(
-                            enzimos_shell::i18n::current().text("shell-full-name"),
-                            enzimos_shell::i18n::current().text("shell-alex-morgan"),
-                            &n.display,
-                            |v| msg(Message::NewDisplay(v))
-                        )
-                        .id("user-new-display".into())
-                        .enabled(writable)
-                        .into_element(),
-                        enz_text_field(
-                            enzimos_shell::i18n::current().text("shell-username"),
-                            "alex",
-                            &n.name,
-                            |v| msg(Message::NewName(v))
-                        )
-                        .description(
-                            enzimos_shell::i18n::current()
-                                .text("shell-lowercase-letters-numbers-hyphens-or-underscores")
-                        )
-                        .id("user-new-name".into())
-                        .enabled(writable)
-                        .into_element(),
-                        self.password_fields(&n.passwords, true),
-                        super::settings_row(enzimos_shell::i18n::tr("shell-administrator"))
-                            .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
-                            .switch(n.admin, |v| msg(Message::NewAdmin(v)))
-                            .enabled(writable)
-                            .into_element(),
-                        row![
-                            iced::widget::Space::new().width(Length::Fill),
-                            enz_button(tr("shell-cancel"), msg(Message::New(false)))
-                                .id("user-new-cancel".into())
-                                .kind(ButtonKind::Secondary)
-                                .into_element(),
-                            enz_button(tr("shell-add-user"), msg(Message::Create))
-                                .id("user-new-create".into())
-                                .enabled(
-                                    writable
-                                        && user_accounts::valid_name(&n.name)
-                                        && !n.display.trim().is_empty()
-                                        && n.passwords.valid()
-                                )
-                                .into_element()
-                        ]
-                        .spacing(8),
-                    ]
-                    .spacing(12),
-                )
-                .title(tr("shell-add-a-person"))
-                .into_element(),
-            );
-        }
-        if let Some(account) = data
-            .users
-            .iter()
-            .find(|a| Some(a.uid) == u.selected && a.uid != data.current)
-        {
-            body = body.push(
-                self.user_section("users/manage", self.manage_editor(data, account, writable))
-                    .title(&enzimos_shell::tr!("shell-manage-account-named", "arg0" => account.display.clone()))
-                    .into_element(),
-            );
-        }
         container(body).width(Length::Fill).into()
+    }
+    fn new_user_form<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        n: &'a NewUser,
+        writable: bool,
+    ) -> Element<'a, Parent> {
+        let fields = column![
+            enz_text_field(
+                enzimos_shell::i18n::current().text("shell-full-name"),
+                enzimos_shell::i18n::current().text("shell-alex-morgan"),
+                &n.display,
+                |v| msg(Message::NewDisplay(v))
+            )
+            .id("user-new-display".into())
+            .enabled(writable)
+            .into_element(),
+            enz_text_field(
+                enzimos_shell::i18n::current().text("shell-username"),
+                "alex",
+                &n.name,
+                |v| msg(Message::NewName(v))
+            )
+            .description(
+                enzimos_shell::i18n::current()
+                    .text("shell-lowercase-letters-numbers-hyphens-or-underscores")
+            )
+            .id("user-new-name".into())
+            .enabled(writable)
+            .into_element(),
+            self.password_fields(&n.passwords, true),
+            form_row(enzimos_shell::i18n::tr("shell-administrator"))
+                .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
+                .switch(n.admin, |v| msg(Message::NewAdmin(v)))
+                .enabled(writable)
+                .into_element(),
+        ];
+        RowForm::new(opener, fields)
+            .buttons(
+                enz_button(tr("shell-cancel"), msg(Message::New(false)))
+                    .id("user-new-cancel".into()),
+                enz_button(tr("shell-add-user"), msg(Message::Create))
+                    .id("user-new-create".into())
+                    .enabled(
+                        writable
+                            && user_accounts::valid_name(&n.name)
+                            && !n.display.trim().is_empty()
+                            && n.passwords.valid(),
+                    ),
+            )
+            .view(self)
     }
 }
 /// The account a fresh Users page shows: your own, else the first.
@@ -1417,5 +1441,57 @@ mod tests {
             assert_eq!(app.users.name.as_deref(), Some("Edited"));
             assert!(app.error.as_deref().unwrap().contains("cancelled"));
         }
+    }
+
+    #[test]
+    fn account_action_notice_waits_for_completion() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut app, _) = SettingsApp::new(
+            enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+        );
+        app.users.data = Some(sample());
+        app.users.unlocked = true;
+
+        let _ = app.users_message(Message::Apply(Action::Create {
+            name: "alice".into(),
+            display: "Alice".into(),
+            admin: false,
+            password: SecretText::new("correct-horse-99".into()),
+        }));
+        assert!(app.users.busy);
+        assert!(app.users.notice.is_none());
+
+        let _ = app.users_message(Message::Loaded(Err("Authorization timed out".into())));
+        assert!(!app.users.busy);
+        assert!(app.users.notice.is_none());
+        assert!(app.users.error.as_deref().unwrap().contains("timed out"));
+
+        let _ = app.users_message(Message::Apply(Action::Create {
+            name: "alice".into(),
+            display: "Alice".into(),
+            admin: false,
+            password: SecretText::new("correct-horse-99".into()),
+        }));
+        assert!(app.users.notice.is_none());
+        let _ = app.users_message(Message::Loaded(Ok(sample())));
+        assert_eq!(
+            app.users.notice.as_deref(),
+            Some(tr(
+                "shell-account-created-the-user-can-sign-in-with-the-chosen-password"
+            ))
+        );
+
+        let _ = app.users_message(Message::Apply(Action::Remove(1001)));
+        assert!(app.users.notice.is_none());
+        let _ = app.users_message(Message::Loaded(Ok(sample())));
+        assert_eq!(
+            app.users.notice.as_deref(),
+            Some(tr("shell-account-removed-home-files-were-kept"))
+        );
+        let shown = app.users.notice_epoch;
+        let _ = app.users_message(Message::NoticeExpired(shown - 1));
+        assert!(app.users.notice.is_some());
+        let _ = app.users_message(Message::NoticeExpired(shown));
+        assert!(app.users.notice.is_none());
     }
 }

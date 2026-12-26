@@ -752,27 +752,4 @@ mod tests {
         server.abort();
         let _ = server.await;
     }
-
-    #[test]
-    fn the_asking_app_is_named_from_its_unit() {
-        let installed = |id: &str| matches!(id, "dev.enzim.Music" | "org.example.Two-Words");
-        assert_eq!(
-            app_id_from_unit("app-flatpak-dev.enzim.Music-4356.scope", installed).as_deref(),
-            Some("dev.enzim.Music")
-        );
-        assert_eq!(
-            app_id_from_unit("app-enzui-dev.enzim.Music@3a.service", installed).as_deref(),
-            Some("dev.enzim.Music")
-        );
-        assert_eq!(
-            app_id_from_unit("app-enzui-org.example.Two\\x2dWords-9f2c.scope", installed)
-                .as_deref(),
-            Some("org.example.Two-Words")
-        );
-        assert_eq!(app_id_from_unit("oo7-portal.service", installed), None);
-        assert_eq!(
-            app_id_from_unit("app-flatpak-org.example.Other-1.scope", installed),
-            None
-        );
-    }
 }

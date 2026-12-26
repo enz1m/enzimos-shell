@@ -12,6 +12,7 @@ mod dock_motion;
 #[path = "plugin_applications/dock_ui.rs"]
 mod dock_ui;
 mod notification_panel;
+mod clipboard_panel;
 mod phone_clipboard;
 mod plugin_applications;
 mod plugin_clipboard;
@@ -46,7 +47,9 @@ mod shell_switcher;
 #[cfg(test)]
 mod shell_tests;
 mod shell_trace;
+mod shell_tray;
 mod shell_view;
+mod shell_watchdog;
 mod shell_window_settings;
 mod shell_windows;
 mod shell_writing;
@@ -89,6 +92,7 @@ struct Shell {
     notification: notification_panel::State,
     desktop_update_pending: bool,
     activity: shell_activity::Activity,
+    live: shell_activity::Live,
     osd: shell_osd::Osd,
     dictation: shell_dictation::Dictation,
     glass_windows: std::collections::HashMap<window::Id, enzimos_shell::surface_input::SurfaceInput>,
@@ -104,6 +108,7 @@ struct Shell {
     activities_following: bool,
     activities_swipe: Option<activities::Swipe>,
     emoji: shell_emoji::EmojiPicker,
+    clipboard: clipboard_panel::State,
     writing: shell_writing::WritingTools,
     capture: shell_capture::Capture,
     osk: shell_osk::Osk,
@@ -118,7 +123,10 @@ struct Shell {
     remote_sharing: Option<enzimos_shell::remote_access::SharingGrant>,
     /// The window that draws copied content over the bar, out of screen captures.
     private_preview: shell_private_preview::State,
+    disk_probe_pending: bool,
     recording: Option<enzimos_shell::recording::Recording>,
+    // Why the shell ended the last recording, until its notification is sent.
+    recording_stopped: Option<&'static str>,
     recording_start: Option<bool>,
     night_light: Option<enzimos_shell::night_light::NightLight>,
     night_light_target: u16,
@@ -157,7 +165,11 @@ struct Shell {
     audio_request: u64,
     control_connections: control_center::connections::State,
     system_busy: bool,
-    system_action_busy: bool,
+    system_read: Option<iced::task::Handle>,
+    system_generation: u64,
+    reconcile: Vec<Action>,
+    audio_generation: u64,
+    network_generation: u64,
     system_queue: ActionQueue,
     control_center: Option<window::Id>,
     shortcut_overlay: shortcut_overlay::State,
@@ -204,6 +216,7 @@ struct Shell {
     mirror_busy: bool,
     control_details: Option<enzimos_shell::settings::QuickAction>,
     control_menu: Option<control_center::TileMenu>,
+    tray: shell_tray::Tray,
     desktop_modes_sent: Option<(bool, std::collections::BTreeMap<u32, bool>)>,
     control_details_open: bool,
     notice: Option<String>,
@@ -226,6 +239,10 @@ struct Shell {
     audio_watched: bool,
     idle_inhibited: bool,
     idle_inhibition_ready: bool,
+    stay_awake: bool,
+    stay_awake_deferred: bool,
+    stay_awake_cleanup_pending: bool,
+    stay_awake_path: Option<PathBuf>,
     settings_store: Option<SettingsStore>,
     settings_watch: Option<enzui_core::file_tree_watch::DirectoryWatchService>,
     settings_read_at: Option<Instant>,
@@ -234,8 +251,11 @@ struct Shell {
         std::sync::mpsc::Sender<Vec<enzimos_shell::system_settings::display::Saved>>,
         Option<Vec<enzimos_shell::system_settings::display::Saved>>,
     ),
+    outputs_changed: bool,
     desktop_applied: Option<enzimos_shell::desktop_preferences::CompositorPreferences>,
     preferences_busy: bool,
+    hdr_safety: enzimos_shell::desktop_preferences::HdrSafety,
+    checking_hdr: bool,
     desktop_retry_at: Option<Instant>,
     settings_read_busy: bool,
     settings_save_busy: bool,
@@ -317,7 +337,6 @@ struct Shell {
     desktop_dirty: bool,
     desktop_steps: i32,
     desktop_wheel: enzimos_shell::workspaces::WheelNavigation,
-    frame_lost: bool,
     outputs_checked: Option<Instant>,
     overview: Option<window::Id>,
     overview_opening: bool,
@@ -337,16 +356,28 @@ struct Shell {
 
 impl Shell {
     fn new(compositor: Compositor, root: PathBuf) -> (Self, Task<Message>) {
+        let settings_store = SettingsStore::from_environment();
+        let stay_awake_path = enzimos_shell::stay_awake::state_path();
+        Self::new_with_storage(compositor, root, settings_store, stay_awake_path)
+    }
+
+    fn new_with_storage(
+        compositor: Compositor,
+        root: PathBuf,
+        settings_store: Option<SettingsStore>,
+        stay_awake_path: Option<PathBuf>,
+    ) -> (Self, Task<Message>) {
         let bar_width = std::env::var("ENZUI_SHELL_BAR_WIDTH")
             .ok()
             .and_then(|value| value.parse::<u16>().ok())
             .filter(|width| (240..=16384).contains(width))
             .map_or(1440.0, f32::from);
         let (panel, open) = window::open(window_settings("dev.enzim.Desktop", bar_width, 36.0));
-        let settings_store = SettingsStore::from_environment();
         if let Err(error) = seed_first_run(settings_store.as_ref(), &root) {
             eprintln!("enzimos-shell: first-run theme: {error}");
         }
+        let (stay_awake, stay_awake_deferred, stay_awake_cleanup_pending, stay_awake_error) =
+            Self::init_stay_awake(settings_store.as_ref(), stay_awake_path.as_deref());
         let light = false;
         let (frame_appearance, appearance) =
             tokio::sync::watch::channel(desktop_frame::Appearance {
@@ -356,10 +387,17 @@ impl Shell {
         let frame_compositor = compositor.clone();
         let frame = Task::perform(
             async move {
-                let output = frame_compositor.prepare_desktop_frame().await?;
+                let output = frame_compositor.initialize_desktop().await?;
                 let executable = std::env::current_exe()
                     .map_err(|_| tr("shell-cannot-locate-desktop-frame"))?
                     .with_file_name("enzimos-desktop-frame");
+                for delay in [1, 3] {
+                    match desktop_frame::run(&executable, &output, appearance.clone()).await {
+                        Ok(()) => return Ok(()),
+                        Err(error) => eprintln!("enzimos-shell: {error}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                }
                 desktop_frame::run(&executable, &output, appearance).await
             },
             Message::FrameStopped,
@@ -369,12 +407,13 @@ impl Shell {
             dock: Default::default(),
             compositor,
             plugin: Default::default(),
-            assistant: Default::default(),
+            assistant: assistant::State::new(enzimos_shell::ai_readiness::Usable::remembered()),
             controllers: Default::default(),
             controllers_generation: 0,
             notification: Default::default(),
             desktop_update_pending: false,
             activity: Default::default(),
+            live: Default::default(),
             osd: Default::default(),
             dictation: Default::default(),
             glass_windows: std::collections::HashMap::new(),
@@ -393,6 +432,7 @@ impl Shell {
             activities_following: false,
             activities_swipe: None,
             emoji: Default::default(),
+            clipboard: Default::default(),
             writing: Default::default(),
             capture: Default::default(),
             osk: Default::default(),
@@ -404,7 +444,9 @@ impl Shell {
             compositor_capture: false,
             remote_sharing: Self::read_sharing_grant(),
             private_preview: Default::default(),
+            disk_probe_pending: false,
             recording: None,
+            recording_stopped: None,
             recording_start: None,
             night_light: None,
             night_light_target: enzimos_shell::night_light::NEUTRAL,
@@ -448,7 +490,11 @@ impl Shell {
             audio_request: 0,
             control_connections: Default::default(),
             system_busy: false,
-            system_action_busy: false,
+            system_read: None,
+            system_generation: 0,
+            reconcile: Vec::new(),
+            audio_generation: 0,
+            network_generation: 0,
             system_queue: ActionQueue::default(),
             control_center: None,
             shortcut_overlay: Default::default(),
@@ -490,9 +536,10 @@ impl Shell {
             mirror_busy: false,
             control_details: None,
             control_menu: None,
+            tray: shell_tray::Tray::default(),
             desktop_modes_sent: None,
             control_details_open: false,
-            notice: None,
+            notice: stay_awake_error,
             setup_errors: SetupErrors::default(),
             settings_shortcut_busy: false,
             settings_shortcut_retry_at: None,
@@ -511,6 +558,10 @@ impl Shell {
             idle_inhibition_ready: enzimos_shell::desktop_session::mode()
                 != enzimos_shell::desktop_session::Mode::Installed
                 || enzimos_shell::desktop_session::remote(),
+            stay_awake,
+            stay_awake_deferred,
+            stay_awake_cleanup_pending,
+            stay_awake_path,
             settings_watch: shell_settings_io::watch(settings_store.as_ref()),
             settings_read_at: None,
             settings_store,
@@ -528,8 +579,11 @@ impl Shell {
                 });
                 (layouts, None)
             },
+            outputs_changed: false,
             desktop_applied: None,
             preferences_busy: false,
+            hdr_safety: Default::default(),
+            checking_hdr: false,
             desktop_retry_at: None,
             settings_read_busy: false,
             settings_save_busy: false,
@@ -593,7 +647,6 @@ impl Shell {
             desktop_dirty: false,
             desktop_steps: 0,
             desktop_wheel: Default::default(),
-            frame_lost: false,
             outputs_checked: None,
             overview: None,
             overview_opening: false,
@@ -626,6 +679,7 @@ impl Shell {
     }
 
     fn update_and_report(&mut self, message: Message) -> Task<Message> {
+        let _watch = shell_watchdog::enter(message.trace_kind());
         let task = self.update(message);
         match self.notice.take() {
             Some(text) if !text.trim().is_empty() => Task::batch([
@@ -644,6 +698,7 @@ impl Shell {
             message,
             Message::LightBarTick
                 | Message::LightBarRetry
+                | Message::LightBarPower(..)
                 | Message::LightBarPeak(..)
                 | Message::LightBarDone(..)
         ) {
@@ -716,6 +771,7 @@ impl Shell {
         let opens_surface = matches!(
             &message,
             Message::ToggleControls
+                | Message::TogglePowerMenu
                 | Message::ToggleOverview
                 | Message::ShowLauncher
                 | Message::QuickSearch(
@@ -744,7 +800,10 @@ impl Shell {
         let measured = matches!(&message, Message::ControlBodyMeasured(..));
         let plugin_close = if matches!(
             &message,
-            Message::ToggleControls | Message::ToggleOverview | Message::ShowLauncher
+            Message::ToggleControls
+                | Message::TogglePowerMenu
+                | Message::ToggleOverview
+                | Message::ShowLauncher
         ) {
             self.force_close_plugin()
         } else {
@@ -752,14 +811,19 @@ impl Shell {
         };
         let notification_close = if matches!(
             &message,
-            Message::ToggleControls | Message::ToggleOverview | Message::ShowLauncher
+            Message::ToggleControls
+                | Message::TogglePowerMenu
+                | Message::ToggleOverview
+                | Message::ShowLauncher
         ) {
             self.force_close_notifications()
         } else {
             Task::none()
         };
-        let search_close = if matches!(&message, Message::ToggleControls | Message::ToggleOverview)
-        {
+        let search_close = if matches!(
+            &message,
+            Message::ToggleControls | Message::TogglePowerMenu | Message::ToggleOverview
+        ) {
             self.close_search()
         } else {
             Task::none()
@@ -814,10 +878,12 @@ impl Shell {
                 Task::none()
             }
             Message::Connectivity(connectivity) => {
+                self.network_generation = self.network_generation.wrapping_add(1);
                 let refresh = if let Some(devices) = connectivity.devices {
                     let network: enzimos_shell::system_controls::Network = devices.into();
                     let changed = network.wifi_enabled != self.system.network.wifi_enabled
                         || network.wifi_connected != self.system.network.wifi_connected
+                        || network.wifi_name != self.system.network.wifi_name
                         || network.ethernet != self.system.network.ethernet
                         || network.service_unavailable != self.system.network.service_unavailable;
                     if network.wifi_enabled == Some(false)
@@ -854,6 +920,7 @@ impl Shell {
                 }
             }
             Message::Activity(message) => self.activity_message(message),
+            Message::Live(message) => self.live_message(message),
             Message::Command(command) => self.run_command(command),
             Message::OverviewSwipe(swipe) => self.activities_swipe(swipe),
             Message::Osd(message) => self.osd_message(message),
@@ -863,12 +930,15 @@ impl Shell {
             Message::Media(message) => self.media_message(message),
             Message::LightBarTick
             | Message::LightBarRetry
+            | Message::LightBarPower(..)
             | Message::LightBarPeak(..)
             | Message::LightBarDone(..) => Task::none(),
             Message::Switcher(message) => self.switcher_message(message),
             Message::Spread(message) => self.spread_message(message),
             Message::Writing(message) => self.writing_message(message),
             Message::Emoji(message) => self.emoji_message(message),
+            Message::ClipboardPanel(message) => self.clipboard_panel_message(message),
+            Message::ClipboardPicker(message) => self.clipboard_picker_message(message),
             Message::Capture(message) => self.capture_message(message),
             Message::Osk(message) => self.osk_message(message),
             Message::Clock(message) => self.clock_message(message),
@@ -944,8 +1014,9 @@ impl Shell {
                         Vec::new()
                     }
                 };
-                // Coalesce crash-loop notifications.
-                Task::batch(fresh.into_iter().rev().take(3).map(|report| {
+                // Coalesce crash-loop notifications. AI workers stay in Settings only.
+                let shown = fresh.into_iter().rev().filter(|report| !report.ai_worker());
+                Task::batch(shown.take(3).map(|report| {
                     Task::perform(
                         async move { enzimos_shell::crash_reports::notify(&report).await },
                         Message::CrashNotified,
@@ -954,6 +1025,14 @@ impl Shell {
             }
             Message::Crashes(None) | Message::CrashNotified(Ok(())) => Task::none(),
             Message::SessionApps(Ok(())) => Task::none(),
+            Message::LockFinished(result) => {
+                self.system_queue
+                    .finish(enzimos_shell::system_controls::Lane::Lock);
+                self.setup_errors.lock = result.err();
+                self.notice.clone_from(&self.setup_errors.lock);
+                self.control_body = None;
+                self.reflow_controls()
+            }
             Message::FocusReturned(result) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-shell: focus: {error}");
@@ -1016,8 +1095,24 @@ impl Shell {
                 Task::none()
             }
             Message::RecordingTick => self.recording_tick(),
+            Message::DiskChecked(started, low) => {
+                self.disk_probe_pending = false;
+                if low
+                    && self
+                        .recording
+                        .as_ref()
+                        .is_some_and(|r| r.started == started)
+                {
+                    self.recording_stopped =
+                        Some(tr("shell-recording-stopped-the-disk-is-nearly-full"));
+                    return self.stop_recording();
+                }
+                Task::none()
+            }
             Message::RecordOutput(output) => match output {
-                Ok(output) => self.start_recording(enzimos_shell::recording::Target::Output(output)),
+                Ok(output) => {
+                    self.start_recording(enzimos_shell::recording::Target::Output(output))
+                }
                 Err(error) => {
                     self.notice = Some(error);
                     Task::none()
@@ -1029,7 +1124,10 @@ impl Shell {
                 Task::batch([stop, self.return_app_focus()])
             }
             Message::RecordingSaved(ending) => {
-                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(ending);
+                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(
+                    ending,
+                    self.recording_stopped.take(),
+                );
                 let fallback = capture.fallback().to_owned();
                 if !self.notification.send(
                     enzimos_shell::notifications::server::Command::PostCapture(capture),
@@ -1043,6 +1141,7 @@ impl Shell {
                     || usage.output.is_some()
                     || usage.input.is_some();
                 if watched || self.audio_watched {
+                    self.audio_generation = self.audio_generation.wrapping_add(1);
                     self.system.audio = usage.output;
                     self.system.microphone = usage.input;
                     self.audio_watched = watched;
@@ -1062,6 +1161,7 @@ impl Shell {
             Message::PrivatePreviewFullscreen(fullscreen) => {
                 self.private_preview_fullscreen(fullscreen)
             }
+            Message::PrivatePreviewPressed(id) => self.private_preview_pressed(id),
             Message::CompositorCapture(capturing) => {
                 self.compositor_capture = capturing;
                 Task::none()
@@ -1094,6 +1194,7 @@ impl Shell {
                 Task::none()
             }
             Message::ControlMenu(event) => self.control_menu_event(event),
+            Message::Tray(message) => self.tray_update(message),
             Message::QuickSetting(change) => self.save_setting(change),
             Message::SwitchLayout(index) => {
                 let compositor = self.compositor.clone();
@@ -1168,6 +1269,8 @@ impl Shell {
             | Message::FrameFadeTick
             | Message::RailAlphaTick
             | Message::RailAlphaSurface(..)
+            | Message::CheckHdr
+            | Message::HdrChecked(..)
             | Message::DesktopPreferencesApplied(..)) => self.update_settings(msg),
             msg @ (Message::ControlsFrame(..)
             | Message::ControlsWarmMeasured(..)
@@ -1175,6 +1278,7 @@ impl Shell {
             | Message::ControlsWarmHidden(..)
             | Message::WarmControls
             | Message::ToggleControls
+            | Message::TogglePowerMenu
             | Message::ToggleAccessibility
             | Message::ToggleOverview
             | Message::ShowLauncher
@@ -1228,12 +1332,14 @@ impl Shell {
             | Message::SystemAction(..)
             | Message::Idle(..)
             | Message::IdleInhibited(..)
+            | Message::StayAwake(..)
             | Message::PowerPolicy(..)
             | Message::ControlSettings
             | Message::ControlDetails(..)
             | Message::Confirm(..)
             | Message::CancelConfirm
             | Message::ShowPower
+            | Message::ActionFinished(..)
             | Message::SystemRefreshed(..)
             | Message::Screenshot
             | Message::CaptureScreenshot
@@ -1304,8 +1410,19 @@ fn seed_first_run(settings: Option<&SettingsStore>, root: &std::path::Path) -> R
     Ok(())
 }
 
+mod runtime_repair;
 fn main() -> iced::Result {
+    if std::env::var_os(enzimos_shell::native_helper::CHILD_ROLE).is_some() {
+        eprintln!("enzimos-shell: refusing recursive helper launch");
+        std::process::exit(2);
+    }
     i18n::initialize();
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--repair-system")
+    {
+        return runtime_repair::run();
+    }
     let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -1335,16 +1452,16 @@ fn main() -> iced::Result {
         eprintln!("enzimos-shell: could not retire the Assistant default: {error}");
     }
     if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
-        && let Err(error) = enzimos_shell::default_apps::widen_video_choice()
+        && let Err(error) = enzimos_shell::default_apps::widen_media_choices()
     {
-        eprintln!("enzimos-shell: could not extend the video player choice: {error}");
+        eprintln!("enzimos-shell: could not extend media player choices: {error}");
     }
     // Nested previews leave the host session's polkit agent in control.
     if !enzimos_shell::desktop_session::mode().nested()
         && let Some(agent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzimos-polkit-agent"))
+            .map(|dir| dir.join("enzimos-polkit-agent-service"))
             .filter(|path| path.is_file())
     {
         enzimos_shell::polkit_agent::supervise(agent);
@@ -1354,7 +1471,7 @@ fn main() -> iced::Result {
         && let Some(secrets) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzimos-network-secrets"))
+            .map(|dir| dir.join("enzimos-network-secrets-service"))
             .filter(|path| path.is_file())
     {
         enzimos_shell::polkit_agent::supervise(secrets);
@@ -1376,8 +1493,12 @@ fn main() -> iced::Result {
             .map(|dir| dir.join("enzimos-agent-consent"))
             .filter(|path| path.is_file())
     {
-        enzimos_shell::polkit_agent::supervise(consent);
+        enzimos_shell::polkit_agent::supervise_when(
+            consent,
+            Some(enzimos_shell::agent_center::wait_for_consent),
+        );
     }
+    enzimos_shell::previews::remove_leftovers();
     enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.
     let _ = std::thread::Builder::new()

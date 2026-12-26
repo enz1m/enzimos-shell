@@ -97,11 +97,15 @@ impl Client {
     async fn send(&mut self, message: &Value) -> Result<(), Failure> {
         let mut line = message.to_string();
         line.push('\n');
-        self.input
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|_| Failure::Unavailable)?;
-        self.input.flush().await.map_err(|_| Failure::Unavailable)
+        tokio::time::timeout(Duration::from_secs(2), async {
+            self.input
+                .write_all(line.as_bytes())
+                .await
+                .map_err(|_| Failure::Unavailable)?;
+            self.input.flush().await.map_err(|_| Failure::Unavailable)
+        })
+        .await
+        .map_err(|_| Failure::Unavailable)?
     }
 
     async fn request(&mut self, method: &str, params: Value) -> Result<Value, Failure> {

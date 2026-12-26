@@ -1,8 +1,8 @@
 //! Manages the encrypted backup copy on an SMB share through dev.enzim.System1.
 
 use super::{SystemSettings, backup_setup, enzimos};
-use enzui_core::form::SecretText;
 use enzimos_shell::i18n::tr;
+use enzui_core::form::SecretText;
 use serde_json::{Value, json};
 use std::{os::fd::OwnedFd, time::Duration};
 
@@ -29,6 +29,14 @@ pub struct RemoteShare {
     pub user: String,
     pub domain: String,
     pub location: String,
+    /// `smb`, or `enzimos-server` for a paired server.
+    pub transport: String,
+    /// A paired server's host and repository (this computer's id there).
+    pub host: String,
+    pub repository: String,
+    /// The paired server's id, from its certificate authority. A renamed
+    /// server has a new one.
+    pub server_id: String,
     pub share_password_ready: bool,
     pub repository_password_ready: bool,
     pub repository_ready: bool,
@@ -59,6 +67,10 @@ impl RemoteShare {
             user: field(value, "user"),
             domain: field(value, "domain"),
             location: field(value, "location"),
+            transport: field(value, "transport"),
+            host: field(value, "host"),
+            repository: field(value, "repository"),
+            server_id: field(value, "server_id"),
             share_password_ready: flag("share_password_ready"),
             repository_password_ready: flag("repository_password_ready"),
             repository_ready: flag("repository_ready"),
@@ -66,6 +78,14 @@ impl RemoteShare {
     }
     pub fn configured(&self) -> bool {
         self.state == "configured"
+    }
+    pub fn to_server(&self) -> bool {
+        self.configured() && self.transport == "enzimos-server"
+    }
+    /// Whether this is the paired server that knows this computer as `device`,
+    /// also under an earlier name.
+    pub fn is_device(&self, device: &str) -> bool {
+        self.to_server() && !device.is_empty() && self.repository == device
     }
     /// The NAS needs its own repository password: there is no local backup
     /// whose password it could share.
@@ -78,6 +98,14 @@ impl RemoteShare {
             address(&self.server, &self.share, &self.folder)
         } else {
             self.location.clone()
+        }
+    }
+    /// The name of the NAS or the paired server.
+    pub fn server_name(&self) -> &str {
+        if self.server.is_empty() {
+            &self.host
+        } else {
+            &self.server
         }
     }
     /// The user as the share sees it: `DOMAIN\user` with a domain.
@@ -298,6 +326,7 @@ pub fn error_message(code: &str) -> String {
         "remote-repository-password-refused" => "shell-share-error-password-refused",
         "remote-repository-foreign" => "shell-share-error-foreign",
         "remote-repository-password-required" => "shell-share-error-password-required",
+        "remote-share-in-use" => "shell-share-error-in-use",
         "remote-share-not-configured" => "shell-share-error-not-configured",
         "remote-backup-reconfigure-as-smb" => "shell-share-error-reconfigure",
         "remote-rotation-unfinished" => "shell-share-error-rotation",
@@ -337,6 +366,38 @@ impl SystemSettings {
             .remote_call("BackupRemoteShareSetup", input.body(), fds, SETUP_PATIENCE)
             .await?;
         parse_configured(&reply)
+    }
+    /// Backs up to a paired enzimOS Server: `share` and `identity` come from
+    /// Server Link. Uses the local backup's password, so a backup drive must
+    /// be set up first. System1 keeps another destination unless `replace`.
+    pub async fn remote_server_setup(
+        &self,
+        share: Value,
+        identity: OwnedFd,
+        replace: bool,
+    ) -> Result<String, String> {
+        if !self.writes_allowed || self.demo {
+            return Err(tr("shell-system-changes-are-off-in-this-preview").into());
+        }
+        let mut body = json!({"schema": 1, "allow_interaction": true, "share": share});
+        if replace {
+            body["replace"] = json!(true);
+        }
+        let body = body.to_string();
+        let reply = self
+            .remote_call(
+                "BackupRemoteShareSetup",
+                body,
+                vec![identity],
+                SETUP_PATIENCE,
+            )
+            .await?;
+        parse_configured(&reply)
+    }
+    /// The network destination System1 copies backups to, if one is set up.
+    pub async fn backup_remote(&self) -> Option<RemoteShare> {
+        let status = self.enzimos().await?.slow_query("backups").await.ok()?;
+        Some(RemoteShare::from_json(&status["remote"])).filter(RemoteShare::configured)
     }
     pub async fn remote_share_test(&self) -> Result<Tested, String> {
         if !self.writes_allowed {

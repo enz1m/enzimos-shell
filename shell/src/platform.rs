@@ -44,6 +44,7 @@ pub struct Platform {
     pub enzimos: bool,
     /// `dev.enzim.System1` answered.
     pub system1: bool,
+    pub system1_advertised: bool,
     /// NetworkManager runs on the system bus.
     pub network_manager: bool,
     /// What manages the network instead, while NetworkManager does not.
@@ -92,6 +93,8 @@ pub enum Feature {
     FirewallSwitch,
     Bluetooth,
     PhoneLink,
+    /// Pairing with enzimOS Servers: Server Link is installed.
+    ServerLink,
     /// Choosing the sound output and input device.
     AudioDevices,
     PowerModes,
@@ -130,6 +133,7 @@ impl Platform {
             Feature::SystemService => self.system1,
             Feature::Updates => self.system1 || self.host_updates,
             Feature::Thunderbolt => self.thunderbolt,
+            Feature::ServerLink => crate::server_link::available(),
             _ if self.is_enzimos() => true,
             Feature::Network => self.network_manager,
             Feature::NetworkTrust => self.firewall == Firewall::Firewalld,
@@ -168,14 +172,15 @@ pub fn features(route: &str) -> &'static [Feature] {
         "power/mode" => &[Feature::PowerModes],
         "power/critical" | "power/memory" | "power/temporary_storage" => &[Feature::SystemService],
         "power/game_mode" | "power/game_priority" | "controls/game_mode" => &[Feature::GameMode],
+        "disks/list" => &[Feature::Disks],
         "apps/background" => &[Feature::BackgroundApps],
         _ => match route.split('/').next().unwrap_or(route) {
             "network" => &[Feature::Network],
             "bluetooth" => &[Feature::Bluetooth],
             "phone" => &[Feature::PhoneLink],
+            "servers" => &[Feature::ServerLink],
             "printers" => &[Feature::Printers],
             "thunderbolt" => &[Feature::Thunderbolt],
-            "disks" => &[Feature::Disks],
             "updates" => &[Feature::Updates],
             "backups" | "developer" | "remote" => &[Feature::SystemService],
             _ => &[],
@@ -199,6 +204,18 @@ pub fn shows(platform: Option<&Platform>, route: &str) -> bool {
     })
 }
 
+/// Whether an encrypted disk was open when this process first asked.
+pub static ENCRYPTED_DISK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    std::fs::read_dir("/sys/class/block")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|device| {
+            std::fs::read_to_string(device.path().join("dm/uuid"))
+                .is_ok_and(|id| id.starts_with("CRYPT-LUKS"))
+        })
+});
+
 static LATEST: Mutex<Option<(Instant, Platform)>> = Mutex::new(None);
 
 /// The platform detected last in this process, if any.
@@ -217,7 +234,6 @@ fn remember(platform: &Platform) {
 }
 
 /// The platform, detected again when the last detection is older than 30 s.
-/// Once `dev.enzim.System1` has answered it is not asked again.
 pub async fn current() -> Platform {
     let previous = LATEST.lock().ok().and_then(|latest| latest.clone());
     if let Some((at, platform)) = &previous
@@ -225,15 +241,14 @@ pub async fn current() -> Platform {
     {
         return platform.clone();
     }
-    let system1 = previous.is_some_and(|(_, platform)| platform.system1)
-        || tokio::time::timeout(
-            Duration::from_secs(3),
-            crate::system_settings::enzimos::Backend::connect(),
-        )
-        .await
-        .ok()
-        .flatten()
-        .is_some();
+    let system1 = tokio::time::timeout(
+        Duration::from_secs(3),
+        crate::system_settings::enzimos::Backend::connect(),
+    )
+    .await
+    .ok()
+    .flatten()
+    .is_some();
     detect(&SystemControls::from_environment(), system1).await
 }
 
@@ -342,6 +357,7 @@ pub(crate) async fn detect_on(
     Platform {
         enzimos,
         system1,
+        system1_advertised: on_system("dev.enzim.System1"),
         host_updates: std::path::Path::new(crate::system_settings::live_updates::HOST_WORKER)
             .exists(),
         network_manager,

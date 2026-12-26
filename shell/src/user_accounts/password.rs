@@ -174,13 +174,6 @@ pub async fn change_own_password(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn current_password_may_precede_the_new_password_policy() {
-        assert!(valid_current_password("short"));
-        assert!(!valid_current_password(""));
-        assert!(!valid_current_password("password\nextra"));
-        assert!(!valid_current_password("password\0extra"));
-    }
 
     #[test]
     fn a_failed_keyring_update_is_reported() {

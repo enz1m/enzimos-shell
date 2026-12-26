@@ -1,4 +1,4 @@
-use enzimos_shell::i18n::tr;
+use enzimos_shell::i18n::diagnostic as tr;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     net::{

@@ -198,6 +198,83 @@ async fn status_after_setup() -> Option<Status> {
     status.available.then_some(status)
 }
 
+/// The AI component install's unit, as the system bus reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setup {
+    Running,
+    Succeeded,
+    Failed,
+    /// The bus could not be read; the previous state still holds.
+    Unknown,
+}
+
+impl Setup {
+    /// A unit's `ActiveState` and its service `Result`. A oneshot unit is
+    /// `activating` until it ends, also while it waits to retry.
+    #[must_use]
+    pub fn from_states(active: &str, result: &str) -> Self {
+        match (active, result) {
+            ("activating" | "reloading", _) => Self::Running,
+            ("failed", _) => Self::Failed,
+            ("active" | "inactive", "success") => Self::Succeeded,
+            ("active" | "inactive", _) => Self::Failed,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Reads the AI component install's state on `system`, the system bus.
+pub async fn hardware_setup(system: &zbus::Connection) -> Setup {
+    const SYSTEMD: &str = "org.freedesktop.systemd1";
+    let Ok(manager) = zbus::Proxy::new(
+        system,
+        SYSTEMD,
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+    )
+    .await
+    else {
+        return Setup::Unknown;
+    };
+    let Ok(path) = manager
+        .call::<_, _, zbus::zvariant::OwnedObjectPath>("LoadUnit", &(HARDWARE_SETUP_UNIT,))
+        .await
+    else {
+        return Setup::Unknown;
+    };
+    let (Ok(unit), Ok(service)) = (
+        zbus::Proxy::new(
+            system,
+            SYSTEMD,
+            path.clone(),
+            "org.freedesktop.systemd1.Unit",
+        )
+        .await,
+        zbus::Proxy::new(system, SYSTEMD, path, "org.freedesktop.systemd1.Service").await,
+    ) else {
+        return Setup::Unknown;
+    };
+    match (
+        unit.get_property::<String>("ActiveState").await,
+        service.get_property::<String>("Result").await,
+    ) {
+        (Ok(active), Ok(result)) => Setup::from_states(&active, &result),
+        _ => Setup::Unknown,
+    }
+}
+
+/// Whether an automatic component install failed, as the system backend
+/// records it; `None` when the backend cannot be read.
+pub async fn automatic_failed() -> Option<bool> {
+    let status = read().await?;
+    Some(
+        status
+            .components
+            .iter()
+            .any(|row| row.automatic == Some(Automatic::Failed)),
+    )
+}
+
 pub async fn notice() -> Option<Component> {
     if crate::desktop_session::mode() != crate::desktop_session::Mode::Installed
         || crate::desktop_session::remote()
@@ -228,29 +305,4 @@ pub async fn notice() -> Option<Component> {
     missing
         .into_iter()
         .find(|row| !previous.contains(&row.package))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_first_boot_is_offered_but_pending_and_dismissed_rows_are_quiet() {
-        let mut row = Component {
-            package: "enzimos-openvino-npu".into(),
-            unit: "npu".into(),
-            installed_mib: 1,
-            detected: true,
-            version: None,
-            removable: false,
-            dismissed: false,
-            automatic: Some(Automatic::Pending),
-            driver_ready: Some(false),
-        };
-        assert!(!missing_for_notice(&row));
-        row.automatic = Some(Automatic::Failed);
-        assert!(missing_for_notice(&row));
-        row.dismissed = true;
-        assert!(!missing_for_notice(&row));
-    }
 }

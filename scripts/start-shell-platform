@@ -617,11 +617,18 @@ def prepare_desktop(config):
     if config["headless"]:
         publish(runtime / "headless-bootstrap.json", prepare_headless(config, identity))
     bind_activation_environment(config, identity)
-    command([str(ROOT / "enzui-hypr"), "app", "wallpaper", "--", str(ROOT / "scripts/run-wallpaper")])
+
+    def optional_app(name, program):
+        try:
+            command([str(ROOT / "enzui-hypr"), "app", name, "--", str(program)], timeout=3)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"Cannot start {name}: {error}", file=sys.stderr, flush=True)
+
+    optional_app("wallpaper", ROOT / "scripts/run-wallpaper")
     if config.get("installed"):
         # Enrollment may activate the broker on a first login; put the wallpaper up first.
         enroll_components(Path(config["profile"]).parent)
-        command([str(ROOT / "enzui-hypr"), "app", "idle-inhibit", "--", str(binaries / "enzimos-idle-inhibit")])
+        optional_app("idle-inhibit", binaries / "enzimos-idle-inhibit")
     for restore_displays in (True, False):
         shell, ticks = launch_shell(config, identity, restore_displays=restore_displays)
         try:
@@ -672,14 +679,22 @@ def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
         time.sleep(.05)
     else:
         raise RuntimeError(incomplete_shell_startup(shell, same_exe, clients))
-    frame_deadline = StartDeadline(10, watched)
+    frame_deadline = StartDeadline(10, watched, limit=10)
     while not frame_deadline.expired():
         if not live(shell, ticks) or not member(shell, config["unit"]):
             raise ShellStartupExit("Shell exited before its desktop frame was ready")
         if frame_strips_ready(config, identity, output):
             return
         time.sleep(.05)
-    raise RuntimeError("Desktop frame is incomplete; session is not ready")
+    # The frame is optional. Its absence is safe only after this Shell
+    # installed workspace bindings and output pinning.
+    if not desktop_policy_ready(config, identity, shell):
+        raise RuntimeError("Desktop policy initialization did not complete")
+    print("Desktop frame unavailable; continuing with the mapped Shell", file=sys.stderr, flush=True)
+
+
+def desktop_policy_ready(config, identity, shell):
+    return control(config, identity, "--batch", "repl return tostring(enzui_desktop_policy_ready)").strip() == str(shell)
 
 
 def exited_within(pid, ticks, seconds, clock=time.monotonic):
@@ -759,7 +774,10 @@ def frame_strips_ready(config, identity, output_name):
     if len(strips) != 4:
         return False
     executable = Path(config["shell_bin_dir"]) / "enzimos-desktop-frame"
-    expected_exe = executable.stat()
+    try:
+        expected_exe = executable.stat()
+    except OSError:
+        return False
     for layer in strips:
         pid = layer.get("pid")
         if not isinstance(pid, int):
@@ -784,8 +802,10 @@ do
         local function option(name) return text:match('Option%s+"'..name..'"%s+"([^"]*)"') end
         local input={}
         local layout,variant,options=option("XkbLayout"),option("XkbVariant"),option("XkbOptions")
+        local model=option("XkbModel")
+        if model and model:match("^[a-zA-Z0-9_+-]+$") then input.kb_model=model end
         if layout and layout:match("^[a-z0-9_,]+$") then input.kb_layout=layout end
-        if input.kb_layout and variant and variant:match("^[a-z0-9_,-]*$") and variant~="" then input.kb_variant=variant end
+        if input.kb_layout and variant and variant:match("^[a-zA-Z0-9_,-]*$") and variant~="" then input.kb_variant=variant end
         if options and options:match("^[a-z0-9:_,-]*$") and options~="" then input.kb_options=options end
         if next(input) then hl.config({ input=input }) end
     end
@@ -956,7 +976,7 @@ def inner(path, digest):
             if not retain:
                 raise
             identity = compositor(config)
-        supervise(config, identity)
+        supervise(config, identity, lock)
 
 
 SHELL_RESTART_DELAY = 1
@@ -971,9 +991,10 @@ def record_shell_exit(runtime, child):
         print("Cannot record shell exit:", error, file=sys.stderr, flush=True)
 
 
-def take_output_restart(runtime, shell_pid):
+def take_output_restart(runtime, shell_pid, status=None):
     child = OWNED_SHELL
-    status = child.poll() if child is not None and child.pid == shell_pid else None
+    if child is not None and child.pid == shell_pid:
+        status = child.poll()
     marker = runtime / "outputs-changed"
     try:
         marker.unlink()
@@ -989,10 +1010,10 @@ def shell_restart_delay(identity):
     return live(identity["pid"], identity["start"])
 
 
-def supervise(config, identity):
+def supervise(config, identity, lock=None):
     runtime = Path(config["runtime"])
     if config.get("installed"):
-        return supervise_installed(config, identity)
+        return supervise_installed(config, identity, lock)
     shell = json.loads(read_private(runtime / "ready.json")) if (runtime / "ready.json").exists() else None
     restarts = []
     restart_paused = False
@@ -1026,19 +1047,76 @@ def supervise(config, identity):
         wait_for_exit(watched)
 
 
-def supervise_installed(config, identity):
+def resident_wait(binaries, descriptors, unit, *resume):
+    helper = Path(binaries) / "enzimos-shell-command"
+    try:
+        for fd in descriptors:
+            os.set_inheritable(fd, True)
+        os.execv(helper, [str(helper), "session-wait", str(descriptors[0]),
+                          str(descriptors[1]) if len(descriptors) > 1 else "-1", unit,
+                          sys.executable, str(Path(__file__).resolve()), *resume])
+    except OSError as error:
+        print("Using launcher for desktop supervision:", error, file=sys.stderr)
+    finally:
+        for fd in descriptors:
+            os.set_inheritable(fd, False)
+
+
+def wait_installed_pair(config, identity, ready, lock, restarts):
+    processes = [(identity["pid"], identity["start"]), (ready["shell_pid"], ready["shell_start"])]
+    if lock is not None:
+        descriptors = []
+        try:
+            for pid, ticks in processes:
+                descriptors.append(os.pidfd_open(pid))
+                if not live(pid, ticks):
+                    return
+            # The pidfd pinned by the compositor, the direct parent and the flock must all survive.
+            os.set_inheritable(lock.fileno(), True)
+            resident_wait(config["shell_bin_dir"], descriptors, "", "--resume-shell",
+                          str(lock.fileno()), json.dumps([config, identity, restarts, ready["shell_pid"]]))
+        except OSError:
+            pass
+        finally:
+            os.set_inheritable(lock.fileno(), False)
+            for fd in descriptors:
+                os.close(fd)
+    wait_for_exit(processes)
+
+
+ShellExit = collections.namedtuple("ShellExit", "pid returncode")
+
+
+def resume_shell(fd, state):
+    config, identity, restarts, pid = json.loads(state)
+    os.set_inheritable(fd, False)
+    with os.fdopen(fd, "r+b") as lock:
+        if not member(os.getpid(), config["unit"]) or not os.path.samestat(
+                os.fstat(fd), (Path(config["profile"]) / "session.lock").stat()):
+            raise RuntimeError("Lost installed supervisor identity")
+        supervise_installed(config, identity, lock, restarts, pid)
+
+
+def supervise_installed(config, identity, lock=None, restarts=None, inherited_pid=None):
     # Compositor exit ends the login; shell crashes restart with bounded retries while retaining
     # apps.
     runtime = Path(config["runtime"])
-    restarts = []
+    restarts = restarts or []
     while live(identity["pid"], identity["start"]):
         ready = json.loads(read_private(runtime / "ready.json"))
         if live(ready["shell_pid"], ready["shell_start"]):
-            wait_for_exit([(identity["pid"], identity["start"]), (ready["shell_pid"], ready["shell_start"])])
+            wait_installed_pair(config, identity, ready, lock, restarts)
             continue
         child = OWNED_SHELL if OWNED_SHELL is not None and OWNED_SHELL.pid == ready["shell_pid"] else None
         now = time.monotonic()
-        relocated = take_output_restart(runtime, ready["shell_pid"])
+        if inherited_pid == ready["shell_pid"]:
+            # exec preserves the child relationship but discards Python's Popen object.
+            exited, status = os.waitpid(inherited_pid, os.WNOHANG)
+            if not exited:
+                raise RuntimeError("The previous Shell is still running")
+            child = ShellExit(inherited_pid, os.waitstatus_to_exitcode(status))
+            inherited_pid = None
+        relocated = take_output_restart(runtime, ready["shell_pid"], child.returncode if child else None)
         if relocated:
             try:
                 publish(runtime / "output.json", {"output": primary_output(config, identity)})
@@ -1073,6 +1151,7 @@ def control_binary(config):
 
 
 PHONE_LINK_HOST = "/usr/libexec/enzimos-phone-link/phone-link-signaling"
+RECORDER = "/var/lib/flatpak/app/dev.enzim.Studio/current/active/files/bin/enzim-studio"
 
 
 def privileged_clients(binaries, dev_tools=None):
@@ -1082,6 +1161,7 @@ def privileged_clients(binaries, dev_tools=None):
     and hyprpicker it starts itself, screen sharing and, after its own dialog,
     remote control), Settings, Welcome, the keyring dialog and the Phone Link host for
     compositor control, Fcitx5 as input method, Dictation for text commits,
+    Studio for controls that captures leave out,
     and tools named explicitly for disposable previews."""
     remote = str((binaries / "xdg-desktop-portal-enzimos-remote").resolve())
     values = {"ENZUI_PRIVILEGED_CLIENTS": "enforce", "ENZUI_SHELL_EXE": str((binaries / "enzimos-shell").resolve()),
@@ -1092,7 +1172,8 @@ def privileged_clients(binaries, dev_tools=None):
               "ENZUI_CONTROL_EXES": ":".join([*(str((binaries / name).resolve()) for name in ("enzimos-settings", "enzimos-welcome", "enzimos-keyring-prompt")),
                                               PHONE_LINK_HOST]),
               "ENZUI_IME_EXES": "/usr/bin/fcitx5",
-              "ENZUI_TEXT_COMMIT_EXES": "/usr/bin/enzimos-dictation"}
+              "ENZUI_TEXT_COMMIT_EXES": "/usr/bin/enzimos-dictation",
+              "ENZUI_RECORDER_EXES": RECORDER}
     if dev_tools:
         values["ENZUI_DEV_PRIVILEGED_EXES"] = dev_tools
     return values
@@ -1297,7 +1378,7 @@ def installed_waiter(unit):
         except BlockingIOError:
             pass
 
-    return wait, (30 if process is not None else 2)
+    return wait, (30 if process is not None else 2), process
 
 
 def wait_installed_unit(unit, stopping, query=subprocess.run, clock=time.monotonic, sleep=time.sleep, settled=.5):
@@ -1347,7 +1428,7 @@ def installed(args):
     os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
     user_bus(address, xdg)
     build, binaries = installed_layout()
-    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-wallpaper", binaries / "enzimos-idle-inhibit", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-update-activation-environment")]:
+    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-update-activation-environment")]:
         if not item.is_file() or not os.access(item, os.X_OK):
             raise RuntimeError(f"Installed desktop is incomplete ({item})")
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
@@ -1388,23 +1469,44 @@ def installed(args):
                "-p", "StandardOutput=append:" + str(runtime / "startup.log"), "-p", "StandardError=append:" + str(runtime / "startup.log"),
                "--working-directory=" + str(Path.home()), "-p", "KillMode=control-group", "-p", "SendSIGKILL=yes", "-p", "TimeoutStopSec=10s", "-p", "Restart=no",
                "/usr/bin/env", "-i", *(f"{key}={value}" for key, value in clean.items()), sys.executable, str(Path(__file__).resolve()), "--inner", str(path), digest]
+    watch_login(nonce, binaries, clean.get("ENZUI_HYPR_CACHE_HOME"), options)
+
+
+LOGIN_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+
+def watch_login(nonce, binaries, cache_home, options=None):
+    if not re.fullmatch("[0-9a-f]{16}", nonce):
+        raise RuntimeError("Invalid login identity")
+    xdg = Path(os.environ["XDG_RUNTIME_DIR"])
+    runtime = xdg / "enzui-shell-platform" / f"desktop-{nonce}"
+    unit = f"enzui-platform-desktop-{nonce}.service"
     stopping = []
     def stop(*_):
         stopping.append(True)
     state = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "enzimos"
     try:
-        command(options)
-        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        if options is not None:
+            command(options)
+        for signum in LOGIN_SIGNALS:
             signal.signal(signum, stop)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, LOGIN_SIGNALS)
         try:
-            wait, settled = installed_waiter(unit)
+            wait, settled, process = installed_waiter(unit)
+            if binaries is not None and process is not None:
+                signal.pthread_sigmask(signal.SIG_BLOCK, LOGIN_SIGNALS)
+                try:
+                    if not stopping:
+                        resident_wait(binaries, [process], unit, "--resume-login", nonce, cache_home or "")
+                finally:
+                    signal.pthread_sigmask(signal.SIG_UNBLOCK, LOGIN_SIGNALS)
             wait_installed_unit(unit, stopping, sleep=wait, settled=settled)
         finally:
             end_desktop(unit, xdg)
         ended = runtime / "ended.json"
         reason = json.loads(read_private(ended)).get("reason") if ended.exists() else None
         started = (runtime / "ready.json").exists()
-        save_desktop_diagnostics(runtime, xdg, clean.get("ENZUI_HYPR_CACHE_HOME"), state, reason, started)
+        save_desktop_diagnostics(runtime, xdg, cache_home, state, reason, started)
         if reason != "compositor-exited" and not started:
             raise RuntimeError("The desktop did not start; see " + str(state / "last-desktop.log"))
     finally:
@@ -1608,9 +1710,9 @@ def start(args):
         binaries = Path(getattr(args, "shell_bin_dir", None) or ROOT / "target/debug").resolve()
         if not binaries.is_relative_to(ROOT):
             raise RuntimeError("Shell binaries must belong to this prepared repository")
-    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-maximize-preview", binaries / "enzimos-wallpaper", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-run-session"), Path("/usr/bin/dbus-update-activation-environment")]:
+    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-run-session"), Path("/usr/bin/dbus-update-activation-environment")]:
         if not item.is_file() or not os.access(item, os.X_OK):
-            raise RuntimeError(f"Prepared shell bundle is incomplete ({item.name}); compositor, Settings and sandbox tools are required")
+            raise RuntimeError(f"Prepared shell bundle is incomplete ({item.name}); compositor, Shell and sandbox tools are required")
     if not (build / "build-revisions").is_file() or not (build / "shell-plugins/enzui-pointer-events.so").is_file():
         raise RuntimeError("Prepared stack provenance and startup pointer bridge are required")
     if remote:
@@ -1699,6 +1801,12 @@ def start(args):
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--resume-login":
+        watch_login(sys.argv[2], None, sys.argv[3] or None)
+        return
+    if len(sys.argv) == 4 and sys.argv[1] == "--resume-shell":
+        resume_shell(int(sys.argv[2]), sys.argv[3])
+        return
     if len(sys.argv) == 4 and sys.argv[1] == "--inner":
         inner(sys.argv[2], sys.argv[3])
         return

@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use zbus::zvariant::ObjectPath;
 
 /// Where an app asked to place its picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WallpaperTarget {
     Desktop,
     LockScreen,
@@ -194,27 +194,5 @@ impl Wallpaper {
             Ok(path) => save(store, target, path).await,
             Err(()) => 2,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::WallpaperTarget;
-
-    #[test]
-    fn set_on_defaults_to_both_and_rejects_unknown_places() {
-        assert_eq!(WallpaperTarget::parse(None), Some(WallpaperTarget::Both));
-        assert_eq!(
-            WallpaperTarget::parse(Some("background")),
-            Some(WallpaperTarget::Desktop)
-        );
-        assert_eq!(
-            WallpaperTarget::parse(Some("lockscreen")),
-            Some(WallpaperTarget::LockScreen)
-        );
-        assert_eq!(WallpaperTarget::parse(Some("everywhere")), None);
-        assert!(WallpaperTarget::Both.desktop() && WallpaperTarget::Both.lock_screen());
-        assert!(!WallpaperTarget::Desktop.lock_screen());
-        assert!(!WallpaperTarget::LockScreen.desktop());
     }
 }

@@ -9,12 +9,42 @@ use enzimos_shell::tr;
 use iced::futures::StreamExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const UDISKS: &str = "org.freedesktop.UDisks2";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
+const JOB: &str = "org.freedesktop.UDisks2.Job";
+
+/// An eject still running after this shows a notification until it is done.
+const QUICK_EJECT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The drives this process is ejecting, by object path.
+static EJECTING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Keeps a drive in [`EJECTING`] for as long as it lives.
+struct Writing(String);
+
+impl Writing {
+    fn begin(path: &str) -> Self {
+        if let Ok(mut ejecting) = EJECTING.lock() {
+            ejecting.push(path.to_owned());
+        }
+        Self(path.to_owned())
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        if let Ok(mut ejecting) = EJECTING.lock()
+            && let Some(index) = ejecting.iter().position(|path| *path == self.0)
+        {
+            ejecting.swap_remove(index);
+        }
+    }
+}
 
 type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 
@@ -233,8 +263,15 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
     let mut unlocking = std::collections::HashSet::new();
     let (unlocked_tx, mut unlocked) =
         tokio::sync::mpsc::unbounded_channel::<(u32, Option<Unlocked>)>();
+    let (kept_tx, mut kept) = tokio::sync::mpsc::unbounded_channel::<(Pending, String)>();
     loop {
         tokio::select! {
+            Some((item, error)) = kept.recv() => {
+                let Pending::Mounted { label, .. } = &item else { continue };
+                if let Ok(retry) = not_removed(&session, label, &error, &["eject", tr("shell-retry")]).await {
+                    pending.insert(retry, item);
+                }
+            }
             Some((notification, done)) = unlocked.recv() => {
                 unlocking.remove(&notification);
                 let Some(done) = done else { continue };
@@ -305,17 +342,18 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                         pending.remove(&id);
                         close(&session, id).await;
                         let Pending::Mounted { path, label, backing, .. } = &item else { continue };
-                        match eject(&system, path, backing.as_deref()).await {
-                            Ok(()) => {
-                                let _ = notify(&session, &format!("{label} can be removed"), tr("shell-it-is-safe-to-unplug-it-now"), &[], false).await;
+                        let ejecting = Ejecting::start(&system, &session, path, label, backing.as_deref());
+                        let kept = kept_tx.clone();
+                        // Writing out a slow drive takes minutes; other drives go on meanwhile.
+                        tokio::spawn(async move {
+                            let result = match ejecting.quick().await {
+                                Ok(result) => result,
+                                Err(ejecting) => ejecting.finish().await,
+                            };
+                            if let Err(error) = result {
+                                let _ = kept.send((item, error));
                             }
-                            Err(error) => {
-                                let summary = tr!("shell-drive-could-not-be-removed", "arg0" => label.clone());
-                                if let Ok(retry) = notify(&session, &summary, &error, &["eject", tr("shell-retry")], true).await {
-                                    pending.insert(retry, item);
-                                }
-                            }
-                        }
+                        });
                     }
                     (Pending::Offered { path, label }, "mount" | "default") => {
                         pending.remove(&id);
@@ -536,6 +574,86 @@ async fn mount(system: &zbus::Connection, path: &str) -> Result<PathBuf, String>
     Ok(PathBuf::from(mount))
 }
 
+/// An eject under way, which ends only when the drive has everything written.
+struct Ejecting {
+    task: tokio::task::JoinHandle<Result<(), String>>,
+    session: zbus::Connection,
+    label: String,
+}
+
+impl Ejecting {
+    fn start(
+        system: &zbus::Connection,
+        session: &zbus::Connection,
+        path: &str,
+        label: &str,
+        backing: Option<&str>,
+    ) -> Self {
+        let (system, path) = (system.clone(), path.to_owned());
+        let backing = backing.map(str::to_owned);
+        let writing = Writing::begin(&path);
+        Self {
+            task: tokio::spawn(async move {
+                let _writing = writing;
+                eject(&system, &path, backing.as_deref()).await
+            }),
+            session: session.clone(),
+            label: label.to_owned(),
+        }
+    }
+
+    /// The result if it comes within [`QUICK_EJECT`].
+    async fn quick(mut self) -> Result<Result<(), String>, Self> {
+        match tokio::time::timeout(QUICK_EJECT, &mut self.task).await {
+            Ok(result) => Ok(self.ended(result, false).await),
+            Err(_) => Err(self),
+        }
+    }
+
+    async fn finish(mut self) -> Result<(), String> {
+        let progress = notify(
+            &self.session,
+            &tr!("shell-drive-finishing-writing", "arg0" => self.label.clone()),
+            tr("shell-drive-do-not-unplug-yet"),
+            &[],
+            true,
+        )
+        .await;
+        let result = (&mut self.task).await;
+        if let Ok(id) = progress {
+            close(&self.session, id).await;
+        }
+        self.ended(result, true).await
+    }
+
+    async fn ended(
+        &self,
+        result: Result<Result<(), String>, tokio::task::JoinError>,
+        lasting: bool,
+    ) -> Result<(), String> {
+        result.unwrap_or_else(|_| Err(tr("shell-the-drive-did-not-respond").into()))?;
+        let _ = notify(
+            &self.session,
+            &format!("{} can be removed", self.label),
+            tr("shell-it-is-safe-to-unplug-it-now"),
+            &[],
+            lasting,
+        )
+        .await;
+        Ok(())
+    }
+}
+
+async fn not_removed(
+    session: &zbus::Connection,
+    label: &str,
+    error: &str,
+    actions: &[&str],
+) -> Result<u32, String> {
+    let summary = tr!("shell-drive-could-not-be-removed", "arg0" => label.to_owned());
+    notify(session, &summary, error, actions, true).await
+}
+
 async fn eject(system: &zbus::Connection, path: &str, backing: Option<&str>) -> Result<(), String> {
     if let Some(result) = remove_with_mount_service(backing.unwrap_or(path)).await {
         return result;
@@ -648,7 +766,9 @@ async fn remove_with_mount_service(path: &str) -> Option<Result<(), String>> {
         return Some(Err(tr("shell-unexpected-drive").into()));
     }
     let (_, block) = path.rsplit_once('/')?;
-    let session = crate::bus::session().await?;
+    // The shared connection gives up on a call long before a slow drive has
+    // everything written.
+    let session = zbus::Connection::session().await.ok()?;
     let proxy = zbus::Proxy::new(
         &session,
         "dev.enzim.Mount1",
@@ -669,13 +789,19 @@ async fn remove_with_mount_service(path: &str) -> Option<Result<(), String>> {
             None
         }
         Err(zbus::Error::MethodError(name, Some(message), _))
-            if name.as_str() == "dev.enzim.Mount1.Error.Busy" =>
+            if matches!(
+                name.as_str(),
+                "dev.enzim.Mount1.Error.Busy" | "dev.enzim.Mount1.Error.NotFound"
+            ) =>
         {
             Some(Err(message
                 .chars()
                 .filter(|c| !c.is_control())
                 .take(300)
                 .collect()))
+        }
+        Err(error) if method_error_is(&error, "dev.enzim.Mount1.Error.Timeout") => {
+            Some(Err(tr("shell-drive-still-writing").into()))
         }
         Err(error) => Some(Err(udisks_error(&error))),
     }
@@ -693,7 +819,45 @@ pub struct Mounted {
     pub label: String,
     /// `None`: connected but not mounted.
     pub mount: Option<PathBuf>,
+    /// Being ejected; it may be unmounted already while the rest is written out.
+    pub ejecting: bool,
     backing: Option<String>,
+}
+
+/// The physical drive behind a block device, or the device itself without one.
+fn drive_of(objects: &HashMap<OwnedObjectPath, Interfaces>, path: &str) -> String {
+    let property = |path: &str, key| {
+        objects
+            .iter()
+            .find(|(object, _)| object.as_str() == path)
+            .and_then(|(_, interfaces)| get::<OwnedObjectPath>(interfaces.get(BLOCK)?, key))
+            .filter(|found| found.as_str() != "/")
+            .map(|found| found.to_string())
+    };
+    let device = property(path, "CryptoBackingDevice").unwrap_or_else(|| path.to_owned());
+    property(&device, "Drive").unwrap_or(device)
+}
+
+/// The drives being ejected here or by another program. UDisks2 drops the mount
+/// point at once and keeps the unmount job until everything is written out.
+fn ejecting_drives(objects: &HashMap<OwnedObjectPath, Interfaces>) -> Vec<String> {
+    let jobs = objects
+        .values()
+        .filter_map(|interfaces| interfaces.get(JOB))
+        .filter(|job| {
+            get::<String>(job, "Operation").is_some_and(|operation| {
+                ["filesystem-unmount", "drive-eject"].contains(&operation.as_str())
+            })
+        })
+        .filter_map(|job| get::<Vec<OwnedObjectPath>>(job, "Objects"))
+        .flatten()
+        .map(|path| path.to_string());
+    let here = EJECTING.lock().map(|paths| paths.clone());
+    here.unwrap_or_default()
+        .into_iter()
+        .chain(jobs)
+        .map(|path| drive_of(objects, &path))
+        .collect()
 }
 
 /// The removable drives connected now, by name; `None` without UDisks2.
@@ -710,6 +874,7 @@ pub async fn mounted() -> Option<Vec<Mounted>> {
     .ok()?;
     let objects: HashMap<OwnedObjectPath, Interfaces> =
         manager.call("GetManagedObjects", &()).await.ok()?;
+    let ejecting = ejecting_drives(&objects);
     let mut found: Vec<Mounted> = objects
         .iter()
         .filter_map(|(path, interfaces)| {
@@ -737,6 +902,7 @@ pub async fn mounted() -> Option<Vec<Mounted>> {
                 .filter(|path| path.as_str() != "/")
                 .map(|path| path.to_string());
             Some(Mounted {
+                ejecting: ejecting.contains(&drive_of(&objects, &volume.path)),
                 path: volume.path,
                 label: volume.label,
                 mount,
@@ -758,11 +924,33 @@ pub async fn mount_drive(drive: &Mounted) -> Result<PathBuf, String> {
 }
 
 /// Unmounts a drive (locking it again if it was unlocked) and powers it down.
+/// Notifications follow a drive that takes longer than [`QUICK_EJECT`].
 pub async fn eject_mounted(drive: &Mounted) -> Result<(), String> {
     let system = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-no-system-bus"))?;
-    eject(&system, &drive.path, drive.backing.as_deref()).await
+    let session = crate::bus::session()
+        .await
+        .ok_or_else(|| tr("shell-no-session-bus"))?;
+    let ejecting = Ejecting::start(
+        &system,
+        &session,
+        &drive.path,
+        &drive.label,
+        drive.backing.as_deref(),
+    );
+    match ejecting.quick().await {
+        Ok(result) => result,
+        Err(ejecting) => {
+            let label = drive.label.clone();
+            tokio::spawn(async move {
+                if let Err(error) = ejecting.finish().await {
+                    let _ = not_removed(&session, &label, &error, &[]).await;
+                }
+            });
+            Ok(())
+        }
+    }
 }
 
 /// Unmounts and ejects a drive using UDisks2.
@@ -865,10 +1053,14 @@ fn unlock_dialog(
     }
     let program = std::env::var_os("ENZUI_SHELL_BIN_DIR")
         .map(|dir| PathBuf::from(dir).join("enzimos-drive-unlock"))
-        .filter(|program| program.is_file())
+        .filter(|program| crate::native_helper::available(program))
         .ok_or_else(|| tr("shell-the-unlock-dialog-is-not-installed"))?;
     let mut child = tokio::process::Command::new(program)
         .args([path, label.as_str()])
+        .env(crate::native_helper::CHILD_ROLE, "drive")
+        .env("ENZUI_DRIVE_READY", "1")
+        .process_group(0)
+        .kill_on_drop(true)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -879,7 +1071,13 @@ fn unlock_dialog(
         .ok_or_else(|| tr("shell-the-unlock-dialog-could-not-start"))?;
     let backing = path.to_owned();
     tokio::spawn(async move {
+        let _group = crate::native_helper::StartupGroup::new(child.id());
         let mut lines = tokio::io::BufReader::new(stdout).lines();
+        if !matches!(tokio::time::timeout(std::time::Duration::from_secs(10),lines.next_line()).await,Ok(Ok(Some(line))) if line=="ready")
+        {
+            let _ = done.send((notification, None));
+            return;
+        }
         let unlocked = lines.next_line().await.ok().flatten().and_then(|line| {
             let (cleartext, mount) = line.split_once(' ')?;
             (block_object(cleartext) && openable(Path::new(mount))).then(|| Unlocked {
@@ -889,7 +1087,7 @@ fn unlock_dialog(
                 label,
             })
         });
-        let _ = child.wait().await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
         let _ = done.send((notification, unlocked));
     });
     Ok(())
@@ -927,5 +1125,57 @@ pub async fn unlock(path: &str, passphrase: &SecretText) -> Result<(String, Path
             let _ = encrypted.call::<_, _, ()>("Lock", &(options(),)).await;
             Err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zbus::zvariant::{ObjectPath, Value};
+
+    #[test]
+    fn a_running_unmount_covers_every_partition_of_its_drive() {
+        fn object(path: &str) -> Value<'_> {
+            Value::from(ObjectPath::try_from(path).unwrap())
+        }
+        fn entry(
+            path: &str,
+            interface: &str,
+            properties: Vec<(&str, Value<'_>)>,
+        ) -> (OwnedObjectPath, Interfaces) {
+            let properties = properties
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value.try_to_owned().unwrap()))
+                .collect();
+            (
+                OwnedObjectPath::try_from(path).unwrap(),
+                HashMap::from([(interface.to_owned(), properties)]),
+            )
+        }
+        let objects = HashMap::from([
+            entry("/b/sdb1", BLOCK, vec![("Drive", object("/d/stick"))]),
+            entry("/b/sdb2", BLOCK, vec![("Drive", object("/d/stick"))]),
+            entry(
+                "/b/dm0",
+                BLOCK,
+                vec![("CryptoBackingDevice", object("/b/sdb2"))],
+            ),
+            entry("/b/sdc1", BLOCK, vec![("Drive", object("/d/other"))]),
+            entry(
+                "/j/1",
+                JOB,
+                vec![
+                    ("Operation", Value::from("filesystem-unmount")),
+                    (
+                        "Objects",
+                        Value::from(vec![ObjectPath::try_from("/b/sdb1").unwrap()]),
+                    ),
+                ],
+            ),
+        ]);
+        let ejecting = ejecting_drives(&objects);
+        let busy = |path| ejecting.contains(&drive_of(&objects, path));
+        assert!(busy("/b/sdb1") && busy("/b/sdb2") && busy("/b/dm0"));
+        assert!(!busy("/b/sdc1"));
     }
 }

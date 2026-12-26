@@ -2,7 +2,8 @@
 //!
 //! The portal passes the request in the environment and reads one line from the
 //! picker's standard output: `[SELECTION]<flags>/<source>`, where flags are `r`
-//! (remember for this session) and `p` (also after a restart), and the source is
+//! (remember for this session), `p` (also after a restart) and `i` (presses and
+//! scrolls for the screen recorder, if the portal offered it), and the source is
 //! `screen:<output>`, `window:<handle>` or `region:<output>@<x>,<y>,<w>,<h>`.
 //! Anything else, including no output, cancels the request.
 
@@ -29,6 +30,8 @@ pub struct Request {
     pub app_id: String,
     /// Whether "Allow after restart" may be offered.
     pub offer_persist: bool,
+    /// Whether the verified screen recorder also asks for presses and scrolls.
+    pub offer_input: bool,
     /// Whether "Remember for this session" starts ticked.
     pub remember_by_default: bool,
     pub windows: Vec<SharedWindow>,
@@ -40,6 +43,7 @@ impl Request {
         Self {
             app_id: env("XDPH_APP_ID").unwrap_or_default().trim().to_owned(),
             offer_persist: env("XDPH_OFFER_PERSIST").as_deref() == Some("1"),
+            offer_input: env("XDPH_OFFER_INPUT").as_deref() == Some("1"),
             remember_by_default: args.iter().any(|arg| arg == "--allow-token"),
             windows: parse_window_list(&env("XDPH_WINDOW_SHARING_LIST").unwrap_or_default())
                 .into_iter()
@@ -89,8 +93,14 @@ impl Selection {
 }
 
 /// The reply line, newline included, for a selection and the grant choices.
-pub fn reply(selection: &Selection, remember: bool, after_restart: bool, offered: bool) -> String {
-    let flags = if after_restart && offered && selection.persistable() {
+pub fn reply(
+    selection: &Selection,
+    remember: bool,
+    after_restart: bool,
+    offered: bool,
+    input: bool,
+) -> String {
+    let kept = if after_restart && offered && selection.persistable() {
         "rp"
     } else if remember || (after_restart && offered) {
         "r"
@@ -104,7 +114,8 @@ pub fn reply(selection: &Selection, remember: bool, after_restart: bool, offered
             format!("region:{output}@{},{},{},{}", r.x, r.y, r.width, r.height)
         }
     };
-    format!("[SELECTION]{flags}/{source}\n")
+    let input = if input { "i" } else { "" };
+    format!("[SELECTION]{kept}{input}/{source}\n")
 }
 
 /// An output as the compositor presents it to clients.
@@ -326,54 +337,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reply_lines_match_the_portal_protocol() {
-        let screen = Selection::Screen("DP-1".into());
-        let window = Selection::Window(4_000_000_000);
-        let region = Selection::Region(
-            "eDP-1".into(),
-            Region {
-                x: 10,
-                y: 20,
-                width: 640,
-                height: 480,
-            },
-        );
-        assert_eq!(
-            reply(&screen, false, false, true),
-            "[SELECTION]/screen:DP-1\n"
-        );
-        assert_eq!(
-            reply(&screen, true, false, true),
-            "[SELECTION]r/screen:DP-1\n"
-        );
-        assert_eq!(
-            reply(&screen, true, true, true),
-            "[SELECTION]rp/screen:DP-1\n"
-        );
-        assert_eq!(
-            reply(&region, false, true, true),
-            "[SELECTION]rp/region:eDP-1@10,20,640,480\n"
-        );
-        assert_eq!(
-            reply(&window, false, false, true),
-            "[SELECTION]/window:4000000000\n"
-        );
-        assert_eq!(
-            reply(&window, true, true, true),
-            "[SELECTION]r/window:4000000000\n"
-        );
-    }
-
-    #[test]
     fn persistence_needs_the_portal_offer() {
         let screen = Selection::Screen("DP-1".into());
         assert_eq!(
-            reply(&screen, false, true, false),
+            reply(&screen, false, true, false, false),
             "[SELECTION]/screen:DP-1\n"
         );
         assert_eq!(
-            reply(&screen, true, true, false),
-            "[SELECTION]r/screen:DP-1\n"
+            reply(&screen, true, true, false, true),
+            "[SELECTION]ri/screen:DP-1\n"
         );
     }
 

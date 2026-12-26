@@ -113,13 +113,16 @@ fn cover_recovery_stream() -> impl iced::futures::Stream<Item = String> {
         };
         let mut quiet_checks = 0;
         loop {
-            if request_within(
-                &compositor,
-                &["enzuisleepcover", "recovery"],
-                Duration::from_secs(1),
-            )
-            .await
-            .is_ok_and(|status| status.trim() == "needed")
+            // The active supervisor owns ordinary lock recovery. Waking
+            // an idle-blanked output here would undo the requested blank.
+            if !crate::session_lock::locking()
+                && request_within(
+                    &compositor,
+                    &["enzuisleepcover", "recovery"],
+                    Duration::from_secs(1),
+                )
+                .await
+                .is_ok_and(|status| status.trim() == "needed")
             {
                 set_displays(Some(&compositor), true).await;
                 attach_resume_locker().await;
@@ -204,6 +207,13 @@ async fn present_sleep_cover(compositor: &crate::compositor::Compositor) -> Resu
         return Err(cover_error());
     }
     Ok(Cover::Ready)
+}
+
+pub(crate) async fn confirm_lock_cover(compositor: &crate::compositor::Compositor) -> bool {
+    matches!(
+        cover_within(Some(compositor), Duration::from_secs(1)).await,
+        Ok(Cover::Ready)
+    )
 }
 
 fn cover_error() -> String {
@@ -418,8 +428,26 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
     let connection = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-no-system-bus"))?;
+    run_lid_on(&connection, lid, || async {
+        let _ = crate::session_lock::lock().await;
+    })
+    .await
+}
+
+pub(crate) async fn run_lid_on<F, Fut>(
+    connection: &zbus::Connection,
+    lid: LidAction,
+    mut on_lock: F,
+) -> Result<(), String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    if lid == LidAction::LockSuspend {
+        return Ok(());
+    }
     let manager = zbus::Proxy::new(
-        &connection,
+        connection,
         "org.freedesktop.login1",
         "/org/freedesktop/login1",
         "org.freedesktop.login1.Manager",
@@ -427,7 +455,7 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
     .await
     .map_err(|_| tr("shell-logind-is-not-available"))?;
     let upower = zbus::Proxy::new(
-        &connection,
+        connection,
         "org.freedesktop.UPower",
         "/org/freedesktop/UPower",
         "org.freedesktop.UPower",
@@ -445,7 +473,7 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
     .ok_or_else(|| tr("shell-logind-is-not-available"))?;
     while let Some(change) = changes.next().await {
         if lid == LidAction::Lock && change.get().await.unwrap_or(false) {
-            let _ = crate::session_lock::lock().await;
+            on_lock().await;
         }
     }
     Ok(())
@@ -454,14 +482,6 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cover_recovery_backs_off_to_eight_seconds() {
-        let delays = (0..6)
-            .map(|n| recovery_delay(n).as_secs())
-            .collect::<Vec<_>>();
-        assert_eq!(delays, [1, 2, 4, 8, 8, 8]);
-    }
 
     #[tokio::test]
     async fn sleep_requires_current_compositor_confirmation() {

@@ -1,3 +1,4 @@
+use super::row_form::{FIELDS, FORM};
 use super::{Message, SettingsApp};
 use enzimos_shell::settings_catalog::{Category, SECTIONS, Section};
 use iced::{
@@ -10,6 +11,61 @@ use iced::{
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+// The route also keeps conditional controls visible after the decoration disappears.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Highlight {
+    Pending,
+    Holding(Instant),
+    Fading(Instant, f32),
+    Hidden,
+}
+
+impl Highlight {
+    pub(super) fn start(&mut self, now: Instant, reduced: bool) {
+        if matches!(self, Self::Pending) {
+            let hold = if reduced { 1500 } else { 1000 };
+            *self = Self::Holding(now + Duration::from_millis(hold));
+        }
+    }
+
+    pub(super) fn advance(&mut self, now: Instant, reduced: bool) {
+        let (Self::Holding(until) | Self::Fading(until, _)) = *self else {
+            return;
+        };
+        let Some(elapsed) = now.checked_duration_since(until) else {
+            return;
+        };
+        let fade = Duration::from_millis(400);
+        *self = if reduced || elapsed >= fade {
+            Self::Hidden
+        } else {
+            Self::Fading(until, 1.0 - elapsed.div_duration_f32(fade))
+        };
+    }
+
+    pub(super) fn opacity(self) -> f32 {
+        match self {
+            Self::Pending | Self::Holding(_) => 1.0,
+            Self::Fading(_, opacity) => opacity,
+            Self::Hidden => 0.0,
+        }
+    }
+
+    pub(super) fn subscription(self) -> Subscription<Message> {
+        match self {
+            Self::Holding(until) => Subscription::run_with(until, |until| {
+                let deadline = *until;
+                iced::futures::stream::once(async move {
+                    tokio::time::sleep_until(deadline.into()).await;
+                    Message::HighlightFrame
+                })
+            }),
+            Self::Fading(..) => window::frames().map(|_| Message::HighlightFrame),
+            Self::Pending | Self::Hidden => Subscription::none(),
+        }
+    }
+}
 
 const MAX_HISTORY: usize = 64;
 pub(super) const BACK_BUTTON: &str = "settings-navigation-back";
@@ -40,19 +96,19 @@ impl SettingsApp {
     ) -> Task<Message> {
         use enzui_core::{app_runtime::window_operation_task, focus::traversal_operation};
 
-        let operation = self.first_search_destination().map_or_else(
-            || traversal_operation(direction),
-            |destination| {
-                Box::new(SearchFocusOrder {
-                    direction,
-                    first_result: format!("find-group-{}", destination.route()).into(),
-                    search: None,
-                    result: None,
-                    focused: None,
-                    total: 0,
-                })
-            },
-        );
+        let operation = if self.search_popup.open {
+            Box::new(SearchFocusOrder {
+                direction,
+                entering: false,
+                inside: false,
+                search: None,
+                stops: Vec::new(),
+                focused: None,
+                total: 0,
+            })
+        } else {
+            traversal_operation(direction)
+        };
         window_operation_task(window, operation)
     }
 
@@ -74,6 +130,8 @@ impl SettingsApp {
                     )
             })
             .filter(|s| s.route != "dock/enabled" || self.dock_route_shown("enabled"))
+            .filter(|s| s.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
+            .filter(|s| s.route != "disks/list" || !self.route_refused(s.route))
             .filter(|s| s.route != "wallpaper/source" || self.wallpaper.supported)
             .filter(|s| {
                 s.route != "sizing/frame_width"
@@ -101,8 +159,9 @@ impl SettingsApp {
         let Some(section) = enzimos_shell::settings_catalog::find_section(route) else {
             return Task::none();
         };
-        if !self.section_available(section) {
-            return Task::none();
+        let unread = route == "privacy-security/disk-unlock" && !self.disk_unlock_settled();
+        if !unread && !self.section_available(section) {
+            return self.update(Message::Page(section.category));
         }
         self.record_history(section.category, Some(section.route));
         self.file_chooser_leave();
@@ -110,6 +169,9 @@ impl SettingsApp {
         self.backup_setup_leave();
         if section.category != Category::Phone {
             self.phone_leave();
+        }
+        if section.category != Category::Servers {
+            self.servers_leave();
         }
         if section.category != Category::Users {
             self.users_leave();
@@ -121,17 +183,20 @@ impl SettingsApp {
         self.numeric.cancel();
         self.nav.dismiss_overlay();
         self.menu = None;
-        self.filter.clear();
+        self.leave_search();
         self.highlighted = None;
         self.reveal_pending = false;
         self.restore_view = None;
-        let entering = self.page != section.category;
+        let entering = self.page != section.category
+            || self.subpage() != super::tabs::subpage_of(section.route);
         if entering {
             self.navigation.reset_scroll();
         }
+        self.leave_page_error(section.category);
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
-        self.navigation.request(route);
+        self.show_route_section(route);
+        let shown = self.go_to_section(route, false);
         let ai = if section.category == Category::Ai {
             self.local_ai_read()
         } else {
@@ -148,13 +213,14 @@ impl SettingsApp {
             },
             self.read_users(),
             ai,
+            shown,
         ])
     }
     pub(super) fn observe_scrolled_section(&mut self) -> Task<Message> {
         let Some(window) = self.window else {
             return Task::none();
         };
-        if !self.filter.trim().is_empty() || self.navigation.moving() {
+        if self.navigation.moving() {
             return Task::none();
         }
         let sections = self.sections(self.page);
@@ -167,8 +233,39 @@ impl SettingsApp {
             .map(move |route| Message::SectionObserved(revision, route))
     }
 
+    /// Brings the open form into view and puts the cursor in its first field.
+    pub(super) fn show_form(&mut self) -> Task<Message> {
+        let Some(window) = self.window else {
+            return Task::none();
+        };
+        self.navigation.cancel();
+        self.navigation.locating = true;
+        let epoch = self.navigation.epoch;
+        Task::batch([
+            iced_runtime::task::widget_in(window, Locate::form())
+                .map(move |position| Message::SectionLocated(epoch, position)),
+            enzui_core::app_runtime::window_operation_task(window, Box::new(FormFocus::default())),
+        ])
+    }
+
+    /// Focuses the control that opened a form, unless the focus is elsewhere.
+    pub(super) fn focus_after_form(&self, opener: &str) -> Task<Message> {
+        self.window.map_or_else(Task::none, |window| {
+            enzui_core::app_runtime::window_operation_task(
+                window,
+                Box::new(FocusUnless {
+                    target: opener.to_owned().into(),
+                    focused: false,
+                }),
+            )
+        })
+    }
+
     pub(super) fn reveal_route(&mut self, route: &'static str) -> Task<Message> {
         self.navigation.request(route);
+        if let Some(section) = enzimos_shell::settings_catalog::section_of(route) {
+            self.navigation.selected = Some(section.route);
+        }
         self.navigation_frame()
     }
 
@@ -214,18 +311,23 @@ impl SettingsApp {
         target_page: Category,
         target_section: Option<&'static str>,
     ) {
-        let from = self
-            .navigation
-            .pre_filter
-            .take()
-            .unwrap_or_else(|| self.current_location());
+        let from = self.current_location();
         if from.page == target_page
-            && (target_section.is_none() || from.section == target_section)
+            && (from.section == target_section
+                || target_section.is_none()
+                    && from.section.and_then(super::tabs::subpage_of).is_none())
             && from.scroll_y <= 2.0
         {
             return;
         }
         self.navigation.push_back(from);
+    }
+
+    /// A failed change is reported on the page it was made on.
+    pub(super) fn leave_page_error(&mut self, target: Category) {
+        if target != self.page {
+            self.error = None;
+        }
     }
 
     /// Activates a titlebar history button. Keyboard traversal continues from
@@ -258,11 +360,7 @@ impl SettingsApp {
                 break entry;
             }
         };
-        let current = self
-            .navigation
-            .pre_filter
-            .take()
-            .unwrap_or_else(|| self.current_location());
+        let current = self.current_location();
         if forward {
             if self.navigation.back.len() >= MAX_HISTORY {
                 self.navigation.back.pop_front();
@@ -274,13 +372,16 @@ impl SettingsApp {
             }
             self.navigation.forward.push(current);
         }
+        self.leave_page_error(target.page);
         self.prewarm = None;
         self.file_chooser_leave();
         self.startup.close();
         self.sandbox_leave();
+        self.removal = None;
         self.developer_leave();
         self.remote_leave();
         self.phone_leave();
+        self.servers_leave();
         self.dev_tools_launch.cancel(false);
         if target.page != Category::Backups {
             self.backup_setup_leave();
@@ -302,7 +403,7 @@ impl SettingsApp {
         }
         self.page = target.page;
         self.navigation.expanded = Some(target.page);
-        self.filter.clear();
+        self.leave_search();
         self.menu = None;
         self.highlighted = None;
         self.controls.focus_pending = None;
@@ -366,7 +467,6 @@ pub(super) struct Navigation {
     held: Option<(&'static str, Option<f32>)>,
     pub(super) back: VecDeque<HistoryEntry>,
     pub(super) forward: Vec<HistoryEntry>,
-    pub(super) pre_filter: Option<HistoryEntry>,
 }
 impl Navigation {
     pub(super) fn can_go_back(&self) -> bool {
@@ -415,7 +515,7 @@ impl Navigation {
         self.interrupt();
         self.spy_revision = self.spy_revision.wrapping_add(1);
     }
-    fn request(&mut self, route: &'static str) {
+    pub(super) fn request(&mut self, route: &'static str) {
         self.cancel();
         self.selected = Some(route);
         self.pending = Some(route);
@@ -423,6 +523,10 @@ impl Navigation {
     pub(super) fn request_search_section(&mut self, route: &'static str) {
         self.request(route);
         self.search_jump = true;
+    }
+    /// Lets a pending jump outlast resizes and focus changes.
+    pub(super) fn keep_jump(&mut self) {
+        self.search_jump = self.pending.is_some();
     }
     pub(super) fn interrupt_scroll(&mut self, reason: Interruption) {
         let relocate = self.search_jump
@@ -590,6 +694,8 @@ impl Operation<Option<(&'static str, f32)>> for ViewportSections {
 }
 
 struct Locate {
+    /// Move no further than needed to show the whole target.
+    whole: bool,
     target: Id,
     section: Id,
     anchor: Option<Rectangle>,
@@ -598,8 +704,16 @@ struct Locate {
     ambiguous: bool,
 }
 impl Locate {
+    fn form() -> Self {
+        Self {
+            whole: true,
+            target: FORM.into(),
+            ..Self::new(FORM)
+        }
+    }
     fn new(route: &str) -> Self {
         Self {
+            whole: false,
             target: format!("setting-{route}").into(),
             section: format!("section-{route}").into(),
             anchor: None,
@@ -642,7 +756,14 @@ impl Operation<Option<Position>> for Locate {
             .filter(|_| !self.ambiguous)
             .and_then(|((view, content, translation), target)| {
                 let maximum = (content.height - view.height).max(0.0);
-                let to = (target.y - view.y - 16.0).clamp(0.0, maximum);
+                let top = target.y - view.y - 16.0;
+                let bottom = top + target.height + 32.0 - view.height;
+                let to = if self.whole {
+                    translation.y.max(bottom).min(top)
+                } else {
+                    top
+                }
+                .clamp(0.0, maximum);
                 [to, translation.y, maximum]
                     .into_iter()
                     .all(f32::is_finite)
@@ -692,26 +813,34 @@ pub(super) fn interrupt_subscription() -> Subscription<Message> {
     })
 }
 
+/// Keeps Tab between the search field and what its popup holds.
 struct SearchFocusOrder {
     direction: enzui_core::focus::Traversal,
-    first_result: Id,
+    entering: bool,
+    inside: bool,
     search: Option<usize>,
-    result: Option<usize>,
+    stops: Vec<usize>,
     focused: Option<usize>,
     total: usize,
 }
 
 impl Operation for SearchFocusOrder {
+    fn container(&mut self, id: Option<&Id>, _: Rectangle, _: &Rectangle) {
+        self.entering = id == Some(&Id::new(super::search_popup::TAB_STOPS));
+    }
+
     fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let outside = self.inside;
+        self.inside |= std::mem::take(&mut self.entering);
         visit(self);
+        self.inside = outside;
     }
 
     fn focusable(&mut self, id: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
         if id.is_some_and(|id| *id == Id::from(super::SEARCH_FIELD)) {
             self.search = Some(self.total);
-        }
-        if id == Some(&self.first_result) {
-            self.result = Some(self.total);
+        } else if self.inside {
+            self.stops.push(self.total);
         }
         if state.is_focused() {
             self.focused = Some(self.total);
@@ -722,12 +851,12 @@ impl Operation for SearchFocusOrder {
     fn finish(&self) -> Outcome<()> {
         use enzui_core::focus::{Traversal, traversal_operation, wrap_target};
 
-        let (Some(search), Some(result)) = (self.search, self.result) else {
+        let Some(search) = self.search.filter(|_| !self.stops.is_empty()) else {
             return Outcome::Chain(traversal_operation(self.direction));
         };
-        let mut order: Vec<_> = (0..self.total).collect();
-        order.remove(search);
-        order.insert(result - usize::from(search < result), search);
+        let order: Vec<_> = std::iter::once(search)
+            .chain(self.stops.iter().copied())
+            .collect();
         let current = self
             .focused
             .and_then(|focused| order.iter().position(|&index| index == focused));
@@ -738,13 +867,86 @@ impl Operation for SearchFocusOrder {
         Outcome::Chain(Box::new(FocusAt {
             target: order[target],
             index: 0,
+            reveal: true,
         }))
+    }
+}
+
+/// Finds the open form's first text field, or its first control without one.
+#[derive(Default)]
+struct FormFocus {
+    entering: bool,
+    inside: bool,
+    total: usize,
+    control: Option<usize>,
+    text: Option<usize>,
+}
+
+impl Operation for FormFocus {
+    fn container(&mut self, id: Option<&Id>, _: Rectangle, _: &Rectangle) {
+        self.entering = id == Some(&Id::new(FIELDS));
+    }
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        let outside = self.inside;
+        self.inside |= std::mem::take(&mut self.entering);
+        visit(self);
+        self.inside = outside;
+    }
+    fn text_input(
+        &mut self,
+        _: Option<&Id>,
+        _: Rectangle,
+        _: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        // A text input reports itself here just before it does as focusable.
+        if self.inside {
+            self.text.get_or_insert(self.total);
+        }
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, _: &mut dyn Focusable) {
+        if self.inside {
+            self.control.get_or_insert(self.total);
+        }
+        self.total += 1;
+    }
+    fn finish(&self) -> Outcome<()> {
+        self.text.or(self.control).map_or(Outcome::None, |target| {
+            Outcome::Chain(Box::new(FocusAt {
+                target,
+                index: 0,
+                reveal: false,
+            }))
+        })
+    }
+}
+
+struct FocusUnless {
+    target: Id,
+    focused: bool,
+}
+
+impl Operation for FocusUnless {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        visit(self);
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        self.focused |= state.is_focused();
+    }
+    fn finish(&self) -> Outcome<()> {
+        if self.focused {
+            Outcome::None
+        } else {
+            Outcome::Chain(Box::new(
+                iced::advanced::widget::operation::focusable::focus(self.target.clone()),
+            ))
+        }
     }
 }
 
 struct FocusAt {
     target: usize,
     index: usize,
+    reveal: bool,
 }
 
 impl Operation for FocusAt {
@@ -764,11 +966,15 @@ impl Operation for FocusAt {
     }
 
     fn finish(&self) -> Outcome<()> {
-        Outcome::Chain(enzui_core::focus::reveal_focused_all())
+        if self.reveal {
+            Outcome::Chain(enzui_core::focus::reveal_focused_all())
+        } else {
+            Outcome::None
+        }
     }
 }
 
-fn state_file(name: &str) -> Option<std::path::PathBuf> {
+pub(super) fn state_file(name: &str) -> Option<std::path::PathBuf> {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -780,10 +986,6 @@ fn state_file(name: &str) -> Option<std::path::PathBuf> {
 
 fn last_view_path() -> Option<std::path::PathBuf> {
     state_file("settings-last-view")
-}
-
-fn window_size_path() -> Option<std::path::PathBuf> {
-    state_file("settings-window-size")
 }
 
 /// Parses the section route and page scroll offset saved when Settings last closed.
@@ -821,54 +1023,6 @@ pub(super) fn save_last_view(route: &str, offset: f32) {
         .and_then(|()| std::fs::rename(&staged, &path));
     if let Err(error) = saved {
         eprintln!("enzimos-settings: could not remember the open page: {error}");
-    }
-}
-
-/// Parses the normal window size saved when Settings last closed.
-pub(super) fn parse_window_size(text: &str) -> Option<iced::Size> {
-    let mut lines = text.lines();
-    let width = lines
-        .next()?
-        .parse::<u16>()
-        .ok()
-        .filter(|value| (240..=16384).contains(value))?;
-    let height = lines
-        .next()?
-        .parse::<u16>()
-        .ok()
-        .filter(|value| (240..=16384).contains(value))?;
-    Some(iced::Size::new(f32::from(width), f32::from(height)))
-}
-
-pub(super) fn read_window_size() -> Option<iced::Size> {
-    if cfg!(test) {
-        return None;
-    }
-    let text = std::fs::read_to_string(window_size_path()?).ok()?;
-    parse_window_size(&text)
-}
-
-pub(super) fn save_window_size(size: iced::Size) {
-    if cfg!(test) || !size.width.is_finite() || !size.height.is_finite() {
-        return;
-    }
-    let width = size.width.round();
-    let height = size.height.round();
-    if !(240.0..=16384.0).contains(&width) || !(240.0..=16384.0).contains(&height) {
-        return;
-    }
-    let Some(path) = window_size_path() else {
-        return;
-    };
-    let Some(folder) = path.parent() else {
-        return;
-    };
-    let staged = path.with_extension("tmp");
-    let saved = std::fs::create_dir_all(folder)
-        .and_then(|()| std::fs::write(&staged, format!("{}\n{}\n", width as u16, height as u16)))
-        .and_then(|()| std::fs::rename(&staged, &path));
-    if let Err(error) = saved {
-        eprintln!("enzimos-settings: could not remember the window size: {error}");
     }
 }
 

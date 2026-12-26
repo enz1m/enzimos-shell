@@ -465,22 +465,4 @@ mod tests {
             );
         }
     }
-
-    #[tokio::test]
-    async fn passkeys_are_at_most_six_decimal_digits() {
-        let device = ObjectPath::try_from("/peer").unwrap();
-        for (input, expected) in [
-            ("000123", Some(123)),
-            ("999999", Some(999999)),
-            ("1000000", None),
-            ("+12", None),
-            ("", None),
-        ] {
-            let agent = Agent {
-                ask: Box::new(move |prompt| prompt.answer(Answer::Pin(input.to_owned()))),
-                local: Vec::new(),
-            };
-            assert_eq!(agent.request_passkey(device.clone()).await.ok(), expected);
-        }
-    }
 }

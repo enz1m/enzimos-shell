@@ -78,29 +78,25 @@ pub(crate) fn users() -> Vec<User> {
         &std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
         &std::fs::read_to_string("/etc/login.defs").unwrap_or_default(),
     );
-    let locked = locked(&users);
-    without_locked(users, &locked)
+    sign_in_users(users)
 }
 
-// Accounts an administrator turned off: PAM refuses them, so the greeter does not offer them.
-fn without_locked(users: Vec<User>, locked: &[String]) -> Vec<User> {
-    users
-        .into_iter()
-        .filter(|user| !locked.contains(&user.name))
-        .collect()
-}
-
-/// The accounts AccountsService reports as locked. The greeter cannot read the shadow file;
-/// without AccountsService every account stays listed and PAM still refuses locked ones.
-fn locked(users: &[User]) -> Vec<String> {
+/// Keep the local list if AccountsService is unavailable. PAM still checks each login.
+fn sign_in_users(mut users: Vec<User>) -> Vec<User> {
     const SERVICE: &str = "org.freedesktop.Accounts";
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return users;
+    };
+    let mut hidden = Vec::new();
     let read = async {
         let connection = zbus::Connection::system().await.ok()?;
         let accounts = zbus::Proxy::new(&connection, SERVICE, "/org/freedesktop/Accounts", SERVICE)
             .await
             .ok()?;
-        let mut locked = Vec::new();
-        for user in users {
+        for user in &users {
             let Ok(path) = accounts
                 .call::<_, _, zbus::zvariant::OwnedObjectPath>(
                     "FindUserById",
@@ -119,28 +115,24 @@ fn locked(users: &[User]) -> Vec<String> {
                 .get_property::<bool>("Locked")
                 .await
                 .unwrap_or(false)
+                || account
+                    .get_property::<bool>("SystemAccount")
+                    .await
+                    .unwrap_or(false)
             {
-                locked.push(user.name.clone());
+                hidden.push(user.uid);
             }
         }
-        Some(locked)
+        Some(())
     };
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .ok()
-        .and_then(|runtime| {
-            runtime.block_on(async {
-                tokio::time::timeout(std::time::Duration::from_secs(2), read)
-                    .await
-                    .ok()
-                    .flatten()
-            })
-        })
-        .unwrap_or_default()
+    runtime.block_on(async {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), read).await;
+    });
+    users.retain(|user| !hidden.contains(&user.uid));
+    users
 }
 
-pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
+pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>, Option<u32>) {
     use enzimos_shell::settings::{LOGIN_DISPLAY_INTERFACE, valid_primary_display};
     use zbus::zvariant::OwnedObjectPath;
     const SERVICE: &str = "org.freedesktop.Accounts";
@@ -167,18 +159,24 @@ pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
                     .or_else(|| i18n::Language::from_key(locale.split_once('-')?.0))
             })
             .unwrap_or_default();
-        let display = if let Ok(profile) =
+        let (display, corners) = if let Ok(profile) =
             zbus::Proxy::new(&connection, SERVICE, path, LOGIN_DISPLAY_INTERFACE).await
         {
-            profile
+            let display = profile
                 .get_property::<String>("PrimaryDisplay")
                 .await
                 .ok()
-                .filter(|name| valid_primary_display(name))
+                .filter(|name| valid_primary_display(name));
+            let corners = profile
+                .get_property::<u32>("ScreenCorners")
+                .await
+                .ok()
+                .filter(|v| *v <= 3);
+            (display, corners)
         } else {
-            None
+            (None, None)
         };
-        Some((language, display))
+        Some((language, display, corners))
     };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -305,24 +303,17 @@ pub(crate) fn sessions() -> Vec<Session> {
     sessions
 }
 
-// greetd may use `/` as HOME, so its cache falls back to the tmpfiles-managed directory.
-fn state_file() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|h| h.is_absolute() && h != Path::new("/"))
-        .map(|h| h.join(".cache"));
-    let cache = std::env::var_os("XDG_CACHE_HOME")
+// The greeter's HOME can be temporary, so only the tmpfiles-managed directory outlives a restart.
+fn state_file() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|c| c.is_absolute())
-        .or(home)
-        .unwrap_or_else(|| PathBuf::from("/var/cache"));
-    Some(cache.join("enzimos-greeter/last"))
+        .unwrap_or_else(|| PathBuf::from("/var/cache"))
+        .join("enzimos-greeter/last")
 }
 
 pub(crate) fn last() -> (Option<String>, Option<String>) {
-    let text = state_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
+    let text = std::fs::read_to_string(state_file()).unwrap_or_default();
     let mut lines = text
         .lines()
         .map(|l| l.trim().to_owned())
@@ -331,7 +322,7 @@ pub(crate) fn last() -> (Option<String>, Option<String>) {
 }
 
 pub(crate) fn remember(user: &str, session: &str) {
-    let Some(path) = state_file() else { return };
+    let path = state_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -342,7 +333,7 @@ pub(crate) fn remember(user: &str, session: &str) {
 mod tests {
     use super::*;
 
-    // Run against a private system bus whose AccountsService reports uid 1001 as locked.
+    // The fixture marks uid 1001 locked and uid 1002 as a system account.
     #[test]
     #[ignore = "needs an AccountsService fixture on DBUS_SYSTEM_BUS_ADDRESS"]
     fn accounts_service_lock_state_is_read() {
@@ -351,6 +342,11 @@ mod tests {
             display: name.into(),
             uid,
         };
-        assert_eq!(locked(&[user("ada", 1000), user("sam", 1001)]), ["sam"]);
+        let users = vec![
+            user("regular", 1000),
+            user("locked", 1001),
+            user("system", 1002),
+        ];
+        assert_eq!(sign_in_users(users), [user("regular", 1000)]);
     }
 }

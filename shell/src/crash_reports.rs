@@ -22,9 +22,19 @@ impl Report {
     pub fn key(&self) -> String {
         format!("{}:{}", self.timestamp, self.pid)
     }
+    /// A worker of the on-device AI service, which replaces it or continues without it.
+    #[must_use]
+    pub fn ai_worker(&self) -> bool {
+        ["/usr/lib/enzimos-inference/", "/usr/lib/enzimos-ai/"]
+            .iter()
+            .any(|folder| self.executable.starts_with(folder))
+    }
     /// The app's name: an enzUI app by its catalog name, else the process name.
     #[must_use]
     pub fn app(&self) -> String {
+        if self.ai_worker() {
+            return tr("shell-on-device-ai").to_owned();
+        }
         let binary = self.executable.rsplit('/').next().unwrap_or_default();
         crate::catalog::APPS
             .iter()
@@ -134,4 +144,24 @@ pub async fn notify(report: &Report) -> Result<(), String> {
         .await
         .map_err(|_| tr("shell-the-notification-was-not-accepted"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ai_workers_are_told_apart_from_apps() {
+        let report = |executable: &str| Report {
+            timestamp: String::new(),
+            name: "enzimos-openvin".into(),
+            executable: executable.into(),
+            signal: String::new(),
+            pid: String::new(),
+        };
+        let worker = report("/usr/lib/enzimos-inference/openvino/enzimos-openvino");
+        assert!(worker.ai_worker());
+        assert_ne!(worker.app(), worker.name);
+        assert!(!report("/usr/bin/enzimos-inference").ai_worker());
+    }
 }

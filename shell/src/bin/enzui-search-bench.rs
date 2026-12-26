@@ -26,7 +26,7 @@ impl Options {
             samples: 100,
         };
         if args.first().map(String::as_str) != Some("--synthetic") {
-            return Err("usage: enzui-search-bench --synthetic [--items 1..2048] [--files 0..20000] [--samples 10..1000]".into());
+            return Err("usage: enzui-search-bench --synthetic [--items 1..2048] [--files 0..50000] [--samples 10..1000]".into());
         }
         for pair in args[1..].chunks(2) {
             if pair.len() != 2 {
@@ -79,7 +79,7 @@ fn rank_cases(
             expected.len() <= search::MAX_RESULTS,
             "the ranking fixture must fit within the result limit"
         );
-        let identities: Vec<_> = expected.iter().map(|item| &item.id).collect();
+        let identities: Vec<_> = expected.iter().map(|(_, item)| &item.id).collect();
         let result = measure(
             || {
                 let ranked = search::rank(
@@ -89,7 +89,7 @@ fn rank_cases(
                     preferences,
                 );
                 assert_eq!(
-                    ranked.iter().map(|item| &item.id).collect::<Vec<_>>(),
+                    ranked.iter().map(|(_, item)| &item.id).collect::<Vec<_>>(),
                     identities,
                     "repeated ranking must preserve result identities and order"
                 );
@@ -102,12 +102,7 @@ fn rank_cases(
     json!(cases)
 }
 
-fn file_benchmark(
-    root: &Path,
-    count: usize,
-    samples: usize,
-    preferences: &Preferences,
-) -> Result<Value> {
+fn file_benchmark(root: &Path, count: usize, samples: usize) -> Result<Value> {
     if count == 0 {
         return Ok(Value::Null);
     }
@@ -132,26 +127,33 @@ fn file_benchmark(
         index = files::build(&roots, &[], &cancel);
         builds.push(u64::try_from(start.elapsed().as_nanos())?);
         if index.errors != 0
-            || index.items.is_empty()
+            || index.is_empty()
             || index.scanned > files::MAX_FILES
-            || index.items.len() > count
+            || index.len() > count
         {
             return Err("synthetic index did not meet its bounds".into());
         }
     }
-    let ranking = rank_cases(&index.items, Category::Files, samples, preferences);
+    let ranking: Vec<_> = ["re", "report 019", "no-matching-token"]
+        .into_iter()
+        .map(|query| {
+            json!({"query": query, "wall_time": measure(|| {
+                black_box(index.find(black_box(query), 5));
+            }, samples)})
+        })
+        .collect();
     let canceled = AtomicBool::new(true);
     let cancellation = measure(
         || {
             assert!(
-                files::build(&roots, &[], &canceled).items.is_empty(),
+                files::build(&roots, &[], &canceled).is_empty(),
                 "canceled indexing must publish no results"
             );
         },
         samples,
     );
     let result = json!({"created_empty_files": count, "fixture_creation_ns": create_ns, "scanned_entries": index.scanned,
-        "indexed_items": index.items.len(), "truncated": index.truncated, "errors": index.errors,
+        "indexed_items": index.len(), "truncated": index.truncated, "errors": index.errors,
         "index_build_wall_time": stats(builds), "cache_scope": "newly created fixture; warm filesystem metadata, not cold disk",
         "file_rank": ranking, "already_canceled_build": cancellation});
     fixture.close()?;
@@ -162,7 +164,6 @@ fn main() -> Result<()> {
     i18n::initialize();
     let options = Options::parse(&std::env::args().skip(1).collect::<Vec<_>>())?;
     let mut preferences = Preferences::default();
-    preferences.categories.push(Category::Files);
     preferences.favorites.push("app:fixture-0003".into());
     preferences.usage.insert("app:fixture-0007".into(), 40);
     let start = Instant::now();
@@ -258,7 +259,7 @@ fn main() -> Result<()> {
         .ok_or("missing benchmark repository")?
         .join(".build/quick-search");
     fs::create_dir_all(&root)?;
-    let index = file_benchmark(&root, options.files, options.samples, &preferences)?;
+    let index = file_benchmark(&root, options.files, options.samples)?;
     let peak_kib = fs::read_to_string("/proc/self/status")?
         .lines()
         .find(|line| line.starts_with("VmHWM:"))

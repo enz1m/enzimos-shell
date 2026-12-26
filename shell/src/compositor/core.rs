@@ -52,6 +52,7 @@ impl Compositor {
         Ok(Self {
             executable,
             instance,
+            workspace_output: None,
         })
     }
 
@@ -64,6 +65,20 @@ impl Compositor {
         match self.request(&["eval", &lua]).await?.trim() {
             "ok" => Ok(()),
             _ => Err(tr("shell-shortcuts-could-not-be-paused").into()),
+        }
+    }
+    /// Leaves this process's windows out of screenshots, screen sharing and remote views while `on`.
+    pub async fn hide_from_captures(&self, on: bool) -> Result<(), String> {
+        let lua = format!(
+            "local done='none' for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} then \
+             local set=hl.dispatch(hl.dsp.window.set_prop({{prop='no_screen_share',value='{}',window=w}})) \
+             if not (set and set.ok) then return 'failed' end done='ok' end end return done",
+            std::process::id(),
+            if on { "1" } else { "unset" },
+        );
+        match self.request(&["eval", &lua]).await?.trim() {
+            "ok" => Ok(()),
+            other => Err(other.to_owned()),
         }
     }
     /// Captures the current appearance before the caller writes a new theme.
@@ -124,23 +139,8 @@ impl Compositor {
             .map_err(|_| tr("shell-compositor-did-not-respond").to_owned())?
             .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
         if !output.status.success() {
-            // hyprctl prints the compositor's reason (a failed Lua assertion,
-            // an unknown dispatcher) on stdout; keep its first line.
-            let reason: String = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .chain(String::from_utf8_lossy(&output.stderr).lines())
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .unwrap_or_default()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(200)
-                .collect();
-            return Err(if reason.is_empty() {
-                tr("shell-compositor-rejected-the-request").into()
-            } else {
-                tr!("shell-compositor-rejected-the-request-2", "arg0" => reason)
-            });
+            // The caller can display this error in notification history.
+            return Err(tr("shell-compositor-rejected-the-request").into());
         }
         String::from_utf8(output.stdout).map_err(|_| tr("shell-invalid-compositor-response").into())
     }
@@ -477,54 +477,118 @@ impl Compositor {
         if page.is_some_and(|page| !crate::settings_catalog::valid_route(page)) {
             return Err(tr("shell-unknown-settings-page").into());
         }
+        static START: tokio::sync::Mutex<Option<tokio::time::Instant>> =
+            tokio::sync::Mutex::const_new(None);
+        let rejected = || tr("shell-settings-launch-was-rejected").to_owned();
+        let mut retry = START.try_lock().map_err(|_| rejected())?;
+        if retry.is_some_and(|at| tokio::time::Instant::now() < at) {
+            return Err(rejected());
+        }
+        *retry = Some(tokio::time::Instant::now() + Duration::from_secs(3));
         let executable = crate::catalog::executable(root, "enzimos-settings");
-        if !root.is_absolute() || !executable.is_file() {
+        if !root.is_absolute() || !crate::native_helper::available(&executable) {
             return Err(tr("shell-settings-executable-is-unavailable").into());
         }
         let store = crate::settings::Store::from_environment()
             .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
-        let command = settings_command(
-            &self.executable,
-            root,
-            store.path(),
-            &executable,
-            page,
-            plugin,
-        );
-        let running = self.running_settings_window(&executable).await;
-        let output = self.desktop_output().await?;
-        let name = output["name"]
-            .as_str()
-            .ok_or_else(|| tr("shell-missing-settings-output"))?;
-        let lua = format!(
-            "{}\nreturn hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {})))",
-            concat!(
-                "\n",
-                include_str!("../../../config/output-size.lua"),
-                "\n",
-                include_str!("../../../config/settings-launch.lua")
-            ),
-            serde_json::to_string(&command)
-                .map_err(|_| tr("shell-cannot-encode-settings-command"))?,
-            serde_json::to_string(name).map_err(|_| tr("shell-cannot-encode-settings-output"))?
-        );
-        if self.request(&["eval", &lua]).await?.trim() != "ok" {
-            return Err(tr("shell-settings-launch-was-rejected").into());
+        let running = self.running_settings_window(&executable, None).await;
+        let mut command = Command::new(&executable);
+        if let Some(page) = page {
+            command.env("ENZUI_SETTINGS_PAGE", page);
+        } else {
+            command.env_remove("ENZUI_SETTINGS_PAGE");
         }
-        if let Some(window) = running {
-            self.dock_window_action(window, "focus").await?;
+        let mut child = command
+            .process_group(0)
+            .env(crate::native_helper::CHILD_ROLE, "settings")
+            .env("ENZUI_SETTINGS_PLUGIN", plugin.unwrap_or(""))
+            .env("ENZUI_HYPR_CONTROL_BIN", &self.executable)
+            .env("ENZUI_DESKTOP_ROOT", root)
+            .env("ENZUI_SHELL_SETTINGS", store.path())
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|_| rejected())?;
+        let mut group = crate::native_helper::StartupGroup::new(child.id());
+        let pid = child.id().ok_or_else(rejected)?;
+        let started = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    status = child.wait() => {
+                        if !status.ok()?.success() { return None; }
+                        if let Some(recipient) = &running {
+                            let live = self.running_settings_window(&executable, Some(recipient.pid)).await?;
+                            return (live.start == recipient.start).then_some(Some(live));
+                        }
+                        // A cold D-Bus activation can acknowledge the intent before
+                        // its background process has mapped the first window.
+                        let bus = crate::bus::session().await?;
+                        let (owner, start) = Self::settings_owner(&bus).await?;
+                        loop {
+                            if let Some(live) = self.running_settings_window(&executable, Some(owner)).await {
+                                return (live.start == start).then_some(Some(live));
+                            }
+                            if crate::clipboard::session::start(owner).ok() != Some(start) {
+                                return None;
+                            }
+                            tokio::time::sleep(Duration::from_millis(150)).await;
+                        }
+                    }
+                    () = tokio::time::sleep(Duration::from_millis(150)) => {}
+                }
+                if self.running_settings_window(&executable,Some(pid)).await.is_some() {
+                    return Some(None);
+                }
+            }
+        }).await;
+        let recipient = match started {
+            Ok(Some(window)) => window,
+            failure => {
+                *retry = Some(tokio::time::Instant::now() + Duration::from_secs(3));
+                return Err(if failure.is_err() {
+                    tr("shell-settings-open-timeout").to_owned()
+                } else {
+                    rejected()
+                });
+            }
+        };
+        *retry = None;
+        if let Some(window) = recipient {
+            self.dock_window_action(window, "focus")
+                .await
+                .map_err(|_| rejected())?;
+        } else {
+            group.detach();
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
         }
         Ok(())
+    }
+
+    async fn settings_owner(bus: &zbus::Connection) -> Option<(u32, u64)> {
+        let proxy = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+        let name = zbus::names::BusName::try_from(crate::settings_agent::APP_ID).ok()?;
+        let pid = proxy.get_connection_unix_process_id(name).await.ok()?;
+        Some((pid, crate::clipboard::session::start(pid).ok()?))
     }
 
     async fn running_settings_window(
         &self,
         executable: &std::path::Path,
+        expected_pid: Option<u32>,
+    ) -> Option<crate::search::WindowTarget> {
+        let windows = self.windows().await.ok()?;
+        Self::verified_settings_window(executable, expected_pid, &windows)
+    }
+
+    fn verified_settings_window(
+        executable: &std::path::Path,
+        expected_pid: Option<u32>,
+        windows: &[serde_json::Value],
     ) -> Option<crate::search::WindowTarget> {
         use std::os::unix::fs::MetadataExt as _;
-
         let executable = std::fs::metadata(executable).ok()?;
-        let windows = self.windows().await.ok()?;
         windows
             .iter()
             .filter(|window| {
@@ -534,9 +598,16 @@ impl Compositor {
             })
             .filter_map(|window| {
                 let target = crate::search::compositor::target(window)?;
+                if expected_pid.is_some_and(|pid| pid != target.pid) {
+                    return None;
+                }
                 let running = std::fs::metadata(format!("/proc/{}/exe", target.pid)).ok()?;
-                (running.dev() == executable.dev() && running.ino() == executable.ino())
-                    .then_some((window["focusHistoryID"].as_i64().unwrap_or(i64::MAX), target))
+                (running.dev() == executable.dev() && running.ino() == executable.ino()).then_some(
+                    (
+                        window["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
+                        target,
+                    ),
+                )
             })
             .min_by_key(|(history, _)| *history)
             .map(|(_, target)| target)
@@ -758,43 +829,16 @@ impl Compositor {
         }
         Ok(())
     }
-    pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<(), String> {
+    pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<bool, String> {
         let executable = crate::catalog::executable(root, "enzimos-settings");
-        if !root.is_absolute() || !executable.is_file() {
-            return Err(tr("shell-settings-recovery-executable-is-unavailable").into());
-        }
-        let store = crate::settings::Store::from_environment()
-            .ok_or_else(|| tr("shell-settings-recovery-store-is-unavailable"))?;
-        let quote =
-            |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
-        let command = format!(
-            "env ENZUI_SETTINGS_PAGE=appearance ENZUI_HYPR_CONTROL_BIN={} ENZUI_DESKTOP_ROOT={} ENZUI_SHELL_SETTINGS={} {}",
-            quote(&self.executable),
-            quote(root),
-            quote(store.path()),
-            quote(&executable)
-        );
-        let output = self.desktop_output().await?;
-        let name = output["name"]
-            .as_str()
-            .ok_or_else(|| tr("shell-missing-settings-output"))?;
         let lua = format!(
-            "{}\nif enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {}))) end)",
-            concat!(
-                "\n",
-                include_str!("../../../config/output-size.lua"),
-                "\n",
-                include_str!("../../../config/settings-launch.lua")
-            ),
-            std::process::id(),
-            serde_json::to_string(&command)
-                .map_err(|_| tr("shell-cannot-encode-settings-shortcut"))?,
-            serde_json::to_string(name).map_err(|_| tr("shell-cannot-encode-settings-output"))?
+            "if enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.event(\"enzui-command:settings\")) end)",
+            std::process::id()
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-settings-recovery-shortcut-was-rejected").into());
         }
-        Ok(())
+        Ok(crate::native_helper::available(&executable))
     }
 
     pub async fn desktop_output(&self) -> Result<serde_json::Value, String> {
@@ -847,10 +891,21 @@ impl Compositor {
         Ok(outputs.into_iter().map(oriented_output).collect())
     }
 
+    /// The focused output's height in logical pixels, without the space the
+    /// shell reserves at its top and bottom.
+    pub async fn usable_height(&self) -> Option<f32> {
+        let outputs = self.desktop_outputs().await.ok()?;
+        let output = outputs.first()?;
+        let reserved = |edge: usize| output["reserved"][edge].as_f64();
+        let height = output["height"].as_f64()? / output["scale"].as_f64()?;
+        let usable = (height - reserved(1)? - reserved(3)?) as f32;
+        (usable.is_finite() && usable > 0.0).then_some(usable)
+    }
+
     /// How the primary output differs from the one the shell's frame was made
     /// for: another output, size or rotation needs a new shell; a scale or
     /// origin change on the same output needs only the bar placed again.
-    pub async fn primary_change(&self, frame_lost: bool) -> OutputChange {
+    pub async fn primary_change(&self) -> OutputChange {
         let Ok(output) = self.desktop_output().await else {
             return OutputChange::Same;
         };
@@ -858,9 +913,10 @@ impl Compositor {
         PRIMARY
             .lock()
             .ok()
-            .and_then(|recorded| recorded.clone())
-            .map_or(OutputChange::Same, |recorded| {
-                recorded.change_to(&current, frame_lost)
+            .map_or(OutputChange::Same, |mut recorded| {
+                recorded
+                    .get_or_insert_with(|| current.clone())
+                    .change_to(&current)
             })
     }
 
@@ -941,20 +997,21 @@ impl Compositor {
             .await;
     }
 
+    /// Hands the shell what follows a login sharing choice: publishing the appearance, or an
+    /// opt-out that Settings could not wait for.
+    pub async fn login_sharing_changed(&self, shared: bool) {
+        let command = if shared {
+            "enzui-command:publish-login-appearance"
+        } else {
+            "enzui-command:stop-login-sharing"
+        };
+        let _ = self.request(&["dispatch", &event_call(command)]).await;
+    }
+
     /// Places the clipboard preview window over `room` on this process's bar, given in bar
     /// coordinates, before the window maps.
     pub async fn prepare_private_preview(&self, room: iced::Rectangle) -> Result<(), String> {
-        let lua = format!(
-            "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzim.Desktop' then \
-             local m=b.monitor local s='{w} {h}' \
-             hl.window_rule({{name='desktop-clipboard-preview-place',match={{class='^dev[.]enzim[.]ClipboardPreview$'}},monitor=m.name,\
-             move=string.format('%d %d',b.at.x-m.x+{x},b.at.y-m.y+{y}),size=s,min_size=s,max_size=s}}) return 'ok' end end return 'no bar'",
-            pid = std::process::id(),
-            x = room.x.round(),
-            y = room.y.round(),
-            w = room.width.round(),
-            h = room.height.round(),
-        );
+        let lua = prepare_private_preview_lua(std::process::id(), room);
         let reply = self.request(&["--batch", &format!("repl {lua}")]).await?;
         if reply.trim() == "ok" {
             Ok(())
@@ -963,19 +1020,19 @@ impl Compositor {
         }
     }
 
-    /// Moves the clipboard preview window over `room` on this process's bar.
+    /// Moves the clipboard preview window over `room` on this process's bar and keeps its
+    /// first-map placement rule aligned without dynamic size limits.
     pub async fn move_private_preview(&self, room: iced::Rectangle) {
+        let lua = move_private_preview_lua(std::process::id(), room);
+        let _ = self.request(&["eval", &lua]).await;
+    }
+
+    /// Raises the clipboard preview window above this process's bar again.
+    pub async fn raise_private_preview(&self) {
         let lua = format!(
-            "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
-             if w.class=='dev.enzim.Desktop' then bar=w elseif w.class=='dev.enzim.ClipboardPreview' then preview=w end end end \
-             if bar and preview then hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
-             hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
-             hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end",
+            "for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class=='dev.enzim.ClipboardPreview' then \
+             hl.dispatch(hl.dsp.window.alter_zorder({{window=w,mode='top'}})) end end",
             pid = std::process::id(),
-            x = room.x.round(),
-            y = room.y.round(),
-            w = room.width.round(),
-            h = room.height.round(),
         );
         let _ = self.request(&["eval", &lua]).await;
     }
@@ -1091,13 +1148,13 @@ impl OutputKey {
         }
     }
 
-    pub(crate) fn change_to(&self, current: &Self, frame_lost: bool) -> OutputChange {
+    pub(crate) fn change_to(&self, current: &Self) -> OutputChange {
         let reflowed = Self {
             scale: current.scale.clone(),
             position: current.position,
             ..self.clone()
         };
-        if frame_lost || reflowed != *current {
+        if reflowed != *current {
             OutputChange::Moved
         } else if self != current {
             OutputChange::Reflow
@@ -1111,10 +1168,11 @@ impl OutputKey {
 pub(crate) fn record_reflow(output: &serde_json::Value) {
     let current = OutputKey::of(output);
     if let Ok(mut recorded) = PRIMARY.lock()
-        && let Some(primary) = recorded.as_mut()
-        && primary.change_to(&current, false) == OutputChange::Reflow
+        && recorded
+            .as_ref()
+            .is_none_or(|primary| primary.change_to(&current) == OutputChange::Reflow)
     {
-        *primary = current;
+        *recorded = Some(current);
     }
 }
 
@@ -1175,9 +1233,30 @@ fn request_line(arguments: &[&str]) -> String {
     }
 }
 
+// A workspace change fans out to multiple independent Shell subscriptions.
+// Leave room in the compositor's ten-connection queue for other clients.
+static CONTROL_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+async fn connect_control(socket: &std::path::Path) -> std::io::Result<tokio::net::UnixStream> {
+    let mut delay = Duration::from_millis(2);
+    loop {
+        match tokio::net::UnixStream::connect(socket).await {
+            // Linux returns EAGAIN for a full nonblocking Unix listener. Both
+            // callers enforce a deadline covering the permit, connect and I/O.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_millis(32));
+            }
+            result => return result,
+        }
+    }
+}
+
 async fn request_socket(socket: &std::path::Path, arguments: &[&str]) -> Result<String, String> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut stream = tokio::net::UnixStream::connect(socket)
+    let _permit = CONTROL_REQUESTS.acquire().await.expect("static semaphore");
+    // Never replay a command after the connection has been established.
+    let mut stream = connect_control(socket)
         .await
         .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
     if stream.peer_cred().ok().map(|peer| peer.uid()) != Some(rustix::process::getuid().as_raw()) {
@@ -1187,6 +1266,8 @@ async fn request_socket(socket: &std::path::Path, arguments: &[&str]) -> Result<
         .write_all(request_line(arguments).as_bytes())
         .await
         .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
+    // Marks the end of the request: the kernel can deliver a long one in pieces.
+    let _ = stream.shutdown().await;
     let mut reply = Vec::new();
     stream
         .take(16 << 20)
@@ -1194,21 +1275,8 @@ async fn request_socket(socket: &std::path::Path, arguments: &[&str]) -> Result<
         .await
         .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
     let reply = String::from_utf8(reply).map_err(|_| tr("shell-invalid-compositor-response"))?;
-    if let Some(reason) = reply.strip_prefix("error:") {
-        let reason: String = reason
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(200)
-            .collect();
-        return Err(if reason.is_empty() {
-            tr("shell-compositor-rejected-the-request").into()
-        } else {
-            tr!("shell-compositor-rejected-the-request-error", "arg0" => reason)
-        });
+    if reply.starts_with("error:") {
+        return Err(tr("shell-compositor-rejected-the-request").into());
     }
     Ok(reply)
 }
@@ -1296,28 +1364,6 @@ fn center_dialog_lua(dialog: &str, app: &str, pid: u32) -> String {
     )
 }
 
-/// The command that starts Settings. Without a page, Settings reopens where
-/// it was last closed.
-fn settings_command(
-    control: &std::path::Path,
-    root: &std::path::Path,
-    store: &std::path::Path,
-    executable: &std::path::Path,
-    page: Option<&str>,
-    plugin: Option<&str>,
-) -> String {
-    let quote = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
-    let page = page.map_or_else(String::new, |page| format!("ENZUI_SETTINGS_PAGE={page} "));
-    format!(
-        "env ENZUI_SETTINGS_PLUGIN={} {page}ENZUI_HYPR_CONTROL_BIN={} ENZUI_DESKTOP_ROOT={} ENZUI_SHELL_SETTINGS={} {}",
-        quote(std::path::Path::new(plugin.unwrap_or(""))),
-        quote(control),
-        quote(root),
-        quote(store),
-        quote(executable)
-    )
-}
-
 #[cfg(test)]
 mod center_tests {
     #[test]
@@ -1334,4 +1380,87 @@ fn sidebar_chrome_accent(accent: [u8; 3]) -> String {
         "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene if scene and type(scene.chrome_accent)==\"function\" then scene.chrome_accent({}, {}, {}) end",
         accent[0], accent[1], accent[2]
     )
+}
+
+// Use only static first-map geometry (`move` and `size`), never dynamic `min_size`/`max_size`:
+// named window rules append effects rather than replacing them, and dynamic size limits re-run
+// `clampWindowSize` on every compositor config update (such as a light/dark theme switch),
+// snapping a resized preview back to an earlier width and shifting its position.
+fn private_preview_place_rule(bar: &str, room: iced::Rectangle) -> String {
+    format!(
+        "local m={bar}.monitor local s='{w} {h}' \
+         hl.window_rule({{name='desktop-clipboard-preview-place',enabled=false}}) \
+         hl.window_rule({{name='desktop-clipboard-preview-bounds',match={{class='^dev[.]enzim[.]ClipboardPreview$'}},monitor=m.name,\
+         move=string.format('%d %d',{bar}.at.x-m.x+{x},{bar}.at.y-m.y+{y}),size=s}})",
+        x = room.x.round(),
+        y = room.y.round(),
+        w = room.width.round(),
+        h = room.height.round(),
+    )
+}
+
+fn prepare_private_preview_lua(pid: u32, room: iced::Rectangle) -> String {
+    let rule = private_preview_place_rule("b", room);
+    format!(
+        "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzim.Desktop' then \
+         {rule} return 'ok' end end return 'no bar'",
+    )
+}
+
+fn move_private_preview_lua(pid: u32, room: iced::Rectangle) -> String {
+    let rule = private_preview_place_rule("bar", room);
+    format!(
+        "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
+         if w.class=='dev.enzim.Desktop' then bar=w elseif w.class=='dev.enzim.ClipboardPreview' then preview=w end end end \
+         if bar then {rule} if preview then \
+         hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
+         hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
+         hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end end",
+        x = room.x.round(),
+        y = room.y.round(),
+        w = room.width.round(),
+        h = room.height.round(),
+    )
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn control_waits_for_a_full_listener_and_sends_the_command_once() {
+    use tokio::io::AsyncReadExt;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("control");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    rustix::net::listen(&listener, 0).unwrap();
+    let queued = tokio::net::UnixStream::connect(&socket).await.unwrap();
+    let request = request_socket(&socket, &["dispatch", "workspace", "+1"]);
+    tokio::pin!(request);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(15), &mut request)
+            .await
+            .is_err()
+    );
+    drop(listener.accept().await.unwrap());
+    drop(queued);
+    let server = async {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut bytes = vec![0; "/dispatch workspace +1".len()];
+        client.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(bytes, b"/dispatch workspace +1");
+    };
+    let (reply, ()) = tokio::time::timeout(Duration::from_secs(1), async {
+        tokio::join!(request, server)
+    })
+    .await
+    .unwrap();
+    assert_eq!(reply.unwrap(), "");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), listener.accept())
+            .await
+            .is_err()
+    );
+    let missing = dir.path().join("missing");
+    assert_eq!(
+        connect_control(&missing).await.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
 }

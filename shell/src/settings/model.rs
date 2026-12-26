@@ -30,6 +30,8 @@ pub struct Settings {
     /// The Assistant's button floats in its corner, revealed by pointing there
     /// (on by default); off puts it in the bar instead.
     pub assistant_corner_hover: bool,
+    /// The corner button hides until the pointer or a tap is near it.
+    pub assistant_autohide: bool,
     /// Dismiss the Assistant panel on focus loss unless it is pinned.
     pub assistant_close_on_blur: bool,
     /// Keep the Assistant panel open on focus loss across launches.
@@ -38,6 +40,11 @@ pub struct Settings {
     pub controller_notifications: bool,
     pub assistant_corner: super::AssistantCorner,
     pub assistant_width: u16,
+    /// Whether the chat opens in its corner or as a bar at the bottom.
+    pub assistant_place: super::AssistantPlace,
+    /// Frame style only: the corner panel fills the screen's height and the
+    /// windows make room for it.
+    pub assistant_full_height: bool,
     pub assistant_shortcuts:
         std::collections::BTreeMap<crate::shortcut_map::AssistantShortcut, String>,
     /// The shadow of the bar, islands and frame, 0 (off, the default) to 4.
@@ -94,6 +101,7 @@ pub struct Settings {
     pub session: crate::session_preferences::SessionPreferences,
     pub night_light: crate::night_light::Preferences,
     pub capture: crate::capture::Preferences,
+    pub clipboard: crate::clipboard::preferences::Preferences,
     /// Lid light bar preferences for Googlebook hardware.
     pub light_bar: crate::googlebook_light_bar::Preferences,
     pub displays: Vec<crate::system_settings::display::Saved>,
@@ -117,11 +125,14 @@ impl Default for Settings {
             activity_status: true,
             assistant_enabled: true,
             assistant_corner_hover: true,
+            assistant_autohide: true,
             assistant_close_on_blur: true,
             assistant_pinned: false,
             controller_notifications: true,
             assistant_corner: super::AssistantCorner::BottomRight,
             assistant_width: DEFAULT_ASSISTANT_WIDTH,
+            assistant_place: Default::default(),
+            assistant_full_height: false,
             assistant_shortcuts: Default::default(),
             bar_shadow: 0,
             panel_shadow: 2,
@@ -147,7 +158,12 @@ impl Default for Settings {
             metrics: Metrics::default(),
             quick_actions: QuickAction::ALL
                 .into_iter()
-                .filter(|action| !matches!(action, QuickAction::Lock | QuickAction::Power))
+                .filter(|action| {
+                    !matches!(
+                        action,
+                        QuickAction::Lock | QuickAction::Power | QuickAction::NightLight
+                    )
+                })
                 .fold(0, |mask, action| mask | action.bit()),
             controls: Arc::default(),
             layout: Arc::new(
@@ -162,6 +178,7 @@ impl Default for Settings {
             session: Default::default(),
             night_light: Default::default(),
             capture: Default::default(),
+            clipboard: Default::default(),
             light_bar: Default::default(),
             displays: Vec::new(),
             icon_theme: None,
@@ -177,6 +194,12 @@ impl Settings {
         } else {
             super::AssistantEntry::Bar
         }
+    }
+    /// Whether the Assistant is on. Nothing in the settings file means nobody
+    /// decided, so it follows `ai`, an AI it can use; a choice to have it off
+    /// stays, and a choice to have it on waits for an AI.
+    pub fn assistant_shown(&self, ai: bool) -> bool {
+        ai && self.assistant_enabled
     }
     /// Whether the bar shows the Assistant button. The bar item's own
     /// visibility does not count: the entry choice decides.
@@ -223,6 +246,7 @@ impl Settings {
                     self.layout = Arc::new((*self.layout).clone().with_assistant_shown(true));
                 }
             }
+            Change::AssistantAutohide(value) => self.assistant_autohide = value,
             Change::AssistantCloseOnBlur(value) => self.assistant_close_on_blur = value,
             Change::AssistantPinned(value) => self.assistant_pinned = value,
             Change::ControllerNotifications(value) => self.controller_notifications = value,
@@ -230,6 +254,8 @@ impl Settings {
             Change::AssistantWidth(value) => {
                 self.assistant_width = clamp_assistant_width(value.into());
             }
+            Change::AssistantPlace(value) => self.assistant_place = value,
+            Change::AssistantFullHeight(value) => self.assistant_full_height = value,
             Change::AssistantShortcut(action, ref chord) => {
                 crate::shortcut_map::set_assistant_shortcut(
                     &mut self.assistant_shortcuts,
@@ -266,18 +292,7 @@ impl Settings {
             Change::KeyboardLayouts(ref layouts) => self.compositor.set_layouts(layouts)?,
             Change::Display(ref change) => {
                 let mut next = self.compositor.clone();
-                match change {
-                    crate::desktop_preferences::DisplayChange::X11Sharp(on) => next.x11_sharp = *on,
-                    crate::desktop_preferences::DisplayChange::ColorMode {
-                        output,
-                        mode: Some(mode),
-                    } => {
-                        next.color_modes.insert(output.clone(), mode.clone());
-                    }
-                    crate::desktop_preferences::DisplayChange::ColorMode { output, mode: None } => {
-                        next.color_modes.remove(output);
-                    }
-                }
+                next.set_display(change);
                 next.validate()?;
                 self.compositor = next;
             }
@@ -297,6 +312,7 @@ impl Settings {
             Change::Session(ref change) => self.session.apply(change)?,
             Change::NightLight(change) => self.night_light.apply(change)?,
             Change::Capture(ref change) => self.capture.apply(change.clone())?,
+            Change::Clipboard(change) => self.clipboard.apply(change),
             Change::LightBar(change) => self.light_bar.apply(change),
             Change::Displays(ref layout) => {
                 crate::system_settings::display::remember(&mut self.displays, layout)?;
@@ -371,11 +387,14 @@ pub enum Change {
     ActivityStatus(bool),
     AssistantEnabled(bool),
     AssistantEntry(super::AssistantEntry),
+    AssistantAutohide(bool),
     AssistantCloseOnBlur(bool),
     AssistantPinned(bool),
     ControllerNotifications(bool),
     AssistantCorner(super::AssistantCorner),
     AssistantWidth(u16),
+    AssistantPlace(super::AssistantPlace),
+    AssistantFullHeight(bool),
     AssistantShortcut(crate::shortcut_map::AssistantShortcut, Option<String>),
     BarShadow(u8),
     PanelGlass(u8),
@@ -396,6 +415,7 @@ pub enum Change {
     WorldClockRemove(String),
     NightLight(crate::night_light::Change),
     Capture(crate::capture::Change),
+    Clipboard(crate::clipboard::preferences::Change),
     LightBar(crate::googlebook_light_bar::Change),
     IconTheme(Option<String>),
     ThemeScheme(String),
@@ -467,6 +487,13 @@ impl Change {
     }
     pub fn same_key(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::LightBar(a), Self::LightBar(b)) => {
+                use crate::googlebook_light_bar::Change::Segment;
+                match (a, b) {
+                    (Segment(left, _), Segment(right, _)) => left == right,
+                    _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+                }
+            }
             (Self::Font(a), Self::Font(b)) => match (a, b) {
                 (
                     crate::font_settings::FontChange::Family(a, _),
@@ -563,15 +590,23 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         light: boolean("light")?.unwrap_or(false),
         language: match value.get("language") {
             None => Default::default(),
-            Some(value) => value
-                .as_str()
-                .and_then(crate::i18n::Language::from_key)
-                .ok_or_else(|| tr("shell-invalid-shell-language"))?,
+            Some(value) => {
+                let key = value
+                    .as_str()
+                    .ok_or_else(|| tr("shell-invalid-shell-language"))?;
+                crate::i18n::Language::from_key(key).unwrap_or_else(|| {
+                    eprintln!("warning: unknown saved language {key:?}, defaulting to Automatic");
+                    crate::i18n::Language::Automatic
+                })
+            }
         },
         formats: value["formats"].as_str().and_then(crate::i18n::Formats::from_key)
             .unwrap_or_default(),
         dock,
-        shell_style: crate::shell_style::ShellStyle::from_json(value.get("shell_style"))?,
+        shell_style: value["shell_style"]
+            .as_str()
+            .and_then(crate::shell_style::ShellStyle::from_key)
+            .unwrap_or_default(),
         islands: crate::shell_style::Islands::from_json(value.get("islands"))?,
         sidebar_behavior: crate::sidebar_preferences::Preferences::from_json(
             value.get("sidebar_behavior"),
@@ -580,6 +615,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         activity_status: boolean("activity_status")?.unwrap_or(true),
         assistant_enabled: boolean("assistant_enabled")?.unwrap_or(true),
         assistant_corner_hover: boolean("assistant_corner_hover")?.unwrap_or(true),
+        assistant_autohide: boolean("assistant_autohide")?.unwrap_or(true),
         assistant_close_on_blur: boolean("assistant_close_on_blur")?.unwrap_or(true),
         assistant_pinned: boolean("assistant_pinned")?.unwrap_or(false),
         controller_notifications: boolean("controller_notifications")?.unwrap_or(true),
@@ -593,6 +629,11 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         assistant_width: value["assistant_width"]
             .as_u64()
             .map_or(DEFAULT_ASSISTANT_WIDTH, clamp_assistant_width),
+        assistant_place: value["assistant_place"]
+            .as_str()
+            .and_then(super::AssistantPlace::from_key)
+            .unwrap_or_default(),
+        assistant_full_height: value["assistant_full_height"] == true,
         assistant_shortcuts: value
             .get("assistant_shortcuts")
             .and_then(|shortcuts| serde_json::from_value(shortcuts.clone()).ok())
@@ -665,6 +706,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         session: crate::session_preferences::SessionPreferences::from_json(value.get("session"))?,
         night_light: crate::night_light::Preferences::from_json(value.get("night_light"))?,
         capture: crate::capture::Preferences::from_json(value.get("capture"))?,
+        clipboard: crate::clipboard::preferences::Preferences::from_json(value.get("clipboard"))?,
         light_bar: crate::googlebook_light_bar::Preferences::from_json(value.get("light_bar")),
         displays: crate::system_settings::display::saved_from_json(value.get("displays"))?,
         icon_theme: match value.get("icon_theme") {

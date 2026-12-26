@@ -91,6 +91,10 @@ impl Store {
         parse(&self.document()?)
     }
 
+    pub(crate) fn has_clipboard(&self) -> Result<bool, String> {
+        Ok(self.document()?.get("clipboard").is_some())
+    }
+
     pub(crate) fn legacy_dock(&self) -> Result<Option<serde_json::Value>, String> {
         Ok(self.document()?.get("dock").cloned())
     }
@@ -110,7 +114,12 @@ impl Store {
     }
 
     pub fn update(&self, change: Change) -> Result<Settings, String> {
-        self.mutate_document(|value| {
+        self.update_within(LOCK_WAIT, change)
+    }
+
+    /// [`Self::update`] for a caller that answers before [`LOCK_WAIT`] ends.
+    pub(crate) fn update_within(&self, wait: Duration, change: Change) -> Result<Settings, String> {
+        self.mutate_document_within(wait, |value| {
             match change {
                 Change::Font(ref change) => {
                     crate::font_settings::Fonts::update_json(value, change)?;
@@ -176,6 +185,7 @@ impl Store {
                         write_bar_layout(value, &(*layout).clone().with_assistant_shown(true));
                     }
                 }
+                Change::AssistantAutohide(enabled) => value["assistant_autohide"] = enabled.into(),
                 Change::AssistantCloseOnBlur(enabled) => {
                     value["assistant_close_on_blur"] = enabled.into();
                 }
@@ -188,6 +198,8 @@ impl Store {
                     value["assistant_width"] =
                         super::model::clamp_assistant_width(width.into()).into();
                 }
+                Change::AssistantPlace(place) => value["assistant_place"] = place.key().into(),
+                Change::AssistantFullHeight(full) => value["assistant_full_height"] = full.into(),
                 Change::AssistantShortcut(..) => {
                     let mut settings = super::model::parse(value)?;
                     settings.preview(change)?;
@@ -255,6 +267,9 @@ impl Store {
                 }
                 Change::Capture(ref change) => {
                     crate::capture::Preferences::update_json(value, change.clone())?;
+                }
+                Change::Clipboard(change) => {
+                    crate::clipboard::preferences::Preferences::update_json(value, change)?;
                 }
                 Change::LightBar(change) => {
                     let mut preferences =
@@ -488,6 +503,18 @@ impl Store {
             Ok(())
         })
     }
+    /// Messages put off for later, which are kept whether or not history is.
+    pub(crate) fn read_notifications_later(
+        &self,
+    ) -> Result<Vec<crate::notifications::later::Entry>, String> {
+        crate::notifications::later::load(&self.path)
+    }
+    pub(crate) fn save_notifications_later(
+        &self,
+        snapshot: &crate::notifications::server::Snapshot,
+    ) -> Result<(), String> {
+        crate::notifications::later::save(&self.path, snapshot)
+    }
     pub fn save_notification_history_for(
         &self,
         snapshot: &crate::notifications::server::Snapshot,
@@ -538,6 +565,14 @@ impl Store {
         &self,
         apply: impl FnOnce(&mut serde_json::Value) -> Result<(), String>,
     ) -> Result<Settings, String> {
+        self.mutate_document_within(LOCK_WAIT, apply)
+    }
+
+    fn mutate_document_within(
+        &self,
+        wait: Duration,
+        apply: impl FnOnce(&mut serde_json::Value) -> Result<(), String>,
+    ) -> Result<Settings, String> {
         let directory = self
             .path
             .parent()
@@ -552,18 +587,7 @@ impl Store {
             .mode(0o600)
             .open(self.path.with_extension("lock"))
             .map_err(|_| tr("shell-cannot-open-shell-settings-lock"))?;
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            match lock.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => {
-                    return Err(tr("shell-shell-settings-are-busy-or-cannot-be-locked").into());
-                }
-            }
-        }
+        wait_for_lock(&lock, wait)?;
         let mut value = self.document()?;
         parse(&value)?;
         let original = value.clone();
@@ -592,6 +616,29 @@ impl Store {
         enzui_security::durable::sync_parent_dir(&self.path)
             .map_err(|_| tr("shell-cannot-sync-shell-settings"))?;
         Ok(settings)
+    }
+}
+
+/// How long a save waits for another one. A save holds the lock while it syncs
+/// to disk, which can take seconds on a busy machine, so callers must not wait
+/// on the interface thread.
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+fn wait_for_lock(lock: &std::fs::File, wait: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(tr("shell-change-not-saved-settings-busy").into());
+            }
+            Err(std::fs::TryLockError::Error(_)) => {
+                return Err(tr("shell-cannot-open-shell-settings-lock").into());
+            }
+        }
     }
 }
 

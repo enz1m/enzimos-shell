@@ -212,7 +212,8 @@ impl Store {
         {
             return Err(tr("shell-plugin-lock-must-be-private-and-owned").into());
         }
-        let until = Instant::now() + Duration::from_secs(1);
+        // The holder may itself be waiting for the settings lock.
+        let until = Instant::now() + settings::LOCK_WAIT;
         loop {
             match lock.try_lock() {
                 Ok(()) => break,

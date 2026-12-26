@@ -12,9 +12,15 @@ impl Shell {
     pub(crate) fn command_subscription(&self) -> iced::Subscription<Message> {
         self.compositor.commands().map(|event| match event {
             Event::Command(command) => Message::Command(command),
+            Event::SpreadPosition(active, other, offset) => Message::Spread(
+                crate::window_spread::SpreadMessage::Position(active, other, offset),
+            ),
             Event::OverviewSwipe(swipe) => Message::OverviewSwipe(swipe),
             Event::AssistantEdge(contact) => {
                 crate::assistant::message(crate::assistant::Message::Corner(contact))
+            }
+            Event::MiddleClickPaste(click) => {
+                Message::ClipboardPicker(crate::clipboard_panel::picker::Message::Asked(click))
             }
             Event::DockEdge(contact) => {
                 crate::dock_ui::message(crate::dock_ui::Event::Edge(contact))
@@ -107,6 +113,7 @@ impl Shell {
             Command::WritingTools => self.open_writing_tools(),
             Command::Assistant => self.assistant_message(crate::assistant::Message::Toggle),
             Command::EmojiPicker => self.open_emoji_picker(),
+            Command::Clipboard => self.toggle_clipboard_panel(),
             Command::Record => self.toggle_recording(),
             Command::Capture => self.open_capture(),
             Command::ScreenshotScreen => {
@@ -123,12 +130,7 @@ impl Shell {
                     .preferences
                     .shows(enzimos_shell::search::Category::Apps) =>
             {
-                let message = if self.search.showing {
-                    crate::quick_search::Message::Toggle
-                } else {
-                    crate::quick_search::Message::Show(Some(enzimos_shell::search::Category::Apps))
-                };
-                self.update(Message::QuickSearch(message))
+                self.update(Message::QuickSearch(crate::quick_search::Message::Toggle))
             }
             Command::Launcher => self.update(Message::ShowLauncher),
             Command::Search if self.search.preferences.enabled => {
@@ -136,6 +138,15 @@ impl Shell {
             }
             Command::Search => self.update(Message::ShowLauncher),
             Command::Controls => self.update(Message::ToggleControls),
+            Command::Settings => {
+                let compositor = self.compositor.clone();
+                let root = self.root.clone();
+                let serial = self.panel_action_serial;
+                Task::perform(
+                    async move { compositor.launch_settings_page(&root, "appearance").await },
+                    move |result| Message::SettingsLaunched(serial, result),
+                )
+            }
             Command::DesktopLayout => self.update(Message::Tiling(
                 !self
                     .snapshot
@@ -163,10 +174,13 @@ impl Shell {
             Command::DismissActivities => self.close_search(),
             Command::Keyboard => self.toggle_osk(),
             Command::Lock => self.update(Message::SystemAction(Action::Lock)),
+            Command::PowerMenu => self.update(Message::TogglePowerMenu),
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => self.zoom_command(command),
             Command::PointerPress => self.search_pointer_press(),
             Command::OutputRescaling => self.begin_rescale_hold(),
             Command::OutputRescaled => self.rescale_applied(),
+            Command::PublishLoginAppearance => self.publish_login_appearance(),
+            Command::StopLoginSharing => Self::stop_login_sharing(),
             _ => Task::none(),
         }
     }
@@ -223,7 +237,7 @@ impl Shell {
             Ok(None) => {}
             Err(error) => self.notice = Some(error),
         }
-        Task::none()
+        self.sync_activity_panel()
     }
 
     pub(crate) fn stop_recording(&mut self) -> Task<Message> {
@@ -233,7 +247,7 @@ impl Shell {
         let Some(recording) = self.recording.take() else {
             return Task::none();
         };
-        Task::perform(
+        let saved = Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || recording.stop())
                     .await
@@ -244,7 +258,8 @@ impl Shell {
                     })
             },
             Message::RecordingSaved,
-        )
+        );
+        Task::batch([saved, self.sync_activity_panel()])
     }
 
     // Hands the keyboard back to the app used last once a closed panel's
@@ -272,18 +287,25 @@ impl Shell {
         // The compositor ends screen capture when the session locks; finish
         // the file rather than leave the encoder waiting for frames.
         if enzimos_shell::session_lock::locking() {
-            self.notice = Some(tr("shell-recording-stopped-the-screen-locked").into());
+            self.recording_stopped = Some(tr("shell-recording-stopped-the-screen-locked"));
             return self.stop_recording();
         }
         if !recording.running() {
-            self.notice = Some(tr("shell-recording-stopped-unexpectedly").into());
+            self.recording_stopped = Some(tr("shell-recording-stopped-unexpectedly"));
             return self.stop_recording();
         }
-        if recording.disk_low() {
-            self.notice = Some(tr("shell-recording-stopped-the-disk-is-nearly-full").into());
-            return self.stop_recording();
+        if self.disk_probe_pending {
+            return Task::none();
         }
-        Task::none()
+        self.disk_probe_pending = true;
+        let path = recording.path.clone();
+        let started = recording.started;
+        Task::perform(
+            enzimos_shell::recording::probe_disk(move || {
+                enzimos_shell::recording::Recording::disk_low(&path)
+            }),
+            move |low| Message::DiskChecked(started, low),
+        )
     }
 
     fn zoom_command(&mut self, command: Command) -> Task<Message> {

@@ -698,7 +698,7 @@ fn cpu(value: Option<f64>) -> String {
 fn memory(value: Option<u64>) -> String {
     value.map_or_else(
         || tr("shell-unknown").into(),
-        |n| tr!("shell-mib", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", n as f64 / 1048576.0))),
+        enzimos_shell::memory_size::memory_text,
     )
 }
 

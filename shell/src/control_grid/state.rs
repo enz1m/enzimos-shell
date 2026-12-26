@@ -136,7 +136,7 @@ impl State {
         {
             if drag.resize {
                 let width = (drag.initial.width + drag.point.x - drag.start.x)
-                    .clamp(drag.initial.height.min(drag.width), drag.width);
+                    .clamp(drag.row_height.min(drag.width), drag.width);
                 Rectangle {
                     x: drag.initial.x.min(drag.width - width).max(0.0),
                     width,

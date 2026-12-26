@@ -1,8 +1,8 @@
 //! Session polkit agent relaying PAM prompts through polkit's helper.
 //! The helper authenticates with polkitd; this client only relays questions and answers.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::tr;
+use enzui_security::secret::SecretText;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -20,14 +20,14 @@ const HELPERS: [&str; 2] = [
 ];
 
 /// Someone who may authenticate the request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub uid: u32,
     pub name: String,
     pub display: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AuthRequest {
     pub id: u64,
     pub action: String,
@@ -37,9 +37,12 @@ pub struct AuthRequest {
     pub preferred: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Begin(AuthRequest),
+    Retry {
+        id: u64,
+    },
     /// PAM asks a question; `secret` hides the typing.
     Prompt {
         id: u64,
@@ -74,6 +77,36 @@ pub enum Command {
     Cancel {
         id: u64,
     },
+}
+
+use crate::dialog_process::{Prompt, Reply, Route};
+impl Prompt for Event {
+    type Command = Command;
+    const BINARY: &'static str = "enzimos-polkit-agent";
+    fn route(&self) -> Route {
+        match self {
+            Self::Begin(request) => Route::Start(request.id),
+            Self::Retry { id } | Self::Prompt { id, .. } | Self::Notice { id, .. } => {
+                Route::Update(*id)
+            }
+            Self::Done { id } => Route::End(*id),
+            Self::Unavailable(_) => Route::Unavailable,
+        }
+    }
+    fn command(id: u64, reply: Reply) -> Command {
+        match reply {
+            Reply::Answer(text) => Command::Answer { id, text },
+            Reply::Identity(uid) => Command::Identity { id, uid },
+            _ => Command::Cancel { id },
+        }
+    }
+    fn reply(command: Command) -> Reply {
+        match command {
+            Command::Answer { text, .. } => Reply::Answer(text),
+            Command::Identity { uid, .. } => Reply::Identity(uid),
+            Command::Cancel { .. } => Reply::Cancel,
+        }
+    }
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -217,12 +250,33 @@ async fn helper(
     Ok((Box::new(stdout), Box::new(stdin), Some(child)))
 }
 
-// The last question shown, and an answer sent before the helper asked again
-// together with the question it was typed for.
-#[derive(Default)]
-struct Asked {
-    question: Option<(String, bool)>,
-    early: Option<(Option<(String, bool)>, SecretText)>,
+const MAX_LINE: u64 = 8192;
+const MACHINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn unavailable() -> Outcome {
+    Outcome::Broken(tr("shell-the-polkit-helper-stopped-answering").into())
+}
+
+// A queued answer must never be treated as consent to a future prompt.
+// Cancellation wins even when a success reply is ready in the same poll.
+async fn machine<T>(
+    work: impl std::future::Future<Output = T>,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+) -> Result<T, Outcome> {
+    let timeout = tokio::time::sleep(MACHINE);
+    tokio::pin!(work, timeout);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut timeout => return Err(unavailable()),
+            command = commands.recv() => match command {
+                Some(Command::Identity { uid, .. }) => return Err(Outcome::Switch(uid)),
+                Some(Command::Answer { .. }) => continue,
+                _ => return Err(Outcome::Cancelled),
+            },
+            result = &mut work => return Ok(result),
+        }
+    }
 }
 
 async fn converse(
@@ -231,28 +285,33 @@ async fn converse(
     id: u64,
     events: &mpsc::UnboundedSender<Event>,
     commands: &mut mpsc::UnboundedReceiver<Command>,
-    asked: &mut Asked,
 ) -> Outcome {
-    let (read, mut write, _child) = match helper(user, cookie).await {
-        Ok(parts) => parts,
-        Err(error) => return Outcome::Broken(error),
+    let (read, write, _child) = match machine(helper(user, cookie), commands).await {
+        Ok(Ok(parts)) => parts,
+        Ok(Err(error)) => return Outcome::Broken(error),
+        Err(outcome) => return outcome,
     };
-    let mut lines = BufReader::new(read).lines();
-    loop {
-        let line = tokio::select! {
-            line = lines.next_line() => line,
-            command = commands.recv() => match command {
-                Some(Command::Cancel { .. }) | None => return Outcome::Cancelled,
-                Some(Command::Identity { uid, .. }) => return Outcome::Switch(uid),
-                Some(Command::Answer { text, .. }) => {
-                    asked.early = Some((asked.question.clone(), text));
-                    continue;
-                }
-            },
-        };
-        let Ok(Some(line)) = line else {
-            return Outcome::Failed;
-        };
+    exchange(read, write, id, events, commands).await
+}
+
+async fn exchange(
+    read: impl tokio::io::AsyncRead + Unpin,
+    mut write: impl AsyncWrite + Unpin,
+    id: u64,
+    events: &mpsc::UnboundedSender<Event>,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+) -> Outcome {
+    use tokio::io::AsyncReadExt;
+    let mut reader = BufReader::new(read);
+    let mut answered = false;
+    for _ in 0..32 {
+        let mut line = String::new();
+        let mut limited = (&mut reader).take(MAX_LINE);
+        match machine(limited.read_line(&mut line), commands).await {
+            Err(outcome) => return outcome,
+            Ok(Ok(_)) if line.ends_with('\n') => {}
+            _ => return unavailable(),
+        }
         let line = line.trim_end();
         let (secret, question) = if let Some(text) = line.strip_prefix("PAM_PROMPT_ECHO_OFF ") {
             (true, Some(text))
@@ -263,28 +322,21 @@ async fn converse(
         };
         if let Some(text) = question {
             let question = (text.trim().chars().take(200).collect::<String>(), secret);
-            let answer = match asked.early.take() {
-                Some((typed_for, answer)) if typed_for.as_ref() == Some(&question) => answer,
-                early => {
-                    if early.is_some() {
-                        let _ = events.send(Event::Notice {
-                            id,
-                            text: tr("shell-the-question-changed-answer-it-again").into(),
-                            error: true,
-                        });
-                    }
-                    let _ = events.send(Event::Prompt {
-                        id,
-                        text: question.0.clone(),
-                        secret,
-                    });
-                    asked.question = Some(question);
-                    match commands.recv().await {
-                        Some(Command::Answer { text, .. }) => text,
-                        Some(Command::Identity { uid, .. }) => return Outcome::Switch(uid),
-                        Some(Command::Cancel { .. }) | None => return Outcome::Cancelled,
-                    }
-                }
+            if events
+                .send(Event::Prompt {
+                    id,
+                    text: question.0,
+                    secret,
+                })
+                .is_err()
+            {
+                return Outcome::Cancelled;
+            }
+            // Human think time is independent of the protocol deadlines.
+            let answer = match commands.recv().await {
+                Some(Command::Answer { text, .. }) => text,
+                Some(Command::Identity { uid, .. }) => return Outcome::Switch(uid),
+                _ => return Outcome::Cancelled,
             };
             // The helper reads one line per answer.
             let line = SecretText::new(
@@ -295,12 +347,10 @@ async fn converse(
                     .chain(['\n'])
                     .collect(),
             );
-            if write
-                .write_all(line.expose_secret().as_bytes())
-                .await
-                .is_err()
-            {
-                return Outcome::Failed;
+            match machine(write.write_all(line.expose_secret().as_bytes()), commands).await {
+                Ok(Ok(())) => answered = true,
+                Ok(Err(_)) => return unavailable(),
+                Err(outcome) => return outcome,
             }
             continue;
         }
@@ -319,9 +369,16 @@ async fn converse(
         } else if line == "SUCCESS" {
             return Outcome::Success;
         } else if line == "FAILURE" {
-            return Outcome::Failed;
+            return if answered {
+                Outcome::Failed
+            } else {
+                unavailable()
+            };
+        } else {
+            return unavailable();
         }
     }
+    unavailable()
 }
 
 // Only the current polkit authority may start or cancel a conversation.
@@ -394,28 +451,47 @@ impl Agent {
             identities: people.clone(),
             preferred: uid,
         }));
-        let mut asked = Asked::default();
+        let mut failures = 0;
+        let mut delay = false;
         let result = loop {
             let Some(user) = people.iter().find(|p| p.uid == uid).map(|p| p.name.clone()) else {
                 break Err(AgentError::Failed(tr("shell-unknown-identity").into()));
             };
-            match converse(&user, &cookie, id, &self.events, &mut commands, &mut asked).await {
+            if failures >= 3 {
+                break Err(AgentError::Failed(
+                    crate::i18n::service_label("shell-authentication-was-cancelled").into(),
+                ));
+            }
+            if std::mem::take(&mut delay)
+                && let Err(outcome) = machine(
+                    tokio::time::sleep(std::time::Duration::from_millis(750)),
+                    &mut commands,
+                )
+                .await
+            {
+                if let Outcome::Switch(next) = outcome {
+                    uid = next;
+                    continue;
+                }
+                break Err(AgentError::Cancelled(
+                    crate::i18n::service_label("shell-authentication-was-cancelled").into(),
+                ));
+            }
+
+            match converse(&user, &cookie, id, &self.events, &mut commands).await {
                 Outcome::Success => break Ok(()),
                 Outcome::Failed => {
-                    let _ = self.events.send(Event::Notice {
-                        id,
-                        text: tr("shell-that-password-is-not-correct-try-again").into(),
-                        error: true,
-                    });
+                    failures += 1;
+                    delay = true;
+                    let _ = self.events.send(Event::Retry { id });
                 }
                 Outcome::Switch(next) if people.iter().any(|p| p.uid == next) => {
                     uid = next;
-                    asked = Asked::default();
                 }
                 Outcome::Switch(_) => {}
                 Outcome::Cancelled => {
                     break Err(AgentError::Cancelled(
-                        tr("shell-authentication-was-cancelled").into(),
+                        crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                     ));
                 }
                 Outcome::Broken(error) => break Err(AgentError::Failed(error)),
@@ -564,8 +640,17 @@ async fn serve(
         .await
         .map_err(|_| tr("shell-polkit-is-not-available"))?;
     register(system, session).await?;
+    const SERVICE: &str = "enzimos-polkit-agent-service";
+    let update = crate::dialog_process::after_update(SERVICE, system, || {
+        pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    });
+    tokio::pin!(update);
     loop {
         tokio::select! {
+            ()=&mut update=>return Ok(()),
             command = commands.recv() => {
                 let Some(command) = command else { break };
                 let id = match &command {
@@ -633,23 +718,54 @@ pub fn exit_with_parent() {
 }
 
 pub fn supervise(binary: std::path::PathBuf) {
+    supervise_when(binary, None);
+}
+
+pub fn supervise_when(binary: std::path::PathBuf, demand: Option<fn()>) {
     std::thread::spawn(move || {
         let mut failures = 0u32;
         loop {
+            if let Some(wait) = demand {
+                wait();
+            }
             let started = std::time::Instant::now();
-            let status = std::process::Command::new(&binary)
-                .stdin(std::process::Stdio::null())
-                .status();
-            if status.is_err() {
-                return;
+            use std::os::unix::process::CommandExt;
+            let status = if crate::native_helper::available(&binary) {
+                std::process::Command::new(&binary)
+                    .env(crate::native_helper::CHILD_ROLE, "session")
+                    .process_group(0)
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                    .and_then(|mut child| {
+                        let _group = crate::native_helper::StartupGroup::new(Some(child.id()));
+                        child.wait()
+                    })
+            } else {
+                Err(std::io::Error::other("native helper is unavailable"))
+            };
+            match status {
+                Ok(status) if demand.is_some() && status.success() => {
+                    failures = 0;
+                    continue;
+                }
+                Ok(status) => eprintln!("enzimos-shell: {} exited with {status}", binary.display()),
+                Err(error) => {
+                    eprintln!("enzimos-shell: {}: {error}", binary.display());
+                    if demand.is_none() {
+                        return;
+                    }
+                }
             }
             failures = if started.elapsed() > std::time::Duration::from_secs(60) {
-                0
+                1
             } else {
-                failures + 1
+                (failures + 1).min(5)
             };
-            if failures >= 5 {
-                eprintln!("enzimos-shell: {} keeps exiting; giving up", binary.display());
+            if demand.is_none() && failures >= 5 {
+                eprintln!(
+                    "enzimos-shell: {} keeps exiting; giving up",
+                    binary.display()
+                );
                 return;
             }
             std::thread::sleep(std::time::Duration::from_secs(2 * u64::from(failures)));
@@ -660,6 +776,48 @@ pub fn supervise(binary: std::path::PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn protocol_loss_and_late_success_deny() {
+        let (events, mut shown) = mpsc::unbounded_channel();
+        let (tx, mut commands) = mpsc::unbounded_channel();
+        for bytes in [b"".as_slice(), b"FAILURE\n", b"SUCCESS", &vec![b'a'; 8193]] {
+            assert!(matches!(
+                exchange(bytes, tokio::io::sink(), 1, &events, &mut commands).await,
+                Outcome::Broken(_)
+            ));
+        }
+        tx.send(Command::Cancel { id: 1 }).unwrap();
+        assert!(matches!(
+            exchange(
+                b"SUCCESS\n".as_slice(),
+                tokio::io::sink(),
+                1,
+                &events,
+                &mut commands
+            )
+            .await,
+            Outcome::Cancelled
+        ));
+        let (writer, _silent) = tokio::io::duplex(1);
+        let work = exchange(
+            b"PAM_PROMPT_ECHO_OFF password\nSUCCESS\n".as_slice(),
+            writer,
+            1,
+            &events,
+            &mut commands,
+        );
+        let input = async {
+            assert!(matches!(shown.recv().await, Some(Event::Prompt { .. })));
+            tx.send(Command::Answer {
+                id: 1,
+                text: SecretText::new("example".to_owned()),
+            })
+            .unwrap();
+        };
+        let (outcome, ()) = tokio::join!(work, input);
+        assert!(matches!(outcome, Outcome::Broken(_)));
+    }
 
     #[tokio::test]
     async fn only_the_polkit_authority_begins_or_cancels_authentication() {

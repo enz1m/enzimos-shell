@@ -3,6 +3,7 @@
 
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -272,6 +273,8 @@ pub struct Inference {
     /// Registered speech-to-text models, which dictation uses.
     pub speech_models: Vec<String>,
     pub model_titles: std::collections::BTreeMap<String, String>,
+    /// Detected GGUF metadata and capabilities for registered text models.
+    pub model_details: std::collections::BTreeMap<String, ModelDetails>,
     /// The speech model the user chose for dictation, when they chose one.
     pub speech_default: Option<String>,
     pub loaded_model: Option<String>,
@@ -287,6 +290,14 @@ pub struct Inference {
     pub processing_units: Vec<String>,
     /// Native backend readiness by detected processing unit.
     pub acceleration_hardware: std::collections::BTreeMap<String, String>,
+    /// Whether OpenVINO worker and a compatible bundle are available for speed testing.
+    pub calibration_available: bool,
+    /// Whether background AI calibration is currently running.
+    pub calibration_running: bool,
+    /// Whether a manual/first-enable calibration is queued waiting for active AI work to finish.
+    pub calibration_queued: bool,
+    /// Whether saved calibration results no longer match current hardware/runtime/models.
+    pub calibration_stale: bool,
 }
 
 /// One graphics device a GPU runtime reports.
@@ -314,6 +325,18 @@ impl Inference {
             })
             .or_else(|| self.speech_models.first().map(String::as_str))
     }
+}
+
+/// Capabilities and defaults detected from a GGUF text model's metadata.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelDetails {
+    pub architecture: Option<String>,
+    pub context: Option<u64>,
+    pub max_context: Option<u64>,
+    pub file_mib: Option<u64>,
+    pub has_chat_template: Option<bool>,
+    pub supports_tools: Option<bool>,
+    pub supports_reasoning: Option<bool>,
 }
 
 /// What a text model allows and costs per token of context.
@@ -540,6 +563,28 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .take(80)
             .filter_map(|m| Some((text(&m["id"], 128)?, text(&m["title"], 128)?)))
             .collect(),
+        model_details: models["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["kind"].as_str().unwrap_or("llm") == "llm")
+            .take(64)
+            .filter_map(|m| {
+                let id = text(&m["id"], 128)?;
+                Some((
+                    id,
+                    ModelDetails {
+                        architecture: text(&m["architecture"], 64),
+                        context: m["context"].as_u64(),
+                        max_context: m["max_context"].as_u64(),
+                        file_mib: m["file_mib"].as_u64(),
+                        has_chat_template: m["has_chat_template"].as_bool(),
+                        supports_tools: m["supports_tools"].as_bool(),
+                        supports_reasoning: m["supports_reasoning"].as_bool(),
+                    },
+                ))
+            })
+            .collect(),
         speech_default: models["data"]
             .as_array()
             .into_iter()
@@ -581,6 +626,10 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .take(3)
             .filter_map(|row| Some((text(&row["unit"], 8)?, text(&row["state"], 24)?)))
             .collect(),
+        calibration_available: status["calibration_available"].as_bool().unwrap_or(false),
+        calibration_running: status["calibration"].is_object(),
+        calibration_queued: status["calibration_queued"].as_bool().unwrap_or(false),
+        calibration_stale: status["calibration_stale"].as_bool().unwrap_or(false),
         gpus: status["gpus"]
             .as_array()
             .into_iter()
@@ -629,19 +678,8 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
     })
 }
 
-/// Whether the inference service reports the requested text model as resident.
-pub fn text_model_resident(model: &str) -> Option<bool> {
-    let (200, status) = exchange_with_timeout(
-        Service::Inference,
-        "GET",
-        "/status",
-        None,
-        Duration::from_millis(350),
-    )
-    .ok()?
-    else {
-        return None;
-    };
+/// Whether a `/status` payload reports the requested text model as resident.
+pub fn status_text_model_resident(status: &Value, model: &str) -> Option<bool> {
     let loaded = status.get("loaded_model")?;
     if loaded.is_null() {
         Some(false)
@@ -650,6 +688,22 @@ pub fn text_model_resident(model: &str) -> Option<bool> {
             .as_str()
             .map(|loaded| model.is_empty() || loaded == model)
     }
+}
+
+/// Whether the inference service reports the requested text model as resident.
+pub fn text_model_resident(model: &str) -> Option<bool> {
+    let (200, status) = exchange_with_timeout(
+        Service::Inference,
+        "GET",
+        "/status",
+        None,
+        Duration::from_millis(1000),
+    )
+    .ok()?
+    else {
+        return None;
+    };
+    status_text_model_resident(&status, model)
 }
 
 /// Reads one service's status and preferences.
@@ -749,6 +803,19 @@ pub fn apply(change: &Change, revision: &str, persistent: bool) -> Result<String
     apply_at(&socket, change, revision, persistent)
 }
 
+/// Requests a manual processing-unit speed test from `enzimos-inference`.
+pub fn request_calibration() -> Result<(), Failure> {
+    let socket = Service::Inference.socket().ok_or(Failure::Unavailable)?;
+    match exchange_at(&socket, "POST", "/v1/calibration/run", Some(&json!({})))? {
+        (200 | 202, _) => Ok(()),
+        (409, _) => Err(Failure::Conflict),
+        (_, value) => Err(Failure::Refused(value["error"].as_str().map_or_else(
+            || tr("shell-it-gave-no-reason").to_owned(),
+            |e| e.chars().take(200).collect(),
+        ))),
+    }
+}
+
 fn apply_at(
     socket: &std::path::Path,
     change: &Change,
@@ -782,7 +849,26 @@ pub fn enabled() -> bool {
     disabled_path().is_none_or(|path| !path.exists())
 }
 
-fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
+/// Whether the person turned on-device AI on. It is allowed before anyone chose.
+pub fn chosen() -> bool {
+    enabled()
+        && disabled_path().is_some_and(|path| path.with_file_name("local-ai-enabled").exists())
+}
+
+/// Whether the person turned dictation on.
+pub fn dictation_chosen() -> bool {
+    dictation_enabled()
+        && (chosen()
+            || disabled_path()
+                .is_some_and(|path| path.with_file_name("dictation-enabled").exists()))
+}
+
+/// Whether dictation is allowed, and either chosen or ready to use.
+pub fn dictation_on() -> bool {
+    dictation_enabled() && (dictation_chosen() || streaming_speech_ready())
+}
+
+pub(crate) fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     if !present {
         match std::fs::remove_file(path) {
@@ -883,6 +969,86 @@ pub fn streaming_speech_missing() -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// The switch dictation has beside on-device AI. Without a choice of its own,
+/// it follows on-device AI.
+fn dictation_enabled_in(config: &std::path::Path) -> bool {
+    !config.join("dictation-disabled").exists()
+        && (config.join("dictation-enabled").exists() || !config.join("local-ai-disabled").exists())
+}
+
+/// Whether dictation is on: with on-device AI, or in English on its own.
+pub fn dictation_enabled() -> bool {
+    disabled_path()
+        .as_deref()
+        .and_then(std::path::Path::parent)
+        .is_none_or(dictation_enabled_in)
+}
+
+/// Turns dictation on or off, whatever on-device AI is set to. Turning it on
+/// first queues its files when there is no speech model it could use.
+///
+/// # Errors
+/// The download cannot be queued, or the choice cannot be saved.
+pub fn set_dictation_enabled(enabled: bool) -> Result<(), String> {
+    if enabled
+        && !(self::enabled() && read_inference().is_ok_and(|it| !it.speech_models.is_empty()))
+    {
+        download_streaming_speech()?;
+    }
+    switch_dictation(enabled)
+}
+
+/// Turns dictation on or off without fetching anything.
+///
+/// # Errors
+/// The choice cannot be saved, or its services cannot be started or stopped.
+pub fn switch_dictation(enabled: bool) -> Result<(), String> {
+    let local_ai =
+        disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    set_dictation_markers(&local_ai, enabled)?;
+    // On-device AI still uses the speech service.
+    let all = enabled || !self::enabled();
+    let units = &DICTATION_UNITS[..if all { 2 } else { 1 }];
+    if control_units(units.iter().copied(), enabled) {
+        Ok(())
+    } else {
+        Err(tr("shell-model-service-change-failed").into())
+    }
+}
+
+fn set_dictation_markers(local_ai: &std::path::Path, enabled: bool) -> Result<(), String> {
+    for (name, present) in [
+        ("dictation-enabled", enabled),
+        ("dictation-disabled", !enabled),
+    ] {
+        set_marker(&local_ai.with_file_name(name), present).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+const DICTATION_UNITS: [&str; 2] = [
+    "enzimos-dictation.service",
+    "enzimos-streaming-speech.service",
+];
+
+/// Starts or stops the installed ones of `units`.
+fn control_units<'a>(units: impl Iterator<Item = &'a str>, start: bool) -> bool {
+    let units = units
+        .filter(|unit| {
+            std::path::Path::new("/usr/lib/systemd/user")
+                .join(unit)
+                .is_file()
+        })
+        .collect::<Vec<_>>();
+    units.is_empty()
+        || std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "--no-block", if start { "start" } else { "stop" }])
+            .args(units)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|output| output.status.success())
+}
+
 /// Whether Voice Typing prefers the installed streaming speech service.
 pub fn streaming_speech_enabled() -> bool {
     streaming_speech_marker().is_none_or(|path| !path.exists())
@@ -895,6 +1061,131 @@ pub fn set_streaming_speech_enabled(enabled: bool) -> Result<(), String> {
     set_marker(&path, !enabled).map_err(|error| error.to_string())
 }
 
+/// The services on-device AI starts, or stops. `dictation` keeps its own running.
+fn local_ai_units(enabled: bool, dictation: bool) -> impl Iterator<Item = &'static str> {
+    [
+        "enzimos-ai-broker.socket",
+        "enzimos-ai-setup.service",
+        "enzimos-inference.service",
+    ]
+    .into_iter()
+    .chain(
+        DICTATION_UNITS
+            .into_iter()
+            .filter(move |_| enabled || !dictation),
+    )
+    .chain(enabled.then_some("enzimos-ai-gateway.service"))
+    .chain((!enabled).then_some("enzimos-ai-broker.service"))
+}
+
+#[test]
+fn dictation_keeps_its_own_choice_when_on_device_ai_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let local_ai = dir.path().join("local-ai-disabled");
+    let stopped = |config: &std::path::Path| {
+        local_ai_units(false, dictation_enabled_in(config))
+            .any(|unit| DICTATION_UNITS.contains(&unit))
+    };
+    // An account that turned on-device AI off and never chose dictation.
+    set_marker(&local_ai, true).unwrap();
+    assert!(!dictation_enabled_in(dir.path()) && stopped(dir.path()));
+    set_dictation_markers(&local_ai, true).unwrap();
+    assert!(dictation_enabled_in(dir.path()) && !stopped(dir.path()));
+    set_marker(&local_ai, false).unwrap();
+    set_dictation_markers(&local_ai, false).unwrap();
+    assert!(!dictation_enabled_in(dir.path()));
+}
+
+#[test]
+fn ensure_gateway_files_writes_starter_providers_and_opt_in_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let enabled =
+        ensure_gateway_files_at(dir.path(), "/run/user/1000/enzimos-inference/service.sock")
+            .unwrap();
+    assert!(enabled);
+    assert!(dir.path().join("local-ai-enabled").is_file());
+    let raw = std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap();
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(parsed["default_provider"], "local");
+    assert_eq!(
+        parsed["providers"]["local"]["socket"],
+        "/run/user/1000/enzimos-inference/service.sock"
+    );
+
+    // Existing ai-providers.json is preserved and local-ai-disabled skips opt-in.
+    let custom = json!({"default_provider": "custom", "providers": {"custom": {"kind": "openai"}}});
+    std::fs::write(
+        dir.path().join("ai-providers.json"),
+        serde_json::to_vec(&custom).unwrap(),
+    )
+    .unwrap();
+    std::fs::remove_file(dir.path().join("local-ai-enabled")).unwrap();
+    std::fs::write(dir.path().join("local-ai-disabled"), b"").unwrap();
+    let enabled =
+        ensure_gateway_files_at(dir.path(), "/run/user/1000/enzimos-inference/service.sock")
+            .unwrap();
+    assert!(!enabled);
+    assert!(!dir.path().join("local-ai-enabled").exists());
+    let preserved: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preserved["default_provider"], "custom");
+}
+
+#[test]
+fn concurrent_ensure_gateway_files_never_fails_or_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+    let handles: Vec<_> = (0..16)
+        .map(|i| {
+            let path = path.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                ensure_gateway_files_at(&path, &format!("/run/user/1000/sock-{i}"))
+            })
+        })
+        .collect();
+    for handle in handles {
+        assert_eq!(handle.join().unwrap(), Ok(true));
+    }
+    let parsed: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(parsed["default_provider"], "local");
+    assert!(dir.path().join("local-ai-enabled").is_file());
+
+    // Racing against an existing custom provider config never clobbers it.
+    let custom = json!({"default_provider": "custom", "providers": {"custom": {"kind": "openai"}}});
+    write_private(
+        &dir.path().join("ai-providers.json"),
+        &serde_json::to_vec(&custom).unwrap(),
+    )
+    .unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let path = path.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                ensure_gateway_files_at(&path, "/run/user/1000/enzimos-inference/service.sock")
+            })
+        })
+        .collect();
+    for handle in handles {
+        assert_eq!(handle.join().unwrap(), Ok(true));
+    }
+    let preserved: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("ai-providers.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preserved["default_provider"], "custom");
+}
+
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path =
         disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
@@ -902,42 +1193,24 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let was_enabled = !path.exists();
     let had_opted_in = opt_in.exists();
     set_marker(&path, !enabled).map_err(|error| error.to_string())?;
-    if enabled && let Err(error) = set_marker(&opt_in, true) {
-        let _ = set_marker(&path, !was_enabled);
-        return Err(error.to_string());
+    if enabled {
+        if let Err(error) = set_marker(&opt_in, true) {
+            let _ = set_marker(&path, !was_enabled);
+            return Err(error.to_string());
+        }
+        if let Some(providers) = providers_path()
+            && let Ok(text) = serde_json::to_vec_pretty(&starter_providers())
+        {
+            let _ = write_private_if_missing(&providers, &text);
+        }
     }
 
-    let units = [
-        "enzimos-ai-setup.service",
-        "enzimos-inference.service",
-        "enzimos-dictation.service",
-        "enzimos-streaming-speech.service",
-    ]
-    .into_iter()
-    .chain(enabled.then_some("enzimos-ai-gateway.service"))
-    .filter(|unit| {
-        std::path::Path::new("/usr/lib/systemd/user")
-            .join(unit)
-            .is_file()
-    })
-    .collect::<Vec<_>>();
-    if !units.is_empty() {
-        let result = std::process::Command::new("/usr/bin/systemctl")
-            .args([
-                "--user",
-                "--no-block",
-                if enabled { "start" } else { "stop" },
-            ])
-            .args(units)
-            .stdin(std::process::Stdio::null())
-            .output();
-        if !result.is_ok_and(|output| output.status.success()) {
-            let _ = set_marker(&path, !was_enabled);
-            if enabled && !had_opted_in {
-                let _ = set_marker(&opt_in, false);
-            }
-            return Err(tr("shell-model-service-change-failed").into());
+    if !control_units(local_ai_units(enabled, dictation_enabled()), enabled) {
+        let _ = set_marker(&path, !was_enabled);
+        if enabled && !had_opted_in {
+            let _ = set_marker(&opt_in, false);
         }
+        return Err(tr("shell-model-service-change-failed").into());
     }
 
     let session = crate::welcome::Session::from_environment();
@@ -966,11 +1239,108 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
 
 /// The gateway's provider configuration: `~/.config/enzimos/ai-providers.json`.
 #[must_use]
-pub fn providers_path() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
+fn providers_path_from(
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    let config = xdg_config_home
         .map(PathBuf::from)
-        .filter(|p| p.is_absolute())?;
-    Some(home.join(".config/enzimos/ai-providers.json"))
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            home.map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|home| home.join(".config"))
+        })?;
+    Some(config.join("enzimos/ai-providers.json"))
+}
+
+pub fn providers_path() -> Option<PathBuf> {
+    providers_path_from(
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+fn starter_providers_for(socket: &str) -> Value {
+    json!({"default_provider": "local", "providers": {"local": {"kind": "local", "socket": socket}}})
+}
+
+fn ensure_gateway_files_at(config_dir: &std::path::Path, socket: &str) -> Result<bool, String> {
+    let providers = config_dir.join("ai-providers.json");
+    let text = serde_json::to_vec_pretty(&starter_providers_for(socket))
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    write_private_if_missing(&providers, &text)?;
+    let local_enabled = !config_dir.join("local-ai-disabled").exists();
+    if local_enabled {
+        let opt_in = config_dir.join("local-ai-enabled");
+        set_marker(&opt_in, true).map_err(|error| error.to_string())?;
+    }
+    Ok(local_enabled)
+}
+
+/// Ensures the AI gateway configuration and user units are ready for Assistant
+/// and local model requests.
+pub fn ensure_gateway_ready() -> Result<(), String> {
+    let providers =
+        providers_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    let config_dir = providers
+        .parent()
+        .ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    let socket = Service::Inference
+        .socket()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let local_enabled = ensure_gateway_files_at(config_dir, &socket)?;
+    if local_enabled {
+        let local_units: Vec<_> = [
+            "enzimos-ai-broker.socket",
+            "enzimos-ai-setup.service",
+            "enzimos-inference.service",
+        ]
+        .into_iter()
+        .filter(|unit| {
+            std::path::Path::new("/usr/lib/systemd/user")
+                .join(unit)
+                .is_file()
+        })
+        .collect();
+        if !local_units.is_empty() {
+            let _ = std::process::Command::new("/usr/bin/systemctl")
+                .args(["--user", "--no-block", "start"])
+                .args(&local_units)
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    let gateway_unit = "enzimos-ai-gateway.service";
+    if std::path::Path::new("/usr/lib/systemd/user")
+        .join(gateway_unit)
+        .is_file()
+    {
+        let output = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "start", gateway_unit])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|_| tr("shell-systemctl-is-unavailable").to_owned())?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            return Err(if detail.is_empty() {
+                tr("shell-the-ai-gateway-is-not-running").to_owned()
+            } else {
+                format!("{}: {detail}", tr("shell-the-ai-gateway-is-not-running"))
+            });
+        }
+        let active = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "is-active", "--quiet", gateway_unit])
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !active {
+            return Err(tr("shell-the-ai-gateway-is-not-running").to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// The gateway's configuration as written: the on-device runtime only.
@@ -989,7 +1359,7 @@ pub fn starter_providers() -> Value {
 pub struct Online {
     pub name: String,
     pub base_url: String,
-    pub key: Option<String>,
+    pub key: Option<SecretText>,
 }
 
 impl std::fmt::Debug for Online {
@@ -1047,7 +1417,7 @@ pub enum ProviderEdit {
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyChange {
     /// Save this key in the keyring for the named provider.
-    Store(String, String),
+    Store(String, SecretText),
     /// Remove the provider's key from the keyring, and a key file an earlier
     /// version wrote for it.
     Forget(String, Option<PathBuf>),
@@ -1055,12 +1425,18 @@ pub enum KeyChange {
 
 /// Applies one edit to a provider configuration; returns what to change
 /// in the keyring.
-pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<KeyChange>, String> {
+pub fn edit_providers(
+    config: &mut Value,
+    edit: &ProviderEdit,
+) -> Result<Option<KeyChange>, String> {
     if !config["providers"].is_object() {
         config["providers"] = json!({});
     }
     match edit {
         ProviderEdit::AddOnline(online) => {
+            if crate::agent_accounts::name(&online.name).is_some() {
+                return Err(tr("ai-account-name-taken").into());
+            }
             if !provider_name(&online.name) || online.name == "local" {
                 return Err(
                     tr("shell-provider-names-are-lowercase-letters-digits-and-hyphens").into(),
@@ -1071,8 +1447,8 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
             }
             let key = online
                 .key
-                .as_deref()
-                .map(str::trim)
+                .as_ref()
+                .map(|key| key.expose_secret().trim())
                 .filter(|k| !k.is_empty());
             if key.is_some_and(|k| k.len() > 4096 || !k.bytes().all(|c| (33..=126).contains(&c))) {
                 return Err(tr("shell-the-key-is-not-valid").into());
@@ -1087,7 +1463,7 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
             }
             config["providers"][&online.name] = provider;
             Ok(Some(match key {
-                Some(key) => KeyChange::Store(online.name.clone(), key.to_owned()),
+                Some(key) => KeyChange::Store(online.name.clone(), SecretText::new(key.to_owned())),
                 None => KeyChange::Forget(online.name.clone(), replaced),
             }))
         }
@@ -1116,8 +1492,8 @@ pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<
     }
 }
 
-fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+fn stage_private(path: &std::path::Path, data: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let parent = path
         .parent()
         .ok_or_else(|| tr("shell-no-configuration-folder").to_owned())?;
@@ -1128,21 +1504,35 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
         .map_err(|_| tr("shell-the-configuration-folder-cannot-be-created").to_owned())?;
     std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
         .map_err(|_| tr("shell-the-configuration-folder-cannot-be-made-private").to_owned())?;
-    let temporary = path.with_extension("new");
-    let _ = std::fs::remove_file(&temporary);
-    let written = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-            .open(&temporary)?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, path)
-    })();
-    let _ = std::fs::remove_file(&temporary);
-    written.map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    temporary
+        .as_file()
+        .set_permissions(std::fs::Permissions::from_mode(0o600))
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    temporary
+        .write_all(data)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
+    Ok(temporary)
+}
+
+fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    stage_private(path, data)?
+        .persist(path)
+        .map(drop)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())
+}
+
+fn write_private_if_missing(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    match stage_private(path, data)?.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(_) => Err(tr("shell-the-configuration-cannot-be-written").to_owned()),
+    }
 }
 
 /// Applies `edit` to the gateway's configuration file (written first when
@@ -1161,24 +1551,28 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
     let keys = edit_providers(&mut config, edit)?;
     // The key is saved before the configuration names it, so the gateway
     // never sees a provider whose key is missing.
-    let block_on = |work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + '_>>| {
-        match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => runtime.block_on(work),
-            Err(_) => tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|_| tr("ai-keyring-unavailable").to_owned())?
-                .block_on(work),
-        }
-    };
+    let block_on =
+        |work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + '_>>| {
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => runtime.block_on(work),
+                Err(_) => tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|_| tr("ai-keyring-unavailable").to_owned())?
+                    .block_on(work),
+            }
+        };
     match &keys {
-        Some(KeyChange::Store(name, key)) => block_on(Box::pin(keyring::store(name, key)))?,
+        Some(KeyChange::Store(name, key)) => {
+            block_on(Box::pin(keyring::store(name, key.expose_secret())))?;
+        }
         Some(KeyChange::Forget(name, file)) => {
             block_on(Box::pin(keyring::forget(name)))?;
             // Only a key file inside the credentials folder Settings wrote.
-            if let Some(file) = file.as_ref().filter(|file| {
-                file.parent() == Some(path.with_file_name("credentials").as_path())
-            }) {
+            if let Some(file) = file
+                .as_ref()
+                .filter(|file| file.parent() == Some(path.with_file_name("credentials").as_path()))
+            {
                 let _ = std::fs::remove_file(file);
             }
         }
@@ -1188,16 +1582,10 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
         .map_err(|_| tr("shell-the-configuration-cannot-be-written").to_owned())?;
     write_private(&path, &text)?;
     if let Ok(Some(mut harness)) = crate::agent_harness::load() {
-        let names = config["providers"]
-            .as_object()
-            .map(|p| p.keys().map(|k| json!(k)).collect::<Vec<_>>())
-            .unwrap_or_default();
-        if harness["providers"] != json!(names) {
-            harness["providers"] = json!(names);
-            if !names.contains(&harness["default_provider"]) {
-                harness["default_provider"] = json!("local");
-            }
-            crate::agent_harness::save(&harness)?;
+        let previous = harness.clone();
+        let names = config["providers"].as_object().into_iter().flatten();
+        if crate::agent_harness::follow_gateway(&mut harness, names.map(|(name, _)| name.clone())) {
+            crate::agent_harness::save(&harness, Some(&previous))?;
             user_service_action("try-restart", "enzimos-agent-harness.service");
         }
     }
@@ -1219,7 +1607,13 @@ pub struct ChatGpt {
     pub signed_in: bool,
     pub email: Option<String>,
     pub waiting: bool,
+    pub authorize_url: Option<String>,
     pub error: Option<String>,
+}
+
+fn authorize_url(value: &Value) -> Option<String> {
+    text(&value["authorize_url"], MAX_REPLY as usize)
+        .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1"))
 }
 
 pub fn chatgpt() -> Result<ChatGpt, Failure> {
@@ -1228,6 +1622,7 @@ pub fn chatgpt() -> Result<ChatGpt, Failure> {
             signed_in: value["signed_in"] == json!(true),
             email: text(&value["email"], 254),
             waiting: value["waiting"] == json!(true),
+            authorize_url: authorize_url(&value),
             error: text(&value["error"], 300),
         }),
         _ => Err(Failure::Invalid),
@@ -1242,11 +1637,7 @@ pub fn chatgpt_sign_in() -> Result<String, Failure> {
         "/v1/accounts/chatgpt/login",
         Some(&json!({"provider": "chatgpt"})),
     )? {
-        (200, value) => value["authorize_url"]
-            .as_str()
-            .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1"))
-            .map(str::to_owned)
-            .ok_or(Failure::Invalid),
+        (200, value) => authorize_url(&value).ok_or(Failure::Invalid),
         (_, value) => Err(Failure::Refused(
             value["error"]
                 .as_str()
@@ -1285,7 +1676,7 @@ mod tests {
         ProviderEdit::AddOnline(Online {
             name: name.to_owned(),
             base_url: "https://openrouter.ai/api/v1/".to_owned(),
-            key: key.map(str::to_owned),
+            key: key.map(|key| SecretText::new(key.to_owned())),
         })
     }
 
@@ -1295,7 +1686,10 @@ mod tests {
         let change = edit_providers(&mut config, &online("openrouter", Some(" sk-or-1 "))).unwrap();
         assert_eq!(
             change,
-            Some(KeyChange::Store("openrouter".into(), "sk-or-1".into()))
+            Some(KeyChange::Store(
+                "openrouter".into(),
+                SecretText::new("sk-or-1".into())
+            ))
         );
         let provider = &config["providers"]["openrouter"];
         assert_eq!(provider["credential_keyring"], json!(true));
@@ -1318,7 +1712,11 @@ mod tests {
                 Some(PathBuf::from("/home/u/.config/enzimos/credentials/old.key"))
             ))
         );
-        assert!(config["providers"]["old"].get("credential_keyring").is_none());
+        assert!(
+            config["providers"]["old"]
+                .get("credential_keyring")
+                .is_none()
+        );
         assert_eq!(
             edit_providers(&mut config, &ProviderEdit::Remove("old".into())).unwrap(),
             Some(KeyChange::Forget("old".into(), None))

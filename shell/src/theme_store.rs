@@ -331,6 +331,9 @@ pub fn seed_first_run(
     settings.update(crate::settings::Change::ThemeScheme(
         FIRST_RUN_SCHEME.to_id_string(),
     ))?;
+    settings.update(crate::settings::Change::Display(
+        crate::desktop_preferences::DisplayChange::RoundedCorners(true),
+    ))?;
     if let Some(picture) = wallpaper.filter(|path| path.is_file()) {
         settings.update(crate::settings::Change::Wallpaper(
             crate::desktop_preferences::WallpaperChange::Image(

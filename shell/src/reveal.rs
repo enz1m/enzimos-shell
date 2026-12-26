@@ -56,7 +56,6 @@ pub fn shadow_level(level: u8) -> &'static str {
         _ => "shell-large",
     })
 }
-/// Applies framework reduced-motion settling to glass optics.
 /// The person's adjustments to every glass material: its tint, blur and
 /// how far its rim bends the backdrop (`chrome_style`). `None` keeps the
 /// material's own.
@@ -66,7 +65,7 @@ pub struct GlassTweaks {
     pub tint: Option<f32>,
     /// Blur sigma, in logical pixels.
     pub blur: Option<f32>,
-    /// Rim refraction, `0..=1` of a full lens.
+    /// Refraction, `0..=1` of a full lens, or of clear glass's own.
     pub bending: Option<f32>,
     /// Rim light, `0..=1`.
     pub highlight: Option<f32>,
@@ -78,6 +77,8 @@ impl GlassTweaks {
         if tokens.is_opaque() {
             return tokens;
         }
+        // Clear glass has no rim: its whole face bends the backdrop.
+        let whole = tokens.bevel_width <= 0.0 && tokens.refraction > 0.0;
         if let Some(tint) = self.tint {
             tokens.tint_opacity = tint.clamp(0.0, 0.95);
         }
@@ -86,10 +87,14 @@ impl GlassTweaks {
         }
         if let Some(bending) = self.bending {
             let bending = bending.clamp(0.0, 1.0);
-            tokens.refraction = bending;
+            tokens.refraction = if whole {
+                bending * tokens.refraction
+            } else {
+                bending
+            };
             // A flat material has no rim to bend through: give it the
             // regular glass's.
-            if bending > 0.0 {
+            if bending > 0.0 && !whole {
                 if tokens.bevel_width <= 0.0 {
                     tokens.bevel_width = 24.0;
                 }
@@ -100,11 +105,16 @@ impl GlassTweaks {
             }
         }
         if let Some(highlight) = self.highlight {
-            tokens.highlight = highlight.clamp(0.0, 1.0);
+            tokens.highlight = highlight.clamp(if whole { tokens.highlight } else { 0.0 }, 1.0);
         }
         if self.still {
             tokens.refraction = 0.0;
             tokens.dispersion = 0.0;
+        }
+        // Unbent, the backdrop would be readable behind the panel's text.
+        if whole && tokens.refraction <= 0.0 {
+            tokens.blur_sigma = tokens.blur_sigma.max(12.0);
+            tokens.color_diffusion = 0.0;
         }
         tokens
     }
@@ -134,12 +144,14 @@ pub fn set_glass_tweaks(tweaks: GlassTweaks) -> bool {
     changed
 }
 
+/// Applies framework reduced-motion settling to glass optics. Clear glass
+/// takes it with [`GlassTweaks`], which knows what to show instead.
 pub fn glass_tokens(
     style: enzui_theme::MaterialStyle,
     reduced_motion: bool,
 ) -> enzui_theme::MaterialTokens {
     let tokens = style.tokens();
-    if reduced_motion {
+    if reduced_motion && style != enzui_theme::MaterialStyle::Clear {
         enzui_theme::MaterialTokens {
             refraction: 0.0,
             dispersion: 0.0,
@@ -175,6 +187,7 @@ pub const PANEL_MATERIALS: [(&str, Option<enzui_theme::MaterialStyle>); 7] = [
     // An even frosted tint without refraction, darkening or
     // colour fringes, so panels read cleanly over light and dark wallpaper.
     ("Glass", Some(enzui_theme::MaterialStyle::FlatFrosted)),
+    // Flat glass that bends all of its backdrop like a liquid.
     ("Clear", Some(enzui_theme::MaterialStyle::Clear)),
     ("Frosted", Some(enzui_theme::MaterialStyle::Frosted)),
     ("Regular", Some(enzui_theme::MaterialStyle::Regular)),
@@ -242,6 +255,8 @@ pub enum Shape {
     Rail {
         right: bool,
         frame: f32,
+        /// It ends partway down the edge, one radius above its window's end.
+        short: bool,
     },
     FloatingRail {
         right: bool,
@@ -254,6 +269,19 @@ pub struct Reveal {
     pub color: Color,
     /// Limit input to the panel shape when its window contains unused space.
     pub shape_input: bool,
+    /// Take input across the whole window, whatever its shape, while a menu
+    /// that can reach past the panel is open.
+    pub open_input: bool,
+    /// The height of a window that reaches the frame's opposite edge, for a
+    /// panel that can grow until it joins that edge as well.
+    pub column: Option<Column>,
+}
+/// See [`Reveal::column`].
+#[derive(Clone, Copy, Debug)]
+pub struct Column {
+    pub room: f32,
+    /// Slide in from the frame's side instead of its top or bottom edge.
+    pub sideways: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -321,6 +349,9 @@ impl JoinEdge {
 /// A surface that extends the frame into the desktop.
 pub struct FrameJoin {
     pub edge: JoinEdge,
+    /// The radius of the frame's own corner, for a surface at the side that also rests on
+    /// the frame's bottom edge.
+    pub on_bottom: Option<f32>,
     pub bounds: Rectangle,
     pub radius: f32,
     pub color: Color,
@@ -332,6 +363,7 @@ impl FrameJoin {
     pub fn draw(&self, renderer: &mut iced::Renderer, viewport: Rectangle) {
         let Self {
             edge,
+            on_bottom,
             bounds,
             radius,
             color,
@@ -346,14 +378,51 @@ impl FrameJoin {
             JoinEdge::Left => corners.left(0.0),
             JoinEdge::Right => corners.right(0.0),
         };
+        let mut shoulders = edge.shoulders(bounds, radius);
+        let corners = if on_bottom.is_some() {
+            let bottom = JoinEdge::Bottom.shoulders(bounds, radius);
+            shoulders[1] = bottom[usize::from(matches!(edge, JoinEdge::Left))];
+            corners.bottom(0.0)
+        } else {
+            corners
+        };
         draw_join_shadow(edge, bounds, color, shadow_level, renderer);
         if solid {
-            draw_fill(bounds, corners, color, iced::Shadow::default(), renderer);
+            let fill = |renderer: &mut iced::Renderer| {
+                draw_fill(bounds, corners, color, iced::Shadow::default(), renderer);
+            };
+            match on_bottom {
+                Some(radius) if color.a < 1.0 => {
+                    let right = matches!(edge, JoinEdge::Right);
+                    in_frame_opening(bounds, right, true, radius, renderer, fill);
+                }
+                _ => fill(renderer),
+            }
         }
-        for (bounds, right, bottom) in edge.shoulders(bounds, radius) {
+        for (bounds, right, bottom) in shoulders {
             draw_corner(bounds, right, bottom, color, renderer, viewport);
         }
     }
+}
+
+/// Draws a surface in the named corner of the frame's opening. The frame paints its edge and
+/// rounded corners itself, so a see-through surface reaching over them would show twice there.
+fn in_frame_opening(
+    surface: Rectangle,
+    right: bool,
+    bottom: bool,
+    radius: f32,
+    renderer: &mut iced::Renderer,
+    draw: impl FnOnce(&mut iced::Renderer),
+) {
+    let room = 2.0 * radius;
+    let opening = rect(
+        if right { surface.x - room } else { surface.x },
+        if bottom { surface.y - room } else { surface.y },
+        surface.width + room,
+        surface.height + room,
+    );
+    renderer.with_layer_rounded(opening, radius.into(), draw);
 }
 
 fn draw_fill(
@@ -383,6 +452,15 @@ fn draw_corner(
     viewport: Rectangle,
 ) {
     if bounds.width > 0.0 && bounds.height > 0.0 {
+        // Its two straight sides run on into the same colour. At a fractional scale the
+        // shapes round to different pixels, so an opaque corner reaches under them.
+        let lap = if color.a >= 1.0 { 0.6 } else { 0.0 };
+        let bounds = rect(
+            if right { bounds.x } else { bounds.x - lap },
+            if bottom { bounds.y } else { bounds.y - lap },
+            bounds.width + lap,
+            bounds.height + lap,
+        );
         renderer.draw_svg(
             svg::Svg::new(corner(right, bottom)).color(color),
             bounds,
@@ -469,7 +547,116 @@ impl Reveal {
             radius,
             color,
             shape_input: false,
+            open_input: false,
+            column: None,
         }
+    }
+    /// The shapes for a full-height column that slides out of the frame's side.
+    pub fn side_frame(self, size: Size, progress: f32) -> Frame {
+        let mut frame = self.frame(size, 1.0);
+        let body = frame.clip;
+        let hidden = (body.width * (1.0 - progress.clamp(0.0, 1.0))).round();
+        let right = matches!(
+            self.shape,
+            Shape::Controls {
+                attachment: Attachment::RightFrame,
+                ..
+            }
+        );
+        let shift = if right { hidden } else { -hidden };
+        frame.translation += Vector::new(shift, 0.0);
+        let shown = rect(
+            if right { body.x + hidden } else { body.x },
+            body.y,
+            body.width - hidden,
+            body.height,
+        );
+        frame.clip = shown;
+        frame.extended = shown.width > 0.0;
+        for (fill, _) in &mut frame.fills {
+            *fill = shown;
+        }
+        for (corner, _, _) in &mut frame.corners {
+            // The corner on the frame's own side stays with the frame.
+            if (corner.x < body.x) == right {
+                corner.x += shift;
+            }
+        }
+        frame
+    }
+    /// Turns the far corners from convex to concave as a column drawn at
+    /// `origin` in its window closes on the frame's opposite edge.
+    pub fn meet_far_edge(self, frame: &mut Frame, origin: f32) {
+        let (
+            Some(column),
+            Shape::Controls {
+                bottom, attachment, ..
+            },
+        ) = (self.column, self.shape)
+        else {
+            return;
+        };
+        let Some((body, radii)) = frame.fills.first_mut().filter(|_| frame.extended) else {
+            return;
+        };
+        let body = *body;
+        let r = self.radius;
+        let gap = if bottom {
+            origin + body.y
+        } else {
+            column.room - origin - body.y - body.height
+        }
+        .max(0.0);
+        if gap >= r {
+            return;
+        }
+        for radius in [
+            &mut radii.top_left,
+            &mut radii.top_right,
+            &mut radii.bottom_left,
+            &mut radii.bottom_right,
+        ] {
+            *radius = radius.min(gap);
+        }
+        for (corner, right, _) in &mut frame.corners {
+            let beyond = if bottom {
+                corner.y + corner.height <= body.y + 0.5
+            } else {
+                corner.y >= body.y + body.height - 0.5
+            };
+            if beyond {
+                *corner = rect(
+                    if *right {
+                        corner.x + corner.width - gap
+                    } else {
+                        corner.x
+                    },
+                    if bottom { body.y - gap } else { corner.y },
+                    gap,
+                    gap,
+                );
+            }
+        }
+        let s = r - gap;
+        let right = matches!(attachment, Attachment::RightFrame);
+        frame.corners.push((
+            rect(
+                if right {
+                    body.x - s
+                } else {
+                    body.x + body.width
+                },
+                if bottom {
+                    -origin
+                } else {
+                    column.room - origin - s
+                },
+                s,
+                s,
+            ),
+            right,
+            !bottom,
+        ));
     }
     /// The panel's shadow as (blur, downward offset, opacity), for a body the
     /// compositor paints in glass and shadows itself.
@@ -653,18 +840,35 @@ impl Reveal {
                 f.clip = rect(x, 0.0, width, size.height);
                 f.fills.push((f.clip, r.min(width / 2.0).into()));
             }
-            Shape::Rail { right, frame } => {
+            Shape::Rail {
+                right,
+                frame,
+                short,
+            } => {
                 let width = size.width - r;
                 let d = ((width - frame).max(0.0) * p).round() + frame;
                 f.extended = d > frame;
                 let x = if right { size.width - d } else { 0.0 };
                 let edge = if right { x - r } else { d };
                 f.translation = Vector::new(if right { width - d } else { d - width }, 0.0);
-                f.clip = rect(x, 0.0, d, size.height);
-                f.fills.push((f.clip, border::Radius::default()));
+                let height = if short { size.height - r } else { size.height };
+                f.clip = rect(x, 0.0, d, height);
                 f.corners.push((rect(edge, 0.0, r, r), right, false));
-                f.corners
-                    .push((rect(edge, size.height - r, r, r), right, true));
+                if short {
+                    let r = r.min((d - frame) / 2.0);
+                    let corner = border::Radius::default();
+                    let corner = if right {
+                        corner.bottom_left(r)
+                    } else {
+                        corner.bottom_right(r)
+                    };
+                    f.fills.push((f.clip, corner));
+                    let x = if right { size.width - frame - r } else { frame };
+                    f.corners.push((rect(x, height, r, r), right, false));
+                } else {
+                    f.fills.push((f.clip, border::Radius::default()));
+                    f.corners.push((rect(edge, height - r, r, r), right, true));
+                }
             }
         }
         f
@@ -702,20 +906,34 @@ impl Reveal {
                 draw_join_shadow(edge, bounds + offset, self.color, panel.level, renderer);
             }
         }
-        for (index, &(bounds, radius)) in frame.fills.iter().enumerate() {
-            if bounds.width > 0.0 && bounds.height > 0.0 {
-                draw_fill(
-                    bounds + offset,
-                    radius,
-                    self.color,
-                    if index == 0 {
-                        shadow
-                    } else {
-                        iced::Shadow::default()
-                    },
-                    renderer,
-                );
+        let fills = |renderer: &mut iced::Renderer| {
+            for (index, &(bounds, radius)) in frame.fills.iter().enumerate() {
+                if bounds.width > 0.0 && bounds.height > 0.0 {
+                    draw_fill(
+                        bounds + offset,
+                        radius,
+                        self.color,
+                        if index == 0 {
+                            shadow
+                        } else {
+                            iced::Shadow::default()
+                        },
+                        renderer,
+                    );
+                }
             }
+        };
+        match self.shape {
+            Shape::Rail {
+                right,
+                frame: edge,
+                short: true,
+            } if self.color.a < 1.0 => {
+                let body = frame.clip + offset;
+                let beside = Vector::new(if right { -edge } else { edge }, 0.0);
+                in_frame_opening(body + beside, right, false, self.radius, renderer, fills);
+            }
+            _ => fills(renderer),
         }
         for &(bounds, right, bottom) in &frame.corners {
             draw_corner(

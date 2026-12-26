@@ -1,6 +1,7 @@
 //! Settings → Remote access → Private networks: install, sign in to and remove Tailscale and
 //! NetBird.
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::mesh::{self, Action, Change, Connected, Network, Overview, Packages, Sign};
 use enzimos_shell::system_settings::enzimos::Planned;
@@ -18,6 +19,8 @@ pub(super) struct Form {
     own_server: bool,
     server: String,
     hostname: String,
+    /// Filled in for a network that signs in by itself, so it isn't shown.
+    unasked: bool,
 }
 
 #[derive(Default)]
@@ -117,7 +120,7 @@ impl SettingsApp {
         state.epoch = epoch;
         state.loading = true;
         Task::perform(
-            async { (mesh::packages().await, mesh::read().await) },
+            async { tokio::join!(mesh::packages(), mesh::read()) },
             move |(packages, overview)| wrap(MeshMessage::Read(epoch, packages, overview)),
         )
     }
@@ -341,6 +344,7 @@ impl SettingsApp {
             MeshMessage::Reconnect(provider) => {
                 state.form = Some(Form {
                     provider,
+                    unasked: true,
                     ..Form::default()
                 });
                 Task::done(wrap(MeshMessage::Connect))
@@ -389,7 +393,12 @@ impl SettingsApp {
                         state.browser = Some((provider, url.clone()));
                         return Task::done(wrap(MeshMessage::OpenPage(url)));
                     }
-                    Err(error) => self.mesh_outcome(&provider, Err(error)),
+                    Err(error) => {
+                        if let Some(form) = state.form.as_mut() {
+                            form.unasked = false;
+                        }
+                        self.mesh_outcome(&provider, Err(error));
+                    }
                 }
                 if demo {
                     Task::none()
@@ -497,10 +506,26 @@ impl SettingsApp {
         reachable
     }
 
-    fn mesh_form<'a>(&'a self, form: &'a Form, enabled: bool) -> Element<'a, Parent> {
+    pub(super) fn mesh_open_form(&self) -> Option<OpenForm> {
+        let state = &self.system.mesh;
+        let form = state.form.as_ref().filter(|form| !form.unasked)?;
+        Some(OpenForm {
+            name: format!("mesh/{}", form.provider),
+            opener: format!("mesh-{}-open", form.provider),
+            busy: state.working.is_some(),
+            close: wrap(MeshMessage::FormCancel),
+        })
+    }
+
+    fn mesh_form<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        form: &'a Form,
+        enabled: bool,
+    ) -> Element<'a, Parent> {
         let id = |suffix: &str| format!("mesh-{}-{suffix}", form.provider);
         let netbird = form.provider == "netbird";
-        let mut fields = column![].spacing(10);
+        let mut fields = column![];
         let method = row![
             enzui_widgets::radio_button::enz_radio_button(
                 tr("shell-mesh-sign-in-browser"),
@@ -523,12 +548,13 @@ impl SettingsApp {
             .id(id("key").into())
             .enabled(enabled),
         ]
-        .spacing(16);
+        .spacing(16)
+        .wrap();
         fields = fields
             .push(self.caption(tr("shell-mesh-sign-in")))
             .push(method);
         if form.with_key {
-            fields = fields.push(narrow(
+            fields = fields.push(
                 enz_text_field(
                     enzimos_shell::i18n::current().text(if netbird {
                         "shell-mesh-setup-key"
@@ -547,7 +573,7 @@ impl SettingsApp {
                 .id(id("key-field").into())
                 .enabled(enabled)
                 .into_element(),
-            ));
+            );
         }
         fields = fields.push(
             enzui_widgets::checkbox::enz_checkbox(
@@ -564,7 +590,7 @@ impl SettingsApp {
             .into_element(),
         );
         if form.own_server {
-            fields = fields.push(narrow(
+            fields = fields.push(
                 enz_text_field(
                     enzimos_shell::i18n::current().text("shell-mesh-server-address"),
                     "https://",
@@ -574,9 +600,9 @@ impl SettingsApp {
                 .id(id("server").into())
                 .enabled(enabled)
                 .into_element(),
-            ));
+            );
         }
-        fields = fields.push(narrow(
+        fields = fields.push(
             enz_text_field(
                 enzimos_shell::i18n::current().text("shell-mesh-device-name"),
                 tr("shell-mesh-device-name-placeholder"),
@@ -586,28 +612,20 @@ impl SettingsApp {
             .id(id("hostname").into())
             .enabled(enabled)
             .into_element(),
-        ));
+        );
         fields = fields.push(self.caption(mesh::privacy_notice(&form.provider)));
         let ready = (!form.with_key || form.key.trim().len() >= 8)
             && (!form.own_server || form.server.trim().starts_with("http"));
-        fields = fields.push(
-            row![
-                iced::widget::Space::new().width(iced::Length::Fill),
+        RowForm::new(opener, fields)
+            .buttons(
                 enz_button(tr("shell-cancel"), wrap(MeshMessage::FormCancel))
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(id("cancel").into()),
+                    .id(id("cancel").into())
+                    .enabled(self.system.mesh.working.is_none()),
                 enz_button(tr("shell-mesh-connect"), wrap(MeshMessage::Connect))
-                    .kind(ButtonKind::Accent)
-                    .size(ButtonSize::Sm)
                     .id(id("connect").into())
                     .enabled(enabled && ready),
-            ]
-            .spacing(8),
-        );
-        container(fields)
-            .padding(iced::Padding::from([8, 12]).left(44.0))
-            .into()
+            )
+            .view(self)
     }
 
     fn mesh_review<'a>(&'a self, provider: &str) -> Option<Element<'a, Parent>> {
@@ -768,9 +786,9 @@ impl SettingsApp {
                         controls = controls.push(small(
                             tr("shell-mesh-sign-in-again"),
                             MeshMessage::Open(id.into()),
-                            format!("mesh-{id}-sign-in"),
+                            format!("mesh-{id}-open"),
                             ButtonKind::Primary,
-                            idle && state.form.is_none(),
+                            idle && state.form.as_ref().is_none_or(|f| f.provider != id),
                         ));
                     } else if network.state == "stopped" {
                         subtitle = tr("shell-mesh-disconnected").to_owned();
@@ -783,15 +801,14 @@ impl SettingsApp {
                         ));
                     } else {
                         subtitle = tr("shell-mesh-not-connected").to_owned();
-                        if state.form.as_ref().is_none_or(|f| f.provider != id) {
-                            controls = controls.push(small(
-                                tr("shell-mesh-sign-in-ellipsis"),
-                                MeshMessage::Open(id.into()),
-                                format!("mesh-{id}-open"),
-                                ButtonKind::Primary,
-                                idle && state.browser.is_none(),
-                            ));
-                        }
+                        controls = controls.push(small(
+                            tr("shell-mesh-sign-in-ellipsis"),
+                            MeshMessage::Open(id.into()),
+                            format!("mesh-{id}-open"),
+                            ButtonKind::Primary,
+                            idle && state.browser.is_none()
+                                && state.form.as_ref().is_none_or(|f| f.provider != id),
+                        ));
                     }
                     let removable = installed && packages.as_ref().is_some_and(|p| p.available);
                     let detailed = network.signed_in() || network.expired();
@@ -809,14 +826,20 @@ impl SettingsApp {
                     } else {
                         subtitle
                     };
-                    rows = rows.push(
-                        crate::settings_app::settings_row(title)
-                            .icon(icon)
-                            .subtitle(subtitle)
-                            .subtitle_wrap(true)
-                            .control(Element::from(controls))
-                            .into_element(),
-                    );
+                    let row = crate::settings_app::settings_row(title)
+                        .icon(icon)
+                        .subtitle(subtitle)
+                        .subtitle_wrap(true)
+                        .control(Element::from(controls))
+                        .into_element();
+                    let form = state
+                        .form
+                        .as_ref()
+                        .filter(|form| form.provider == id && !form.unasked);
+                    rows = rows.push(match form {
+                        Some(form) => self.mesh_form(row, form, idle || state.working.is_none()),
+                        None => row,
+                    });
                     if let Some((provider, url)) = &state.browser
                         && provider == id
                         && !network.connected()
@@ -901,9 +924,6 @@ impl SettingsApp {
                     if let Some(review) = self.mesh_review(id) {
                         rows = rows.push(inset(review));
                     }
-                    if let Some(form) = state.form.as_ref().filter(|f| f.provider == id) {
-                        rows = rows.push(self.mesh_form(form, idle || state.working.is_none()));
-                    }
                 }
                 if overview.providers.iter().any(|n| n.installed) {
                     rows = rows.push(
@@ -941,9 +961,4 @@ fn inset(element: Element<'_, Parent>) -> Element<'_, Parent> {
     container(element)
         .padding(iced::Padding::ZERO.left(32.0))
         .into()
-}
-
-/// Keeps a text field to a readable width.
-fn narrow(element: Element<'_, Parent>) -> Element<'_, Parent> {
-    container(element).width(iced::Length::Fixed(440.0)).into()
 }

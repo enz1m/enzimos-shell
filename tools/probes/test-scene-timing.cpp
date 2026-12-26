@@ -6,16 +6,18 @@
 int main() {
     unsigned checks = 0;
     auto check = [&](bool value) { assert(value); ++checks; };
+    check(Enzui::panelDimProgress(0, 1, .050) == .875);
+    check(Enzui::panelDimProgress(1, 0, .050) == .125);
     for (auto from : {0.0, 0.25, 0.75, 1.0}) {
         for (auto goal : {0.0, 1.0}) {
-            check(Enzui::searchDimProgress(from, goal, 0) == from);
-            check(Enzui::searchDimProgress(from, goal, .100) == goal);
+            check(Enzui::panelDimProgress(from, goal, 0) == from);
+            check(Enzui::panelDimProgress(from, goal, .100) == goal);
             auto previous = from;
             for (int step = 1; step <= 10; ++step) {
-                const auto next = Enzui::searchDimProgress(from, goal, .010 * step);
+                const auto next = Enzui::panelDimProgress(from, goal, .010 * step);
                 check(next >= std::min(from, goal) && next <= std::max(from, goal));
                 check(goal >= from ? next >= previous : next <= previous);
-                check(Enzui::searchDimProgress(next, from, 0) == next);
+                check(Enzui::panelDimProgress(next, from, 0) == next);
                 previous = next;
             }
         }

@@ -89,6 +89,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
             state.change_detail(next_detail, next_open);
             state.needs_frame = true;
         }
+        // An open area whose height changes starts moving at the next layout.
+        state.needs_frame |= self
+            .detail
+            .as_ref()
+            .is_some_and(|detail| detail.open && detail.height != state.section_target.height);
         state.detail = next_detail;
         state.detail_open = next_open;
         state.keys.clone_from(&self.keys);
@@ -134,7 +139,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                     .find(|p| p.action == detail.action)
                     .map(|p| Rectangle {
                         x: 0.0,
-                        y: p.bounds.y + self.height,
+                        y: p.bounds.y + p.bounds.height,
                         width,
                         height: detail_height,
                     })
@@ -273,7 +278,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
         if state.drag.as_ref().is_some_and(|drag| {
             drag.origin != bounds.position()
                 || drag.width != bounds.width
-                || drag.initial.height != self.height
+                || drag.row_height != self.height
         }) {
             state.cancel();
             shell.invalidate_layout();
@@ -330,7 +335,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                 })
         {
             let resize = self.keys[index] != QuickAction::Volume && resize_hit(rect, point);
-            let disclosure = self.disclosures[index] && rect.width > rect.height + 24.0;
+            let disclosure = self.disclosures[index] && rect.width > self.height + 24.0;
             if resize || !disclosure || point.x < rect.x + rect.width - 28.0 {
                 state.swallow = false;
                 state.settling = None;
@@ -353,6 +358,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                     origin: bounds.position(),
                     width: bounds.width,
                     initial: rect,
+                    row_height: self.height,
                     resize,
                     started: false,
                     preview: (*self.model).clone(),
@@ -631,7 +637,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
                                         border: iced::Border {
                                             color: self.accent,
                                             width: 2.0,
-                                            radius: (rect.height / 2.0).into(),
+                                            radius: (self.height / 2.0).into(),
                                         },
                                         ..Default::default()
                                     },
@@ -755,15 +761,27 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, Message>
         if state.drag.is_some() || state.transitioning() {
             return Vec::new();
         }
-        overlay::from_children(
-            &mut self.children,
-            tree,
-            layout,
-            renderer,
-            viewport,
-            translation,
-            window,
-        )
+        // The open area can hold fields with menus of their own.
+        let detail = self
+            .detail
+            .as_mut()
+            .filter(|detail| detail.open)
+            .map(|detail| &mut detail.content);
+        self.children
+            .iter_mut()
+            .chain(detail)
+            .zip(layout.iter_mut(&mut tree.children))
+            .flat_map(|(child, (layout, state))| {
+                child.as_widget_mut().overlay(
+                    state,
+                    layout,
+                    renderer,
+                    viewport,
+                    translation,
+                    window,
+                )
+            })
+            .collect()
     }
 }
 impl<'a, Message: 'a> From<Grid<'a, Message>> for Element<'a, Message> {

@@ -311,7 +311,7 @@ fn initial() -> State {
                 available: vec!["balanced".into(), "responsive".into(), "off".into()],
                 active_state: "active".into(),
                 running_mode: Some("balanced".into()),
-                memory_bytes: Some(1_530_000),
+                memory_bytes: Some(1_572_864),
                 protected_names: Some(vec![
                     "Hyprland".into(),
                     "enzimos-shell".into(),
@@ -321,7 +321,7 @@ fn initial() -> State {
             }),
         },
         agents: {
-            use crate::agent_center::{Activity, Credential, Permission};
+            use crate::agent_center::{Activity, AppGrant, Credential, Permission};
             let at = 1_790_700_000_000;
             let credential = |id: &str, name: &str, kind: &str| Credential {
                 id: id.into(),
@@ -338,6 +338,8 @@ fn initial() -> State {
                 function_id: function.into(),
                 allowed,
                 updated_unix_ms: at,
+                app_grant: None,
+                available_grants: Vec::new(),
             };
             let event = |id, function: &str, outcome: &str| Activity {
                 id,
@@ -358,6 +360,16 @@ fn initial() -> State {
                     credential("dev.enzim.Mail", "Mail", "app"),
                 ],
                 permissions: vec![
+                    Permission {
+                        app_name: Some("Calendar".into()),
+                        app_grant: Some(AppGrant::Change),
+                        available_grants: vec![
+                            AppGrant::Look,
+                            AppGrant::Change,
+                            AppGrant::Everything,
+                        ],
+                        ..permission("agent.claude-code", "dev.enzim.Calendar", "*change", true)
+                    },
                     permission(
                         "agent.claude-code",
                         "dev.enzim.Mail",
@@ -518,7 +530,8 @@ pub(super) fn reading(panel: Panel) -> Reading {
             kernel: Some("6.18.2-enzim".into()),
             cpu: Some("AMD Ryzen 7 8840U".into()),
             threads: Some(16),
-            memory_kib: Some(32 * 1024 * 1024),
+            memory_kib: Some(32_716_000),
+            installed_memory: Some(32 << 30),
             gpus: vec!["AMD Radeon 780M".into()],
             disk: Some((1_000_000_000_000, 612_000_000_000)),
             enzimos: Some(s.updates.clone()),
@@ -618,7 +631,7 @@ pub(super) fn long_job(job: LongJob) {
                         time,
                         place: backups::Place::Local,
                         complete: true,
-                        size: Some(18 << 30),
+                        size: Some(18_000_000_000),
                     },
                 );
             }
@@ -634,7 +647,7 @@ pub(super) fn set_backup_retention(policy: backups::BackupRetention) {
     with(|s| s.safety.backup_retention = Some(policy));
 }
 
-pub(super) fn move_point(id: &str, to_share: bool) {
+pub(super) fn copy_to_share(id: &str) {
     with(|s| {
         if let Some(point) = s
             .safety
@@ -643,12 +656,7 @@ pub(super) fn move_point(id: &str, to_share: bool) {
             .flatten()
             .find(|point| point.id == id)
         {
-            point.place = match (point.place, to_share) {
-                (backups::Place::Local, true) | (backups::Place::Remote, false) => {
-                    backups::Place::Both
-                }
-                (place, _) => place,
-            };
+            point.place = backups::Place::Both;
         }
     });
 }
@@ -688,6 +696,10 @@ fn configured_share(input: &backup_remote::ShareInput) -> backup_remote::RemoteS
         user: input.user.trim().into(),
         domain: input.domain.trim().into(),
         location: backup_remote::address(input.server.trim(), input.share.trim(), folder),
+        transport: "smb".into(),
+        host: String::new(),
+        repository: String::new(),
+        server_id: String::new(),
         share_password_ready: true,
         repository_password_ready: true,
         repository_ready: true,
@@ -740,6 +752,54 @@ pub(super) fn remote_share_remove() -> Result<(), String> {
     Ok(())
 }
 
+static RESTORE_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sample restore: a name with "missing" is not in the backup, and a path
+/// below "Old" has lost its folder.
+pub(super) fn restore_plan(home: &std::path::Path, source: &str) -> Option<backups::RestorePlan> {
+    let path = source.splitn(5, '/').nth(4)?;
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    if name.contains("missing") {
+        return None;
+    }
+    let restored = match name.rsplit_once('.') {
+        Some((stem, kind)) => format!("{stem} (restored).{kind}"),
+        None => format!("{name} (restored)"),
+    };
+    let place = if folder == "Old" { "" } else { folder };
+    let bytes = name.contains('.').then_some(4_500_000_000_u64);
+    let review =
+        serde_json::json!({"name":restored,"original":folder,"folder":place,"bytes":bytes});
+    backups::RestorePlan::reviewed(home, &review, None)
+}
+
+pub(super) async fn restore(
+    plan: backups::RestorePlan,
+    mut progress: impl FnMut(backups::RestoreProgress),
+) -> Result<backups::Restored, String> {
+    use std::sync::atomic::Ordering;
+    RESTORE_STOPPED.store(false, Ordering::Relaxed);
+    let total = plan.bytes.unwrap_or(1_200_000_000);
+    for step in 0..24 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if RESTORE_STOPPED.load(Ordering::Relaxed) {
+            return Err(enzimos::Refusal::Code("restore-stopped".into()).message());
+        }
+        progress(backups::RestoreProgress {
+            bytes: total / 24 * step,
+            total,
+        });
+    }
+    if plan.place.name.contains("full") {
+        return Err(enzimos::Refusal::Code("restore-disk-full".into()).message());
+    }
+    Ok(plan.place)
+}
+
+pub(super) fn stop_restore() {
+    RESTORE_STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn demo_safety() -> enzimos::Safety {
     use backups::{LastBackup, Place, Point, Snapshot, SnapshotKind};
     let ago = |hours: i64| {
@@ -776,12 +836,13 @@ fn demo_safety() -> enzimos::Safety {
         snapshot(11, 170, SnapshotKind::Before, "Before update enzimos-2"),
     ];
     let points = vec![
-        point(3, 5, Place::Both, 21 << 30),
-        point(2, 29, Place::Local, 21 << 30),
-        point(1, 53, Place::Both, 20 << 30),
-        point(9, 24 * 9, Place::Remote, 19 << 30),
+        point(3, 5, Place::Both, 21_000_000_000),
+        point(2, 29, Place::Local, 21_000_000_000),
+        point(1, 53, Place::Both, 20_000_000_000),
+        point(9, 24 * 9, Place::Remote, 19_000_000_000),
     ];
     let mut safety = enzimos::Safety {
+        history_error: None,
         home_history: true,
         home_history_state: "active".into(),
         root_snapshots: Some(system.len() as u64),
@@ -811,10 +872,12 @@ fn demo_safety() -> enzimos::Safety {
         }),
         next_run: Some(ago(-19)),
         destination_label: Some("Samsung T7 Shield".into()),
-        destination_free: Some(612 << 30),
-        repository_bytes: Some(212 << 30),
+        destination_free: Some(612_000_000_000),
+        repository_bytes: Some(212_000_000_000),
         lists: Some((system, home)),
         points_error: None,
+        lists_points: false,
+        lists_candidates: false,
         points: Some(points),
         home_retention: Some(backups::Retention {
             hourly: 24,
@@ -848,7 +911,9 @@ fn demo_safety() -> enzimos::Safety {
                 },
         ),
         run_code: None,
-        repository_measured: Some(212 << 30),
+        // ENZUI_DEMO_BACKUP_COPY_FAILED=1: the copy to the share failed.
+        copy_failed: std::env::var_os("ENZUI_DEMO_BACKUP_COPY_FAILED").is_some(),
+        repository_measured: Some(212_000_000_000),
         budget_over: false,
         pending_removals: 1,
         destination_available: std::env::var_os("ENZUI_DEMO_BACKUP_WAITING").is_none(),

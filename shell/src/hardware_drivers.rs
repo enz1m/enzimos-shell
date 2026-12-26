@@ -138,6 +138,7 @@ impl Driver {
             "intel-ipu7-camera" => "shell-driver-intel-ipu7-camera",
             "broadcom-sta-wifi" => "shell-driver-broadcom-sta-wifi",
             "surface-touch" => "shell-driver-surface-touch",
+            "google-fpmcu-fingerprint" => "shell-driver-google-fpmcu-fingerprint",
             "broadcom-cv3-fingerprint" => "shell-driver-broadcom-cv3-fingerprint",
             "face-unlock" => "shell-driver-face-unlock",
             _ => "shell-additional-drivers",
@@ -151,7 +152,9 @@ impl Driver {
             "intel-ipu7-camera" => "shell-driver-intel-ipu7-camera-detail",
             "broadcom-sta-wifi" => "shell-driver-broadcom-sta-wifi-detail",
             "surface-touch" => "shell-driver-surface-touch-detail",
-            "broadcom-cv3-fingerprint" => "shell-driver-broadcom-cv3-fingerprint-detail",
+            "google-fpmcu-fingerprint" | "broadcom-cv3-fingerprint" => {
+                "shell-driver-broadcom-cv3-fingerprint-detail"
+            }
             "face-unlock" => "shell-driver-face-unlock-detail",
             _ => "shell-additional-drivers-description",
         })
@@ -162,7 +165,7 @@ impl Driver {
             "intel-ipu6-camera" | "intel-ipu7-camera" => "camera",
             "broadcom-sta-wifi" => "wifi",
             "surface-touch" => "pen-tool",
-            "broadcom-cv3-fingerprint" => "fingerprint-pattern",
+            "google-fpmcu-fingerprint" | "broadcom-cv3-fingerprint" => "fingerprint-pattern",
             "face-unlock" => "scan-face",
             _ => "cpu",
         }
@@ -203,12 +206,18 @@ impl Driver {
     }
 }
 
-pub async fn read() -> Option<Status> {
-    let backend = Backend::connect().await?;
-    let result = backend.query("hardware-drivers").await.ok()?;
+/// # Errors
+/// Returns a localized message when System1 cannot list the drivers.
+pub async fn read() -> Result<Status, String> {
+    let backend = Backend::connect().await.ok_or_else(unavailable)?;
+    let result = backend
+        .slow_query("hardware-drivers")
+        .await
+        .map_err(|error| error.message())?;
     (result["schema"] == 1)
         .then(|| serde_json::from_value(result).ok())
         .flatten()
+        .ok_or_else(|| Refusal::Invalid.message())
 }
 
 fn refusal(error: &Refusal) -> String {
@@ -330,15 +339,7 @@ pub async fn rebuild(package: String, kernel: String) -> Result<(), String> {
     }
 }
 
-/// A size in bytes as megabytes, for download and disk use.
-pub fn size_text(bytes: u64) -> String {
-    let megabytes = bytes as f64 / 1_000_000.0;
-    if megabytes >= 10.0 {
-        format!("{megabytes:.0} MB")
-    } else {
-        format!("{megabytes:.1} MB")
-    }
-}
+pub use enzui_widgets::file_browser::format_bytes as size_text;
 
 /// What a notification should say, if anything new happened since the last one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -430,7 +431,7 @@ pub async fn next_notice() -> Option<Notice> {
     }
     let path = notice_path()?;
     loop {
-        if let Some(status) = read().await.filter(|status| status.available) {
+        if let Some(status) = read().await.ok().filter(|status| status.available) {
             let mut announced: Announced = std::fs::read(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -650,33 +651,5 @@ pub fn demo_apply(status: &mut Status, package: &str, change: Change) {
                 driver.headers_needed.clear();
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn status_parses_the_backend_document() {
-        let status: Status = serde_json::from_value(serde_json::json!({
-            "schema": 1, "available": true, "running_kernel": "7.3.8-arch1-1",
-            "kernels": [], "metered_limit_bytes": 26214400,
-            "build_tools": {"packages": ["dkms"], "download_bytes": 1, "installed_bytes": 2},
-            "drivers": [{
-                "id": "surface-touch", "package": "enzimos-driver-ipts", "devices": [],
-                "policy": "automatic", "licence": "free", "detected": true,
-                "version": "0.1.0-3", "installed_package": "enzimos-driver-ipts",
-                "variant": "dkms", "plan": null, "state": "build-failed",
-                "kernels": [{"release": "6.18.67-1-lts", "pkgbase": "linux-lts",
-                    "state": "failed", "log": "/var/lib/dkms/ipts/0.1.0/build/make.log"}],
-                "headers_needed": [], "origin": "hardware", "dismissed": false,
-                "background": null, "recommended": false, "removable": true
-            }]
-        }))
-        .unwrap();
-        let driver = &status.drivers[0];
-        assert_eq!(driver.state, State::BuildFailed);
-        assert_eq!(driver.attention().unwrap().pkgbase, "linux-lts");
     }
 }

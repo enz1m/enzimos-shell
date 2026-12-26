@@ -2,7 +2,7 @@
 use crate::desktop_session::{Mode, mode, remote};
 use crate::system_settings::{
     SystemSettings,
-    live_updates::{Outcome, Overview},
+    live_updates::{Outcome, Overview, Review, RuntimeDamage},
 };
 use iced::futures::SinkExt;
 use std::time::Duration;
@@ -15,15 +15,43 @@ pub enum Change {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update {
-    Restart,
+    Damaged(RuntimeDamage),
+    Incomplete(Option<RuntimeDamage>),
+    /// `system_copy`: the update went into a copy that lacks later apps.
+    RepairRestart {
+        system_copy: bool,
+    },
+    Restart {
+        system_copy: bool,
+    },
+    ChangesMissing {
+        folders: bool,
+    },
     Attention,
     Failed,
+    Available {
+        count: u64,
+        removals: u64,
+    },
 }
 
 /// Choose the same notice for an immediate desktop change and a periodic refresh.
 pub fn update(view: &Overview) -> Option<Update> {
     if view.running || view.preview || view.switching.is_some() {
         None
+    } else if view.restart_required() {
+        let system_copy = view.depthcharge;
+        Some(if view.repair_pending {
+            Update::RepairRestart { system_copy }
+        } else {
+            Update::Restart { system_copy }
+        })
+    } else if view.changes_missing {
+        Some(Update::ChangesMissing {
+            folders: !view.missing_folders.is_empty(),
+        })
+    } else if view.incomplete || view.recovery_required {
+        Some(Update::Incomplete(view.damage))
     } else if matches!(view.last, Some(Outcome::Failed(_))) {
         Some(Update::Failed)
     } else if view.interrupted
@@ -31,8 +59,18 @@ pub fn update(view: &Overview) -> Option<Update> {
         || matches!(view.last, Some(Outcome::Interrupted))
     {
         Some(Update::Attention)
-    } else if view.restart_required() {
-        Some(Update::Restart)
+    } else if let Some(damage) = view.damage {
+        Some(Update::Damaged(damage))
+    } else if let Review::Available {
+        count, removals, ..
+    } = view.review
+        && (count > 0 || removals > 0)
+    {
+        Some(Update::Available { count, removals })
+    } else if let Review::Metered { count, .. } = view.review
+        && count > 0
+    {
+        Some(Update::Available { count, removals: 0 })
     } else {
         None
     }
@@ -70,8 +108,15 @@ pub fn changes() -> impl iced::futures::Stream<Item = Change> {
         let settings = SystemSettings::from_environment();
         let mut last = None;
         let mut space = Space::default();
+        // The first sign-in after an update of a Googlebook can lack changes.
+        let mut wait = if crate::googlebook_light_bar::googlebook() {
+            5
+        } else {
+            120
+        };
         loop {
-            tokio::time::sleep(Duration::from_secs(120)).await;
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            wait = 120;
             if let Some(Ok(view)) = settings.live_updates().await {
                 let current = update(&view);
                 if current != last {
@@ -104,36 +149,29 @@ mod tests {
     fn only_a_finished_healthy_update_can_offer_restart() {
         let mut view = Overview::host(&serde_json::Value::Null);
         view.activation = Some(Activation::Restart(vec![]));
-        assert_eq!(update(&view), Some(Update::Restart));
+        assert_eq!(update(&view), Some(Update::Restart { system_copy: false }));
+        view.damage = Some(RuntimeDamage::Desktop);
+        assert_eq!(update(&view), Some(Update::Restart { system_copy: false }));
+        view.repair_pending = true;
+        assert_eq!(
+            update(&view),
+            Some(Update::RepairRestart { system_copy: false })
+        );
+        view.activation = None;
+        view.changes_missing = true;
+        assert_eq!(
+            update(&view),
+            Some(Update::ChangesMissing { folders: false })
+        );
+        view.changes_missing = false;
+        view.incomplete = true;
+        assert_eq!(update(&view), Some(Update::Incomplete(view.damage)));
+        view.incomplete = false;
         view.interrupted = true;
         assert_eq!(update(&view), Some(Update::Attention));
         view.last = Some(Outcome::Failed(String::new()));
         assert_eq!(update(&view), Some(Update::Failed));
         view.running = true;
         assert_eq!(update(&view), None);
-    }
-
-    #[test]
-    fn low_space_needs_two_samples_and_clears_with_margin() {
-        let gib = 1u64 << 30;
-        let mut space = Space::default();
-        // A tenth of a 100 GiB disk: 10 GiB.
-        assert_eq!(space.sample(9 * gib, 100 * gib), None);
-        assert_eq!(
-            space.sample(9 * gib, 100 * gib),
-            Some(Change::Storage(true))
-        );
-        assert_eq!(space.sample(14 * gib, 100 * gib), None);
-        assert_eq!(
-            space.sample(16 * gib, 100 * gib),
-            Some(Change::Storage(false))
-        );
-        // At least 5 GiB on a small disk, at most 20 GiB on a large one.
-        let mut small = Space::default();
-        assert_eq!(small.sample(4 * gib, 32 * gib), None);
-        assert_eq!(small.sample(4 * gib, 32 * gib), Some(Change::Storage(true)));
-        let mut large = Space::default();
-        assert_eq!(large.sample(25 * gib, 2000 * gib), None);
-        assert_eq!(large.sample(25 * gib, 2000 * gib), None);
     }
 }

@@ -29,6 +29,16 @@ fn css(color: iced::Color) -> String {
     )
 }
 
+/// `picture` as wide as its place allows and no taller than `height`, without
+/// empty bands above and below when the width is what limits it.
+pub(super) fn fitted_picture<'a>(picture: svg::Handle, height: f32) -> Element<'a, Message> {
+    enzui_widgets::max_height::MaxHeight::new(
+        svg(picture).width(Length::Fill).height(Length::Shrink),
+        height,
+    )
+    .into()
+}
+
 fn choice_caption(label: &'static str, selected: bool) -> Element<'static, Message> {
     let indicator: Element<'static, Message> = if selected {
         enz_icon("check").size(14.0).into_element()
@@ -56,10 +66,7 @@ impl SettingsApp {
             tiled,
             notifications,
         );
-        svg(svg::Handle::from_memory(image.into_bytes()))
-            .width(Length::Fill)
-            .height(height)
-            .into()
+        fitted_picture(svg::Handle::from_memory(image.into_bytes()), height)
     }
     fn layout_preview(&self, tiled: bool) -> Element<'static, Message> {
         self.desktop_picture(self.settings.shell_style, tiled, false, 150.0)

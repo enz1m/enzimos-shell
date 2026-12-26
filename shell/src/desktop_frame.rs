@@ -1,5 +1,5 @@
 use crate::settings::{Metric, Metrics, SidebarEdge};
-use enzimos_shell::{i18n::tr, surface_scale::Scale};
+use enzimos_shell::{i18n::diagnostic as tr, surface_scale::Scale};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command, sync::watch};
 
@@ -651,17 +651,36 @@ pub async fn run(
     output: &str,
     mut appearance: watch::Receiver<Appearance>,
 ) -> Result<(), String> {
-    if !executable.is_absolute() || !valid_output(output) {
+    if !executable.is_absolute()
+        || !crate::native_helper::available(executable)
+        || !valid_output(output)
+    {
         return Err(tr("shell-invalid-desktop-frame-target").into());
     }
     let initial = *appearance.borrow_and_update();
     let mut child = Command::new(executable)
         .args([output, initial.command().trim()])
+        .process_group(0)
+        .env(crate::native_helper::CHILD_ROLE, "frame")
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| tr("shell-could-not-start-desktop-frame"))?;
+    let _group = crate::native_helper::StartupGroup::new(child.id());
+    use tokio::io::AsyncReadExt;
+    let mut output = child
+        .stdout
+        .take()
+        .ok_or_else(|| tr("shell-desktop-frame-stopped"))?;
+    let mut ready = [0; 6];
+    tokio::time::timeout(Duration::from_secs(6), output.read_exact(&mut ready))
+        .await
+        .map_err(|_| tr("shell-desktop-frame-update-timed-out"))?
+        .map_err(|_| tr("shell-desktop-frame-stopped"))?;
+    if &ready != b"ready\n" {
+        return Err(tr("shell-desktop-frame-stopped").into());
+    }
     let mut input = child
         .stdin
         .take()

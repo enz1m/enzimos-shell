@@ -10,12 +10,14 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 mod access_peer;
+mod phone_display;
+pub mod renderer;
 pub mod scan;
 
 pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.enzui";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Open,
     Save,
@@ -24,13 +26,13 @@ pub enum Kind {
 
 /// One pattern of a filter: a shell glob such as `*.png`, or a MIME type
 /// such as `image/png` or `image/*`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Pattern {
     Glob(String),
     Mime(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
     pub name: String,
     pub patterns: Vec<Pattern>,
@@ -120,7 +122,7 @@ fn glob_matches(glob: &str, name: &str) -> bool {
     glob[g..].iter().all(|c| *c == '*')
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub id: u64,
     pub kind: Kind,
@@ -134,14 +136,16 @@ pub struct Request {
     pub filters: Vec<Filter>,
     pub current_filter: Option<usize>,
     pub current_name: Option<String>,
+    #[serde(with = "renderer::optional_path")]
     pub current_folder: Option<PathBuf>,
+    #[serde(with = "renderer::optional_path")]
     pub current_file: Option<PathBuf>,
     /// SaveFiles: the names to save.
     pub files: Vec<String>,
     pub choices: Vec<FileChoice>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct FileChoice {
     pub id: String,
     pub label: String,
@@ -149,9 +153,10 @@ pub struct FileChoice {
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Chosen {
+        #[serde(with = "renderer::paths")]
         paths: Vec<PathBuf>,
         filter: Option<usize>,
         choices: Vec<(String, String)>,
@@ -160,23 +165,42 @@ pub enum Outcome {
 }
 
 /// The frontend asking whether an app may do something.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum AccessText {
+    Caller(String),
+    Label(String),
+    Background(String),
+}
+
+impl AccessText {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Caller(text) => text.clone(),
+            Self::Label(key) => crate::i18n::current().text(key),
+            Self::Background(name) => {
+                tr!("shell-is-running-in-the-background", "arg0" => name.clone())
+            }
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AccessRequest {
     pub id: u64,
     pub app_id: String,
     pub parent: String,
     pub modal: bool,
-    pub title: String,
-    pub subtitle: String,
-    pub body: String,
-    pub grant_label: String,
-    pub deny_label: String,
+    pub title: AccessText,
+    pub subtitle: AccessText,
+    pub body: AccessText,
+    pub grant_label: AccessText,
+    pub deny_label: AccessText,
     /// Checkboxes the caller offers beside the decision.
     pub choices: Vec<AccessChoice>,
 }
 
 /// A yes/no option of an access request, such as remembering the decision.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AccessChoice {
     pub id: String,
     pub label: String,
@@ -184,7 +208,7 @@ pub struct AccessChoice {
 }
 
 /// The person's decision on an access request.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccessAnswer {
     pub granted: bool,
     /// The final state of each offered choice.
@@ -202,7 +226,11 @@ impl From<bool> for AccessAnswer {
 
 #[derive(Debug)]
 pub enum Event {
-    Scan(String, Option<(String, oneshot::Sender<scan::Answer>)>),
+    Scan(
+        String,
+        Option<(String, oneshot::Sender<scan::Answer>)>,
+        Option<oneshot::Sender<()>>,
+    ),
     Begin(Request, oneshot::Sender<Outcome>),
     Access(AccessRequest, oneshot::Sender<AccessAnswer>),
     Print(
@@ -454,6 +482,17 @@ impl Chooser {
                 filter,
                 choices,
             } => {
+                if request.kind == Kind::Open
+                    // A browser may be asking for a private window.
+                    && !crate::search::catalogue::is_browser(&request.app_id)
+                {
+                    let files = paths.clone();
+                    std::mem::drop(tokio::task::spawn_blocking(move || {
+                        for path in files.iter().filter(|path| path.is_file()) {
+                            crate::chooser_places::remember(path);
+                        }
+                    }));
+                }
                 let mut results = HashMap::new();
                 let uris: Vec<String> = paths.iter().map(|p| uri(p)).collect();
                 results.insert("uris".to_owned(), owned(Value::from(uris)));
@@ -617,6 +656,7 @@ impl Access {
         let chooser = &self.chooser;
         let id = chooser.next_id();
         let bounded = |text: &str, limit: usize| text.chars().take(limit).collect::<String>();
+        let title = named_title(title, app_id).await;
         let request = AccessRequest {
             id,
             app_id: bounded(app_id, 255),
@@ -625,16 +665,16 @@ impl Access {
                 .get("modal")
                 .and_then(|v| bool::try_from(v).ok())
                 .unwrap_or(true),
-            title: bounded(title, 200),
-            subtitle: bounded(subtitle, 400),
-            body: bounded(body, 1000),
+            title: AccessText::Caller(bounded(&title, 200)),
+            subtitle: AccessText::Caller(bounded(subtitle, 400)),
+            body: AccessText::Caller(bounded(body, 1000)),
             grant_label: text(&options, "grant_label").map_or_else(
-                || tr("shell-allow").into(),
-                |l| bounded(&l.replace('_', ""), 40),
+                || AccessText::Label("shell-allow".into()),
+                |l| AccessText::Caller(bounded(&l.replace('_', ""), 40)),
             ),
             deny_label: text(&options, "deny_label").map_or_else(
-                || tr("shell-deny").into(),
-                |l| bounded(&l.replace('_', ""), 40),
+                || AccessText::Label("shell-deny".into()),
+                |l| AccessText::Caller(bounded(&l.replace('_', ""), 40)),
             ),
             choices: access_choices(&options),
         };
@@ -683,6 +723,19 @@ impl Access {
         }
         Ok((0, results))
     }
+}
+
+/// The title with the app's name in place of its ID.
+async fn named_title(title: &str, app_id: &str) -> String {
+    if !valid_app_id(app_id) || !title.contains(app_id) {
+        return title.to_owned();
+    }
+    let id = app_id.to_owned();
+    tokio::task::spawn_blocking(move || crate::search::catalogue::name_for_app_id(&id))
+        .await
+        .ok()
+        .flatten()
+        .map_or_else(|| title.to_owned(), |name| title.replace(app_id, &name))
 }
 
 /// Whether `id` is a Flatpak application ID: two or more dot-separated
@@ -797,13 +850,17 @@ async fn mapped_apps(connection: &zbus::Connection) -> Option<Vec<String>> {
         .body()
         .deserialize::<(u64, bool, Vec<WindowFeedRow>)>()
         .ok()?;
-    known.then(|| {
+    if !known {
+        return None;
+    }
+    let on_phones = crate::phone_link::open_apps().await;
+    Some(
         apps.into_iter()
-            .filter_map(|(app, _, _, _, mapped, _)| {
-                (mapped > 0 && valid_app_id(&app)).then_some(app)
-            })
-            .collect()
-    })
+            .filter_map(|(app, _, _, _, mapped, _)| (mapped > 0).then_some(app))
+            .chain(on_phones)
+            .filter(|app| valid_app_id(app))
+            .collect(),
+    )
 }
 
 async fn app_has_mapped_window(connection: &zbus::Connection, app_id: &str) -> bool {
@@ -827,7 +884,73 @@ async fn app_states(connection: &zbus::Connection) -> HashMap<String, OwnedValue
 
 struct Background {
     chooser: std::sync::Arc<Chooser>,
-    windows_changed: tokio::sync::watch::Receiver<u64>,
+    /// Counts changes of the windows and icons that apps show.
+    changes: tokio::sync::watch::Receiver<u64>,
+}
+
+async fn next(changes: &mut tokio::sync::watch::Receiver<u64>) {
+    if changes.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Waits while the app shows an icon in the list of background apps, where the
+/// person sees it and can quit it. Tells whether there was one.
+async fn icon_gone(
+    connection: &zbus::Connection,
+    app_id: &str,
+    changes: &mut tokio::sync::watch::Receiver<u64>,
+) -> bool {
+    // An app may take its icon away to put up another.
+    const REPLACED: std::time::Duration = std::time::Duration::from_secs(5);
+    let mut shown = false;
+    while valid_app_id(app_id) && crate::tray::shows_icon_of(connection, app_id).await {
+        shown = true;
+        next(changes).await;
+        if app_has_mapped_window(connection, app_id).await {
+            break;
+        }
+        if !crate::tray::shows_icon_of(connection, app_id).await {
+            tokio::time::sleep(REPLACED).await;
+        }
+    }
+    shown
+}
+
+/// Whether no sandbox of the app is left.
+fn has_quit(app_id: &str) -> bool {
+    let Some(apps) = std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|own| {
+            let path = own.lines().find_map(|line| line.strip_prefix("0::/"))?;
+            let (manager, _) = path.split_once(".service/")?;
+            Some(PathBuf::from(format!(
+                "/sys/fs/cgroup/{manager}.service/app.slice"
+            )))
+        })
+        .filter(|apps| apps.is_dir())
+    else {
+        return false;
+    };
+    let sandbox = format!("app-flatpak-{}-", app_id.replace('-', "\\x2d"));
+    ![apps.join(crate::window_feed::app_slice(app_id)), apps]
+        .iter()
+        .filter_map(|slice| std::fs::read_dir(slice).ok())
+        .flat_map(Iterator::flatten)
+        .any(|unit| unit.file_name().to_string_lossy().starts_with(&sandbox))
+}
+
+/// Whether an app without a window ends or opens one within a moment, so that
+/// there is nothing to ask about it.
+async fn settles(connection: &zbus::Connection, app_id: &str) -> bool {
+    let running = !has_quit(app_id);
+    for _ in 0..8 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if (running && has_quit(app_id)) || app_has_mapped_window(connection, app_id).await {
+            return true;
+        }
+    }
+    false
 }
 
 fn background_result<E>(choice: Result<AccessAnswer, E>) -> u32 {
@@ -882,8 +1005,8 @@ impl Background {
             return (2, HashMap::new());
         };
         // Snapshot the change counter before querying so an intervening window map is not missed.
-        let mut windows_changed = self.windows_changed.clone();
-        windows_changed.borrow_and_update();
+        let mut changes = self.changes.clone();
+        changes.borrow_and_update();
         if app_has_mapped_window(connection, app_id).await {
             return (
                 0,
@@ -904,12 +1027,13 @@ impl Background {
             app_id: app_id.chars().take(255).collect(),
             parent: String::new(),
             modal: false,
-            title: tr!("shell-is-running-in-the-background", "arg0" => shown.clone()),
-            subtitle: tr("shell-it-has-no-open-windows").into(),
-            body: tr("shell-allow-it-to-keep-running-if-you-close-it-any-work-it-is-doing-stops")
-                .into(),
-            grant_label: tr("shell-allow").into(),
-            deny_label: tr("shell-close-it").into(),
+            title: AccessText::Background(shown),
+            subtitle: AccessText::Label("shell-it-has-no-open-windows".into()),
+            body: AccessText::Label(
+                "shell-allow-it-to-keep-running-if-you-close-it-any-work-it-is-doing-stops".into(),
+            ),
+            grant_label: AccessText::Label("shell-allow".into()),
+            deny_label: AccessText::Label("shell-close-it".into()),
             choices: Vec::new(),
         };
         let handle: OwnedObjectPath = handle.into();
@@ -930,40 +1054,49 @@ impl Background {
         ) {
             return (2, HashMap::new());
         }
-        let (reply, mut answer) = oneshot::channel();
-        let result = if chooser.events.send(Event::Access(request, reply)).is_ok() {
-            loop {
+        let settled = tokio::select! {
+            () = cancel.notified() => true,
+            settled = settles(connection, app_id) => settled,
+        };
+        let result = loop {
+            if settled {
+                break 2;
+            }
+            let had_icon = tokio::select! {
+                biased;
+                () = cancel.notified() => break 2,
+                shown = icon_gone(connection, app_id, &mut changes) => shown,
+            };
+            if had_icon && (has_quit(app_id) || app_has_mapped_window(connection, app_id).await) {
+                break 2;
+            }
+            let (reply, mut answer) = oneshot::channel();
+            let asked = Event::Access(request.clone(), reply);
+            if chooser.events.send(asked).is_err() {
+                break 2;
+            }
+            let answered = loop {
                 tokio::select! {
                     biased;
-                    choice = &mut answer => {
-                        break background_result(choice);
-                    }
-                    () = cancel.notified() => {
-                        break background_result(answer.try_recv());
-                    }
-                    changed = windows_changed.changed() => {
-                        if changed.is_err() {
-                            break tokio::select! {
-                                biased;
-                                choice = &mut answer => background_result(choice),
-                                () = cancel.notified() => background_result(answer.try_recv()),
-                            };
-                        }
-                        if app_has_mapped_window(connection, app_id).await {
+                    choice = &mut answer => break Some(background_result(choice)),
+                    () = cancel.notified() => break Some(background_result(answer.try_recv())),
+                    () = next(&mut changes) => {
+                        let mapped = app_has_mapped_window(connection, app_id).await;
+                        if mapped || crate::tray::shows_icon_of(connection, app_id).await {
                             break match answer.try_recv() {
-                                Ok(answer) if answer.granted => 1u32,
-                                Ok(_) => 0,
+                                Ok(answer) => Some(u32::from(answer.granted)),
                                 Err(_) => {
                                     let _ = chooser.events.send(Event::Close(id));
-                                    2
+                                    mapped.then_some(2)
                                 }
                             };
                         }
                     }
                 }
+            };
+            if let Some(result) = answered {
+                break result;
             }
-        } else {
-            2
         };
         let _ = server.remove::<PortalRequest, _>(&handle).await;
         (
@@ -1053,7 +1186,7 @@ async fn serve_on_with_peers(
         events,
         next: Mutex::new(0),
     });
-    let (windows_tx, windows_rx) = tokio::sync::watch::channel(0u64);
+    let (changes_tx, changes_rx) = tokio::sync::watch::channel(0u64);
     let inhibit = portal_inhibit::Inhibit::default();
     let connection = dialogs::register(builder, std::sync::Arc::clone(&chooser))?
         .serve_at(PATH, Files(std::sync::Arc::clone(&chooser)))
@@ -1075,7 +1208,7 @@ async fn serve_on_with_peers(
             PATH,
             Background {
                 chooser,
-                windows_changed: windows_rx,
+                changes: changes_rx,
             },
         )
         .map_err(|_| tr("shell-could-not-publish-the-background-portal"))?
@@ -1113,13 +1246,38 @@ async fn serve_on_with_peers(
         && let Ok(mut changes) =
             zbus::MessageStream::for_match_rule(rule.build(), &connection, Some(16)).await
     {
+        let changes_tx = changes_tx.clone();
         tokio::spawn(async move {
             use iced::futures::StreamExt;
             while changes.next().await.is_some() {
-                windows_tx.send_modify(|revision| *revision = revision.wrapping_add(1));
+                changes_tx.send_modify(|revision| *revision = revision.wrapping_add(1));
                 let _ = Background::running_applications_changed(background.signal_emitter()).await;
             }
         });
+    }
+    for (interface, member) in [
+        ("org.kde.StatusNotifierWatcher", None),
+        ("org.kde.StatusNotifierItem", Some("NewStatus")),
+    ] {
+        if let Ok(mut rule) = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(interface)
+        {
+            if let Some(member) = member {
+                rule = rule.member(member).map_err(|error| error.to_string())?;
+            }
+            if let Ok(mut icons) =
+                zbus::MessageStream::for_match_rule(rule.build(), &connection, Some(16)).await
+            {
+                let changes_tx = changes_tx.clone();
+                tokio::spawn(async move {
+                    use iced::futures::StreamExt;
+                    while icons.next().await.is_some() {
+                        changes_tx.send_modify(|revision| *revision = revision.wrapping_add(1));
+                    }
+                });
+            }
+        }
     }
     Ok(connection)
 }
@@ -1137,7 +1295,49 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
             None
         }
     };
-    settings_portal::follow(&connection, events).await
+    let update = async {
+        const SERVICE: &str = "enzimos-portal";
+        crate::dialog_process::replacement(SERVICE).await;
+        loop {
+            if tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                connection.monitor_activity(),
+            )
+            .await
+            .is_ok()
+            {
+                continue;
+            }
+            // A frontend keeps settings and background signal subscriptions
+            // across requests. Its disappearance is the handover boundary.
+            let Ok(bus) = zbus::fdo::DBusProxy::new(&connection).await else {
+                continue;
+            };
+            let Ok(name) = zbus::names::BusName::try_from("org.freedesktop.portal.Desktop") else {
+                continue;
+            };
+            if !matches!(bus.name_has_owner(name).await, Ok(false)) {
+                continue;
+            }
+            let server = connection.object_server();
+            let Ok(inhibit) = server.interface::<_, portal_inhibit::Inhibit>(PATH).await else {
+                continue;
+            };
+            let Ok(print) = server.interface::<_, print_portal::Print>(PATH).await else {
+                continue;
+            };
+            if inhibit.get().await.active() || print.get().await.busy() || renderer::busy() {
+                continue;
+            }
+            if crate::dialog_process::stale(SERVICE) {
+                return crate::dialog_process::restart(SERVICE);
+            }
+        }
+    };
+    tokio::select! {
+        result=settings_portal::follow(&connection,events)=>result,
+        result=update=>result,
+    }
 }
 
 #[cfg(test)]
@@ -1354,9 +1554,9 @@ mod tests {
         assert_eq!(request.parent, "wayland:exported-handle");
         assert!(!request.modal);
         assert_eq!(request.app_id, "org.example.App");
-        assert_eq!(request.title, "Allow access?");
-        assert_eq!(request.subtitle, "Subtitle");
-        assert_eq!(request.body, "Body");
+        assert_eq!(request.title.text(), "Allow access?");
+        assert_eq!(request.subtitle.text(), "Subtitle");
+        assert_eq!(request.body.text(), "Body");
 
         access_denied(close(unrelated).await);
         let duplicate = ask(frontend.clone()).await;
@@ -1418,11 +1618,20 @@ mod tests {
         else {
             panic!("expected Access event");
         };
-        assert_eq!(request.title, "Allow the Assistant to control this computer?");
+        assert_eq!(
+            request.title.text(),
+            "Allow the Assistant to control this computer?"
+        );
 
         // A session that ends while its prompt is open withdraws the prompt.
         remote
-            .call_method(Some(BUS_NAME), handle, Some("org.freedesktop.impl.portal.Request"), "Close", &())
+            .call_method(
+                Some(BUS_NAME),
+                handle,
+                Some("org.freedesktop.impl.portal.Request"),
+                "Close",
+                &(),
+            )
             .await
             .unwrap();
         let answer = tokio::time::timeout(Duration::from_secs(5), pending)
@@ -1430,7 +1639,8 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
-        let (response, _): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize().unwrap();
+        let (response, _): (u32, HashMap<String, OwnedValue>) =
+            answer.body().deserialize().unwrap();
         assert_eq!(response, 1);
         assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
     }
@@ -1657,6 +1867,21 @@ mod tests {
             state.known = true;
             state.apps.clear();
         }
+        let pending = call_notify(
+            client.clone(),
+            "/org/freedesktop/portal/desktop/notify/reopened",
+            "dev.enzim.Calendar",
+        );
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        feed_state.lock().unwrap().apps = vec![calendar_row("dev.enzim.Calendar", 1)];
+        let reply = tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .expect("reopened timeout")
+            .expect("reopened join");
+        assert_eq!(notify_result(&reply), 2);
+        assert!(events_rx.try_recv().is_err());
+        feed_state.lock().unwrap().apps.clear();
+
         let mut pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background2",

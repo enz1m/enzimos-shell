@@ -205,9 +205,10 @@ pub(super) fn opened(uri: &str) -> Option<(Target, Option<String>)> {
         .find_map(|pair| pair.strip_prefix("plugin="));
     let target = match settings_catalog::find(route) {
         Some(entry) => Target::Entry(entry.route),
-        None => match SearchDestination::from_id(route)? {
-            SearchDestination::Page(page) => Target::Page(page),
-            SearchDestination::Section(route) => Target::Section(route),
+        None => match SearchDestination::from_id(route) {
+            Some(SearchDestination::Page(page)) => Target::Page(page),
+            Some(SearchDestination::Section(route)) => Target::Section(route),
+            None => Target::Entry(settings_catalog::former_section(route)?.route),
         },
     };
     Some((target, plugin.filter(|id| plugin_id(id)).map(str::to_owned)))
@@ -269,7 +270,10 @@ impl SettingsApp {
                         self.update(Message::Reveal(entry.route))
                     }),
                 },
-                SearchRequest::Search { query } => self.update(Message::Filter(query)),
+                SearchRequest::Search { query } => Task::batch([
+                    self.update(Message::Filter(query)),
+                    iced::widget::operation::focus(super::SEARCH_FIELD),
+                ]),
             });
             tasks.push(self.activate_launch(activation.context));
         }
@@ -326,7 +330,12 @@ impl SettingsApp {
             }
             tasks.push(match target {
                 Target::Entry(route) => self.update(Message::Reveal(route)),
-                Target::Section(route) => self.update(Message::Section(route)),
+                Target::Section(route) => {
+                    let task = self.update(Message::Section(route));
+                    // A launch maps and resizes the window while the page still loads.
+                    self.navigation.keep_jump();
+                    task
+                }
                 Target::Page(page) => self.update(Message::Page(page)),
             });
             if let Some(id) = opened_share(uri) {
@@ -444,10 +453,7 @@ mod tests {
             else {
                 panic!("an entry opens")
             };
-            assert_eq!(
-                opened(&uris[0]),
-                Some((Target::Entry("agents/assistant"), None))
-            );
+            assert_eq!(opened(&uris[0]), Some((Target::Entry("ai/chat"), None)));
             let ApplicationIntent::Open(uris) = launch_intent(Some("appearance"), None) else {
                 panic!("a page opens")
             };
@@ -463,19 +469,31 @@ mod tests {
                 opened(&uris[0]),
                 Some((Target::Section("dock/enabled"), None))
             );
-            let ocr = enzimos_shell::ai_services::ServiceId::Ocr.row_route();
+            let ocr = enzimos_shell::ai_services::ServiceId::Ocr.section_route();
             let ApplicationIntent::Open(uris) = launch_intent(Some(ocr), None) else {
                 panic!("the text recognition setting opens")
             };
             assert_eq!(
                 opened(&uris[0]),
-                Some((Target::Entry("ai/service-ocr"), None))
+                Some((Target::Entry("ai/ocr"), None))
             );
             assert_eq!(
-                opened("enzimos-settings:section/ai/object-selection"),
-                Some((Target::Section("ai/object-selection"), None))
+                opened("enzimos-settings:section/ai/photos"),
+                Some((Target::Section("ai/photos"), None))
             );
-            assert_eq!(opened("enzimos-settings:section/dock/style"), None);
+            for route in [
+                "ai/object-selection",
+                "ai/background-removal",
+                "ai/object-detection",
+                "ai/embeddings",
+            ] {
+                assert_eq!(
+                    opened(&format!("enzimos-settings:section/{route}")),
+                    Some((Target::Entry(route), None)),
+                    "Photos links here"
+                );
+            }
+            assert_eq!(opened("enzimos-settings:section/dock/nowhere"), None);
             let ApplicationIntent::Open(uris) =
                 launch_intent(Some("plugins/installed"), Some("clipboard"))
             else {

@@ -4,6 +4,7 @@
     reason = "Test fixtures report failures by panicking."
 )]
 
+use enzimos_power_boost::boost::DURATION;
 use enzimos_power_boost::service::{self, Config};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -221,7 +222,7 @@ async fn boost(client: &zbus::Connection) -> String {
         .unwrap()
 }
 
-async fn wait_for(cpufreq: &Path, number: u32, value: &str, within: Duration) -> Duration {
+async fn wait_for(cpufreq: &Path, number: u32, value: &str, within: Duration) {
     let start = Instant::now();
     while preference(cpufreq, number) != value {
         assert!(
@@ -230,7 +231,6 @@ async fn wait_for(cpufreq: &Path, number: u32, value: &str, within: Duration) ->
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    start.elapsed()
 }
 
 #[tokio::test]
@@ -238,14 +238,27 @@ async fn an_authorized_boost_is_restored_after_it_lapses_and_the_helper_then_exi
     let host = Host::start(true, &["balance_power", "balance_performance"]).await;
     let helper = host.serve(Duration::from_millis(800)).await;
     let client = host.bus.connect().await;
+    let mut accepted = Instant::now();
     assert_eq!(boost(&client).await, "boosted");
     assert_eq!(host.preference(0), "performance");
     assert_eq!(host.preference(1), "performance");
-    assert_eq!(boost(&client).await, "busy");
+    // A slow host can spread two calls past the 100 ms limit; only then may the second pass.
+    loop {
+        let sent = Instant::now();
+        let answer = boost(&client).await;
+        if answer == "busy" {
+            break;
+        }
+        let gap = accepted.elapsed();
+        assert!(gap >= Duration::from_millis(100), "{answer} after {gap:?}");
+        accepted = sent;
+    }
     tokio::time::sleep(Duration::from_millis(600)).await;
+    let extended = Instant::now();
     assert_eq!(boost(&client).await, "extended");
-    let restored = wait_for(&host.cpufreq(), 0, "balance_power", Duration::from_secs(3)).await;
-    assert!(restored >= Duration::from_millis(1300), "{restored:?}");
+    wait_for(&host.cpufreq(), 0, "balance_power", Duration::from_secs(3)).await;
+    let restored = extended.elapsed();
+    assert!(restored >= DURATION, "{restored:?}");
     assert_eq!(host.preference(1), "balance_performance");
     assert!(!host.marker().exists());
     assert_eq!(*host.actions.lock().unwrap(), ["dev.enzim.power-boost"]);

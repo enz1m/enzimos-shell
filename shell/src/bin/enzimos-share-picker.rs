@@ -7,8 +7,9 @@
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::share_picker::{self, Output, Region, Request, Selection, SharedWindow};
+use enzimos_shell::system_dialog;
 use enzimos_shell::tr;
-use enzui_theme::EnzTheme;
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     checkbox::enz_checkbox,
@@ -56,6 +57,8 @@ enum Message {
     Drawn(Option<(String, Region)>),
     Remember(bool),
     AfterRestart(bool),
+    Input(bool),
+    Theme(Box<ThemeEvent>),
     Share,
     Cancel,
     Key(iced::keyboard::Key),
@@ -80,9 +83,10 @@ struct App {
     drawing: bool,
     remember: bool,
     after_restart: bool,
+    input: bool,
     gate: ArmGate,
     window_id: Option<window::Id>,
-    light: bool,
+    themes: ThemeIntegration,
     reply: Reply,
 }
 
@@ -140,9 +144,7 @@ impl App {
                 )
             })
             .collect();
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
+        let (themes, boot) = system_dialog::themes();
         let first = outputs.first().map(|o| (o.name.clone(), o.full_region()));
         let (id, open) = window::open(window::Settings {
             size: iced::Size::new(560.0, 600.0),
@@ -178,20 +180,14 @@ impl App {
             window: None,
             drawing: false,
             after_restart: false,
+            input: true,
             gate: ArmGate::default(),
             window_id: Some(id),
-            light,
+            themes,
             reply: Reply(None),
         };
-        (app, open.map(Message::Shown))
-    }
-
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
-        } else {
-            EnzTheme::dark()
-        }
+        let boot = boot.map(|event| Message::Theme(Box::new(event)));
+        (app, Task::batch([boot, open.map(Message::Shown)]))
     }
 
     fn output(&self, name: &str) -> Option<&Output> {
@@ -262,6 +258,10 @@ impl App {
                     self.region = region;
                 }
             }
+            Message::Theme(event) => {
+                return system_dialog::change_theme(&mut self.themes, *event)
+                    .map(|event| Message::Theme(Box::new(event)));
+            }
             Message::Remember(checked) => self.remember = checked,
             Message::AfterRestart(checked) => {
                 self.after_restart = checked;
@@ -269,6 +269,7 @@ impl App {
                     self.remember = true;
                 }
             }
+            Message::Input(checked) => self.input = checked,
             Message::Share => {
                 if self.can_share()
                     && let Some(selection) = self.selection()
@@ -278,6 +279,7 @@ impl App {
                         self.remember,
                         self.after_restart,
                         self.request.offer_persist,
+                        self.request.offer_input && self.input,
                     );
                     self.reply.send(&line);
                 }
@@ -334,7 +336,7 @@ impl App {
         message: Message,
         selected: bool,
     ) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.themes.theme().palette;
         let text = column![
             enz_text(title.clone()).single_line_elided().into_element(),
             enz_text(detail)
@@ -379,7 +381,7 @@ impl App {
     }
 
     fn empty(&self, text: &'static str) -> Element<'_, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.themes.theme().palette;
         container(enz_text(tr(text)).muted_on(palette.surface).into_element())
             .padding(12)
             .into()
@@ -439,7 +441,7 @@ impl App {
         if self.outputs.is_empty() {
             return self.empty("shell-share-picker-no-screens");
         }
-        let palette = self.tokens().palette;
+        let palette = &self.themes.theme().palette;
         let mut content = column(self.outputs.iter().map(|output| {
             self.source_row(
                 enz_icon("monitor").size(28.0).into_element(),
@@ -526,7 +528,7 @@ impl App {
 
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
-            let palette = self.tokens().palette;
+            let palette = &self.themes.theme().palette;
             let heading = match &self.app_name {
                 Some(name) => tr!("shell-share-picker-title-app", "app" => name.clone()),
                 None => tr("shell-share-picker-title").to_owned(),
@@ -568,18 +570,32 @@ impl App {
             let persistable = self.tab != Tab::Windows;
             let keeps_after_restart =
                 self.request.offer_persist && self.after_restart && persistable;
-            let mut grants = column![
+            let mut grants = column![].spacing(8);
+            if self.request.offer_input {
+                grants = grants.push(
+                    enz_checkbox(
+                        self.input,
+                        tr("shell-share-picker-input"),
+                        Message::Input,
+                    )
+                    .description(tr("shell-share-picker-input-detail"))
+                    .wrap(true)
+                    .id("share-input".into())
+                    .into_element(),
+                );
+            }
+            grants = grants.push(
                 enz_checkbox(
                     self.remember,
                     tr("shell-share-picker-remember"),
                     Message::Remember
                 )
                 .description(tr("shell-share-picker-remember-detail"))
+                .wrap(true)
                 .enabled(!keeps_after_restart)
                 .id("share-remember".into())
                 .into_element(),
-            ]
-            .spacing(8);
+            );
             if self.request.offer_persist {
                 grants = grants.push(
                     enz_checkbox(
@@ -592,6 +608,7 @@ impl App {
                     } else {
                         "shell-share-picker-after-restart-windows"
                     }))
+                    .wrap(true)
                     .enabled(persistable)
                     .id("share-after-restart".into())
                     .into_element(),
@@ -636,6 +653,8 @@ impl App {
 
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            system_dialog::theme_changes(&self.themes, true)
+                .map(|event| Message::Theme(Box::new(event))),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
                 matches!(event, window::Event::Focused).then_some(Message::Focused(id))
@@ -671,7 +690,7 @@ fn main() -> iced::Result {
             App::view,
         )
         .title(|_: &App, _| tr("shell-share-picker-window-title").to_owned())
-        .theme(|app: &App, _| app.tokens().iced_theme())
+        .theme(|app: &App, _| app.themes.theme().iced_theme())
         .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

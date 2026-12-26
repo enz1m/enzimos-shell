@@ -11,11 +11,11 @@ use iced::widget::{column, row};
 /// Space limits offered for the backup drive.
 const LIMITS: [Option<u64>; 6] = [
     None,
-    Some(50 << 30),
-    Some(100 << 30),
-    Some(250 << 30),
-    Some(500 << 30),
-    Some(1 << 40),
+    Some(50_000_000_000),
+    Some(100_000_000_000),
+    Some(250_000_000_000),
+    Some(500_000_000_000),
+    Some(1_000_000_000_000),
 ];
 /// Free space home history keeps on this computer.
 const FLOORS: [u32; 5] = [10, 15, 20, 25, 30];
@@ -103,7 +103,7 @@ fn row_bar<'a>(fraction: f32) -> Element<'a, Parent> {
         top: 0.0,
         right: 10.0,
         bottom: 6.0,
-        left: 44.0,
+        left: crate::settings_app::row_form::text_inset(),
     })
     .width(Length::Fill)
     .into()
@@ -392,6 +392,26 @@ impl SettingsApp {
                 );
             }
         }
+        let used = safety.repository_bytes.or(safety.repository_measured);
+        let limited = safety.backup_retention.and_then(|p| p.budget).is_some();
+        if let Some(free) = safety.destination_free
+            && (!safety.local_configured || used.is_none() || limited)
+        {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-free-on-the-backup-drive"))
+                    .subtitle(size(free))
+                    .icon("hard-drive")
+                    .into_element(),
+            );
+        }
+        if let Some(used) = used.filter(|_| !safety.local_configured) {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-encrypted-backups"))
+                    .subtitle(tr!("shell-backup-space-used", "arg0" => size(used)))
+                    .icon("archive")
+                    .into_element(),
+            );
+        }
         let usage = match &state.usage {
             Some(Ok(usage)) => Some(usage),
             Some(Err(error)) => {
@@ -408,7 +428,7 @@ impl SettingsApp {
             let history = match (usage.history_bytes, usage.oldest) {
                 (Some(bytes), Some(oldest)) => {
                     tr!("shell-history-space-detail", "arg0" => size(bytes), "arg1" => usage.history_count.to_string(),
-                    "arg2" => chrono::DateTime::from_timestamp(oldest, 0).map(|d| d.with_timezone(&chrono::Local).format("%-d %b %Y").to_string()).unwrap_or_default())
+                    "arg2" => chrono::DateTime::from_timestamp(oldest, 0).map(|d| enzimos_shell::i18n::date(d.with_timezone(&chrono::Local).date_naive(), false)).unwrap_or_default())
                 }
                 (Some(bytes), None) => size(bytes),
                 _ => tr("shell-not-measured-yet").to_owned(),
@@ -564,7 +584,7 @@ impl SettingsApp {
                                     .into_element(),
                                 )
                                 .padding(iced::Padding {
-                                    left: 34.0,
+                                    left: crate::settings_app::row_form::nested_inset(),
                                     ..iced::Padding::ZERO
                                 }),
                             );
@@ -616,7 +636,7 @@ impl SettingsApp {
                                     .into_element(),
                             )
                             .padding(iced::Padding {
-                                left: 34.0,
+                                left: crate::settings_app::row_form::nested_inset(),
                                 ..iced::Padding::ZERO
                             }),
                         );
@@ -684,7 +704,7 @@ impl SettingsApp {
                 top: 0.0,
                 right: 12.0,
                 bottom: 6.0,
-                left: 44.0,
+                left: crate::settings_app::row_form::text_inset(),
             })
             .into()
     }
@@ -820,7 +840,11 @@ impl SettingsApp {
                     (_, false) => tr!("shell-removals-pending", "arg0" => pending.to_string()),
                     (_, true) => tr!("shell-removals-pending-share", "arg0" => pending.to_string()),
                 })
-                .subtitle(tr!("shell-removals-pending-detail", "arg0" => place))
+                .subtitle(if pending == 1 {
+                    tr!("shell-removals-pending-detail-one", "arg0" => place)
+                } else {
+                    tr!("shell-removals-pending-detail", "arg0" => place)
+                })
                 .icon("trash-2")
                 .into_element(),
             );
@@ -833,7 +857,7 @@ impl SettingsApp {
                         top: 2.0,
                         right: 10.0,
                         bottom: 2.0,
-                        left: 44.0,
+                        left: crate::settings_app::row_form::text_inset(),
                     },
                 ));
             }

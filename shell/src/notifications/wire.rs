@@ -177,7 +177,7 @@ impl<W: WriteHalf + AsRef<UnixStream>> WriteHalf for BoundedWrite<W> {
             return Err(zbus::Error::ExcessData);
         }
         let mut guard = WriteGuard(Some(
-            rustix::io::dup(self.0.as_ref()).map_err(io::Error::from)?,
+            rustix::io::fcntl_dupfd_cloexec(self.0.as_ref(), 0).map_err(io::Error::from)?,
         ));
         let data = message.data();
         let mut position = 0;

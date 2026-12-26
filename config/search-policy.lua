@@ -138,7 +138,7 @@ function enzui_search_present(owner,output,width,height,epoch,island,fade)
             dispatch(hl.dsp.window.pin({window=w,action=pinned and "on" or "off"}))
         end
         dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
-        local dim=island==nil or island.dim==true
+        local dim=island==nil or island.overview~=true
         enzui_search_background_fade=fade~=false
         search_dim(owner,w,epoch,dim,enzui_search_background_fade)
         dispatch(hl.dsp.focus({window=w}))
@@ -177,13 +177,14 @@ function enzui_search_follow(owner,epoch)
     local ws=hl.get_active_workspace(w.monitor.name)
     assert(ws and type(ws.id)=="number","No desktop for search")
     enzui_search_return=nil
-    if w.workspace.id~=ws.id then
-        preserve_pointer(function()
+    preserve_pointer(function()
+        if w.workspace.id~=ws.id then
             dispatch(hl.dsp.window.move({window=w,workspace=ws.id,follow=false}))
-            dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
-            dispatch(hl.dsp.focus({window=w}))
-        end)
-    end
+        end
+        -- A pinned card follows the workspace automatically but may lose the keyboard.
+        dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
+        dispatch(hl.dsp.focus({window=w}))
+    end)
     return {ok=true}
 end
 function enzui_search_refocus_spread()
@@ -207,7 +208,7 @@ function enzui_search_park(owner,epoch)
         local saved=enzui_search_return
         if saved and saved.owner==owner then
             local ok,valid=pcall(function() return local_window(saved.window) and saved.window.stable_id==saved.stable_id and saved.window.pid==saved.pid and saved.window.workspace and type(saved.window.workspace.id)=="number" end)
-            if ok and valid then target=saved.window end
+            if ok and valid and (not w.pinned or saved.window.workspace.id==w.workspace.id) then target=saved.window end
         end
         for _,candidate in ipairs(hl.get_windows()) do
             if local_window(candidate) and candidate.workspace and type(candidate.workspace.id)=="number" then
@@ -241,10 +242,20 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
         assert(not enzui_sidebar.after_close,"Pinned app is returning to the desktop")
         if enzui_sidebar.native and hl.plugin.enzui_sidebar_scene.status(address)~="open" then return {ok=true} end
     end
-    assert(w.workspace and type(w.workspace.id)=="number","Window is not on a desktop")
+    local is_minimized = w.workspace and w.workspace.addressable_name == "special:enzui-dock-minimized"
+    assert(is_minimized or (w.workspace and type(w.workspace.id)=="number"),"Window is not on a desktop")
     preserve_pointer(function()
+        if is_minimized then
+            local restore_ws = (enzui_dock_minimized and enzui_dock_minimized[stable_id])
+                or (hl.get_active_workspace() and hl.get_active_workspace().id)
+            if enzui_dock_minimized then enzui_dock_minimized[stable_id] = nil end
+            if restore_ws then
+                dispatch(hl.dsp.window.move({window=w,workspace=restore_ws,follow=false}))
+                if enzui_dock_returned then enzui_dock_returned(w) end
+            end
+        end
         -- A floating app retains its above-fullscreen grant after focus leaves it.
-        if w.fullscreen and w.fullscreen>0 then
+        if w.fullscreen==2 then
             local windows=hl.get_windows()
             for i=#windows,1,-1 do
                 local other=windows[i]
@@ -256,6 +267,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
             end
         end
         dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
+        if is_minimized and enzui_dock_restore_family then enzui_dock_restore_family(w) end
         dispatch(hl.dsp.focus({window=w}))
     end)
     return {ok=true}

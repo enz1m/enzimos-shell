@@ -20,7 +20,7 @@ pub use wallpaper::WallpaperTarget;
 pub(super) type Options = HashMap<String, OwnedValue>;
 
 /// A pending consent or application selection window.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct PortalDialog {
     pub id: u64,
     pub app: String,
@@ -31,10 +31,11 @@ pub struct PortalDialog {
 }
 
 /// Data needed to display each portal prompt.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum PortalDialogKind {
     OpenWith {
         item: String,
+        mime: String,
         choices: Vec<ApplicationChoice>,
         last_choice: Option<String>,
     },
@@ -42,6 +43,7 @@ pub enum PortalDialogKind {
         name: String,
         editable: bool,
         target: Option<String>,
+        #[serde(with = "super::renderer::icon")]
         preview: iced::widget::image::Handle,
     },
     ShareAccount {
@@ -61,7 +63,7 @@ pub enum PortalDialogKind {
 }
 
 /// A choice explicitly confirmed in a portal dialog.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum PortalDialogAnswer {
     Application {
         id: String,
@@ -139,7 +141,7 @@ impl Dialogs {
                 Err(1)
             }
             answer = async {
-                let mut dialog = prepare.await?;
+                let mut dialog = tokio::time::timeout(std::time::Duration::from_secs(20), prepare).await.map_err(|_| 2u32)??;
                 dialog.id = id;
                 let (reply, answer) = oneshot::channel();
                 shown = match choices {

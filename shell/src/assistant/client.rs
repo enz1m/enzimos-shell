@@ -2,7 +2,9 @@
 //! completion.
 
 use enzimos_shell::agent_harness::{self, ApprovalMode};
+use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai;
 use enzimos_shell::tr;
 use iced::futures::SinkExt;
 use serde_json::{Value, json};
@@ -40,41 +42,86 @@ fn owns_harness() -> bool {
     !mock() && std::env::var_os("ENZUI_AGENT_SOCKET").is_none()
 }
 
+/// The created chat and the exact settings used for its first request.
+pub(super) type Opened = (String, Option<String>, String, Option<String>);
+
+/// The AI for a new chat. One that was picked stays, else it is the one in
+/// Settings, and nothing is sent while the composer still shows another.
+pub(super) fn settled(choice: Choice, picked: bool, settings: Choice) -> Result<Choice, String> {
+    if picked {
+        return Ok(choice);
+    }
+    if settings.provider.is_empty() {
+        return Err(tr("ai-chat-choose").to_owned());
+    }
+    if choice.provider.is_empty() {
+        return Ok(settings);
+    }
+    if choice.provider != settings.provider {
+        return Err(tr("shell-assistant-ai-changed").to_owned());
+    }
+    Ok(choice)
+}
+
 /// Open a session in the first folder configured in Settings › Agents.
 pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
-    choice: Option<Choice>,
-) -> Result<(String, Option<String>), String> {
+    choice: Choice,
+    picked: bool,
+    effort: Option<String>,
+) -> Result<Opened, String> {
+    if owns_harness() {
+        ensure_harness().await?;
+    }
     let mut fields = if socket() == agent_harness::socket_path() {
-        let choice = choice.clone();
         tokio::task::spawn_blocking(move || {
             let config = agent_harness::load()?.unwrap_or_else(agent_harness::starter);
             let setup = agent_harness::summary(&config);
-            let unset =
-                || tr("shell-choose-a-workspace-folder-in-settings-agents-first").to_owned();
-            let workspace = setup.roots.first().cloned().ok_or_else(unset)?;
-            if let Some(choice) = choice {
-                return Ok(json!({"workspace": workspace, "model": choice.model, "provider": choice.provider}));
+            let workspace = setup.roots.first().cloned();
+            let asked = choice.provider.is_empty();
+            let choice = settled(
+                choice,
+                picked,
+                Choice {
+                    provider: setup.provider,
+                    model: setup.model,
+                },
+            )?;
+            // The composer waits by itself; a question from Search didn't pass it.
+            if asked && choice.provider == "local" {
+                if enzimos_shell::ai_readiness::read() != Readiness::Ready {
+                    return Err(tr("shell-assistant-getting-ready").to_owned());
+                }
+                if local_ai::read_inference().is_ok_and(|inference| inference.models.is_empty()) {
+                    return Err(tr("ai-status-no-model").to_owned());
+                }
             }
-            let model = if setup.model.is_empty() && setup.provider != "local" {
-                agent_harness::models(&setup.gateway, &setup.provider)?
+            // Resolve an automatic remote model only inside the provider the
+            // composer displayed, even if Settings changed before this worker ran.
+            let model = if choice.model.is_empty() && choice.provider != "local" {
+                agent_harness::models(&setup.gateway, &choice.provider)?
                     .into_iter()
                     .next()
                     .ok_or_else(|| tr("shell-the-gateway-lists-no-models").to_owned())?
             } else {
-                setup.model
+                choice.model
             };
-            Ok::<_, String>(
-                json!({"workspace": workspace, "model": model, "provider": setup.provider}),
-            )
+            let mut body = json!({"model": model, "provider": choice.provider});
+            if let Some(workspace) = workspace {
+                body["workspace"] = json!(workspace);
+            }
+            Ok::<_, String>(body)
         })
         .await
         .map_err(|_| tr("shell-a-new-chat-could-not-be-started").to_owned())??
-    } else if let Some(choice) = choice {
-        json!({"provider": choice.provider, "model": choice.model})
     } else {
-        json!({})
+        let provider = if choice.provider.is_empty() {
+            "local"
+        } else {
+            &choice.provider
+        };
+        json!({"provider": provider, "model": choice.model})
     };
     fields["approval_mode"] = json!(if mode == ApprovalMode::AllowAll {
         ApprovalMode::Ask.wire()
@@ -82,8 +129,11 @@ pub(super) async fn open(
         mode.wire()
     });
     fields["screenshots"] = json!(screenshots.wire());
-    let local_model = (fields["provider"] == "local")
-        .then(|| fields["model"].as_str().unwrap_or_default().to_owned());
+    let provider = fields["provider"].as_str().map(str::to_owned);
+    let model = fields["model"].as_str().unwrap_or_default().to_owned();
+    if let Some(level) = &effort {
+        fields["reasoning_effort"] = json!(level);
+    }
     let created = request("session.create", fields).await?;
     let id = created["session_id"]
         .as_str()
@@ -96,7 +146,7 @@ pub(super) async fn open(
         let _ = request("session.close", json!({"session_id": id})).await;
         return Err(error);
     }
-    Ok((id, local_model))
+    Ok((id, provider, model, effort))
 }
 
 pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<(), String> {
@@ -132,32 +182,20 @@ fn model_label() -> String {
         .unwrap_or_default()
 }
 
-/// A first configuration for the harness: read-only, in the Documents folder.
+/// A first configuration for the harness: local provider only, with no workspace folders.
 fn first_configuration() -> Result<(), String> {
-    if agent_harness::load()?.is_some() {
-        return Ok(());
-    }
-    let mut config = agent_harness::starter();
-    if let Some(home) = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
-    {
-        let documents = home.join("Documents");
-        if std::fs::create_dir_all(&documents).is_ok() {
-            agent_harness::apply(
-                &mut config,
-                &agent_harness::Edit::AddRoot(documents.to_string_lossy().into_owned()),
-            )?;
-        }
-    }
-    agent_harness::save(&config)
+    agent_harness::ensure_starter_config()
 }
 
 async fn connect() -> Result<tokio::net::UnixStream, String> {
     let path = socket().ok_or_else(|| tr("shell-no-runtime-folder"))?;
-    let stream = tokio::net::UnixStream::connect(&path)
-        .await
-        .map_err(|_| tr("shell-the-assistant-service-is-not-running").to_owned())?;
+    let stream = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        tokio::net::UnixStream::connect(&path),
+    )
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+    .map_err(|_| tr("shell-the-assistant-service-is-not-running").to_owned())?;
     let peer = stream
         .peer_cred()
         .map_err(|_| tr("shell-the-assistant-service-could-not-be-identified"))?;
@@ -232,10 +270,13 @@ async fn line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> Result<Val
 
 pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value, String> {
     let mut stream = connect().await?;
-    stream
-        .write_all(&frame(method, fields))
-        .await
-        .map_err(|_| tr("shell-the-assistant-service-did-not-accept-the-request"))?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        stream.write_all(&frame(method, fields)),
+    )
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+    .map_err(|_| tr("shell-the-assistant-service-did-not-accept-the-request"))?;
     let mut reader = tokio::io::BufReader::new(stream);
     let reply = tokio::time::timeout(std::time::Duration::from_secs(15), line(&mut reader))
         .await
@@ -245,9 +286,9 @@ pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value
         Some(true) => Ok(reply["result"].clone()),
         _ => Err(match reply["error"].as_str() {
             Some("prompt-too-long") => TurnError::PromptTooLong.text(),
-            Some(error) => {
-                tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>())
-            }
+            Some(error) => enzimos_shell::agent_accounts::error(error).unwrap_or_else(
+                || tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()),
+            ),
             None => tr("shell-the-assistant-refused-the-request").to_owned(),
         }),
     }
@@ -278,9 +319,17 @@ pub(crate) enum TurnEvent {
     Finished(Result<String, TurnError>),
 }
 
+/// How long a turn may take. An agent program can work for hours, and waits
+/// for the user's answers as long as they need.
+pub(super) fn turn_limit(provider: Option<&str>) -> Duration {
+    let agent = provider.is_some_and(|id| enzimos_shell::agent_accounts::name(id).is_some());
+    Duration::from_secs(if agent { 7 * 24 * 60 * 60 } else { 610 })
+}
+
 pub(super) fn turn(
     method: &'static str,
     mut payload: Value,
+    limit: Duration,
     cancelled: tokio::sync::oneshot::Receiver<()>,
 ) -> impl iced::futures::Stream<Item = TurnEvent> {
     iced::stream::channel(
@@ -300,10 +349,13 @@ pub(super) fn turn(
                     let _ = output.send(TurnEvent::Resumed(approval, screenshots)).await;
                 }
                 let mut stream = connect().await?;
-                stream
-                    .write_all(&frame(method, payload))
-                    .await
-                    .map_err(|_| tr("shell-the-assistant-did-not-accept-the-message"))?;
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    stream.write_all(&frame(method, payload)),
+                )
+                .await
+                .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+                .map_err(|_| tr("shell-the-assistant-did-not-accept-the-message"))?;
                 let mut reader = tokio::io::BufReader::new(stream);
                 let mut frame = tokio::time::timeout(Duration::from_secs(30), line(&mut reader))
                     .await
@@ -347,8 +399,7 @@ pub(super) fn turn(
                         return Err(match code {
                             Some("prompt-too-long") => TurnError::PromptTooLong,
                             Some(code) => agent_harness::turn_error(code)
-                                .unwrap_or(code)
-                                .to_owned()
+                                .unwrap_or_else(|| code.to_owned())
                                 .into(),
                             None => tr("shell-the-turn-failed").into(),
                         });
@@ -380,7 +431,7 @@ pub(super) fn turn(
             let result = tokio::select! {
                 biased;
                 _ = cancelled => Ok("cancelled".to_owned()),
-                result = tokio::time::timeout(Duration::from_secs(610), exchange) => {
+                result = tokio::time::timeout(limit, exchange) => {
                     result.unwrap_or_else(|_| Err(tr("shell-assistant-provider-timeout").into()))
                 },
             };
@@ -396,8 +447,29 @@ pub(crate) enum Service {
     Failed(String),
 }
 
-// Starts the harness user service (or, for development, the mock) while the assistant is
-// enabled; an ENZUI_AGENT_SOCKET service is only observed.
+// A first message may arrive before the panel's readiness subscription has run.
+async fn ensure_harness() -> Result<(), String> {
+    static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = START.lock().await;
+    if !agent_harness::installed() {
+        return Err(tr("shell-the-assistant-service-is-not-running").to_owned());
+    }
+    tokio::task::spawn_blocking(first_configuration)
+        .await
+        .map_err(|_| tr("shell-the-assistant-service-did-not-start").to_owned())??;
+    if !agent_harness::running().await {
+        agent_harness::start_on_demand().await?;
+    }
+    // Type=simple can be active before the harness has bound its own socket.
+    for _ in 0..100 {
+        if connect().await.is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Err(tr("shell-the-assistant-service-is-not-running").to_owned())
+}
+
 pub(super) fn service() -> iced::Subscription<Service> {
     iced::Subscription::run(|| {
         iced::stream::channel(
@@ -405,36 +477,20 @@ pub(super) fn service() -> iced::Subscription<Service> {
             async move |mut output: iced::futures::channel::mpsc::Sender<Service>| {
                 loop {
                     let mut child = None;
-                    if owns_harness() {
-                        let started = async {
-                            if !agent_harness::installed() {
-                                return Err(
-                                    tr("shell-the-assistant-service-is-not-running").to_owned()
-                                );
-                            }
-                            tokio::task::spawn_blocking(first_configuration)
-                                .await
-                                .map_err(|_| {
-                                    tr("shell-the-assistant-service-did-not-start").to_owned()
-                                })??;
-                            if !agent_harness::running().await {
-                                agent_harness::set_running(true).await?;
-                            }
-                            Ok(())
-                        }
-                        .await;
-                        if let Err(error) = started {
-                            let _ = output.send(Service::Failed(error)).await;
-                            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                            continue;
-                        }
+                    if owns_harness()
+                        && let Err(error) = ensure_harness().await
+                    {
+                        let _ = output.send(Service::Failed(error)).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                        continue;
                     }
                     if owns_mock() {
                         let binary = std::env::current_exe()
                             .ok()
                             .and_then(|exe| exe.parent().map(|dir| dir.join("enzimos-agent-mock")));
-                        match binary.filter(|path| path.is_file()) {
+                        match binary.filter(|path| enzimos_shell::native_helper::available(path)) {
                             Some(binary) => match tokio::process::Command::new(binary)
+                                .env(enzimos_shell::native_helper::CHILD_ROLE, "mock")
                                 .env("ENZUI_AGENT_MOCK_PARENT", "stdin")
                                 .stdin(std::process::Stdio::piped())
                                 .stdout(std::process::Stdio::null())
@@ -460,13 +516,16 @@ pub(super) fn service() -> iced::Subscription<Service> {
                         }
                     }
                     let mut ready = false;
-                    for _ in 0..100 {
-                        if connect().await.is_ok() {
-                            ready = true;
-                            break;
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                        for _ in 0..100 {
+                            if connect().await.is_ok() {
+                                ready = true;
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    }
+                    })
+                    .await;
                     if ready {
                         let label = tokio::task::spawn_blocking(model_label)
                             .await
@@ -478,6 +537,10 @@ pub(super) fn service() -> iced::Subscription<Service> {
                                 tr("shell-the-assistant-service-is-not-running").into(),
                             ))
                             .await;
+                    }
+                    if !ready {
+                        // kill_on_drop also closes the mock's startup pipe.
+                        child = None;
                     }
                     match child.as_mut() {
                         Some(child) => {

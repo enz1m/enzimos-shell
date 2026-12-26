@@ -1,7 +1,6 @@
 //! Serves idle-inhibition requests for an installed local desktop session.
-use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::i18n::diagnostic as tr;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    i18n::initialize();
     if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed
         || enzimos_shell::desktop_session::remote()
     {

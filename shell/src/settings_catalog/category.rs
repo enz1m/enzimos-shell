@@ -8,10 +8,12 @@ pub enum Category {
     Windows,
     Search,
     Notifications,
+    Clipboard,
     Capture,
     Network,
     Bluetooth,
     Phone,
+    Servers,
     Remote,
     Display,
     Sound,
@@ -29,7 +31,6 @@ pub enum Category {
     Backups,
     Developer,
     Ai,
-    Agents,
     PrivacySecurity,
     Apps,
     Users,
@@ -37,16 +38,18 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
         Self::Search,
         Self::Notifications,
+        Self::Clipboard,
         Self::Capture,
         Self::Network,
         Self::Bluetooth,
         Self::Phone,
+        Self::Servers,
         Self::Remote,
         Self::Display,
         Self::Sound,
@@ -61,11 +64,10 @@ impl Category {
         Self::Disks,
         Self::PrivacySecurity,
         Self::Apps,
+        Self::Users,
         Self::Ai,
-        Self::Agents,
         Self::Updates,
         Self::Backups,
-        Self::Users,
         Self::About,
         Self::DateTime,
         Self::Developer,
@@ -75,7 +77,7 @@ impl Category {
     pub fn folder(self) -> Option<Folder> {
         match self {
             Self::Input | Self::Keyboard | Self::Controllers => Some(Folder::InputDevices),
-            Self::About | Self::DateTime | Self::Developer | Self::Users => Some(Folder::System),
+            Self::About | Self::DateTime | Self::Developer => Some(Folder::System),
             _ => None,
         }
     }
@@ -86,8 +88,11 @@ impl Category {
             | Self::Windows
             | Self::Search
             | Self::Notifications
+            | Self::Clipboard
             | Self::Capture => Group::Desktop,
-            Self::Network | Self::Bluetooth | Self::Phone | Self::Remote => Group::Connections,
+            Self::Network | Self::Bluetooth | Self::Phone | Self::Servers | Self::Remote => {
+                Group::Connections
+            }
             Self::Display
             | Self::Sound
             | Self::Power
@@ -107,7 +112,6 @@ impl Category {
             | Self::PrivacySecurity
             | Self::Apps
             | Self::Ai
-            | Self::Agents
             | Self::About => Group::System,
         }
     }
@@ -117,14 +121,16 @@ impl Category {
     pub(super) fn title_key(self) -> &'static str {
         match self {
             Self::Appearance => "shell-appearance",
-            Self::Shell => "shell-shell",
+            Self::Shell => "shell-bar-and-dock",
             Self::Windows => "shell-windows",
             Self::Search => "shell-search",
             Self::Notifications => "shell-notifications",
+            Self::Clipboard => "shell-clipboard",
             Self::Capture => "shell-screenshots",
             Self::Network => "shell-network",
             Self::Bluetooth => "shell-bluetooth",
             Self::Phone => "shell-phone-link",
+            Self::Servers => "shell-servers",
             Self::Remote => "shell-remote-access",
             Self::Display => "shell-display",
             Self::Sound => "shell-sound",
@@ -136,17 +142,25 @@ impl Category {
             Self::Accessibility => "shell-accessibility",
             Self::Printers => "shell-printers",
             Self::Thunderbolt => "shell-thunderbolt",
-            Self::Disks => "shell-disks",
-            Self::DateTime => "shell-date-time",
+            Self::Disks => "shell-storage-and-memory",
+            Self::DateTime => "shell-language-and-time",
             Self::Developer => "shell-developer",
             Self::Updates => "shell-updates",
             Self::Backups => "shell-history-backups",
             Self::Ai => "ai-page-title",
-            Self::Agents => "ai-assistant-page-title",
-            Self::Users => "shell-users",
+            Self::Users => "shell-users-and-family",
             Self::PrivacySecurity => "shell-privacy-security",
             Self::Apps => "shell-apps",
             Self::About => "shell-about",
+        }
+    }
+    /// The name the page had before, which search still finds.
+    pub(super) fn former_title_key(self) -> Option<&'static str> {
+        match self {
+            Self::Shell => Some("shell-shell"),
+            Self::DateTime => Some("shell-date-time"),
+            Self::Backups => Some("shell-history-backups-search-alias"),
+            _ => None,
         }
     }
     pub fn summary(self) -> &'static str {
@@ -156,10 +170,12 @@ impl Category {
             Self::Windows => tr("shell-how-application-windows-are-arranged-drawn-and-focused"),
             Self::Search => tr("shell-quick-search-behavior-sources-and-what-it-remembers"),
             Self::Notifications => tr("shell-delivery-toast-appearance-and-notification-history"),
+            Self::Clipboard => tr("shell-clipboard-page-summary"),
             Self::Capture => tr("shell-screenshot-formats-the-clipboard-and-screen-recording"),
             Self::Network => tr("shell-wi-fi-wired-connections-and-vpns"),
             Self::Bluetooth => tr("shell-the-bluetooth-adapter-and-paired-devices"),
             Self::Phone => tr("shell-phone-link-description"),
+            Self::Servers => tr("shell-servers-description"),
             Self::Remote => {
                 tr("shell-sign-in-from-another-computer-with-ssh-or-share-this-desktop")
             }
@@ -179,7 +195,6 @@ impl Category {
             Self::Updates => tr("shell-install-new-versions-of-enzimos-and-see-the-installed-ones"),
             Self::Backups => tr("shell-snapshots-of-your-home-folder-and-encrypted-backups"),
             Self::Ai => tr("ai-page-summary"),
-            Self::Agents => tr("ai-assistant-page-summary"),
             Self::Users => tr("shell-profile-pictures-local-accounts-and-administrator-access"),
             Self::PrivacySecurity => tr("shell-disk-unlock"),
             Self::Apps => tr("shell-which-apps-open-your-links-and-files"),
@@ -193,10 +208,12 @@ impl Category {
             Self::Windows => "app-window",
             Self::Search => "search",
             Self::Notifications => "bell",
+            Self::Clipboard => "clipboard",
             Self::Capture => "camera",
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
             Self::Phone => "smartphone",
+            Self::Servers => "server",
             Self::Remote => "screen-share",
             Self::Display => "monitor",
             Self::Sound => "volume-2",
@@ -214,7 +231,6 @@ impl Category {
             Self::Updates => "download",
             Self::Backups => "history",
             Self::Ai => "sparkles",
-            Self::Agents => "bot",
             Self::Users => "users",
             Self::PrivacySecurity => "shield",
             Self::Apps => "layout-grid",
@@ -228,10 +244,12 @@ impl Category {
             Self::Windows => "windows",
             Self::Search => "quick-search",
             Self::Notifications => "notifications",
+            Self::Clipboard => "clipboard",
             Self::Capture => "capture",
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
             Self::Phone => "phone",
+            Self::Servers => "servers",
             Self::Remote => "remote",
             Self::Display => "display",
             Self::Sound => "sound",
@@ -249,7 +267,6 @@ impl Category {
             Self::Updates => "updates",
             Self::Backups => "backups",
             Self::Ai => "ai",
-            Self::Agents => "agents",
             Self::Users => "users",
             Self::PrivacySecurity => "privacy-security",
             Self::Apps => "apps",

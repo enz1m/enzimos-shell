@@ -19,7 +19,7 @@ impl SettingsApp {
                 tr("shell-not-available-on-this-system"),
                 tr("shell-these-settings-come-from-the-enzimos-system-service"),
             ),
-            Some(Backed::Refused(message)) => self.info_row(
+            Some(Backed::Refused(message)) => self.backups_unread_row(
                 "circle-alert",
                 tr("shell-could-not-read-these-settings"),
                 message.clone(),

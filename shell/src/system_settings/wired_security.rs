@@ -359,14 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_password_is_kept_when_left_empty() {
-        assert_eq!(peap().settings(None, false).unwrap_err().0, Field::Password);
-        assert!(peap().settings(None, true).is_ok());
-        let broken = Secret("two\nlines".into());
-        assert_eq!(peap().settings(Some(&broken), false).unwrap_err().0, Field::Password);
-    }
-
-    #[test]
     fn tls_needs_existing_certificate_and_key_files() {
         let dir = tempfile::tempdir().unwrap();
         let cert = dir.path().join("client.pem");

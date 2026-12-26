@@ -40,7 +40,11 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Backdrop<'_> {
         _: mouse::Cursor,
         _: &Rectangle,
     ) {
-        let p = self.0.progress(self.0.sampled_at(Instant::now()));
+        let p = if self.0.following {
+            1.0
+        } else {
+            self.0.progress(self.0.sampled_at(Instant::now()))
+        };
         if p > 0.0 {
             renderer.fill_quad(
                 renderer::Quad {
@@ -98,8 +102,8 @@ pub(super) fn tiles<'a>(
             entry.from
         };
         let selected = reflow && (spread.selected == Some(id) || spread.hovered == Some(id));
-        let picture = framed_picture(entry, base, spread.rounding, selected, palette);
-        let label = if reflow && !gone {
+        let picture = framed_picture(entry, base, spread, selected, palette);
+        let label = if !gone {
             tile_label(entry)
         } else {
             String::new()
@@ -114,16 +118,17 @@ pub(super) fn tiles<'a>(
         } else {
             picture_button(picture, entry, &label, reflow && overview)
         });
-        if reflow && !gone {
+        if !gone {
+            let width = if reflow { base.width } else { entry.to.width };
             let width = if overview {
-                base.width + 2.0 * RING
+                width + 2.0 * RING
             } else {
-                base.width.max(120.0)
+                width.max(120.0)
             };
             parts.push(Part {
                 index,
                 kind: PartKind::Caption,
-                interactive: true,
+                interactive: reflow,
             });
             children.push(
                 iced::widget::container(tile_caption(
@@ -201,6 +206,13 @@ impl Tiles<'_> {
         let entry = &self.spread.entries[part.index];
         let (r, caption, alpha) = if let Some(t) = sample.reflow {
             self.spread.tile_motion(part.index, t)?
+        } else if matches!(part.kind, PartKind::Caption) {
+            let line = super::caption_line(entry.to, self.spread.entries.iter().map(|e| e.to));
+            (
+                entry.from.lerp(entry.to, sample.travel),
+                line,
+                ((sample.travel - 0.70) / 0.30).clamp(0.0, 1.0),
+            )
         } else {
             (entry.from.lerp(entry.to, sample.travel), 0.0, 1.0)
         };

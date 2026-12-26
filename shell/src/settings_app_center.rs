@@ -3,17 +3,17 @@
 //! Cancellable approval ends before mutation, while committed changes remain committed.
 
 use super::{Message, SettingsApp, system_pages};
+use enzimos_shell::authorization::{Approval, Authority, Change as ClockChange};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::settings_agent::{self, Context, Entry, Scope, Target};
+use enzimos_shell::system_settings::{Panel, Reading, Request};
+use enzimos_shell::tr;
 use enzui_agent::center::{
     AppFunction, AppFunctionRegistry, AppMetadata, CallRef, CenterCall, CenterEnded, CenterFailure,
     CenterHost, CenterProvision, CenterTurn, CommitReportDisposition, CommitReportError,
     CommitReportOutcome, CommitReported, CompletionDisposition, ConnectorEvent, ConsentScope,
     FunctionRisk, FunctionSpec,
 };
-use enzimos_shell::authorization::{Approval, Authority, Change as ClockChange};
-use enzimos_shell::i18n::tr;
-use enzimos_shell::settings_agent::{self, Context, Entry, Scope, Target};
-use enzimos_shell::system_settings::{Panel, Reading, Request};
-use enzimos_shell::tr;
 use iced::{Subscription, Task};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -178,9 +178,24 @@ fn desktop_functions() -> Vec<AppFunction<AgentCall>> {
             input,
             json!({"type":"object"}),
             risk,
-            vec![ConsentScope::Once],
+            if id == "desktop.timer" {
+                vec![
+                    ConsentScope::Once,
+                    ConsentScope::Session,
+                    ConsentScope::Always,
+                ]
+            } else {
+                vec![ConsentScope::Once]
+            },
         )
         .supports_cancellation(true);
+        // Keep the advertised scope at Once for older brokers, which
+        // cannot bind remembered consent to the requested target.
+        let spec = if matches!(id, "desktop.open" | "settings.change") {
+            spec.required_capabilities(vec!["consent.exact-target".into()])
+        } else {
+            spec
+        };
         AppFunction::typed(spec, move |arguments: Value| AgentCall::Desktop {
             tool,
             arguments,
@@ -661,7 +676,8 @@ impl SettingsApp {
             AgentCall::Desktop { tool, arguments } => {
                 let reference = call.reference();
                 let (task, handle) = Task::future(async move {
-                    let result = enzimos_shell::desktop_control::settings_tool(tool, arguments).await;
+                    let result =
+                        enzimos_shell::desktop_control::settings_tool(tool, arguments).await;
                     Message::DesktopToolResult(reference, result)
                 })
                 .abortable();

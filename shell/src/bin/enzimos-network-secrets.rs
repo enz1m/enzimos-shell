@@ -1,11 +1,11 @@
 //! NetworkManager secret-agent dialog; see enzimos_shell::network_secrets.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::network_secrets::{Ask, Command, Event, Kind};
 use enzimos_shell::system_dialog::{self, Note};
 use enzimos_shell::tr;
-use enzui_theme::EnzTheme;
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_security::secret::SecretText;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     text::{TextSize, TextTone, enz_text},
@@ -28,6 +28,7 @@ fn send(command: Command) {
 #[derive(Clone, Debug)]
 enum Message {
     Agent(Event),
+    SettingsChanged,
     Value(usize, SecretText),
     Reveal,
     Submit,
@@ -35,6 +36,7 @@ enum Message {
     Closed(window::Id),
     Focused(window::Id),
     Escape,
+    Theme(Box<ThemeEvent>),
 }
 
 struct Dialog {
@@ -45,12 +47,13 @@ struct Dialog {
     sent: bool,
     // The first field is focused once; later window focus keeps the user's field.
     focused: bool,
+    settings: Option<enzui_core::file_tree_watch::DirectoryWatchService>,
 }
 
 struct App {
     current: Option<Dialog>,
     waiting: VecDeque<Ask>,
-    light: bool,
+    themes: ThemeIntegration,
 }
 
 fn field_id(index: usize) -> String {
@@ -59,26 +62,25 @@ fn field_id(index: usize) -> String {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
+        let (themes, boot) = system_dialog::themes();
         (
             Self {
                 current: None,
                 waiting: VecDeque::new(),
-                light,
+                themes,
             },
-            Task::none(),
+            boot.map(|event| Message::Theme(Box::new(event))),
         )
     }
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
-        } else {
-            EnzTheme::dark()
-        }
-    }
     fn open(&mut self, ask: Ask) -> Task<Message> {
+        let settings = enzimos_shell::settings::Store::from_environment().and_then(|store| {
+            use enzui_core::file_tree_watch::{DirectoryWatchService, linux::LinuxInotifyBackend};
+            let watch = DirectoryWatchService::new(LinuxInotifyBackend::new().ok()?);
+            watch.watch(store.path().parent()?).ok()?;
+            Some(watch)
+        });
+        i18n::initialize();
+        system_dialog::follow_mode(&mut self.themes);
         let count = ask.fields.len();
         let mut dialog = Dialog {
             ask,
@@ -87,6 +89,7 @@ impl App {
             revealed: false,
             sent: false,
             focused: false,
+            settings,
         };
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         let (window, open) = window::open(system_dialog::window_settings(
@@ -100,6 +103,11 @@ impl App {
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::SettingsChanged => i18n::initialize(),
+            Message::Theme(event) => {
+                return system_dialog::change_theme(&mut self.themes, *event)
+                    .map(|event| Message::Theme(Box::new(event)));
+            }
             Message::Agent(Event::Ask(ask)) => {
                 if self.current.is_some() {
                     self.waiting.push_back(ask);
@@ -191,10 +199,10 @@ impl App {
         let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
             return Space::new().into();
         };
-        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+        system_dialog::surface(self.measured(dialog), &self.themes.theme().palette)
     }
     fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.themes.theme().palette;
         let ask = &dialog.ask;
         let (icon, title) = match ask.kind {
             Kind::Vpn => (
@@ -222,15 +230,15 @@ impl App {
         } else if ask.kind == Kind::Vpn {
             system_dialog::message(
                 tr("shell-the-vpn-asks-for-this-each-time-it-connects-it-is-not-saved"),
-                &palette,
+                palette,
             )
         } else {
-            system_dialog::message(tr("shell-the-network-needs-this-to-connect"), &palette)
+            system_dialog::message(tr("shell-the-network-needs-this-to-connect"), palette)
         };
         let mut sections = vec![system_dialog::header(icon, title), explanation];
         if let Some(message) = &ask.message {
             sections.push(
-                enz_text(message.clone())
+                enz_text(message.text())
                     .size(TextSize::Footnote)
                     .width(Length::Fill)
                     .into_element(),
@@ -242,6 +250,7 @@ impl App {
                 Message::Value(index, SecretText::new(text))
             })
             .secure(field.secret && !dialog.revealed)
+            .secret(field.secret)
             .id(field_id(index).into())
             .enabled(!dialog.sent);
             let input = if index == last {
@@ -250,10 +259,10 @@ impl App {
                 input
             };
             sections.push(system_dialog::field(
-                &field.label,
+                &i18n::current().text(&field.label),
                 Note::None,
                 input,
-                &palette,
+                palette,
             ));
         }
         let reveal = ask.fields.iter().any(|f| f.secret).then(|| {
@@ -297,6 +306,14 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            self.current
+                .as_ref()
+                .and_then(|dialog| dialog.settings.as_ref())
+                .map_or_else(Subscription::none, |watch| {
+                    watch.subscription().map(|_| Message::SettingsChanged)
+                }),
+            system_dialog::theme_changes(&self.themes, self.current.is_some())
+                .map(|event| Message::Theme(Box::new(event))),
             Subscription::run(agent).map(Message::Agent),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
@@ -328,26 +345,33 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
                 }
             }
         };
-        let serve = enzimos_shell::network_secrets::run(events.clone(), receiver);
+        let serve = enzimos_shell::dialog_process::connect(events, receiver);
         tokio::select! {
             result = serve => {
                 if let Err(error) = result {
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                        std::process::exit(0);
+                    }
                     eprintln!("enzimos-network-secrets: {error}");
                     std::process::exit(1);
                 }
             }
-            () = forward => {}
+            () = forward => std::process::exit(0),
         }
     })
 }
 
 fn main() -> iced::Result {
+    if let Err(error) = enzimos_shell::dialog_process::prepare::<Event>() {
+        eprintln!("Credential dialog unavailable: {error}");
+        std::process::exit(1);
+    }
     i18n::initialize();
     enzimos_shell::polkit_agent::exit_with_parent();
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)
             .title(|_: &App, _| tr("shell-network-sign-in").to_owned())
-            .theme(|app: &App, _| app.tokens().iced_theme())
+            .theme(|app: &App, _| app.themes.theme().iced_theme())
             .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),

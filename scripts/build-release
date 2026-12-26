@@ -19,7 +19,7 @@ if (($#)); then
         echo "build-release: custom destination must be absent or empty" >&2; exit 2
     fi
 fi
-binaries=(enzimos-shell enzimos-settings enzimos-welcome enzimos-shell-command enzimos-idle-inhibit enzimos-desktop-frame enzimos-maximize-preview enzimos-wallpaper enzimos-polkit-agent enzimos-location-agent enzimos-keyring-prompt enzimos-pinentry enzimos-drive-unlock enzimos-agent-consent enzimos-share-picker enzimos-network-secrets enzimos-portal enzimos-lock enzimos-greeter enzimos-dev-tools enzimos-power-boost)
+binaries=(enzimos-shell enzimos-settings enzimos-welcome enzimos-shell-command enzimos-idle-inhibit enzimos-desktop-frame enzimos-maximize-preview enzimos-wallpaper enzimos-polkit-agent enzimos-polkit-agent-service enzimos-location-agent enzimos-keyring-prompt enzimos-key-page enzimos-pinentry enzimos-drive-unlock enzimos-agent-consent enzimos-share-picker enzimos-network-secrets enzimos-network-secrets-service enzimos-portal enzimos-lock enzimos-greeter enzimos-dev-tools enzimos-power-boost)
 cargo_targets=()
 for name in "${binaries[@]}"; do cargo_targets+=(--bin "$name"); done
 # Keep the locked downloads and both Rust workspaces across staging runs.

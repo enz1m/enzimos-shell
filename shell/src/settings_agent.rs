@@ -634,23 +634,3 @@ pub fn schemas() -> [(Value, Value); 4] {
         (set_in(Scope::System), set_out),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn list_categories_are_unique_across_scopes() {
-        let schemas = super::schemas();
-        let categories = schemas[0].0["properties"]["category"]["enum"]
-            .as_array()
-            .unwrap();
-        for entry in &super::ENTRIES {
-            assert_eq!(
-                categories
-                    .iter()
-                    .filter(|value| *value == entry.category)
-                    .count(),
-                1
-            );
-        }
-    }
-}

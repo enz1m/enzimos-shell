@@ -6,21 +6,56 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub(super) struct LauncherApp {
-    pub app: enzimos_shell::catalog::App,
-    pub installed: bool,
+    pub id: String,
+    pub name: String,
+    pub description: String,
     pub icon: Option<std::path::PathBuf>,
+    pub fallback_icon: String,
+    pub target: enzimos_shell::search::AppTarget,
+}
+
+impl LauncherApp {
+    pub(super) fn matches(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        query.is_empty()
+            || self.name.to_lowercase().contains(&query)
+            || self.description.to_lowercase().contains(&query)
+            || self.id.to_lowercase().contains(&query)
+    }
 }
 
 fn launcher_apps(root: &std::path::Path) -> Vec<LauncherApp> {
-    use enzimos_shell::catalog;
-    catalog::APPS
-        .iter()
-        .map(|&app| LauncherApp {
-            app,
-            installed: catalog::executable(root, app.id).is_file(),
-            icon: app.themed_icon(64),
+    let directories = enzimos_shell::search::catalogue::directories();
+    launcher_apps_from_dirs(root, &directories)
+}
+
+fn launcher_apps_from_dirs(
+    root: &std::path::Path,
+    directories: &[std::path::PathBuf],
+) -> Vec<LauncherApp> {
+    let mut apps: Vec<LauncherApp> = enzimos_shell::search::catalogue::scan(root, directories)
+        .into_iter()
+        .filter_map(|item| {
+            let enzimos_shell::search::Target::App(target) = item.target? else {
+                return None;
+            };
+            Some(LauncherApp {
+                id: item.id,
+                name: item.title,
+                description: item.subtitle,
+                icon: item.image,
+                fallback_icon: item.icon,
+                target,
+            })
         })
-        .collect()
+        .collect();
+    apps.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    apps
 }
 
 /// How long the chrome may stay hidden for an announced scale change, should
@@ -46,7 +81,10 @@ pub(crate) struct RescaleHold {
 impl Shell {
     pub(crate) fn update_chrome(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::ToggleOverview | Message::ToggleControls | Message::ToggleAccessibility
+            Message::ToggleOverview
+            | Message::ToggleControls
+            | Message::ToggleAccessibility
+            | Message::TogglePowerMenu
                 if self.bar_busy =>
             {
                 Task::none()
@@ -59,8 +97,6 @@ impl Shell {
                 if let Err(error) = result {
                     eprintln!("enzimos-shell: {error}");
                 }
-                // The frame helper ends with its output.
-                self.frame_lost = true;
                 self.check_outputs()
             }
             Message::OutputsChecked(change) => {
@@ -133,10 +169,10 @@ impl Shell {
                     return Task::none();
                 }
                 let compositor = self.compositor.clone();
-                let frame_lost = self.frame_lost;
+
                 Task::perform(
                     async move {
-                        let change = compositor.primary_change(frame_lost).await;
+                        let change = compositor.primary_change().await;
                         (change, compositor.outputs_settled().await)
                     },
                     move |(change, settled)| Message::RescaleChecked(generation, change, settled),
@@ -208,7 +244,12 @@ impl Shell {
                             .is_some_and(|desktop| i64::from(desktops.active) != desktop)
                         {
                             self.quiet = false;
-                            spread = self.abort_spread();
+                            if self.activities {
+                                self.activities_swipe = None;
+                                self.activities_following = true;
+                            } else {
+                                spread = self.abort_spread();
+                            }
                         }
                         self.desktops = Some(desktops);
                     }
@@ -366,12 +407,17 @@ impl Shell {
                 self.quiet = true;
                 self.check_overview_reveal(generation)
             }
-            Message::PreviewsReady(generation, _, _) if generation != self.preview_generation => {
+            Message::PreviewsReady(generation, ..) if generation != self.preview_generation => {
                 Task::none()
             }
-            Message::PreviewsReady(_, revision, result) => {
+            Message::PreviewsReady(_, revision, result, allocations) => {
                 self.preview_busy = false;
-                self.quiet = !self.overview_opening;
+                self.quiet = !self.overview_opening && !self.activities;
+                // The move reply schedules a fresh capture. Keep the pre-move
+                // cache intact until then so a rejected drop can roll back.
+                if self.drop_in_flight() {
+                    return Task::none();
+                }
                 if revision != self.preview_revision {
                     self.preview_dirty = true;
                 } else {
@@ -383,12 +429,18 @@ impl Shell {
                                 self.quiet = false;
                             }
                             self.previews = previews;
+                            self.reconcile_placements(allocations);
                             self.preview_failed = false;
                         }
                         Err(error) => {
-                            self.previews.clear();
+                            if !self.activities {
+                                self.previews.clear();
+                            }
                             self.preview_failed = true;
                             eprintln!("enzimos-shell preview: {error}");
+                            if self.activities {
+                                return self.retry_drop_previews();
+                            }
                         }
                     }
                 }
@@ -688,7 +740,7 @@ impl Shell {
                 self.query = query;
                 Task::none()
             }
-            Message::Launch(id) => {
+            Message::Launch(target) => {
                 if self.launching {
                     Task::none()
                 } else {
@@ -699,7 +751,7 @@ impl Shell {
                     let owner = self.launcher;
                     self.launch_inflight = Some((serial, owner));
                     Task::perform(
-                        async move { compositor.launch_app(&root, id).await },
+                        async move { compositor.launch_dock_app(&root, target).await },
                         move |result| Message::Launched(serial, owner, result),
                     )
                 }
@@ -734,7 +786,10 @@ impl Shell {
                 self.save_setting(SettingChange::Light(self.light))
             }
             Message::CompositorConfigReloaded => {
+                self.desktop_applied = None;
+                self.outputs_changed = true;
                 self.titlebar_theme = None;
+                self.private_preview_compositor_reloaded();
                 self.dock_republish();
                 let trigger = self
                     .assistant
@@ -742,7 +797,8 @@ impl Shell {
                     .as_ref()
                     .map(|trigger| trigger.window);
                 let assistant = trigger.map_or_else(Task::none, |id| self.assistant_mapped(id));
-                Task::batch([self.titlebar_theme(), assistant])
+                let picker = self.sync_clipboard_picker(true);
+                Task::batch([self.titlebar_theme(), assistant, picker])
             }
             Message::TitleBarThemeApplied(result) => {
                 if let Err(error) = result {
@@ -766,14 +822,21 @@ impl Shell {
                 }
                 Task::none()
             }
-            Message::ToggleControls if self.overview.is_some() || self.overview_opening => {
-                Task::batch([
-                    self.force_close_overview(),
-                    Task::done(Message::ToggleControls),
-                ])
+            message @ (Message::ToggleControls | Message::TogglePowerMenu)
+                if self.overview.is_some() || self.overview_opening =>
+            {
+                Task::batch([self.force_close_overview(), Task::done(message)])
             }
-            message @ (Message::ToggleControls | Message::ToggleAccessibility) => {
+            message
+            @ (Message::ToggleControls
+            | Message::ToggleAccessibility
+            | Message::TogglePowerMenu) => {
                 let accessibility = matches!(message, Message::ToggleAccessibility);
+                let power = matches!(message, Message::TogglePowerMenu);
+                let switching_to_power = power
+                    && !self.power_menu
+                    && self.control_center.is_some()
+                    && (self.control_visible || self.control_requested);
                 self.accessibility_menu = accessibility;
                 if accessibility {
                     self.screen_reader = crate::shell_accessibility::screen_reader();
@@ -784,25 +847,44 @@ impl Shell {
                     } else {
                         Task::none()
                     };
-                let panel = if self.control_opening
+                let panel = if switching_to_power {
+                    self.control_connections.clear_forms();
+                    self.notice = None;
+                    self.confirm = None;
+                    self.power_menu = true;
+                    Task::none()
+                } else if self.control_opening
                     || self.control_center.is_some_and(|_| !self.control_started)
                 {
                     self.control_requested = !self.control_requested;
                     self.control_reflow_pending |= self.control_requested;
+                    self.power_menu = power && self.control_requested;
                     Task::none()
                 } else if self.control_center.is_some() {
                     if self.control_visible || self.control_requested {
                         self.close_controls()
                     } else {
+                        self.power_menu = power;
+                        self.confirm = None;
                         self.control_requested = true;
                         // The warmed surface may be parked on a different display.
                         self.reflow_controls()
                     }
                 } else {
                     self.control_requested = true;
-                    Task::batch([self.force_close_launcher(), self.warm_controls()])
+                    let warm = self.warm_controls();
+                    self.power_menu = power;
+                    Task::batch([self.force_close_launcher(), warm])
                 };
-                Task::batch([panel, refresh])
+                let switch_user = if self.power_menu && self.system.power {
+                    Task::perform(
+                        enzimos_shell::user_switch::available(),
+                        Message::SwitchUserAvailable,
+                    )
+                } else {
+                    Task::none()
+                };
+                Task::batch([panel, refresh, switch_user])
             }
 
             Message::WarmControls => self.warm_controls(),
@@ -1074,6 +1156,14 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::StayAwake(enabled) => {
+                let next = enabled
+                    && self
+                        .desired_settings
+                        .shows(enzimos_shell::settings::QuickAction::StayAwake);
+                self.set_stay_awake(next);
+                Task::none()
+            }
             Message::IdleInhibited(result) => {
                 self.idle_inhibition_ready = true;
                 match result {
@@ -1097,7 +1187,9 @@ impl Shell {
                     event: enzimos_shell::idle::Event::Lock,
                     ..
                 },
-            ) if !self.idle_inhibited => self.enqueue_system(Action::Lock),
+            ) if !self.idle_inhibited && !self.stay_awake_active() => {
+                self.enqueue_system(Action::Lock)
+            }
             Message::Idle(
                 _,
                 enzimos_shell::idle::Notice {
@@ -1112,7 +1204,7 @@ impl Shell {
                     ..
                 },
             ) => {
-                if self.controls.allow_power && !self.idle_inhibited {
+                if self.controls.allow_power && !self.idle_inhibited && !self.stay_awake_active() {
                     self.enqueue_system(Action::Suspend)
                 } else {
                     Task::none()
@@ -1141,12 +1233,15 @@ impl Shell {
             }
             Message::SystemAction(action) => {
                 if matches!(action, Action::Wifi(_) | Action::Bluetooth(_))
-                    && (!self.system.system_writes || self.control_connections.busy())
+                    && (!self.system.system_writes || self.control_connections.working())
                 {
                     return Task::none();
                 }
                 if self.control_placing && self.control_visible {
                     return Task::none();
+                }
+                if matches!(action, Action::Wifi(_) | Action::Bluetooth(_)) {
+                    self.control_connections.switch_failed(None);
                 }
                 self.confirm = None;
                 self.power_menu = false;
@@ -1260,61 +1355,112 @@ impl Shell {
                     Task::none()
                 }
             }
-            Message::SystemRefreshed(action, result, snapshot) => {
-                let devices = if matches!(action, Some(Action::AudioDevice(_))) {
+            Message::ActionFinished(action, result) => {
+                let next = self.system_queue.finish(action.lane());
+                let follow = next.map_or_else(Task::none, |next| self.enqueue_system(next));
+                if let Err(error) = result {
+                    use super::control_center::connections;
+                    use enzimos_shell::settings::QuickAction;
+                    let radio = match action {
+                        Action::Wifi(true) => {
+                            Some((QuickAction::Network, "shell-wi-fi-could-not-be-turned-on"))
+                        }
+                        Action::Wifi(false) => {
+                            Some((QuickAction::Network, "shell-wi-fi-could-not-be-turned-off"))
+                        }
+                        Action::Bluetooth(true) => Some((
+                            QuickAction::Bluetooth,
+                            "shell-bluetooth-could-not-be-turned-on",
+                        )),
+                        Action::Bluetooth(false) => Some((
+                            QuickAction::Bluetooth,
+                            "shell-bluetooth-could-not-be-turned-off",
+                        )),
+                        _ => None,
+                    };
+                    if let Some((area, message)) = radio {
+                        eprintln!("enzimos-shell: {action:?}: {error}");
+                        let message = tr(message).to_owned();
+                        if connections::active(self) == Some(area) {
+                            self.control_connections.switch_failed(Some(message));
+                        } else {
+                            self.notice = Some(message);
+                        }
+                    } else {
+                        self.notice = Some(error);
+                    }
+                }
+                // A later completion can supersede the read, but not its obligations.
+                Task::batch([follow, self.refresh_system(Some(action))])
+            }
+            Message::SystemRefreshed(generation, a, n, action, snapshot) => {
+                if generation != self.system_generation {
+                    return Task::none();
+                }
+                self.system_busy = false;
+                self.system_read = None;
+                let Some(snapshot) = snapshot else {
+                    if action.is_some() {
+                        self.notice = Some(tr("shell-the-service-did-not-answer").into());
+                    }
+                    return Task::none();
+                };
+                use enzimos_shell::system_controls::Lane;
+                let pending = &self.reconcile;
+                let audio = pending.iter().any(|a| a.lane() == Lane::Audio);
+                let wifi = pending.iter().any(|a| matches!(a, Action::Wifi(_)));
+                let bluetooth = pending.iter().any(|a| matches!(a, Action::Bluetooth(_)));
+                let devices = if pending.iter().any(|a| matches!(a, Action::AudioDevice(_))) {
                     Task::done(Message::RefreshAudioDevices)
                 } else {
                     Task::none()
                 };
-                self.system_busy = false;
-                self.system_action_busy = false;
-                if let Some(Action::Volume(value)) = action
-                    && self.volume_draft == Some(value)
-                {
-                    self.volume_draft = None;
-                }
-                if let Some(Action::Brightness(value)) = action
-                    && self.brightness_draft == Some(value)
-                {
-                    self.brightness_draft = None;
-                }
-                let result_ok = result.is_ok();
-                if let Err(error) = result {
-                    self.notice = Some(error);
-                }
                 let before = self.visible_controls();
                 let mut snapshot = snapshot;
-                if self.network_watched && action.is_none() {
+                if n != self.network_generation || (self.network_watched && !wifi) {
                     snapshot.network = self.system.network.clone();
                 }
-                if self.audio_watched && action.is_none() {
+                if a != self.audio_generation || (self.audio_watched && !audio) {
                     snapshot.audio = self.system.audio;
                     snapshot.microphone = self.system.microphone;
                 }
+                if !self.system_queue.volume_pending()
+                    && pending.iter().any(|a| matches!(a, Action::Volume(_)))
+                {
+                    self.volume_draft = None;
+                }
+                if !self.system_queue.busy(Lane::Brightness)
+                    && pending.iter().any(|a| matches!(a, Action::Brightness(_)))
+                {
+                    self.brightness_draft = None;
+                }
+                self.reconcile.retain(|a| self.system_queue.busy(a.lane()));
                 snapshot.network.connectivity = self.system.network.connectivity;
-                let unchanged = action.is_none()
-                    && result_ok
-                    && format!("{:?}", self.system) == format!("{snapshot:?}");
+                let unchanged =
+                    action.is_none() && format!("{:?}", self.system) == format!("{snapshot:?}");
                 let radio_changed = match self.control_details {
                     Some(enzimos_shell::settings::QuickAction::Network) => {
                         self.system.network.wifi_enabled != snapshot.network.wifi_enabled
                             || self.system.network.service_unavailable
                                 != snapshot.network.service_unavailable
-                            || matches!(action, Some(Action::Wifi(_)))
+                            || wifi
                     }
                     Some(enzimos_shell::settings::QuickAction::Bluetooth) => {
                         self.system.bluetooth != snapshot.bluetooth
                             || self.system.bluetooth_service_unavailable
                                 != snapshot.bluetooth_service_unavailable
-                            || matches!(action, Some(Action::Bluetooth(_)))
+                            || bluetooth
                     }
                     _ => false,
                 };
+                // Networks are found by a scan once the radio is on.
+                let scan = wifi && snapshot.network.wifi_enabled == Some(true);
+                let platform_changed = self.system.platform != snapshot.platform;
                 self.system = snapshot;
                 let connections = if radio_changed && self.control_details_open {
                     self.control_connections.clear_forms();
                     Task::done(Message::ControlConnections(
-                        super::control_center::connections::Event::Refresh(false),
+                        super::control_center::connections::Event::Refresh(scan),
                     ))
                 } else {
                     Task::none()
@@ -1352,20 +1498,15 @@ impl Shell {
                     self.control_details_open = false;
                 }
                 let after = self.visible_controls();
-                let reflow = if before.actions != after.actions {
+                let reflow = if platform_changed || before.actions != after.actions {
                     self.control_body = None;
                     self.reflow_controls()
                 } else {
                     Task::none()
                 };
                 self.quiet = unchanged && before.actions == after.actions;
-                let next = if let Some(action) = self.system_queue.pop() {
-                    self.refresh_system(Some(action))
-                } else {
-                    Task::none()
-                };
                 let notifications = self.notification_preferences();
-                Task::batch([reflow, next, devices, connections, warning, notifications])
+                Task::batch([reflow, devices, connections, warning, notifications])
             }
             Message::Screenshot => {
                 let next = Message::CaptureScreenshot;
@@ -1450,7 +1591,8 @@ impl Shell {
 
 impl Shell {
     fn settings_maintenance(&mut self) -> Task<Message> {
-        let expired = self.clipboard_expire();
+        let native = self.clipboard_native_sync();
+        let expired = self.clipboard_expire() | self.clipboard_forget();
         let search_expired = self.search.clipboard.expire();
         if search_expired {
             self.search_recompute();
@@ -1476,7 +1618,7 @@ impl Shell {
         } else {
             Task::none()
         };
-        Task::batch([settings, self.publish_bar_regions(), outputs])
+        Task::batch([native, settings, self.publish_bar_regions(), outputs])
     }
 
     fn screen_time_tick(&mut self, now: Instant) -> Task<Message> {
@@ -1541,7 +1683,12 @@ impl Shell {
             if !std::mem::replace(&mut self.session_forgotten, true)
                 && let Some(path) = enzimos_shell::session_restore::path()
             {
-                let _ = std::fs::remove_file(path);
+                return Task::perform(
+                    async move {
+                        let _ = tokio::fs::remove_file(path).await;
+                    },
+                    |()| Message::RegionInterior,
+                );
             }
             return Task::none();
         }
@@ -1569,14 +1716,15 @@ impl Shell {
     // An installed shell follows primary-output changes by exiting for supervisor restart; apps
     // remain running.
     pub(crate) fn check_outputs(&mut self) -> Task<Message> {
-        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed
+        {
             return Task::none();
         }
         self.outputs_checked = Some(Instant::now());
         let compositor = self.compositor.clone();
-        let frame_lost = self.frame_lost;
+
         Task::perform(
-            async move { compositor.primary_change(frame_lost).await },
+            async move { compositor.primary_change().await },
             Message::OutputsChecked,
         )
     }

@@ -142,6 +142,9 @@ updated package explicitly or use a new unused profile.
 
 ## Clipboard provider
 
+The Shell's own clipboard history does not use this provider; it is for plugins
+that need copied content.
+
 Provider messages have `{"type":"provider","data":{...}}`. Every clipboard
 payload has `provider: "clipboard"` and one of these `event` values:
 
@@ -182,7 +185,7 @@ references and cannot reveal or release another plugin's content. Clearing
 history does not clear the separately held, deliberately restored current
 selection; owner revocation does release that owned source.
 
-Clipboard pins an entry **to the top**, without exempting it from retention or
+The clipboard example pins an entry **to the top**, without exempting it from retention or
 memory limits. Delete releases that entry; Clear releases all history, including
 pins, but does not clear the separately restored current selection. Copy reports
 failures without routine success chatter or automatic paste. Errors persist until

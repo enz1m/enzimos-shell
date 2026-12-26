@@ -232,10 +232,7 @@ impl State {
             WallpaperKind::Default => default(),
             // The gallery thumbnail is available before the asynchronous source import finishes.
             WallpaperKind::Image => self
-                .gallery_choice
-                .as_ref()
-                .and_then(|id| self.gallery.entries.iter().find(|entry| &entry.id == id))
-                .or_else(|| self.bundled_entry(preference))
+                .selected_still(preference)
                 .map(|entry| entry.thumbnail.clone())
                 .or_else(|| preference.themed(self.light).image)
                 .or_else(default),
@@ -260,18 +257,22 @@ impl State {
             .map(|(_, handle)| handle.clone())
     }
 
-    /// The included gallery entry that shows `preference`, a bundled still,
-    /// in the variant for the current appearance.
-    pub(crate) fn bundled_entry(&self, preference: &WallpaperPreference) -> Option<&GalleryEntry> {
+    pub(crate) fn selected_still(&self, preference: &WallpaperPreference) -> Option<&GalleryEntry> {
+        if let Some(id) = &self.gallery_choice
+            && let Some(entry) = self.gallery.entries.iter().find(|entry| &entry.id == id)
+        {
+            return Some(entry);
+        }
         let shown = preference.themed(self.light);
         let image = shown
             .image
             .as_deref()
             .filter(|_| shown.kind == WallpaperKind::Image)?;
+        let digest = Path::new(image).file_stem().and_then(|s| s.to_str());
         self.gallery
             .entries
             .iter()
-            .find(|entry| entry.included && entry.source == image)
+            .find(|entry| entry.source == image || digest == Some(entry.digest.as_str()))
     }
 
     pub(crate) fn displayed(&self, preference: &WallpaperPreference) -> PreviewVisual {

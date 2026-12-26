@@ -1,6 +1,7 @@
 use super::{
+    activation,
     capture::{self, CaptureNotice},
-    model::{Action, Archived, Closed, Key, Model, Notification, Policy, Posted},
+    model::{Action, Archived, Closed, Dispatch, Key, Model, Notification, Policy, Posted},
     origin::Origin,
     payload::{Arguments, Draft, Urgency},
     prompts::{self, Prompts},
@@ -15,7 +16,7 @@ use iced::futures::StreamExt;
 use std::{
     collections::BTreeMap,
     future::Future,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -30,10 +31,15 @@ use zbus::{
 };
 
 const UPDATE_RESTART: &str = "update-restart";
+const REVIEW_REPAIR: &str = "review-runtime-repair";
 const UPDATE_ATTENTION: &str = "update-attention";
 const LATER: &str = "later";
+const ALARM_SNOOZE: &str = "alarm-snooze";
+const ALARM_DISMISS: &str = "alarm-dismiss";
+const ALARM_OFF: &str = "alarm-off";
 const RESTART: &str = "restart";
 const BACKUPS: &str = "open-backups";
+const SERVERS: &str = "open-servers";
 const STORAGE: &str = "open-storage";
 const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
@@ -83,9 +89,16 @@ pub enum Command {
         Option<crate::backup_notices::Notice>,
         mpsc::Sender<Result<(), String>>,
     ),
+    /// Backups to the paired server stopped, or run again with `None`.
+    ServerBackup(
+        Option<crate::backup_notices::Notice>,
+        mpsc::Sender<Result<(), String>>,
+    ),
     PostAiComponent(crate::ai_components::Component),
     PostDrivers(crate::hardware_drivers::Notice),
     PostMesh(crate::mesh::Notice),
+    /// With `clock_24h`.
+    Alarm(crate::alarms::Notice, bool),
     /// Shows the setup work still running, or resolves the notice with `None`.
     SetupWork(Option<crate::system_settings::SetupWork>),
     /// `token` is an XDG activation token from the click, handed to the app
@@ -96,6 +109,8 @@ pub enum Command {
         token: Option<String>,
     },
     Dismiss(Key),
+    /// Puts a message off until this wall time in milliseconds.
+    Later(Key, u64),
     Read(Vec<Key>),
     HoldToasts(Vec<Key>),
     Policy(Policy),
@@ -111,12 +126,22 @@ pub enum Event {
     PostedMesh(Result<(), String>),
     PostedSetupWork(Result<(), String>),
     Launch(crate::search::AppTarget),
+    ReviewRepair,
     Settings(&'static str),
     Confirm(crate::system_controls::Action),
     Action {
         key: Key,
         result: Result<(), String>,
     },
+    /// The sender of a clicked notification has gone; its app is to be started instead.
+    Reopen {
+        key: Key,
+        origin: Box<Origin>,
+        target: activation::Target,
+        token: Option<String>,
+    },
+    /// A saved capture or its folder was opened in an app.
+    OpenedCapture,
     Policy(Result<(), String>),
 }
 impl std::fmt::Debug for Event {
@@ -185,7 +210,7 @@ async fn failure(
 }
 async fn close_signals(connection: &Connection, closed: Vec<Closed>) -> Result<(), String> {
     for closed in closed {
-        if closed.origin.is_internal() {
+        if closed.origin.is_internal() || closed.origin.is_gone() {
             continue;
         }
         write(connection.emit_signal(
@@ -215,6 +240,7 @@ struct Service {
     update_status: Option<super::maintenance::Update>,
     setup_notice: Option<u32>,
     setup_recovery: bool,
+    alarms: BTreeMap<crate::alarms::Source, u32>,
 }
 impl Service {
     fn active_notice(&self, action: &str) -> Option<u32> {
@@ -243,6 +269,43 @@ impl Service {
         close_signals(&self.connection, closed).await
     }
 
+    async fn held_by_fullscreen(&self, principal: &str, urgency: Urgency) -> bool {
+        let policy = self.model.policy();
+        if policy.hold_fullscreen
+            && urgency != Urgency::Critical
+            && policy.toast(principal, urgency)
+            && let Some(compositor) = &self.compositor
+        {
+            tokio::time::timeout(Duration::from_millis(150), compositor.desktop_fullscreen())
+                .await
+                .unwrap_or(false)
+        } else {
+            false
+        }
+    }
+
+    async fn bring_back_due(&mut self) {
+        for entry in self.model.due(wall_ms()) {
+            let gone = entry.origin.is_gone()
+                || !self.portal_notifications.contains_key(&entry.key.id)
+                    && entry
+                        .origin
+                        .verify(&self.identity, self.target.unit())
+                        .await
+                        .is_err();
+            let held = self
+                .held_by_fullscreen(&entry.origin.principal, entry.draft.urgency)
+                .await;
+            if self
+                .model
+                .bring_back(entry.key.id, gone, Instant::now(), !held)
+                && !entry.draft.suppress_sound
+            {
+                self.model.policy().alerts.play();
+            }
+        }
+    }
+
     async fn post(&mut self, origin: Origin, draft: Draft) -> Result<Posted, String> {
         let quiet = origin.is_internal()
             && (draft.permits_action(OPEN_AI_COMPONENTS)
@@ -252,18 +315,10 @@ impl Service {
         let policy = self.model.policy();
         let alerts = policy.alerts;
         let may_play = draft.replaces == 0 && !draft.suppress_sound;
-        let fullscreen = if !quiet
-            && policy.hold_fullscreen
-            && draft.urgency != Urgency::Critical
-            && policy.toast(&origin.principal, draft.urgency)
-            && let Some(compositor) = &self.compositor
-        {
-            tokio::time::timeout(Duration::from_millis(150), compositor.desktop_fullscreen())
-                .await
-                .unwrap_or(false)
-        } else {
-            false
-        };
+        let fullscreen = !quiet
+            && self
+                .held_by_fullscreen(&origin.principal, draft.urgency)
+                .await;
         let posted = if quiet {
             self.model
                 .post_with_banner(origin, draft, Instant::now(), wall_ms(), false)?
@@ -604,6 +659,50 @@ impl Service {
         }
         Ok(())
     }
+    async fn alarm(
+        &mut self,
+        notice: crate::alarms::Notice,
+        clock_24h: bool,
+    ) -> Result<(), String> {
+        use crate::alarms::Notice;
+        let (card, ringing) = match notice {
+            Notice::Stop(source) => {
+                let closed = self
+                    .alarms
+                    .remove(&source)
+                    .and_then(|id| self.model.withdraw(id, wall_ms()));
+                return close_signals(&self.connection, closed.into_iter().collect()).await;
+            }
+            Notice::Ring(card) => (card, true),
+            Notice::Missed(card) => (card, false),
+            Notice::Timer(_) => return Ok(()),
+        };
+        let mut origin = Origin::internal("alarm-clock")?;
+        origin.label = tr("shell-alarm-clock").into();
+        origin.app_icon = crate::icon_theme::lookup(crate::alarms::CLIENT, 48);
+        let mut draft = alarm_draft(&card, ringing, clock_24h);
+        if ringing {
+            draft.replaces = self.alarms.get(&card.source).copied().unwrap_or_default();
+        }
+        let posted = self.post(origin, draft).await?;
+        if ringing {
+            self.alarms.insert(card.source, posted.id);
+        }
+        close_signals(&self.connection, posted.closed).await
+    }
+
+    /// Closing the card of a ringing alarm in any way dismisses it.
+    fn dismiss_closed_alarms(&mut self) {
+        let model = &self.model;
+        self.alarms.retain(|source, id| {
+            let open = model.is_active(*id);
+            if !open {
+                crate::alarms::answer(*source, crate::alarms::Answer::Dismiss);
+            }
+            open
+        });
+    }
+
     async fn post_memory(&mut self, notice: super::memory::Notice) -> Result<(), String> {
         let active = self.active_notice(MANAGER);
         if !notice.quiet || active.is_some() {
@@ -662,6 +761,12 @@ impl Service {
                 let result = self.replace_notice(BACKUPS, "shield-alert", draft).await;
                 let _ = ack.try_send(result);
             }
+            Command::ServerBackup(notice, ack) => {
+                let draft =
+                    notice.map(|notice| settings_draft(SERVERS, notice.summary, notice.body));
+                let result = self.replace_notice(SERVERS, "server", draft).await;
+                let _ = ack.try_send(result);
+            }
             Command::Memory(notice) => {
                 let result = self.post_memory(notice).await;
                 events
@@ -687,12 +792,43 @@ impl Service {
                 }
                 use super::maintenance::Update;
                 let previous = match self.update_status {
-                    Some(Update::Restart) => UPDATE_RESTART,
-                    Some(Update::Attention | Update::Failed) => UPDATE_ATTENTION,
-                    None => LOG_OUT,
+                    Some(Update::Restart { .. } | Update::RepairRestart { .. }) => UPDATE_RESTART,
+                    Some(Update::Damaged(_) | Update::Incomplete(_)) => REVIEW_REPAIR,
+                    Some(
+                        Update::ChangesMissing { .. }
+                        | Update::Attention
+                        | Update::Failed
+                        | Update::Available { .. },
+                    ) => UPDATE_ATTENTION,
+                    None => match status {
+                        Some(Update::Available { .. }) => UPDATE_ATTENTION,
+                        _ => LOG_OUT,
+                    },
                 };
                 let draft = status.map(|change| match change {
-                    Update::Restart => update_draft(true),
+                    Update::Restart { system_copy } => restart_draft(system_copy),
+                    Update::RepairRestart { system_copy } => {
+                        let mut draft = restart_draft(system_copy);
+                        draft.summary = tr("shell-runtime-restart").into();
+                        draft
+                    }
+                    Update::Damaged(damage) => {
+                        repair_draft(tr("shell-runtime-damaged"), damage.detail())
+                    }
+                    Update::Incomplete(damage) => repair_draft(
+                        tr("shell-runtime-incomplete"),
+                        damage.map_or_else(|| tr("shell-runtime-retry"), |d| d.detail()),
+                    ),
+                    Update::ChangesMissing { folders } => settings_draft(
+                        UPDATE_ATTENTION,
+                        tr("shell-live-changes-missing-title").into(),
+                        tr(if folders {
+                            "shell-review-update"
+                        } else {
+                            "shell-live-changes-missing-detail"
+                        })
+                        .into(),
+                    ),
                     Update::Failed => settings_draft(
                         UPDATE_ATTENTION,
                         tr("shell-live-failed-title").into(),
@@ -703,6 +839,29 @@ impl Service {
                         tr("shell-live-interrupted-title").into(),
                         tr("shell-review-update").into(),
                     ),
+                    Update::Available { count, removals } => {
+                        let (title, body) = if count > 0 {
+                            let body = if removals > 0 {
+                                format!(
+                                    "{} · {}",
+                                    crate::tr!("shell-live-removals", "count" => removals),
+                                    tr("shell-review-update")
+                                )
+                            } else {
+                                tr("shell-review-update").into()
+                            };
+                            (
+                                crate::tr!("shell-live-available-title", "count" => count),
+                                body,
+                            )
+                        } else {
+                            (
+                                crate::tr!("shell-live-removals", "count" => removals),
+                                tr("shell-review-update").into(),
+                            )
+                        };
+                        settings_draft(UPDATE_ATTENTION, title, body)
+                    }
                 });
                 let result = self
                     .replace_notice(previous, "system-software-update", draft)
@@ -715,7 +874,10 @@ impl Service {
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::PostDesktopUpdate => {
-                if self.update_status.is_some() {
+                if !matches!(
+                    self.update_status,
+                    None | Some(super::maintenance::Update::Available { .. })
+                ) {
                     return Ok(());
                 }
                 let result = self
@@ -738,6 +900,7 @@ impl Service {
                     .try_send(Event::PostedAiComponent(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
+            Command::Alarm(notice, clock_24h) => self.alarm(notice, clock_24h).await?,
             Command::PostMesh(notice) => {
                 let posted = match Origin::internal("preferences-system") {
                     Ok(origin) => self.post(origin, mesh_draft(&notice)).await,
@@ -812,6 +975,16 @@ impl Service {
                         {
                             Ok(())
                         } else if let Action::Invoke(action) = &dispatch.action
+                            && let Some(answer) = alarm_answer(action)
+                            && let Some(source) = self
+                                .alarms
+                                .iter()
+                                .find_map(|(source, id)| (*id == key.id).then_some(*source))
+                        {
+                            self.alarms.remove(&source);
+                            crate::alarms::answer(source, answer);
+                            Ok(())
+                        } else if let Action::Invoke(action) = &dispatch.action
                             && action == REOPEN
                             && let Some(target) = self.reopen.clone()
                         {
@@ -873,10 +1046,16 @@ impl Service {
                                         Err(error) => Err(error),
                                     }
                                 }
-                                Action::Invoke(action) if action == capture::SHOW => {
-                                    file.open(token.as_deref(), true).await
+                                action => {
+                                    let folder = matches!(action, Action::Invoke(action) if action == capture::SHOW);
+                                    let opened = file.open(token.as_deref(), folder).await;
+                                    if opened.is_ok() {
+                                        events.try_send(Event::OpenedCapture).map_err(
+                                            |_| "Notification consumer is unavailable or busy",
+                                        )?;
+                                    }
+                                    opened
                                 }
-                                _ => file.open(token.as_deref(), false).await,
                             }
                         } else {
                             Err(tr("shell-notification-action-is-unavailable-or-invalid").into())
@@ -917,7 +1096,24 @@ impl Service {
                         .verify(&self.identity, self.target.unit())
                         .await
                     {
-                        Err(error) => Err(error),
+                        Err(error) => {
+                            match reopening(&self.identity, &self.root, &dispatch).await {
+                                Some((origin, target)) => {
+                                    events
+                                        .try_send(Event::Reopen {
+                                            key,
+                                            origin: Box::new(origin),
+                                            target,
+                                            token,
+                                        })
+                                        .map_err(
+                                            |_| "Notification consumer is unavailable or busy",
+                                        )?;
+                                    return Ok(());
+                                }
+                                None => Err(error),
+                            }
+                        }
                         Ok(()) => match self.model.authorize(key, dispatch.action.clone()) {
                             Err(error) => Err(error),
                             Ok(dispatch) => {
@@ -973,6 +1169,15 @@ impl Service {
                 let closed = self.model.dismiss(key, wall_ms());
                 close_signals(&self.connection, closed.into_iter().collect()).await?;
             }
+            Command::Later(key, until_ms) => {
+                let desktop = self.model.get(key).and_then(|entry| {
+                    match self.portal_notifications.get(&key.id) {
+                        Some(delivery) => crate::default_apps::entry_path(&delivery.app_id),
+                        None => own_app_entry(&entry.origin.label),
+                    }
+                });
+                self.model.postpone(key, until_ms, wall_ms(), desktop);
+            }
             Command::Read(keys) => {
                 for key in keys.into_iter().take(64) {
                     self.model.mark_read(key);
@@ -1015,6 +1220,7 @@ pub struct Initial {
     pub root: PathBuf,
     pub policy: Policy,
     pub history: Vec<Archived>,
+    pub(crate) later: Vec<super::later::Entry>,
 }
 pub async fn run(
     root: PathBuf,
@@ -1028,6 +1234,7 @@ pub async fn run(
             root,
             policy,
             history: Vec::new(),
+            later: Vec::new(),
         },
         commands,
         snapshots,
@@ -1045,6 +1252,7 @@ pub async fn run_initialized(
         root,
         policy,
         history,
+        later,
     } = initial;
     if !root.is_absolute() {
         return Err(tr("shell-notification-source-root-must-be-explicit").into());
@@ -1052,6 +1260,7 @@ pub async fn run_initialized(
     let epoch = snapshots.borrow().epoch;
     let mut model = Model::new(epoch, policy)?;
     model.restore_history(history, wall_ms())?;
+    model.restore_later(later, Instant::now());
     let target = tokio::task::spawn_blocking(Target::from_environment)
         .await
         .map_err(|_| tr("shell-notification-scope-reader-stopped"))??;
@@ -1091,6 +1300,7 @@ pub async fn run_initialized(
         update_status: None,
         setup_notice: None,
         setup_recovery: false,
+        alarms: BTreeMap::new(),
     };
     events
         .try_send(Event::Ready(epoch))
@@ -1120,7 +1330,7 @@ pub async fn run_initialized(
             () = snapshots.closed() => break Ok(()),
             () = service.connection.closed() => break Err(tr("shell-notification-bus-connection-closed").into()),
             () = service.identity.closed() => break Err(tr("shell-notification-identity-connection-closed").into()),
-            () = tokio::time::sleep_until(next) => { ticked = true; let closed = service.model.expire(Instant::now(), wall_ms()); close_signals(&service.connection, closed).await },
+            () = tokio::time::sleep_until(next) => { ticked = true; service.bring_back_due().await; let closed = service.model.expire(Instant::now(), wall_ms()); close_signals(&service.connection, closed).await },
             command = commands.recv() => match command { Some(command) => service.command(command, &events).await, None => break Ok(()) },
             Some(()) = dialog_changes.next() => service.refresh_prompts().await,
             message = incoming.next() => match message { Some(Ok(message)) => service.method(message).await, _ => break Err(tr("shell-notification-method-stream-ended").into()) },
@@ -1128,6 +1338,7 @@ pub async fn run_initialized(
         if let Err(error) = result {
             break Err(error);
         }
+        service.dismiss_closed_alarms();
         service.publish(&snapshots, dropped.load(Ordering::Relaxed));
         let soon = tokio::time::Instant::now() + period(&service);
         next = if std::mem::take(&mut ticked) {
@@ -1163,6 +1374,36 @@ fn held_by(program: &str) -> String {
     enzimos_shell::tr!("shell-notifications-are-handled-by-another-program", "arg0" => program.to_owned())
 }
 
+/// The desktop entry of one of the desktop's own apps, by its name.
+fn own_app_entry(label: &str) -> Option<PathBuf> {
+    crate::catalog::APPS
+        .iter()
+        .find(|app| app.name == label)
+        .and_then(|app| crate::catalog::desktop_id(app.id))
+        .and_then(crate::default_apps::entry_path)
+}
+
+/// The app to start for a click on a notification whose sender has left the bus. Other
+/// buttons only mean something to the sender.
+async fn reopening(
+    connection: &Connection,
+    root: &Path,
+    dispatch: &Dispatch,
+) -> Option<(Origin, activation::Target)> {
+    if !matches!(&dispatch.action, Action::Invoke(action) if action == "default")
+        || !dispatch.origin.has_left(connection).await
+    {
+        return None;
+    }
+    let mut origin = dispatch.origin.clone();
+    origin.leave();
+    if origin.desktop.is_none() {
+        origin.desktop = own_app_entry(&origin.label);
+    }
+    let target = activation::target(root, &origin).ok().flatten()?;
+    Some((origin, target))
+}
+
 const MANAGER: &str = "open-task-manager";
 const REOPEN: &str = "reopen-app";
 
@@ -1172,6 +1413,9 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
         MANAGER | "default" if draft.permits_action(MANAGER) => {
             Some(Event::Launch(super::memory::manager()))
         }
+        REVIEW_REPAIR | "default" if draft.permits_action(REVIEW_REPAIR) => {
+            Some(Event::ReviewRepair)
+        }
         LOG_OUT => Some(Event::Confirm(Action::LogOut)),
         RESTART | UPDATE_RESTART => Some(Event::Confirm(Action::Restart)),
         "default" if draft.permits_action(LOG_OUT) || draft.permits_action(UPDATE_RESTART) => {
@@ -1180,6 +1424,7 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
         _ => [
             (UPDATE_ATTENTION, "updates"),
             (BACKUPS, "backups"),
+            (SERVERS, "servers"),
             (STORAGE, "backups/space"),
             (OPEN_AI_COMPONENTS, "ai/gpu"),
             (OPEN_DRIVERS, crate::hardware_drivers::SETTINGS_ROUTE),
@@ -1198,6 +1443,17 @@ fn button(key: &str, label: &'static str) -> super::payload::Action {
     }
 }
 
+fn repair_draft(title: &str, detail: &str) -> Draft {
+    let mut draft = system_draft();
+    draft.summary = title.into();
+    draft.body = detail.into();
+    draft.actions = vec![
+        button("default", "shell-runtime-review"),
+        button(REVIEW_REPAIR, "shell-runtime-review"),
+    ];
+    draft
+}
+
 fn settings_draft(key: &str, summary: String, body: String) -> Draft {
     let mut draft = system_draft();
     draft.summary = summary;
@@ -1206,6 +1462,12 @@ fn settings_draft(key: &str, summary: String, body: String) -> Draft {
         button("default", "shell-open-settings"),
         button(key, "shell-open-settings"),
     ];
+    draft
+}
+
+fn restart_draft(system_copy: bool) -> Draft {
+    let mut draft = update_draft(true);
+    draft.body = crate::system_settings::live_updates::restart_detail(system_copy).into();
     draft
 }
 
@@ -1251,8 +1513,73 @@ fn system_draft() -> Draft {
         transient: false,
         timeout_ms: -1,
         value: None,
+        on_call: false,
         saved_file: None,
+        ringing: false,
     }
+}
+
+fn alarm_answer(key: &str) -> Option<crate::alarms::Answer> {
+    use crate::alarms::Answer;
+    match key {
+        ALARM_SNOOZE => Some(Answer::Snooze),
+        ALARM_DISMISS => Some(Answer::Dismiss),
+        ALARM_OFF => Some(Answer::TurnOff),
+        _ => None,
+    }
+}
+
+fn alarm_draft(card: &crate::alarms::Card, ringing: bool, clock_24h: bool) -> Draft {
+    use chrono::TimeZone;
+    let timer = card.source == crate::alarms::Source::Timer;
+    let mut draft = system_draft();
+    draft.suppress_sound = true;
+    let time = chrono::Local
+        .timestamp_millis_opt(card.at)
+        .single()
+        .map(|at| {
+            if ringing {
+                crate::i18n::time(&at, clock_24h)
+            } else {
+                crate::i18n::local_timestamp(at, clock_24h)
+            }
+        })
+        .unwrap_or_default();
+    let label = card.title();
+    if !ringing {
+        draft.summary = tr(if timer {
+            "shell-alarm-timer-missed"
+        } else {
+            "shell-alarm-missed"
+        })
+        .into();
+        draft.body = if timer || card.label.is_empty() {
+            time
+        } else {
+            format!("{label}\n{time}")
+        };
+        return draft;
+    }
+    draft.summary = label;
+    draft.body = time;
+    if card.muted {
+        draft.body = format!("{}\n{}", draft.body, tr("shell-alarm-muted"));
+    }
+    draft.ringing = true;
+    draft.transient = true;
+    draft.timeout_ms = 0;
+    if !timer {
+        draft
+            .actions
+            .push(button(ALARM_SNOOZE, "shell-alarm-snooze"));
+    }
+    draft
+        .actions
+        .push(button(ALARM_DISMISS, "shell-alarm-dismiss"));
+    if card.repeats {
+        draft.actions.push(button(ALARM_OFF, "shell-alarm-off"));
+    }
+    draft
 }
 
 // `recovery` says whether a recovery step was shown, which the finished notice confirms.
@@ -1348,6 +1675,16 @@ fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn runtime_repair_routes_without_settings() {
+        let draft = repair_draft("", "");
+        for action in ["default", REVIEW_REPAIR] {
+            assert!(matches!(
+                system_action(&draft, action),
+                Some(Event::ReviewRepair)
+            ));
+        }
+    }
     use super::*;
     use crate::system_settings::SetupWork;
 
@@ -1376,7 +1713,11 @@ mod tests {
             );
             assert!(system_action(&draft, LATER).is_none());
         }
-        for (key, route) in [(BACKUPS, "backups"), (STORAGE, "backups/space")] {
+        for (key, route) in [
+            (BACKUPS, "backups"),
+            (SERVERS, "servers"),
+            (STORAGE, "backups/space"),
+        ] {
             let draft = settings_draft(key, String::new(), String::new());
             for action in ["default", key] {
                 assert!(
@@ -1394,5 +1735,33 @@ mod tests {
         assert!(quiet.body.is_empty());
         let recovered = setup_work_draft(None, true);
         assert_eq!(recovered.body, tr("shell-setup-finished-detail"));
+    }
+
+    #[tokio::test]
+    async fn only_a_click_starts_the_app_of_a_sender_that_left() {
+        let bus = crate::test_bus::Bus::start();
+        let connection = bus.client().await;
+        let root = tempfile::tempdir().unwrap();
+        let entry = root.path().join("fixture.desktop");
+        std::fs::write(&entry, "[Desktop Entry]\n").unwrap();
+        let here = connection.unique_name().unwrap().to_string();
+        for (sender, action, desktop, starts) in [
+            (":1.999", "default", Some(&entry), true),
+            (":1.999", "archive", Some(&entry), false),
+            (":1.999", "default", None, false),
+            (here.as_str(), "default", Some(&entry), false),
+        ] {
+            let mut origin = Origin::fixture("Fixture", 1);
+            origin.sender = sender.into();
+            origin.desktop = desktop.cloned();
+            let dispatch = Dispatch {
+                origin,
+                id: 1,
+                action: Action::Invoke(action.into()),
+            };
+            let found = reopening(&connection, root.path(), &dispatch).await;
+            assert_eq!(found.is_some(), starts, "{sender} {action}");
+            assert!(found.is_none_or(|(origin, _)| origin.is_gone()));
+        }
     }
 }

@@ -8,7 +8,7 @@ use enzui_core::atomic_state;
 use enzui_core::context_menu::{InvocationKind, Point as MenuPoint};
 use enzui_core::file_browser::{FileBrowserModel, FileEntry, SortKey};
 use enzui_core::menu_model::{MenuEntryModel, MenuModel};
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_icons::file_type::FileTypeTable;
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::chooser_places::{self as places, Place};
@@ -18,8 +18,10 @@ use enzimos_shell::desktop_portal::{
 };
 use enzimos_shell::drives;
 use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::system_dialog;
 use enzimos_shell::tr;
-use enzui_theme::{EnzTheme, EnzThemeMode};
+use enzui_theme::EnzTheme;
+use enzui_widgets::app_chooser::AppChooserEvent;
 use enzui_widgets::context_menu_host::{
     ContextMenuEvent, ContextMenuState, apply_event, enz_optional_point_context_menu_host,
 };
@@ -28,10 +30,13 @@ use enzui_widgets::nav_split::NavSplitState;
 use enzui_widgets::title_bar::enz_title_bar;
 use enzui_widgets::title_bar_gesture::WindowCommand;
 use enzui_widgets::{
-    breadcrumb::{BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation, enz_breadcrumb},
+    breadcrumb::{
+        BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation,
+        enz_breadcrumb,
+    },
     button::{ButtonKind, enz_button},
     file_browser::{
-        DEFAULT_COLUMNS, DEFAULT_ROW_HEIGHT, FileBrowserView, FileColumn, enz_file_browser,
+        DEFAULT_COLUMNS, FileBrowserView, FileColumn, enz_file_browser, list_row_height,
     },
     scroll_view::ScrollTranslation,
     search_field::enz_search_field,
@@ -95,11 +100,13 @@ enum Message {
     SearchSubmit(window::Id),
     FileChoice(window::Id, usize, String),
     Refresh(window::Id),
-    Listed(
-        window::Id,
-        u64,
-        Arc<Result<FileBrowserModel, std::io::ErrorKind>>,
-    ),
+    Listed(window::Id, u64, Arc<Result<Listing, std::io::ErrorKind>>),
+    Places(window::Id, Places),
+    Typed(window::Id, u64, Typed),
+    /// The answer to a question, with the files whose replacement was confirmed.
+    Checked(window::Id, u64, Vec<PathBuf>, Result<Check, String>),
+    /// A new folder to open, or nothing after a rename.
+    Changed(window::Id, Result<Option<PathBuf>, String>),
     Resized(window::Id, iced::Size),
     DismissReplace(window::Id),
     ReplaceFocus(
@@ -120,7 +127,8 @@ enum Message {
     DriveTick,
     DriveList(Option<Vec<drives::Mounted>>),
     DriveAction(window::Id, String, bool),
-    DriveDone(window::Id, Result<Option<PathBuf>, String>),
+    /// The folder to open, or the one an ejected drive was mounted at.
+    DriveDone(window::Id, Option<PathBuf>, Result<Option<PathBuf>, String>),
     Shown(window::Id),
     Focused(window::Id),
     Armed,
@@ -143,15 +151,61 @@ struct FileMenu {
     state: ContextMenuState,
 }
 
+/// A folder as read from disk. Reading waits for as long as the drive or
+/// server behind it takes, so it never happens on the UI thread, which all
+/// apps' dialogs share.
+#[derive(Debug)]
+struct Listing {
+    folder: PathBuf,
+    model: FileBrowserModel,
+    sensitive: bool,
+    /// Whether files can be saved here, and those here that are read-only.
+    writable: bool,
+    locked: HashSet<PathBuf>,
+}
+
+#[derive(Clone, Debug)]
+enum Places {
+    Standard(Vec<Place>),
+    Pinned(Vec<Place>),
+    Devices(Vec<Place>),
+    Clock24h(bool),
+}
+
+/// What a typed path leads to.
+#[derive(Clone, Debug)]
+enum Typed {
+    Folder(PathBuf),
+    File(PathBuf),
+    /// Only the folder it would be in exists.
+    New(PathBuf),
+    Missing(PathBuf),
+}
+
+#[derive(Clone, Debug)]
+enum Check {
+    Folder(PathBuf),
+    Ready { paths: Vec<PathBuf>, existing: Vec<PathBuf> },
+}
+
 struct Dialog {
     request: Request,
     reply: Option<oneshot::Sender<Outcome>>,
     folder: PathBuf,
+    /// Folders to open instead when `folder` is not there.
+    fallbacks: Vec<PathBuf>,
     model: FileBrowserModel,
     selected: Vec<PathBuf>,
     anchor: Option<PathBuf>,
     load_id: u64,
     loading: bool,
+    reading: Option<iced::task::Handle>,
+    /// The typed path or choice being looked at, which any later input drops.
+    question_id: u64,
+    question: Option<iced::task::Handle>,
+    /// A folder is being made or an entry renamed.
+    changing: Option<iced::task::Handle>,
+    places: Option<iced::task::Handle>,
     listing_error: Option<std::io::ErrorKind>,
     size: iced::Size,
     cursor: Option<PathBuf>,
@@ -176,6 +230,8 @@ struct Dialog {
     pinned: Vec<Place>,
     devices: Vec<Place>,
     sensitive: bool,
+    writable: bool,
+    locked: HashSet<PathBuf>,
     clock_24h: bool,
     gate: ArmGate,
     nav: NavSplitState,
@@ -271,12 +327,8 @@ fn focus_name(window: window::Id, name: &str) -> Task<Message> {
     ))
 }
 
-fn theme_mode(light: bool) -> EnzThemeMode {
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
+fn tile_size() -> f32 {
+    enzui_theme::text_scale::effective().apply_px(TILE_SIZE)
 }
 
 fn scroll_to(window: window::Id, y: f32) -> Task<Message> {
@@ -312,31 +364,19 @@ fn image_for(entry: &FileEntry, height: f32) -> Option<Element<'static, Message>
     })
 }
 
-fn size_text(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1 << 30 => {
-            tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 30))))
-        }
-        b if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 20))))
-        }
-        b if b >= 1 << 10 => {
-            tr!("shell-kb-3", "arg0" => format!("{:}", b.div_ceil(1024)))
-        }
-        b => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),
-    }
-}
-
 impl Dialog {
     fn new(request: Request, reply: oneshot::Sender<Outcome>, last_folder: Option<&Path>) -> Self {
-        let folder = request
-            .current_file
-            .as_ref()
-            .and_then(|f| f.parent().map(Path::to_path_buf))
-            .filter(|f| f.is_dir())
-            .or_else(|| request.current_folder.clone().filter(|f| f.is_dir()))
-            .or_else(|| last_folder.filter(|f| f.is_dir()).map(Path::to_path_buf))
-            .unwrap_or_else(home);
+        let mut fallbacks: Vec<_> = [
+            request.current_file.as_deref().and_then(Path::parent),
+            request.current_folder.as_deref(),
+            last_folder,
+        ]
+        .into_iter()
+        .flatten()
+        .map(Path::to_path_buf)
+        .chain([home()])
+        .collect();
+        let folder = fallbacks.remove(0);
         let name = request
             .current_file
             .as_ref()
@@ -347,22 +387,21 @@ impl Dialog {
         let filter = request
             .current_filter
             .or_else(|| (!request.filters.is_empty()).then_some(0));
-        let standard = places::user_folders();
-        let pinned = places::pinned(&standard);
-        let clock_24h = enzimos_shell::settings::Store::from_environment()
-            .and_then(|store| store.load().ok())
-            .unwrap_or_default()
-            .session
-            .clock_24h;
         Self {
             request,
             reply: Some(reply),
             folder,
+            fallbacks,
             model: FileBrowserModel::new(),
             selected: Vec::new(),
             anchor: None,
             load_id: 0,
             loading: false,
+            reading: None,
+            question_id: 0,
+            question: None,
+            changing: None,
+            places: None,
             listing_error: None,
             size: default_chooser_size(),
             cursor: None,
@@ -383,11 +422,13 @@ impl Dialog {
             renaming: None,
             recent: false,
             grid: false,
-            standard,
-            pinned,
-            devices: places::devices(),
+            standard: Vec::new(),
+            pinned: Vec::new(),
+            devices: Vec::new(),
             sensitive: false,
-            clock_24h,
+            writable: true,
+            locked: HashSet::new(),
+            clock_24h: false,
             gate: ArmGate::default(),
             nav: NavSplitState::new(),
         }
@@ -416,12 +457,20 @@ impl Dialog {
         self.request.directory || self.request.kind == Kind::SaveFiles
     }
 
+    fn drop_question(&mut self) {
+        self.question_id += 1;
+        self.question = None;
+    }
+
     fn load(&mut self, window: window::Id) -> Task<Message> {
+        self.drop_question();
         self.load_id += 1;
         self.loading = true;
         self.listing_error = None;
         self.notice = None;
-        self.sensitive = !self.recent && places::is_sensitive(&self.folder, &home());
+        self.sensitive = false;
+        self.writable = true;
+        self.locked.clear();
         self.cursor = None;
         self.anchor = None;
         self.last_click = None;
@@ -431,34 +480,39 @@ impl Dialog {
         self.menu = None;
         self.model.set_classified_entries(Vec::new());
         let id = self.load_id;
-        let folder = self.folder.clone();
+        let folders: Vec<_> = std::iter::once(self.folder.clone())
+            .chain(self.fallbacks.iter().cloned())
+            .collect();
         let recent = self.recent;
         let folders_only = self.picks_folders();
+        let saving = self.request.kind != Kind::Open;
         let filter = self
             .filter
             .and_then(|i| self.request.filters.get(i))
             .cloned();
         let model = self.model.clone();
-        Task::perform(
-            async move {
-                tokio::task::spawn_blocking(move || {
-                    read_listing(model, &folder, recent, folders_only, filter.as_ref())
-                })
-                .await
-                .unwrap_or(Err(std::io::ErrorKind::Other))
-            },
+        let lane = if recent { PathBuf::from("recent") } else { self.folder.clone() };
+        let task = off_thread(
+            lane,
+            move || read_listing(model, folders, recent, folders_only, saving, filter.as_ref()),
             move |listing| Message::Listed(window, id, Arc::new(listing)),
-        )
+        );
+        held(&mut self.reading, task)
     }
 
-    fn apply_listing(&mut self, id: u64, listing: &Result<FileBrowserModel, std::io::ErrorKind>) {
+    fn apply_listing(&mut self, id: u64, listing: &Result<Listing, std::io::ErrorKind>) {
         if id != self.load_id {
             return;
         }
         self.loading = false;
         match listing {
-            Ok(model) => {
-                let mut model = model.clone();
+            Ok(listing) => {
+                self.folder.clone_from(&listing.folder);
+                self.fallbacks.clear();
+                self.sensitive = listing.sensitive;
+                self.writable = listing.writable;
+                self.locked.clone_from(&listing.locked);
+                let mut model = listing.model.clone();
                 if model.show_hidden() != self.model.show_hidden() {
                     model.set_show_hidden(self.model.show_hidden());
                 }
@@ -490,6 +544,10 @@ impl Dialog {
         }
     }
 
+    fn is_folder(&self, path: &Path) -> bool {
+        self.model.entry_at(path).is_some_and(FileEntry::is_navigable)
+    }
+
     fn outcome(&self, paths: Vec<PathBuf>) -> Outcome {
         Outcome::Chosen {
             paths,
@@ -504,6 +562,7 @@ impl Dialog {
     }
 
     fn select_all(&mut self) {
+        self.drop_question();
         let folders = self.request.directory;
         self.selected = self
             .model
@@ -550,18 +609,19 @@ impl Dialog {
     }
 
     fn select(&mut self, path: PathBuf, extend: bool) {
+        self.drop_question();
         self.replacing.clear();
         self.notice = None;
         self.cursor = Some(path.clone());
         self.anchor = Some(path.clone());
-        if self.request.multiple && extend && (!path.is_dir() || self.request.directory) {
+        if self.request.multiple && extend && (!self.is_folder(&path) || self.request.directory) {
             if let Some(index) = self.selected.iter().position(|selected| *selected == path) {
                 self.selected.remove(index);
             } else {
                 self.selected.push(path);
             }
         } else {
-            if self.request.kind == Kind::Save && !path.is_dir() {
+            if self.request.kind == Kind::Save && !self.is_folder(&path) {
                 self.name = path
                     .file_name()
                     .unwrap_or_default()
@@ -638,9 +698,9 @@ impl Dialog {
             self.select(path, false);
         }
         let row_height = if self.grid {
-            TILE_SIZE + 8.0
+            tile_size() + 8.0
         } else {
-            DEFAULT_ROW_HEIGHT
+            list_row_height()
         };
         let y = (index / columns) as f32 * row_height;
         let view = self.viewport_height.get();
@@ -649,28 +709,53 @@ impl Dialog {
     }
 
     fn go(&mut self, window: window::Id, folder: PathBuf) -> Task<Message> {
-        if folder.is_dir() {
-            self.folder = folder;
-            self.recent = false;
-            self.query.clear();
-            self.model.set_query("");
-            self.new_folder = None;
-            return Task::batch([self.load(window), scroll_to(window, 0.0)]);
-        }
-        Task::none()
+        self.folder = folder;
+        self.changing = None;
+        self.fallbacks.clear();
+        self.recent = false;
+        self.query.clear();
+        self.model.set_query("");
+        self.new_folder = None;
+        Task::batch([self.load(window), scroll_to(window, 0.0)])
     }
 
-    fn go_typed(&mut self, window: window::Id, typed: &str) -> (Task<Message>, bool) {
+    fn go_typed(&mut self, window: window::Id, typed: &str) -> Task<Message> {
         let Some(path) = places::resolve(typed, &self.folder, &home()) else {
-            return (Task::none(), false);
+            return Task::none();
         };
-        if path.is_dir() {
-            return (self.go(window, path), false);
-        }
-        let (Some(parent), Some(name)) = (path.parent().filter(|p| p.is_dir()), path.file_name())
-        else {
-            self.notice =
-                Some(tr!("shell-doesn-t-exist", "arg0" => format!("{:}", path.display())));
+        self.drop_question();
+        let id = self.question_id;
+        let task = off_thread(
+            path.clone(),
+            move || {
+                if path.is_dir() {
+                    Typed::Folder(path)
+                } else if !path.parent().is_some_and(Path::is_dir) {
+                    Typed::Missing(path)
+                } else if path.is_file() {
+                    Typed::File(path)
+                } else {
+                    Typed::New(path)
+                }
+            },
+            move |typed| Message::Typed(window, id, typed),
+        );
+        held(&mut self.question, task)
+    }
+
+    /// Opens what was typed, and tells whether that was a file to choose.
+    fn open_typed(&mut self, window: window::Id, typed: Typed) -> (Task<Message>, bool) {
+        let is_file = matches!(typed, Typed::File(_));
+        let path = match typed {
+            Typed::Folder(path) => return (self.go(window, path), false),
+            Typed::Missing(path) => {
+                self.notice =
+                    Some(tr!("shell-doesn-t-exist", "arg0" => format!("{:}", path.display())));
+                return (Task::none(), false);
+            }
+            Typed::File(path) | Typed::New(path) => path,
+        };
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             return (Task::none(), false);
         };
         let name = name.to_string_lossy().into_owned();
@@ -680,7 +765,7 @@ impl Dialog {
                 self.name = name;
                 (load, false)
             }
-            Kind::Open if path.is_file() && !self.picks_folders() => {
+            Kind::Open if is_file && !self.picks_folders() => {
                 self.selected = vec![path];
                 (load, true)
             }
@@ -713,22 +798,34 @@ impl Dialog {
         let Some(name) = self.new_folder.clone() else {
             return Task::none();
         };
-        if let Some(problem) = places::folder_name_problem(&name, &self.folder) {
+        if let Some(problem) = self.folder_name_problem(&name) {
             self.notice = Some(problem.into());
             return Task::none();
         }
-        let path = self.folder.join(name.trim());
-        match std::fs::create_dir(&path) {
-            Ok(()) => {
-                return self.go(window, path);
-            }
-            Err(error) => {
-                self.notice = Some(
-                    tr!("shell-the-folder-could-not-be-made", "arg0" => format!("{:}", error.kind())),
-                );
-            }
+        if self.changing.is_some() {
+            return Task::none();
         }
-        Task::none()
+        let path = self.folder.join(name.trim());
+        let task = off_thread(
+            self.folder.clone(),
+            move || match std::fs::create_dir(&path) {
+                Ok(()) => Ok(Some(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Err(tr("shell-something-with-this-name-is-already-here").into())
+                }
+                Err(error) => Err(
+                    tr!("shell-the-folder-could-not-be-made", "arg0" => format!("{:}", error.kind())),
+                ),
+            },
+            move |result| Message::Changed(window, result),
+        );
+        held(&mut self.changing, task)
+    }
+
+    fn folder_name_problem(&self, name: &str) -> Option<&'static str> {
+        places::folder_name_problem(name, |name| {
+            self.model.entry_at(&self.folder.join(name)).is_some()
+        })
     }
 
     fn answer(&mut self, outcome: Outcome) {
@@ -744,20 +841,30 @@ impl Dialog {
         match self.request.kind {
             Kind::Open if self.request.directory => self.listing_error.is_none(),
             Kind::Open => {
-                self.selected.len() > 1 || self.selected.first().is_some_and(|path| path.is_file())
+                self.selected.len() > 1
+                    || self.selected.first().is_some_and(|path| self.is_file(path))
             }
             Kind::Save | Kind::SaveFiles => self.choice().is_ok(),
         }
     }
 
-    fn selection_in_display_order(&self) -> Vec<PathBuf> {
-        if self.selected.len() <= 1 {
-            return self.selected.clone();
+    /// A selected path outside the listing was typed, and is a file.
+    fn is_file(&self, path: &Path) -> bool {
+        self.model
+            .entry_at(path)
+            .is_none_or(|entry| !entry.is_navigable() && !entry.is_broken_link())
+    }
+
+    fn selection_in_display_order(&self, folders: bool) -> Vec<PathBuf> {
+        if let [path] = self.selected.as_slice() {
+            let wanted = if folders { self.is_folder(path) } else { self.is_file(path) };
+            return wanted.then(|| path.clone()).into_iter().collect();
         }
         let selected: HashSet<_> = self.selected.iter().collect();
         self.model
             .visible()
             .into_iter()
+            .filter(|entry| entry.is_navigable() == folders && !entry.is_broken_link())
             .filter(|entry| selected.contains(&entry.path))
             .map(|entry| entry.path.clone())
             .collect()
@@ -766,11 +873,7 @@ impl Dialog {
     fn choice(&self) -> Result<Vec<PathBuf>, String> {
         match self.request.kind {
             Kind::Open if self.request.directory => {
-                let paths: Vec<_> = self
-                    .selection_in_display_order()
-                    .into_iter()
-                    .filter(|p| p.is_dir())
-                    .collect();
+                let paths = self.selection_in_display_order(true);
                 Ok(if paths.is_empty() {
                     vec![self.folder.clone()]
                 } else {
@@ -778,11 +881,7 @@ impl Dialog {
                 })
             }
             Kind::Open => {
-                let files: Vec<PathBuf> = self
-                    .selection_in_display_order()
-                    .into_iter()
-                    .filter(|p| p.is_file())
-                    .collect();
+                let files = self.selection_in_display_order(false);
                 if files.is_empty() {
                     Err(tr("shell-choose-a-file-first").into())
                 } else {
@@ -794,52 +893,339 @@ impl Dialog {
                 if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
                     return Err(tr("shell-type-a-file-name-without-slashes").into());
                 }
+                let suggested = self
+                    .request
+                    .current_file
+                    .as_ref()
+                    .and_then(|f| f.file_name())
+                    .and_then(|n| n.to_str())
+                    .or(self.request.current_name.as_deref());
+                let name = dedupe_suggested_extension(name, suggested);
                 let raw = self.folder.join(name);
-                let path = if raw.is_dir() {
+                let path = if self.is_folder(&raw) {
                     raw
                 } else {
                     self.folder.join(save_name(name, self.save_filter(), false))
                 };
-                writable(&self.folder, &[path])
+                self.savable(vec![path])
             }
-            Kind::SaveFiles => writable(
-                &self.folder,
-                &self
-                    .request
+            Kind::SaveFiles => self.savable(
+                self.request
                     .files
                     .iter()
                     .map(|name| self.folder.join(name))
-                    .collect::<Vec<_>>(),
+                    .collect(),
             ),
         }
     }
+
+    fn savable(&self, targets: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+        if !self.writable {
+            return Err(tr("shell-you-can-t-save-in-this-folder-choose-another-one").into());
+        }
+        match targets.iter().find(|target| self.locked.contains(*target)) {
+            Some(locked) => Err(read_only(locked)),
+            None => Ok(targets),
+        }
+    }
+
+    /// Looks at the chosen paths once more before they are handed to the app.
+    fn check(&mut self, window: window::Id, confirmed: Vec<PathBuf>) -> Task<Message> {
+        let kind = self.request.kind;
+        if kind != Kind::Open && self.loading {
+            return Task::none();
+        }
+        let paths = match self.choice() {
+            Ok(paths) => paths,
+            Err(notice) => {
+                self.notice = Some(notice);
+                return Task::none();
+            }
+        };
+        self.drop_question();
+        let id = self.question_id;
+        let folder = self.folder.clone();
+        let directory = self.request.directory;
+        let task = off_thread(
+            folder.clone(),
+            move || check(kind, directory, &folder, paths),
+            move |result| Message::Checked(window, id, confirmed.clone(), result),
+        );
+        held(&mut self.question, task)
+    }
+}
+
+/// Runs `work`, which touches the file system, away from the UI thread.
+/// Work in the same `lane` runs one at a time, so a folder that never answers
+/// holds one thread however often it is opened.
+fn off_thread<T: Send + 'static>(
+    lane: PathBuf,
+    work: impl FnOnce() -> T + Send + 'static,
+    message: impl Fn(T) -> Message + Send + 'static,
+) -> Task<Message> {
+    type Lanes = HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>;
+    static LANES: std::sync::LazyLock<Mutex<Lanes>> = std::sync::LazyLock::new(Mutex::default);
+    let lane = {
+        let mut lanes = LANES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lanes.retain(|_, lane| Arc::strong_count(lane) > 1);
+        Arc::clone(lanes.entry(lane).or_default())
+    };
+    Task::future(async move {
+        let turn = lane.lock_owned().await;
+        tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            work()
+        })
+        .await
+    })
+    .then(move |done| done.map_or_else(|_| Task::none(), |value| Task::done(message(value))))
+}
+
+/// Keeps `task` in `slot`; whatever was there, or still waits when the window
+/// closes, is dropped.
+fn held(slot: &mut Option<iced::task::Handle>, task: Task<Message>) -> Task<Message> {
+    let (task, handle) = task.abortable();
+    *slot = Some(handle.abort_on_drop());
+    task
+}
+
+fn read_places(window: window::Id) -> Task<Message> {
+    let places = |lane: &str, read: fn() -> Places| {
+        off_thread(lane.into(), read, move |places| Message::Places(window, places))
+    };
+    Task::batch([
+        places("standard", || Places::Standard(places::user_folders())),
+        places("pinned", pinned_folders),
+        places("devices", || Places::Devices(places::devices())),
+        places("clock", || {
+            let settings = enzimos_shell::settings::Store::from_environment()
+                .and_then(|store| store.load().ok())
+                .unwrap_or_default();
+            Places::Clock24h(settings.session.clock_24h)
+        }),
+    ])
+}
+
+fn check(
+    kind: Kind,
+    directory: bool,
+    folder: &Path,
+    mut paths: Vec<PathBuf>,
+) -> Result<Check, String> {
+    if kind == Kind::Open {
+        paths.retain(|path| if directory { path.is_dir() } else { path.is_file() });
+        if paths.is_empty() {
+            return Err(if directory {
+                tr!("shell-doesn-t-exist", "arg0" => folder.display().to_string())
+            } else {
+                tr("shell-choose-a-file-first").into()
+            });
+        }
+        return Ok(Check::Ready { paths, existing: Vec::new() });
+    }
+    if kind == Kind::Save && paths[0].is_dir() {
+        return Ok(Check::Folder(paths.remove(0)));
+    }
+    if !can_write(folder) {
+        return Err(tr("shell-you-can-t-save-in-this-folder-choose-another-one").into());
+    }
+    let existing: Vec<_> = paths.iter().filter(|path| path.exists()).cloned().collect();
+    match existing.iter().find(|path| !can_write(path)) {
+        Some(locked) => Err(read_only(locked)),
+        None => Ok(Check::Ready { paths, existing }),
+    }
+}
+
+fn can_write(path: &Path) -> bool {
+    rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_ok()
+}
+
+fn read_only(path: &Path) -> String {
+    tr!("shell-is-read-only", "arg0" => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+fn mount_points() -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let info = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+    let mut mounts: Vec<_> = info
+        .split(|&b| b == b'\n')
+        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
+        .map(|mut field| {
+            let mut path = Vec::new();
+            while let Some((&byte, rest)) = field.split_first() {
+                field = rest;
+                if byte == b'\\'
+                    && let [a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7', tail @ ..] = field
+                {
+                    path.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
+                    field = tail;
+                } else {
+                    path.push(byte);
+                }
+            }
+            PathBuf::from(std::ffi::OsStr::from_bytes(&path))
+        })
+        .collect();
+    mounts.sort_unstable_by_key(|path| std::cmp::Reverse(path.as_os_str().len()));
+    mounts
+}
+
+// A stat on a disconnected mount can wait indefinitely. Share one worker
+// per mount across dialogs and discard queued work after its deadline.
+fn on_mount(mount: PathBuf, deadline: std::time::Instant, work: impl FnOnce() + Send + 'static) {
+    use std::sync::{LazyLock, PoisonError};
+    type Jobs = VecDeque<(std::time::Instant, Box<dyn FnOnce() + Send>)>;
+    static QUEUES: LazyLock<Mutex<HashMap<PathBuf, Jobs>>> = LazyLock::new(Mutex::default);
+
+    let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(queue) = queues.get_mut(&mount) {
+        queue.retain(|(until, _)| *until > std::time::Instant::now());
+        queue.push_back((deadline, Box::new(work)));
+        return;
+    }
+    queues.insert(mount.clone(), Jobs::new());
+    std::thread::spawn(move || {
+        work();
+        loop {
+            let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some((until, next)) = queues.get_mut(&mount).and_then(VecDeque::pop_front) else {
+                queues.remove(&mount);
+                return;
+            };
+            drop(queues);
+            if until > std::time::Instant::now() {
+                next();
+            }
+        }
+    });
+}
+
+/// Runs `probe` on the mount `path` leads to. Links are read on the mount
+/// that holds them, so a link onto a stalled mount holds up only that mount.
+fn probe_at(
+    path: PathBuf,
+    links: usize,
+    mounts: Arc<Vec<PathBuf>>,
+    deadline: std::time::Instant,
+    probe: Box<dyn FnOnce() + Send>,
+) {
+    let mount = mounts.iter().find(|m| path.starts_with(m)).cloned().unwrap_or_default();
+    on_mount(mount.clone(), deadline, move || {
+        let mut at = mount.clone();
+        let mut rest = path.strip_prefix(&mount).unwrap_or(&path).components();
+        while let Some(part) = rest.next() {
+            let folder = at.clone();
+            at.push(part);
+            if let Ok(target) = std::fs::read_link(&at) {
+                if links > 0 {
+                    let mut next = PathBuf::new();
+                    for part in folder.join(target).join(rest.as_path()).components() {
+                        match part {
+                            std::path::Component::ParentDir => {
+                                next.pop();
+                            }
+                            part => next.push(part),
+                        }
+                    }
+                    probe_at(next, links - 1, mounts, deadline, probe);
+                }
+                return;
+            }
+        }
+        probe();
+    });
+}
+
+fn available<T: Send + 'static>(
+    paths: Vec<PathBuf>,
+    probe: impl Fn(PathBuf) -> Option<T> + Send + Sync + 'static,
+) -> Vec<T> {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let mounts = Arc::new(mount_points());
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let probe = Arc::new(probe);
+    let (tx, rx) = mpsc::channel();
+    for (index, path) in paths.into_iter().enumerate() {
+        let (probe, tx) = (Arc::clone(&probe), tx.clone());
+        let work = {
+            let path = path.clone();
+            move || {
+                if let Some(value) = probe(path) {
+                    let _ = tx.send((index, value));
+                }
+            }
+        };
+        probe_at(path, 16, Arc::clone(&mounts), deadline, Box::new(work));
+    }
+    drop(tx);
+    let mut found = Vec::new();
+    while let Ok(item) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        found.push(item);
+    }
+    found.sort_unstable_by_key(|(index, _)| *index);
+    found.into_iter().map(|(_, item)| item).collect()
+}
+
+fn pinned_folders() -> Places {
+    let mut pins = places::pin_candidates(&places::user_folders());
+    let paths = pins.iter().map(|place| place.path.clone()).collect();
+    let invalid = available(paths, |path| match std::fs::metadata(&path) {
+        Ok(meta) => (!meta.is_dir()).then_some(path),
+        Err(error) => {
+            use std::io::ErrorKind::{NotADirectory, NotFound};
+            matches!(error.kind(), NotFound | NotADirectory).then_some(path)
+        }
+    });
+    pins.retain(|place| !invalid.contains(&place.path));
+    Places::Pinned(pins)
+}
+
+struct EntryInfo {
+    path: PathBuf,
+    link: std::fs::Metadata,
+    target: Option<std::fs::Metadata>,
+}
+
+fn entry_info(path: PathBuf) -> Option<EntryInfo> {
+    let link = std::fs::symlink_metadata(&path).ok()?;
+    let target = link.is_symlink().then(|| std::fs::metadata(&path).ok()).flatten();
+    Some(EntryInfo { path, link, target })
 }
 
 fn read_listing(
     mut model: FileBrowserModel,
-    folder: &Path,
+    mut folders: Vec<PathBuf>,
     recent: bool,
     folders_only: bool,
+    saving: bool,
     filter: Option<&desktop_portal::Filter>,
-) -> Result<FileBrowserModel, std::io::ErrorKind> {
-    let paths: Box<dyn Iterator<Item = PathBuf>> = if recent {
-        Box::new(places::recent().into_iter())
+) -> Result<Listing, std::io::ErrorKind> {
+    let index = if recent {
+        0
+    } else {
+        folders.iter().position(|folder| folder.is_dir()).unwrap_or(0)
+    };
+    let folder = folders.swap_remove(index);
+    let mut locked = HashSet::new();
+    let paths: Box<dyn Iterator<Item = EntryInfo>> = if recent {
+        Box::new(available(places::recent_paths(), |path| {
+            let info = entry_info(path)?;
+            info.target.as_ref().unwrap_or(&info.link).is_file().then_some(info)
+        }).into_iter())
     } else {
         Box::new(
-            std::fs::read_dir(folder)
+            std::fs::read_dir(&folder)
                 .map_err(|err| err.kind())?
-                .filter_map(|entry| entry.ok().map(|entry| entry.path())),
+                .filter_map(|entry| entry_info(entry.ok()?.path())),
         )
     };
     let table = FileTypeTable::host();
     let entries = paths
-        .filter_map(|path| {
+        .filter_map(|EntryInfo { path, link, target }| {
             let name = path.file_name()?.to_string_lossy().into_owned();
-            let link = std::fs::symlink_metadata(&path).ok()?;
-            let target = link
-                .is_symlink()
-                .then(|| std::fs::metadata(&path).ok())
-                .flatten();
             let metadata = target.as_ref().unwrap_or(&link);
             let mut entry = if metadata.is_dir() {
                 FileEntry::directory(path, name)
@@ -849,6 +1235,9 @@ fn read_listing(
                 FileEntry::file(path, name, metadata.len())
             };
             entry.classify(table);
+            if saving && !entry.is_navigable() && !can_write(&entry.path) {
+                locked.insert(entry.path.clone());
+            }
             if !entry.is_navigable()
                 && (folders_only
                     || filter
@@ -862,7 +1251,13 @@ fn read_listing(
         .collect();
     model.set_classified_entries(entries);
     model.visible_len();
-    Ok(model)
+    Ok(Listing {
+        sensitive: !recent && places::is_sensitive(&folder, &home()),
+        writable: !saving || can_write(&folder),
+        folder,
+        model,
+        locked,
+    })
 }
 
 // Wide enough to list every column beside the preview within the app chrome.
@@ -876,6 +1271,35 @@ fn chooser_size(width: f32, height: f32) -> Option<iced::Size> {
         && (420.0..=3840.0).contains(&width)
         && (320.0..=2160.0).contains(&height))
     .then(|| iced::Size::new(width, height))
+}
+
+fn dedupe_suggested_extension<'a>(name: &'a str, suggested: Option<&str>) -> &'a str {
+    let Some(suggested) = suggested else {
+        return name;
+    };
+    let stem_end = name_stem_end(suggested);
+    let Some(ext) = suggested.get(stem_end..).filter(|e| e.len() >= 2 && e.starts_with('.'))
+    else {
+        return name;
+    };
+    let Some(without_last) = name.len().checked_sub(ext.len()).and_then(|i| {
+        name.get(i..)
+            .filter(|tail| tail.eq_ignore_ascii_case(ext))
+            .and_then(|_| name.get(..i))
+    }) else {
+        return name;
+    };
+    if without_last.len() > ext.len()
+        && without_last
+            .len()
+            .checked_sub(ext.len())
+            .and_then(|i| without_last.get(i..))
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(ext))
+    {
+        without_last
+    } else {
+        name
+    }
 }
 
 fn save_name(name: &str, filter: Option<&desktop_portal::Filter>, replace: bool) -> String {
@@ -923,33 +1347,9 @@ fn save_name(name: &str, filter: Option<&desktop_portal::Filter>, replace: bool)
     format!("{stem}.{suffix}")
 }
 
-fn writable(folder: &Path, targets: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    use rustix::fs::{Access, access};
-    if access(folder, Access::WRITE_OK).is_err() {
-        return Err(tr("shell-you-can-t-save-in-this-folder-choose-another-one").into());
-    }
-    if let Some(locked) = targets
-        .iter()
-        .find(|t| t.exists() && access(t.as_path(), Access::WRITE_OK).is_err())
-    {
-        return Err(
-            tr!("shell-is-read-only", "arg0" => locked.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-        );
-    }
-    Ok(targets.to_vec())
-}
-
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let (mut themes, boot) = ThemeIntegration::boot_with(
-            ThemeIntegrationConfig::from_env()
-                .shared_theme_only()
-                .follow_system_theme(false),
-        );
-        let light = enzimos_shell::settings::Store::from_environment()
-            .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light);
-        themes.set_mode_override(Some(theme_mode(light)));
+        let (themes, boot) = system_dialog::themes();
         let folder_state = last_folder_path();
         let size_state = atomic_state::xdg_state_path("enzimos", "chooser-size")
             .ok()
@@ -996,13 +1396,14 @@ impl App {
         self.themes.theme()
     }
     fn finish(&mut self, window: window::Id, outcome: Outcome) -> Task<Message> {
+        let mut saves = Vec::new();
         if let Some(mut dialog) = self.dialogs.remove(&window) {
             self.chooser_size = dialog.size;
             if let (Some(path), Ok(body)) = (
-                &self.size_state,
+                self.size_state.clone(),
                 serde_json::to_string(&(dialog.size.width, dialog.size.height)),
             ) {
-                let _ = atomic_state::save_atomic(path, "chooser-size", 1, &body);
+                saves.push((path, "chooser-size", body));
             }
             if let Outcome::Chosen { paths, .. } = &outcome
                 && let Some(folder) = paths.first().and_then(|p| {
@@ -1016,10 +1417,10 @@ impl App {
                 self.last_folder = Some(folder.to_path_buf());
                 use std::os::unix::ffi::OsStrExt;
                 if let (Some(path), Ok(body)) = (
-                    &self.folder_state,
+                    self.folder_state.clone(),
                     serde_json::to_string(folder.as_os_str().as_bytes()),
                 ) {
-                    let _ = atomic_state::save_atomic(path, "chooser-folder", 1, &body);
+                    saves.push((path, "chooser-folder", body));
                 }
             }
             dialog.answer(outcome);
@@ -1033,7 +1434,16 @@ impl App {
         self.scans.remove(&window);
         self.prints.remove(&window);
         self.prompts.remove(&window);
-        Task::batch([window::close(window), next])
+        let save = Task::future(async {
+            let _ = tokio::task::spawn_blocking(move || {
+                for (path, name, body) in saves {
+                    let _ = atomic_state::save_atomic(&path, name, 1, &body);
+                }
+            })
+            .await;
+        })
+        .discard();
+        Task::batch([window::close(window), next, save])
     }
 
     /// Shows the oldest waiting access request that is still wanted.
@@ -1051,6 +1461,7 @@ impl App {
         request: AccessRequest,
         reply: oneshot::Sender<AccessAnswer>,
     ) -> Task<Message> {
+        i18n::initialize();
         let parent = request.parent.clone();
         let modal = request.modal;
         let consent = Consent {
@@ -1100,11 +1511,11 @@ impl App {
             return dialog.title().to_owned();
         }
         if let Some(prompt) = self.prompts.get(&window) {
-            return prompt.title().to_owned();
+            return prompt.title();
         }
         match (self.dialogs.get(&window), self.consents.get(&window)) {
             (Some(dialog), _) => dialog.title(),
-            (None, Some(consent)) => consent.request.title.clone(),
+            (None, Some(consent)) => consent.request.title.text(),
             _ => tr("shell-files").to_owned(),
         }
     }
@@ -1209,6 +1620,7 @@ impl App {
                     .and_then(|drives| drives.iter().find(|drive| drive.path == id))
                     .cloned();
                 if let Some(drive) = drive {
+                    let ejected = drive.mount.clone().filter(|_| eject);
                     return Task::perform(
                         async move {
                             if eject {
@@ -1219,17 +1631,19 @@ impl App {
                                 drives::mount_drive(&drive).await.map(Some)
                             }
                         },
-                        move |result| Message::DriveDone(window, result),
+                        move |result| Message::DriveDone(window, ejected, result),
                     );
                 }
             }
-            Message::DriveDone(window, result) => {
+            Message::DriveDone(window, ejected, result) => {
                 let Some(dialog) = self.dialogs.get_mut(&window) else {
                     return Task::none();
                 };
                 let nav = match result {
                     Ok(Some(path)) => dialog.go(window, path),
-                    Ok(None) if !dialog.folder.is_dir() => dialog.go(window, home()),
+                    Ok(None) if ejected.is_some_and(|mount| dialog.folder.starts_with(mount)) => {
+                        dialog.go(window, home())
+                    }
                     Ok(None) => Task::none(),
                     Err(problem) => {
                         dialog.notice = Some(problem);
@@ -1303,25 +1717,63 @@ impl App {
                 let Some(parent) = path.parent() else {
                     return Task::none();
                 };
-                if let Some(problem) = places::folder_name_problem(name, parent) {
+                if let Some(problem) = dialog.folder_name_problem(name) {
                     dialog.notice = Some(problem.into());
                     return Task::none();
                 }
-                use rustix::fs::{CWD, RenameFlags, renameat_with};
-                let target = parent.join(name.trim());
-                match renameat_with(
-                    CWD,
-                    path.as_path(),
-                    CWD,
-                    target.as_path(),
-                    RenameFlags::NOREPLACE,
-                ) {
-                    Ok(()) => return dialog.load(window),
-                    Err(error) => {
-                        dialog.notice = Some(tr!(
-                            "shell-chooser-rename-failed", "error" => error.to_string()
-                        ));
+                if dialog.changing.is_some() {
+                    return Task::none();
+                }
+                let (path, target) = (path.clone(), parent.join(name.trim()));
+                let task = off_thread(
+                    parent.to_path_buf(),
+                    move || {
+                        use rustix::fs::{CWD, RenameFlags, renameat_with};
+                        renameat_with(CWD, &path, CWD, &target, RenameFlags::NOREPLACE)
+                            .map(|()| None)
+                            .map_err(|error| match error {
+                                rustix::io::Errno::EXIST => {
+                                    tr("shell-something-with-this-name-is-already-here").into()
+                                }
+                                error => tr!(
+                                    "shell-chooser-rename-failed", "error" => error.to_string()
+                                ),
+                            })
+                    },
+                    move |result| Message::Changed(window, result),
+                );
+                return held(&mut dialog.changing, task);
+            }
+            Message::Changed(window, result) => {
+                if let Some(dialog) = self.dialogs.get_mut(&window) {
+                    dialog.changing = None;
+                    match result {
+                        Ok(Some(folder)) => return dialog.go(window, folder),
+                        Ok(None) => return dialog.load(window),
+                        Err(problem) => dialog.notice = Some(problem),
                     }
+                }
+            }
+            Message::Places(window, places) => {
+                if let Some(dialog) = self.dialogs.get_mut(&window) {
+                    match places {
+                        Places::Standard(places) => dialog.standard = places,
+                        Places::Pinned(places) => dialog.pinned = places,
+                        Places::Devices(places) => dialog.devices = places,
+                        Places::Clock24h(on) => dialog.clock_24h = on,
+                    }
+                }
+            }
+            Message::Typed(window, id, typed) => {
+                if let Some(dialog) = self.dialogs.get_mut(&window)
+                    && dialog.question_id == id
+                {
+                    let (load, accept) = dialog.open_typed(window, typed);
+                    return if accept {
+                        Task::batch([load, self.update(Message::Accept(window))])
+                    } else {
+                        load
+                    };
                 }
             }
             Message::Listed(window, id, result) => {
@@ -1378,15 +1830,15 @@ impl App {
             Message::Portal(Incoming(event)) => {
                 match event.lock().ok().and_then(|mut e| e.take()) {
                     Some(Event::Appearance { light }) => {
-                        self.themes.set_mode_override(Some(theme_mode(light)));
+                        i18n::initialize();
+                        self.themes.set_mode_override(Some(system_dialog::theme_mode(light)));
                     }
                     Some(Event::Begin(request, reply)) => {
+                        i18n::initialize();
                         if self.closed.remove(&request.id) {
                             let _ = reply.send(Outcome::Cancelled);
                             return Task::none();
                         }
-                        // The portal stays running across changes to the desktop language.
-                        i18n::initialize();
                         let (window, open) = window::open(window::Settings {
                             size: self.chooser_size,
                             position: window::Position::Centered,
@@ -1398,9 +1850,11 @@ impl App {
                         let mut dialog = Dialog::new(request, reply, self.last_folder.as_deref());
                         dialog.size = self.chooser_size;
                         let load = dialog.load(window);
+                        let places = held(&mut dialog.places, read_places(window));
                         self.dialogs.insert(window, dialog);
                         return Task::batch([
                             load,
+                            places,
                             Task::done(Message::DriveTick),
                             open.then(move |window| {
                                 parent::connect(window, parent.clone(), modal)
@@ -1420,7 +1874,8 @@ impl App {
                         }
                         return self.show_access(request, reply);
                     }
-                    Some(Event::Scan(preferred, reply)) => {
+                    Some(Event::Scan(preferred, reply, lifetime)) => {
+                        i18n::initialize();
                         if !self.scans.is_empty() {
                             return Task::none();
                         }
@@ -1430,20 +1885,24 @@ impl App {
                             ..chrome_settings("dev.enzim.PortalDialog", ShellLayout::TitlebarContent)
                         });
                         let mut dialog = scan::Dialog::new(preferred, reply);
+                        dialog._lifetime = lifetime;
                         let find = dialog.update(window, scan::Action::Search);
                         self.scans.insert(window, dialog);
                         return Task::batch([open.map(Message::Shown), find]);
                     }
                     Some(Event::Print(request, reply)) => {
+                        i18n::initialize();
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
                         let width = if request.selection.is_some() { 480.0 } else { 460.0 };
-                        let dialog = portal_print::Dialog::new(request, reply);
+                        let mut dialog = portal_print::Dialog::new(request, reply);
+                        dialog.measuring = true;
                         let height = self.measurer().map_or(476.0, |measurer| {
                             let (content, footer) = dialog.parts(window::Id::unique(), self.tokens());
                             measurer.dialog_height(content, footer, width, BODY_PADDING, PRINT_SPACING, titlebar_height())
                         });
+                        dialog.measuring = false;
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(width, height),
                             min_size: Some(iced::Size::new(360.0, 120.0)),
@@ -1453,12 +1912,12 @@ impl App {
                         return open.map(Message::Shown);
                     }
                     Some(Event::Dialog(request, reply)) => {
+                        i18n::initialize();
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
                         let prompt = prompt::Prompt::new(request, reply);
                         let height = match &prompt.request.kind {
-                            PortalDialogKind::OpenWith { .. } => 420.0,
                             PortalDialogKind::SetWallpaper { .. } => 460.0,
                             _ => self.measurer().map_or(340.0, |measurer| {
                                 let (content, footer) = prompt.parts(window::Id::unique(), self.tokens().clone());
@@ -1608,7 +2067,11 @@ impl App {
                 if let Some(prompt) = self.prompts.get_mut(&window)
                     && !prompt.awaiting_token
                 {
-                    prompt.edit(action);
+                    let (accept, task) = prompt.edit(action);
+                    if accept {
+                        return self.update(Message::Prompt(window, prompt::Action::Accept));
+                    }
+                    return task;
                 }
             }
             Message::Grant(window, grant) => {
@@ -1800,52 +2263,51 @@ impl App {
             }
             Message::Key(..) | Message::PromptEscape(_) => {}
             Message::Accept(window) => {
+                if let Some(dialog) = self.dialogs.get_mut(&window)
+                    && dialog.replacing.is_empty()
+                {
+                    return dialog.check(window, Vec::new());
+                }
+            }
+            Message::Replace(window) => {
+                if let Some(dialog) = self.dialogs.get_mut(&window)
+                    && !dialog.replacing.is_empty()
+                {
+                    let confirmed = dialog.replacing.clone();
+                    return dialog.check(window, confirmed);
+                }
+            }
+            Message::Checked(window, id, confirmed, result) => {
                 let Some(dialog) = self.dialogs.get_mut(&window) else {
                     return Task::none();
                 };
-                match dialog.choice() {
-                    Err(notice) => dialog.notice = Some(notice),
-                    Ok(paths) => {
-                        if dialog.request.kind == Kind::Save && paths[0].is_dir() {
-                            let folder = paths[0].clone();
-                            dialog.name.clear();
-                            return dialog.go(window, folder);
-                        }
-                        let existing: Vec<PathBuf> =
-                            paths.iter().filter(|p| p.exists()).cloned().collect();
-                        if dialog.request.kind != Kind::Open && !existing.is_empty() {
-                            if !dialog.replacing.is_empty() {
-                                return Task::none();
-                            }
-                            dialog.replacing = existing;
-                            return focus(
-                                window,
-                                enzui_core::identity::derive_id("chooser-replace", "confirm"),
-                            );
-                        }
+                if dialog.question_id != id || dialog.replacing != confirmed {
+                    return Task::none();
+                }
+                match result {
+                    Err(notice) => {
+                        dialog.replacing.clear();
+                        dialog.notice = Some(notice);
+                    }
+                    Ok(Check::Folder(folder)) => {
+                        dialog.name.clear();
+                        dialog.replacing.clear();
+                        return dialog.go(window, folder);
+                    }
+                    Ok(Check::Ready { existing, .. })
+                        if !existing.is_empty() && existing != confirmed =>
+                    {
+                        dialog.replacing = existing;
+                        return focus(
+                            window,
+                            enzui_core::identity::derive_id("chooser-replace", "confirm"),
+                        );
+                    }
+                    Ok(Check::Ready { paths, .. }) => {
                         let outcome = dialog.outcome(paths);
                         return self.finish(window, outcome);
                     }
                 }
-            }
-            Message::Replace(window) => {
-                let Some(dialog) = self.dialogs.get_mut(&window) else {
-                    return Task::none();
-                };
-                if dialog.replacing.is_empty() {
-                    return Task::none();
-                }
-                if let Ok(paths) = dialog.choice()
-                    && paths
-                        .iter()
-                        .filter(|p| p.exists())
-                        .eq(dialog.replacing.iter())
-                {
-                    let outcome = dialog.outcome(paths);
-                    return self.finish(window, outcome);
-                }
-                dialog.replacing.clear();
-                return self.update(Message::Accept(window));
             }
             other => {
                 let window = match &other {
@@ -1871,6 +2333,7 @@ impl App {
                 let Some(dialog) = self.dialogs.get_mut(&window) else {
                     return Task::none();
                 };
+                dialog.drop_question();
                 match other {
                     Message::Go(_, folder) => {
                         return dialog.go(window, folder);
@@ -1880,7 +2343,7 @@ impl App {
                             return dialog.go(window, parent);
                         }
                     }
-                    Message::Activate(_, path) if path.is_dir() => {
+                    Message::Activate(_, path) if dialog.is_folder(&path) => {
                         return dialog.go(window, path);
                     }
                     Message::Activate(_, path) => {
@@ -1970,12 +2433,7 @@ impl App {
                             BreadcrumbEditEvent::Cancel => dialog.editing = None,
                             BreadcrumbEditEvent::Commit => {
                                 let typed = dialog.editing.take().unwrap_or_default();
-                                let (load, accept) = dialog.go_typed(window, &typed);
-                                return if accept {
-                                    Task::batch([focus, load, self.update(Message::Accept(window))])
-                                } else {
-                                    Task::batch([focus, load])
-                                };
+                                return Task::batch([focus, dialog.go_typed(window, &typed)]);
                             }
                         }
                         return Task::batch([focus, scroll_to(window, 0.0)]);
@@ -1995,6 +2453,7 @@ impl App {
                     }
                     Message::Recent(_) => {
                         dialog.recent = true;
+                        dialog.changing = None;
                         dialog.query.clear();
                         dialog.model.set_query("");
                         return Task::batch([dialog.load(window), scroll_to(window, 0.0)]);
@@ -2036,15 +2495,16 @@ impl App {
     ) -> (Element<'a, Message>, Element<'a, Message>) {
         let palette = self.tokens().palette.clone();
         let request = &consent.request;
+        let title = request.title.text();
         let mut content = column![
             row![
                 enzui_widgets::icon::enz_icon(CONSENT_ICON)
                     .size(22.0)
                     .into_element(),
-                enz_text(if request.title.is_empty() {
-                    format!("Allow {}?", request.app_id)
+                enz_text(if title.is_empty() {
+                    format!("{} · {}", tr("shell-allow"), request.app_id)
                 } else {
-                    request.title.clone()
+                    title
                 })
                 .size(TextSize::Title3)
                 .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -2054,7 +2514,7 @@ impl App {
             .align_y(Alignment::Center),
         ]
         .spacing(10);
-        for line in [&request.subtitle, &request.body] {
+        for line in [request.subtitle.text(), request.body.text()] {
             if !line.is_empty() {
                 content = content.push(
                     enz_text(line.clone())
@@ -2084,11 +2544,11 @@ impl App {
         }
         let buttons = row![
             Space::new().width(Length::Fill),
-            enz_button(request.deny_label.clone(), Message::Grant(window, false))
+            enz_button(request.deny_label.text(), Message::Grant(window, false))
                 .kind(ButtonKind::Secondary)
                 .id("access-deny".into())
                 .into_element(),
-            enz_button(request.grant_label.clone(), Message::Grant(window, true))
+            enz_button(request.grant_label.text(), Message::Grant(window, true))
                 .id("access-grant".into())
                 .enabled(consent.gate.armed())
                 .into_element(),
@@ -2376,7 +2836,7 @@ impl App {
         let mut facts: Vec<String> = Vec::new();
         facts.push(enzui_widgets::file_browser::kind_label(entry));
         if !entry.is_navigable() && !entry.is_broken_link() {
-            facts.push(size_text(entry.size));
+            facts.push(enzui_widgets::file_browser::format_bytes(entry.size));
         }
         if let Some(modified) = entry.modified {
             let when = enzimos_shell::i18n::local_timestamp(
@@ -2426,7 +2886,7 @@ impl App {
         }
         if let Some(prompt) = self.prompts.get(&window) {
             let tokens = self.tokens();
-            return dialog_chrome(window, prompt.title().to_owned(), None, move || prompt.view(window, tokens.clone()));
+            return dialog_chrome(window, prompt.title(), None, move || prompt.view(window, tokens.clone()));
         }
         let Some(dialog) = self.dialogs.get(&window) else { return Space::new().into() };
         let title = dialog.title();
@@ -2497,14 +2957,16 @@ impl App {
 
         // Preserve name width by dropping metadata and then the preview as space narrows.
         let files = iced::widget::responsive(move |size| -> Element<'_, Message> {
-            let preview = (!dialog.grid && size.width >= 720.0)
+            // Larger text needs a wider list for the same columns.
+            let scaled = |px: f32| enzui_theme::text_scale::effective().apply_px(px);
+            let preview = (!dialog.grid && size.width >= scaled(720.0))
                 .then(|| self.preview(dialog))
                 .flatten();
             let room = size.width - if preview.is_some() { 176.0 } else { 0.0 };
             // The metadata columns take 340 px; keep at least 180 px for names.
-            let columns = if room >= 520.0 {
+            let columns = if room >= scaled(520.0) {
                 DEFAULT_COLUMNS
-            } else if room >= 360.0 {
+            } else if room >= scaled(360.0) {
                 &[FileColumn::Modified][..]
             } else {
                 &[]
@@ -2524,16 +2986,16 @@ impl App {
             } else {
                 tr("shell-no-matching-files-here")
             };
-            let columns_in_grid = enzui_widgets::file_browser::grid_columns_for_width(room, TILE_SIZE);
+            let columns_in_grid = enzui_widgets::file_browser::grid_columns_for_width(room, tile_size());
             dialog.grid_columns.set(columns_in_grid);
-            dialog.viewport_height.set((size.height - if dialog.grid { 0.0 } else { DEFAULT_ROW_HEIGHT }).max(0.0));
+            dialog.viewport_height.set((size.height - if dialog.grid { 0.0 } else { list_row_height() }).max(0.0));
             let browser = enz_file_browser(&dialog.model)
                 .view_mode(if dialog.grid { FileBrowserView::Grid } else { FileBrowserView::List })
                 .columns(columns.to_vec())
                 .selected(dialog.selected.clone())
                 .cursor(dialog.cursor.clone())
                 .accent_selection(true)
-                .tile_size(TILE_SIZE)
+                .tile_size(tile_size())
                 .grid_columns(columns_in_grid)
                 .tile_image(|entry| image_for(entry, 44.0))
                 .scroll(dialog.scroll.clone())
@@ -2569,8 +3031,8 @@ impl App {
                         .on_submit(Message::CreateFolder(window))
                         .id(NEW_FOLDER.into())
                         .into_element(),
-                    enz_button(enzimos_shell::i18n::tr("shell-create"), Message::CreateFolder(window)).id("chooser-create-folder".into()).enabled(places::folder_name_problem(name, &dialog.folder).is_none()).into_element(),
-                    enz_toolbar_icon("x", Message::NewFolder(window, None)).aria_label(tr("shell-don-t-make-a-folder")).tooltip(tr("shell-don-t-make-a-folder")).into_element(),
+                    enz_button(enzimos_shell::i18n::tr("shell-create"), Message::CreateFolder(window)).id("chooser-create-folder".into()).enabled(dialog.folder_name_problem(name).is_none()).into_element(),
+                    enz_toolbar_icon("x", Message::NewFolder(window, None)).aria_label(tr("shell-don-t-make-a-folder")).tooltip("").into_element(),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -2611,7 +3073,7 @@ impl App {
         footer = footer.push(Space::new().width(Length::Fill));
         footer = footer
             .push(enz_button(tr("shell-cancel"), Message::Cancel(window)).kind(ButtonKind::Secondary).id("chooser-cancel".into()).into_element())
-            .push(enz_button(accept, Message::Accept(window)).id("chooser-accept".into())
+            .push(enz_button(accept, Message::Accept(window)).kind(ButtonKind::Accent).id("chooser-accept".into())
                 .enabled(dialog.gate.armed() && dialog.can_accept()).into_element());
         let problem = (request.kind != Kind::Open && !dialog.name.trim().is_empty() || request.kind == Kind::SaveFiles)
             .then(|| dialog.choice().err())
@@ -2734,6 +3196,10 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::DriveDone(..)
         | Message::CopyDone(..)
         | Message::Listed(..)
+        | Message::Places(..)
+        | Message::Typed(..)
+        | Message::Checked(..)
+        | Message::Changed(..)
         | Message::Resized(..)
         | Message::DismissReplace(..)
         | Message::ReplaceFocus(..)
@@ -2752,6 +3218,8 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::Scan(_, scan::Action::Ready(_) | scan::Action::Found(_) | scan::Action::Acquired(..) | scan::Action::Saved(_) | scan::Action::Opened(_))
         | Message::PrintSurface(..)
         | Message::Grant(_, false)
+        // Typing and moving through the apps answers nothing yet.
+        | Message::Prompt(_, prompt::Action::Apps(AppChooserEvent::Search(_) | AppChooserEvent::Move(_)))
         | Message::Key(_, Key::Named(Named::Escape), _) => None,
         Message::Prompt(window, _)
         | Message::Go(window, _)
@@ -2912,7 +3380,7 @@ fn portal() -> impl iced::futures::Stream<Item = Incoming> {
             }
         };
         tokio::select! {
-            result = desktop_portal::run(events) => {
+            result = desktop_portal::renderer::connect(events) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-portal: {error}");
                     std::process::exit(1);
@@ -2924,6 +3392,18 @@ fn portal() -> impl iced::futures::Stream<Item = Incoming> {
 }
 
 fn main() -> iced::Result {
+    if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--dialog")) {
+        if let Err(error) = desktop_portal::renderer::serve() {
+            eprintln!("enzimos-portal: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Err(error)=desktop_portal::renderer::prepare() {
+        eprintln!("Portal renderer unavailable: {error}");
+        std::process::exit(1);
+    }
+    enzimos_shell::polkit_agent::exit_with_parent();
     i18n::initialize();
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)

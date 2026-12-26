@@ -72,6 +72,22 @@ panel.at={x=8,y=791};point={x=400,y=805};call("SUPER + mouse:272");assert(#dispa
 panel.hidden=true;call("SUPER + mouse:272");assert(#dispatched==count+5);call("SUPER + mouse:272")
 panel.hidden=false;panel.mapped=false;call("SUPER + mouse:273");assert(#dispatched==count+7);call("SUPER + mouse:273")
 active=nil;call("SUPER + Q");assert(#dispatched==count+8)
+-- Snapping a maximized window restores it first and remembers that size for Super+Down.
+dofile(config .. "output-size.lua")
+local dispatch,maximized=hl.dispatch,{class="app",mapped=true,floating=true,fullscreen=1,address="0x9",at={x=14,y=56},size={x=1412,y=830},
+    monitor={x=0,y=0,width=1440,height=900,scale=1,transform=0,reserved={left=0,top=42,right=0,bottom=0}}}
+function hl.dispatch(action)
+    if type(action)=="function" then return action() end
+    local args=action.args
+    if action.kind=="fullscreen" and args.mode=="maximized" then maximized.fullscreen=0;maximized.at={x=200,y=150};maximized.size={x=600,y=400}
+    elseif action.kind=="resize" then maximized.size={x=args.x,y=args.y}
+    elseif action.kind=="move" then maximized.at={x=args.x,y=args.y} end
+    return {ok=true}
+end
+active=maximized;call("SUPER + Left")
+assert(maximized.fullscreen==0 and maximized.at.x==14 and maximized.size.x==703)
+call("SUPER + Down");assert(maximized.at.x==200 and maximized.size.x==600)
+hl.dispatch=dispatch
 panel.mapped=true;panel.class="dev.enzim.WorkspaceOverview";active=panel
 call("SUPER + Q");assert(#dispatched==count+8)
 for _,class in ipairs({"dev.enzim.PluginPanel","dev.enzim.NotificationCenter","dev.enzim.NotificationToasts"}) do
@@ -159,6 +175,32 @@ prompt.mapped=false
 panel_events["window.close"](other_prompt)
 assert(#sidebar.tags==0 and #remote_sidebar.tags==0)
 print("Assistant consent hides the sidebar on the dialog's output until the last dialog closes.")
+
+dofile(config .. "output-size.lua")
+primary.x, primary.y, primary.width, primary.height = -1280, 100, 1920, 1200
+primary.scale, primary.transform = 1.5, 0
+primary.reserved = {left=0,right=0,top=42,bottom=0}
+other_prompt.mapped=false
+prompt.class, prompt.mapped = "dev.enzim.AgentConsent", true
+prompt.at, prompt.size = {x=-860,y=300}, {x=440,y=410}
+sidebar.at, sidebar.size = {x=-760,y=138}, {x=776,y=762}
+panel_events["window.open"](prompt)
+local move = dispatched[#dispatched]
+assert(move.kind=="move" and move.args.window==prompt and move.args.x>=primary.x
+    and move.args.x+prompt.size.x<=sidebar.at.x)
+sidebar.at.x=-1296
+panel_events["monitor.layout_changed"]()
+move=dispatched[#dispatched]
+assert(move.args.x>=sidebar.at.x+sidebar.size.x and move.args.x+prompt.size.x<=0)
+primary.height, primary.reserved.top, prompt.size.y = 972, 36, 640
+panel_events["monitor.layout_changed"]()
+move=dispatched[#dispatched]
+assert(move.args.window==prompt and move.args.y==primary.y+primary.reserved.top)
+primary.scale=2
+panel_events["monitor.layout_changed"]()
+assert(#sidebar.tags==1 and #remote_sidebar.tags==0)
+panel_events["window.close"](prompt)
+assert(#sidebar.tags==0)
 
 local center = {class="dev.enzim.NotificationCenter",mapped=true}
 local auth = {class="dev.enzim.Authentication",mapped=true}

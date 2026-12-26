@@ -510,7 +510,7 @@ pub fn family_weights(family: &enzui_theme::FontFamily) -> Vec<u16> {
                     .iter()
                     .any(|(n, _)| n.eq_ignore_ascii_case(&name))
         })
-        .map(|face| face.weight.0)
+        .flat_map(|face| crate::lock_fonts::face_weights(db, face))
         .collect();
     weights.sort_unstable();
     weights.dedup();

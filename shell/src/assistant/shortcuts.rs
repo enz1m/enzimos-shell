@@ -3,6 +3,7 @@ use enzimos_shell::{
     settings::Change,
     shortcut_map::{self, AssistantShortcut, KeyLabels},
 };
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     key_capture_chip::{KeyCapture, enz_key_capture_chip},
@@ -262,11 +263,10 @@ impl Shell {
         {
             let (chord, custom) = match action {
                 Action::Toggle => (
-                    settings
-                        .compositor
-                        .shortcuts
-                        .get("assistant")
-                        .map_or("SUPER + SHIFT + A", String::as_str),
+                    shortcut_map::chord(
+                        shortcut_map::action("assistant").expect("Assistant shortcut"),
+                        &settings.compositor.shortcuts,
+                    ),
                     settings.compositor.shortcuts.contains_key("assistant"),
                 ),
                 Action::Panel(action) => (
@@ -307,8 +307,13 @@ impl Shell {
             rows = rows.push(enz_preferences_row(name).control(controls).into_element());
             if let Some(error) = error {
                 rows = rows.push(
-                    container(enz_text(error).size_px(12.0).wrap(true).into_element())
-                        .padding([2, 12]),
+                    container(
+                        enz_text(error)
+                            .size_px(ui_px(12.0))
+                            .wrap(true)
+                            .into_element(),
+                    )
+                    .padding([2, 12]),
                 );
             }
         }

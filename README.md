@@ -6,15 +6,25 @@ and tiling modes, a window overview, a plugin sidebar, notifications and Control
 Center. Shell and its companion programs use [enzUI](https://github.com/enz1m/enzui).
 
 <p align="center">
-  <a href="docs/screenshots/islands.webp"><img src="docs/screenshots/islands.webp" width="800" alt="enzimOS desktop in Islands mode, with Photos floating over enzim Browser"></a>
+  <a href="docs/screenshots/islands.webp"><img src="docs/screenshots/islands.webp" width="800" alt="enzimOS desktop in Islands mode, with Messages, Music and Calendar"></a>
   <br><sub>Islands mode</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/workspaces.webp" width="800" alt="Switching between desktops and opening the window overview">
+  <br><sub>Switching desktops and the window overview</sub>
 </p>
 
 <table>
   <tr>
-    <td align="center"><a href="docs/screenshots/frame.webp"><img src="docs/screenshots/frame.webp" width="260" alt="Frame mode with Files and a Markdown document in Text, and Calculator pinned in the sidebar"></a><br><sub>Frame mode</sub></td>
-    <td align="center"><a href="docs/screenshots/control-center.webp"><img src="docs/screenshots/control-center.webp" width="260" alt="Control Center with network, Bluetooth, dark mode, tiling, volume and brightness controls"></a><br><sub>Control Center</sub></td>
-    <td align="center"><a href="docs/screenshots/search.webp"><img src="docs/screenshots/search.webp" width="260" alt="Quick Search listing apps that match the query"></a><br><sub>Quick Search</sub></td>
+    <td align="center"><a href="docs/screenshots/frame.webp"><img src="docs/screenshots/frame.webp" width="260" alt="Frame mode with a Markdown document in Text beside Terminal"></a><br><sub>Frame mode</sub></td>
+    <td align="center"><a href="docs/screenshots/control-center.webp"><img src="docs/screenshots/control-center.webp" width="260" alt="Control Center with Bluetooth, dark mode, tiling, volume and brightness controls"></a><br><sub>Control Center</sub></td>
+    <td align="center"><a href="docs/screenshots/search.webp"><img src="docs/screenshots/search.webp" width="260" alt="Search listing a picture and a calendar event"></a><br><sub>Search</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/screenshots/colours-harbour.webp"><img src="docs/screenshots/colours-harbour.webp" width="260" alt="Photos and Files in deep green colours over sailing boats"></a><br><sub>Harbour colours</sub></td>
+    <td align="center"><a href="docs/screenshots/colours-lavender.webp"><img src="docs/screenshots/colours-lavender.webp" width="260" alt="Mail and Reader in lavender colours over a lake"></a><br><sub>Lavender colours</sub></td>
+    <td align="center"><a href="docs/screenshots/colours-rosewood.webp"><img src="docs/screenshots/colours-rosewood.webp" width="260" alt="Music and Calculator in light rosewood colours"></a><br><sub>Rosewood colours</sub></td>
   </tr>
 </table>
 

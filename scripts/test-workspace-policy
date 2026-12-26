@@ -68,6 +68,11 @@ assert(enzui_workspace_id_at("WAYLAND-1",1)==2)
 enzui_install_workspace_keys();keys["SUPER + code:11"]();assert(active==3)
 local before=#focused;keys["SUPER + code:18"]();assert(#focused==before)
 enzui_install_workspace_keys();assert(removed==9)
+enzui_desktop={spread_output=monitor.name}
+focused_window=nil
+keys["SUPER + A"]();assert(active==2 and focused_window==nil)
+keys["SUPER + D"]();assert(active==3 and focused_window==nil)
+enzui_desktop=nil
 local older,recent=window(2),window(2)
 older.focus_history_id=8;recent.focus_history_id=2
 local panel=window(2,"dev.enzim.Desktop");panel.focus_history_id=0
@@ -78,6 +83,8 @@ enzui_workspace_focus("WAYLAND-1",2);assert(focused_window==recent)
 -- The switch neither warps the cursor nor leaves the pointer with the app.
 assert(cursor.x==195 and cursor.y==26 and not config.no_warps)
 assert(warped[#warped].x==195 and warped[#warped].y==26)
+focused_window=panel
+enzui_workspace_focus("WAYLAND-1",2,true);assert(focused_window==panel)
 recent.hidden=true
 enzui_workspace_focus("WAYLAND-1",2);assert(focused_window==older)
 print("Workspace policy: initial/trailing empty slots, occupancy growth, inactive-empty removal, stable IDs, bounds and scoped navigation passed.")

@@ -90,7 +90,10 @@ impl Tracker {
                     publisher
                         .start_with_visibility(running.status(), Visibility::Always)
                         .ok()
-                        .map(|job| (job, running))
+                        .map(|job| {
+                            let _ = job.set_symbol(Some("hard-drive"));
+                            (job, running)
+                        })
                 });
             }
             (None, Some((job, shown))) => {

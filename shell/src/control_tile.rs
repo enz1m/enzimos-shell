@@ -1,10 +1,10 @@
 use crate::{
-    control_layout::Shape,
+    control_layout::{Face, Shape},
     settings::{QuickAction, Settings},
     system_controls::SystemSnapshot,
 };
 use enzui_core::semantics::{Role, Semantics, Toggle};
-use enzimos_shell::i18n::tr;
+use enzimos_shell::i18n::{has_own, tr, tr_own};
 use enzimos_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
@@ -29,18 +29,46 @@ pub struct Info {
     pub enabled: bool,
     pub primary_enabled: bool,
     pub disclosure: bool,
+    /// Whether a click opens the tile's area rather than acting at once.
+    pub opens: bool,
     /// Detail for the 3-wide size; empty uses `detail`.
     pub medium: String,
     /// Detail for the full-width size; empty uses `medium`.
     pub extra: String,
+    /// `detail` is a name someone chose, which may lose its last words.
+    pub named: bool,
+    /// Shorter wordings of `detail` for a tile too small for it, longest first.
+    pub brief: Vec<String>,
+    /// What the tooltip says; empty uses the longest detail.
+    pub tip: String,
+    /// Optional accessible label overriding `title` on the live tile.
+    pub aria_label: Option<&'static str>,
 }
-// A connection's state for its tile: connected, or connected but held at
-// a sign-in page or without the internet.
-fn connected(system: &SystemSnapshot) -> &'static str {
-    match system.network.connectivity {
-        crate::network_connectivity::State::Portal => tr("shell-sign-in"),
-        crate::network_connectivity::State::Limited => tr("shell-limited"),
-        _ => tr("shell-connected"),
+// The network's state for its tile: what needs attention first, then what the
+// computer is connected to.
+fn network_detail(network: &crate::system_controls::Network) -> String {
+    use crate::network_connectivity::State;
+    let connected = network.ethernet || network.wifi_connected;
+    match network.connectivity {
+        State::Portal if connected => return tr("shell-sign-in").into(),
+        State::Limited if connected => return tr("shell-limited").into(),
+        _ => {}
+    }
+    if let Some(name) = &network.hotspot {
+        name.clone()
+    } else if network.ethernet {
+        tr("shell-ethernet-2").into()
+    } else if network.wifi_connected {
+        network
+            .wifi_name
+            .clone()
+            .unwrap_or_else(|| tr("shell-connected").into())
+    } else if network.connecting {
+        tr("shell-connecting").into()
+    } else if network.wifi_enabled == Some(false) {
+        tr("shell-off").into()
+    } else {
+        tr("shell-not-connected").into()
     }
 }
 
@@ -51,6 +79,7 @@ impl Info {
         system: &SystemSnapshot,
         tiled: bool,
         notifications_ready: bool,
+        stay_awake: bool,
     ) -> Self {
         use QuickAction::*;
         let (icon, detail, toggle, enabled, disclosure) = match action {
@@ -62,33 +91,25 @@ impl Info {
                 true,
             ),
             Network if system.network.wifi_present => (
-                if system.network.wifi_enabled == Some(false) {
+                if system.network.ethernet {
+                    "ethernet-port"
+                } else if system.network.wifi_enabled == Some(false) {
                     "wifi-off"
                 } else {
                     "wifi"
                 },
-                if system.network.wifi_connected {
-                    connected(system)
-                } else if system.network.wifi_enabled == Some(false) {
-                    tr("shell-off")
-                } else {
-                    tr("shell-not-connected")
-                }
-                .into(),
+                network_detail(&system.network),
                 system.network.wifi_enabled,
                 system.network.wifi_enabled.is_some(),
                 true,
             ),
             Network => (
                 "ethernet-port",
-                if !system.network.ethernet_present {
-                    tr("shell-no-network")
-                } else if system.network.ethernet {
-                    connected(system)
+                if system.network.ethernet_present {
+                    network_detail(&system.network)
                 } else {
-                    tr("shell-not-connected")
-                }
-                .into(),
+                    tr("shell-no-network").into()
+                },
                 None,
                 system.network.ethernet_present,
                 true,
@@ -102,12 +123,15 @@ impl Info {
             ),
             Bluetooth => (
                 "bluetooth",
-                match system.bluetooth {
-                    Some(true) => tr("shell-on"),
-                    Some(false) => tr("shell-off"),
-                    None => tr("shell-no-adapter"),
-                }
-                .into(),
+                match (system.bluetooth, system.bluetooth_devices.as_slice()) {
+                    (Some(true), []) => tr("shell-on").into(),
+                    (Some(true), [device]) => device.clone(),
+                    (Some(true), devices) => {
+                        enzimos_shell::i18n::count("amount-bluetooth-devices", devices.len())
+                    }
+                    (Some(false), _) => tr("shell-off").into(),
+                    (None, _) => tr("shell-no-adapter").into(),
+                },
                 system.bluetooth,
                 system.bluetooth.is_some(),
                 true,
@@ -219,7 +243,9 @@ impl Info {
                         .into()
                     },
                     |presence| {
-                        if presence.connected > 0 {
+                        if let Some(name) = &presence.name {
+                            name.clone()
+                        } else if presence.connected > 0 {
                             let connected = enzimos_shell::i18n::count(
                                 "amount-phones-connected",
                                 presence.connected,
@@ -273,16 +299,29 @@ impl Info {
                 system.power,
                 true,
             ),
+            StayAwake => (
+                "coffee",
+                if stay_awake {
+                    tr("shell-on")
+                } else {
+                    tr("shell-off")
+                }
+                .into(),
+                Some(stay_awake),
+                true,
+                false,
+            ),
             NightLight => {
                 let night = &settings.night_light;
                 (
                     "sunset",
-                    if night.enabled {
-                        tr("shell-on")
+                    if !night.enabled {
+                        tr("shell-off").into()
+                    } else if night.scheduled {
+                        format!("{}–{}", clock(night.from), clock(night.to))
                     } else {
-                        tr("shell-off")
-                    }
-                    .into(),
+                        tr("shell-on").into()
+                    },
                     Some(night.enabled),
                     true,
                     true,
@@ -295,13 +334,12 @@ impl Info {
                     mode.map_or_else(
                         || tr("shell-gamemode-service-unavailable").into(),
                         |mode| {
-                            if mode.requested {
-                                tr("shell-desktop-request-click-to-release").into()
-                            } else if mode.active() {
-                                enzimos_shell::i18n::count("amount-game-clients", mode.clients)
+                            if mode.requested || mode.active() {
+                                tr("shell-on")
                             } else {
-                                tr("shell-off-click-to-request").into()
+                                tr("shell-off")
                             }
+                            .into()
                         },
                     ),
                     Some(mode.is_some_and(super::game_mode::Status::active)),
@@ -362,13 +400,10 @@ impl Info {
             Bluetooth if system.bluetooth_service_unavailable => {
                 tr("shell-service-not-running").into()
             }
-            NightLight if settings.night_light.enabled => {
-                let night = &settings.night_light;
-                if !night.scheduled || night.active_at(crate::night_light::local_minutes()) {
-                    tr!("shell-on-k-2", "arg0" => format!("{:}", night.temperature))
-                } else {
-                    tr("shell-waiting-2").into()
-                }
+            StayAwake if stay_awake => tr("shell-screen-stays-on").into(),
+            Phone => phone_with_battery(system),
+            NightLight if settings.night_light.enabled && !settings.night_light.scheduled => {
+                tr!("shell-on-k-2", "arg0" => format!("{:}", settings.night_light.temperature))
             }
             _ => String::new(),
         };
@@ -379,7 +414,16 @@ impl Info {
             Bluetooth if system.bluetooth_service_unavailable => {
                 tr("shell-bluetooth-service-not-running").into()
             }
+            StayAwake if stay_awake => tr("shell-screen-stays-on").into(),
             NightLight => night_light_extra(settings.night_light),
+            GameMode => match &system.game_mode {
+                Some(mode) if mode.requested => tr("shell-desktop-request-click-to-release").into(),
+                Some(mode) if mode.active() => {
+                    enzimos_shell::i18n::count("amount-game-clients", mode.clients)
+                }
+                Some(_) => tr("shell-off-click-to-request").into(),
+                None => String::new(),
+            },
             PowerMode => system
                 .power_mode
                 .as_ref()
@@ -393,6 +437,7 @@ impl Info {
                     .join(", "),
                 Some([drive]) => match &drive.mount {
                     Some(mount) => format!("{} · {}", drive.label, mount.display()),
+                    None if drive.ejecting => tr("shell-drive-do-not-unplug-yet").into(),
                     None => {
                         tr!("shell-not-mounted-2", "arg0" => drive.label.clone())
                     }
@@ -401,11 +446,39 @@ impl Info {
             },
             _ => String::new(),
         };
+        let named = match action {
+            Network => [&system.network.hotspot, &system.network.wifi_name]
+                .into_iter()
+                .any(|name| name.as_ref() == Some(&detail)),
+            Bluetooth => system.bluetooth == Some(true) && system.bluetooth_devices.len() == 1,
+            Phone => system
+                .phone
+                .as_ref()
+                .is_some_and(|phone| phone.name.is_some()),
+            Drives => system
+                .drives
+                .as_ref()
+                .is_some_and(|drives| drives.len() == 1),
+            _ => false,
+        };
+        let brief = match action {
+            NightLight => night_light_brief(settings.night_light),
+            Phone if !named => system
+                .phone
+                .as_ref()
+                .filter(|phone| phone.connected > 0 && has_own("amount-phones"))
+                .map(|phone| enzimos_shell::i18n::count("amount-phones", phone.connected))
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        };
         Self {
             action,
             icon,
             title: action.label(),
             detail,
+            named,
+            brief,
             active: toggle == Some(true)
                 || (action == Network && !system.network.wifi_present && system.network.ethernet)
                 || (action == Phone
@@ -417,8 +490,16 @@ impl Info {
             enabled,
             primary_enabled: true,
             disclosure,
+            opens: false,
             medium,
             extra,
+            tip: if action == Bluetooth && system.bluetooth == Some(true) {
+                system.bluetooth_devices.join(", ")
+            } else {
+                String::new()
+            },
+            aria_label: (action == StayAwake)
+                .then(|| tr("shell-stay-awake-accessible-label")),
         }
     }
 
@@ -436,7 +517,132 @@ impl Info {
             Shape::Compact | Shape::Pill => &self.detail,
         }
     }
+
+    /// The control's name and everything its details say, for the tooltip.
+    fn tooltip(&self) -> String {
+        let detail = [&self.tip, &self.extra, &self.medium, &self.detail]
+            .into_iter()
+            .find(|text| !text.is_empty());
+        match detail {
+            // The description of a power mode leaves out its name.
+            Some(detail) if self.action == QuickAction::PowerMode && *detail != self.detail => {
+                format!("{} · {} · {detail}", self.title, self.detail)
+            }
+            Some(detail) => format!("{} · {detail}", self.title),
+            None => self.title.to_owned(),
+        }
+    }
+
+    /// The title for a space: the full one, or the short one where only that `fits`.
+    fn title_within(&self, fits: impl Fn(&str) -> bool) -> &'static str {
+        if fits(self.title) {
+            return self.title;
+        }
+        self.action
+            .short_label()
+            .filter(|short| fits(short))
+            .unwrap_or(self.title)
+    }
+
+    /// The state for a space: the longest wording that `fits`. A name keeps
+    /// whole words; a state keeps its meaning. Without either, the full detail.
+    fn detail_within(&self, shape: Shape, fits: impl Fn(&str) -> bool) -> String {
+        let full = self.detail_for(shape);
+        if fits(full) {
+            return full.to_owned();
+        }
+        if fits(&self.detail) {
+            return self.detail.clone();
+        }
+        if self.named {
+            return whole_words(&self.detail, fits).unwrap_or_else(|| self.detail.clone());
+        }
+        self.brief
+            .iter()
+            .map(String::as_str)
+            .chain(short_state(&self.detail))
+            .find(|text| fits(text))
+            .unwrap_or(&self.detail)
+            .to_owned()
+    }
 }
+
+/// As many whole words of `name` as `fits`, without a loose sign, an open
+/// bracket or a possessive ending; `None` when not even the first word fits.
+fn whole_words(name: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    (1..=words.len()).rev().find_map(|count| {
+        let mut text = words[..count].join(" ");
+        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
+            if let Some((before, after)) = text.rsplit_once(open)
+                && !after.contains(close)
+            {
+                text.truncate(before.len());
+            }
+        }
+        if count < words.len() {
+            let end = text.trim_end_matches(|c: char| {
+                !c.is_alphanumeric() && !matches!(c, ')' | ']' | '}' | '!' | '?' | '.' | '+')
+            });
+            let end = end
+                .strip_suffix("'s")
+                .or_else(|| end.strip_suffix("’s"))
+                .unwrap_or(end);
+            text.truncate(end.len());
+        }
+        (!text.is_empty() && fits(&text)).then_some(text)
+    })
+}
+
+/// A shorter wording of a state that means the same, where the language has one.
+fn short_state(state: &str) -> Option<&'static str> {
+    [
+        ("shell-not-connected", "shell-offline-short"),
+        ("shell-no-network", "shell-offline-short"),
+        ("shell-not-running", "shell-stopped-short"),
+        ("shell-no-adapter", "shell-none-short"),
+        ("shell-no-drives", "shell-none-short"),
+        ("shell-connecting", "shell-connecting-short"),
+        ("shell-power-saver", "shell-power-saver-short"),
+        ("shell-performance", "shell-performance-short"),
+        ("shell-game-mode-manual-choice-is-off", "shell-on"),
+        ("shell-dictation-ready", "shell-ready-short"),
+        ("shell-speak-to-type", "shell-ready-short"),
+        ("shell-this-desktop", "shell-ready-short"),
+        ("shell-lock-desktop", "shell-ready-short"),
+        ("shell-power-options", "shell-options-short"),
+        ("shell-default-layout", "shell-default-short"),
+    ]
+    .into_iter()
+    .find(|(full, _)| tr(full) == state)
+    .and_then(|(_, short)| tr_own(short))
+}
+
+fn night_light_brief(night: crate::night_light::Preferences) -> Vec<String> {
+    if !night.enabled || !night.scheduled {
+        return Vec::new();
+    }
+    let time = if night.active_at(crate::night_light::local_minutes()) {
+        has_own("shell-until-time").then(|| tr!("shell-until-time", "arg0" => clock(night.to)))
+    } else {
+        has_own("shell-at-time").then(|| tr!("shell-at-time", "arg0" => clock(night.from)))
+    };
+    time.into_iter()
+        .chain([tr("shell-on").to_owned()])
+        .collect()
+}
+
+fn phone_with_battery(system: &SystemSnapshot) -> String {
+    system
+        .phone
+        .as_ref()
+        .and_then(|phone| Some(format!("{} · {}%", phone.name.as_ref()?, phone.battery?)))
+        .unwrap_or_default()
+}
+
+/// A tile icon's size, and the width of the button that opens its details.
+const ICON: f32 = 18.0;
+const DISCLOSURE: f32 = 28.0;
 
 fn clock(minutes: u16) -> String {
     format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
@@ -474,6 +680,18 @@ pub fn detail_height(action: QuickAction) -> f32 {
         QuickAction::Keyboard => 196.0,
         QuickAction::Drives => 196.0,
         _ => 136.0,
+    }
+}
+
+/// The height the title and switch add above an opened area's content.
+pub const DETAIL_HEADER: f32 = 28.0;
+
+/// The most an opened area takes below its tile, its title included.
+pub fn open_height(action: QuickAction) -> f32 {
+    match action {
+        // These leave room for the title already.
+        QuickAction::Volume | QuickAction::Brightness => detail_height(action),
+        _ => detail_height(action) + DETAIL_HEADER,
     }
 }
 
@@ -746,16 +964,21 @@ pub fn view<'a, Message: Clone + 'a>(
     height: f32,
     font: f32,
     expanded: bool,
+    window_margins: iced::Padding,
 ) -> Element<'a, Message> {
     if info.action == QuickAction::Volume {
         return volume_row(
             info, theme, primary, disclosure, value, preview, expanded, height,
         );
     }
-    let compact = width <= height + 24.0;
-    // Keep long labels readable on two-cell tiles.
-    let narrow = !compact && width < height * 3.0;
-    let radius = height / 2.0;
+    let row_height = crate::control_layout::row_height(font);
+    // A row is taller than the grid's only while it stacks its tiles.
+    let face = match Face::of(width, row_height) {
+        Face::Narrow | Face::Stacked if height <= row_height + 1.0 => Face::Beside,
+        face => face,
+    };
+    let compact = face == Face::Icon;
+    let radius = row_height / 2.0;
     let disclosure = disclosure.filter(|_| has_disclosure(shape) && !compact);
     let p = theme.palette.clone();
     let bg = tile_background(&theme, info.active);
@@ -765,7 +988,8 @@ pub fn view<'a, Message: Clone + 'a>(
     } else {
         p.text
     };
-    let mut semantics = Semantics::new(if !preview && info.toggle.is_some() {
+    let switches = !preview && !info.opens;
+    let mut semantics = Semantics::new(if switches && info.toggle.is_some() {
         Role::Switch
     } else {
         Role::Button
@@ -773,20 +997,24 @@ pub fn view<'a, Message: Clone + 'a>(
     .label(if preview {
         tr!("shell-select-layout", "arg0" => info.title.to_owned())
     } else {
-        info.title.to_owned()
+        info.aria_label.unwrap_or(info.title).to_owned()
     })
     .description(info.detail_for(shape).to_owned());
-    if !preview && let Some(active) = info.toggle {
+    if switches && let Some(active) = info.toggle {
         semantics = semantics.toggled(if active { Toggle::True } else { Toggle::False });
+    }
+    if !preview && info.opens {
+        semantics = semantics.expanded(expanded);
     }
     let enabled = preview || (info.enabled && info.primary_enabled);
     if inline_value(shape)
-        && width >= height * 1.8
+        && width >= row_height * 1.8
         && disclosure.is_none()
         && let Some(value) = value
     {
         let icon = enzui_widgets::enz_toolbar_icon(info.icon, primary)
             .aria_label(info.title)
+            .tooltip("")
             .id(format!("control-{}-primary", info.action.key()).into())
             .enabled(enabled)
             .into_element();
@@ -799,43 +1027,95 @@ pub fn view<'a, Message: Clone + 'a>(
         );
         return value_row(icon, level, None, &p, height);
     }
-    let icon = enz_icon(info.icon).size(18.0).tint(ink).into_element();
+    // Tight tiles give up their gaps before any text is cut off.
+    let (gap, padding) = match face {
+        Face::Icon => (0.0, iced::Padding::from([5.0, 0.0])),
+        Face::Narrow => (0.0, iced::Padding::from([9.0, 10.0]).right(5.0)),
+        Face::Stacked => (0.0, iced::Padding::from([9.0, 11.0]).right(7.0)),
+        Face::Beside if width < row_height * 2.5 => {
+            (5.0, iced::Padding::from([5.0, 7.0]).right(4.0))
+        }
+        Face::Beside if width < row_height * 3.0 => {
+            (7.0, iced::Padding::from([5.0, 11.0]).right(6.0))
+        }
+        Face::Beside => (10.0, iced::Padding::from([5.0, 12.0])),
+    };
+    let mut cut_off = false;
+    let icon = enz_icon(info.icon).size(ICON).tint(ink).into_element();
     let content: Element<'a, Message> = if compact {
         icon
     } else {
-        row![
-            icon,
-            column![
-                enz_text(match info.action {
-                    QuickAction::Volume => enzimos_shell::i18n::tr("shell-volume"),
-                    QuickAction::PowerMode if narrow => enzimos_shell::i18n::tr("shell-power"),
-                    _ => info.title,
-                })
-                .size_px(if narrow && info.title.chars().count() > 10 {
-                    (font - 1.5).max(10.0)
-                } else {
-                    font - 0.5
-                })
-                .single_line_elided()
+        let available = width
+            - padding.left
+            - padding.right
+            - disclosure.as_ref().map_or(0.0, |_| DISCLOSURE)
+            - f32::from(face == Face::Beside) * (ICON + gap);
+        // Drawn text can round up to a pixel wider than its measure.
+        let fits = |text: &str, size: f32, weight, lines| {
+            wraps_within(text, lines, available - 1.0, |text| {
+                enzui_widgets::text_measure::enz_text_measure_width(
+                    text,
+                    enzui_widgets::text_measure::MeasureTypography::default()
+                        .pin_size_px(size)
+                        .weight(weight),
+                )
+            })
+        };
+        // A narrow tile has three lines for both: a state on one line leaves
+        // the name two. Single words have nowhere to wrap.
+        let wraps = |text: &str| face == Face::Narrow && text.contains(' ');
+        let full = info.detail_for(shape);
+        let state_lines = if full.chars().count() > 10 && wraps(full) {
+            2
+        } else {
+            1
+        };
+        let detail = info.detail_within(shape, |text| {
+            fits(text, font - 1.5, iced::font::Weight::Normal, state_lines)
+        });
+        let title_lines = if state_lines == 1 && wraps(info.title) {
+            2
+        } else {
+            1
+        };
+        let title_fits =
+            |text: &str| fits(text, font - 0.5, iced::font::Weight::Semibold, title_lines);
+        let title = info.title_within(title_fits);
+        cut_off = title != info.title
+            || !title_fits(title)
+            || detail != full
+            || !fits(&detail, font - 1.5, iced::font::Weight::Normal, state_lines);
+        let lines = |text: enzui_widgets::text::EnzText, lines| {
+            if lines == 2 {
+                text.lines(2)
+            } else {
+                text.single_line_elided()
+            }
+        };
+        let name = lines(
+            enz_text(title)
+                .size_px(font - 0.5)
                 .weight_rung(enzui_theme::WeightRung::Semibold)
-                .color(ink)
-                .into_element(),
-                enz_text(info.detail_for(shape).to_owned())
-                    .size_px((font - 2.5).max(10.0))
-                    .single_line_elided()
-                    .color(if info.active {
-                        ink
-                    } else {
-                        p.text_muted_on(bg)
-                    })
-                    .into_element()
-            ]
-            .spacing(0)
-            .width(Length::Fill)
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center)
-        .into()
+                .color(ink),
+            title_lines,
+        );
+        let state = lines(
+            enz_text(detail).size_px(font - 1.5).color(if info.active {
+                ink
+            } else {
+                p.text_muted_on(bg)
+            }),
+            state_lines,
+        );
+        let text = column![name.into_element(), state.into_element()].width(Length::Fill);
+        if face == Face::Beside {
+            row![icon, text]
+                .spacing(gap)
+                .align_y(iced::Alignment::Center)
+                .into()
+        } else {
+            column![icon, iced::widget::space().height(Length::Fill), text].into()
+        }
     };
     let main = button(
         content,
@@ -855,35 +1135,12 @@ pub fn view<'a, Message: Clone + 'a>(
         } else {
             radius.into()
         },
-        if compact {
-            iced::Padding::from([5.0, 0.0])
-        } else if narrow {
-            iced::Padding {
-                top: 5.0,
-                bottom: 5.0,
-                left: 12.0,
-                right: 6.0,
-            }
-        } else {
-            iced::Padding::from([5.0, 12.0])
-        },
+        padding,
         // Keeps details without a chevron reachable from the keyboard while the toggle is unavailable.
         !preview && info.enabled && info.disclosure && disclosure.is_none(),
     );
-    let main = if compact {
-        enzui_widgets::tooltip::enz_tooltip(
-            main,
-            format!(
-                "{} · {}",
-                info.title,
-                if info.extra.is_empty() {
-                    &info.detail
-                } else {
-                    &info.extra
-                }
-            ),
-            iced::widget::tooltip::Position::Bottom,
-        )
+    let main = if compact || cut_off || (!info.tip.is_empty() && info.tip != info.detail) {
+        explained(main, info.tooltip(), window_margins)
     } else {
         main
     };
@@ -893,7 +1150,7 @@ pub fn view<'a, Message: Clone + 'a>(
             container(
                 row![
                     container(main).width(Length::Fill),
-                    container(arrow).width(28).height(Length::Fill)
+                    container(arrow).width(DISCLOSURE).height(Length::Fill)
                 ]
                 .spacing(0),
             )
@@ -913,6 +1170,43 @@ pub fn view<'a, Message: Clone + 'a>(
     } else {
         main
     }
+}
+
+/// Whether `text` wraps between words into `lines` lines of `width`.
+fn wraps_within(text: &str, lines: usize, width: f32, measure: impl Fn(&str) -> f32) -> bool {
+    if lines == 1 {
+        return measure(text) <= width;
+    }
+    let mut used = 1;
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let longer = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if measure(&longer) <= width {
+            line = longer;
+        } else if line.is_empty() || measure(word) > width {
+            return false;
+        } else {
+            used += 1;
+            word.clone_into(&mut line);
+        }
+    }
+    used <= lines
+}
+
+/// `tile` with a tooltip that stays inside the window's `margins`.
+fn explained<'a, Message: 'a>(
+    tile: Element<'a, Message>,
+    tip: String,
+    margins: iced::Padding,
+) -> Element<'a, Message> {
+    enzui_widgets::tooltip::FadeTooltip::new(tile, tip, iced::widget::tooltip::Position::Bottom)
+        .delay(enzui_widgets::tooltip::default_tooltip_delay())
+        .insets(margins)
+        .into()
 }
 
 /// The volume pill: the framework's soft groove with no outline, the accent
@@ -949,12 +1243,14 @@ fn volume_row<'a, Message: Clone + 'a>(
     let enabled = info.enabled && info.primary_enabled && !preview;
     let p = theme.palette;
     let muted = info.toggle != Some(true);
+    let action = if muted {
+        tr("shell-unmute-output")
+    } else {
+        tr("shell-mute-output")
+    };
     let mute = enzui_widgets::enz_toolbar_icon(info.icon, primary)
-        .aria_label(if muted {
-            tr("shell-unmute-output")
-        } else {
-            tr("shell-mute-output")
-        })
+        .aria_label(action)
+        .tooltip("")
         .id("control-volume-primary".into())
         .enabled(enabled)
         .into_element();
@@ -985,6 +1281,7 @@ fn volume_row<'a, Message: Clone + 'a>(
         } else {
             tr("shell-show-audio-devices")
         })
+        .tooltip("")
         .id("control-volume-details".into())
         .enabled(info.enabled || preview)
         .into_element()
@@ -1116,5 +1413,27 @@ fn tile_background(theme: &EnzTheme, active: bool) -> Color {
         Color { a: 0.07, ..p.text }
     } else {
         p.surface_alt
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole_words;
+
+    #[test]
+    fn a_name_keeps_the_whole_words_that_fit() {
+        let within = |name, limit| whole_words(name, |text: &str| text.chars().count() <= limit);
+        for (name, limit, shown) in [
+            ("Home Main Wifi", 14, Some("Home Main Wifi")),
+            ("Home Main Wifi", 10, Some("Home Main")),
+            ("Home Main Wifi", 6, Some("Home")),
+            ("Tom & Jerry", 6, Some("Tom")),
+            ("Studio - Upstairs", 9, Some("Studio")),
+            ("Studio (Upper floor)", 14, Some("Studio")),
+            ("Marlene's Pixel 9", 8, Some("Marlene")),
+            ("Superlongnetworkname", 6, None),
+        ] {
+            assert_eq!(within(name, limit).as_deref(), shown, "{name} in {limit}");
+        }
     }
 }

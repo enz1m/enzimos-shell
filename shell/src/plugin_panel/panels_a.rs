@@ -1,11 +1,12 @@
 use super::{
-    model::{Live, Message, Target},
+    model::{Content, Live, Message, Pane, Target, clipboard_owner},
     state::{message, widget_id},
 };
 use crate::{Message as ShellMessage, Shell, region};
 use enzimos_shell::{
     compositor::PopupPlacement,
     plugins::{
+        manifest::Manifest,
         protocol::Panel,
         service::{self},
         view,
@@ -65,6 +66,16 @@ impl Shell {
         &self,
         qualified: &str,
     ) -> Option<(&str, Option<view::Visual>, f32)> {
+        if qualified == enzimos_shell::bar_layout::CLIPBOARD {
+            let entry = self.clipboard.entries.latest().filter(|_| {
+                self.desired_settings.clipboard.show_in_bar && !self.screen_may_be_seen()
+            })?;
+            return Some((
+                entry.content.preview.as_str(),
+                crate::clipboard_panel::bar_visual(entry),
+                preview_width(self.bar_size.width),
+            ));
+        }
         let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
         let live = self.plugin.live.get(plugin)?;
         let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
@@ -91,10 +102,6 @@ impl Shell {
         let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
         let live = self.plugin.live.get(plugin)?;
         let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
-        let label = match (plugin, element, view.label.as_str()) {
-            ("clipboard", "history", "Clipboard") => enzimos_shell::i18n::tr("shell-clipboard"),
-            _ => &view.label,
-        };
         // The bar only reserves the preview's room; a surface that screen captures leave out
         // draws it there. Other bars keep the label.
         let preview =
@@ -112,7 +119,7 @@ impl Shell {
                 });
         Some(view::bar(
             view,
-            label,
+            &view.label,
             &live.manifest.name,
             widget_id(qualified),
             self.metrics,
@@ -135,6 +142,27 @@ impl Shell {
             .as_ref()?;
         Some((live, panel))
     }
+    /// What `target`'s panel shows and the size of its body.
+    pub(super) fn pane_content(&self, target: &Target) -> Option<(Content, iced::Size)> {
+        if target.owner == clipboard_owner() {
+            return Some((Content::Clipboard, self.clipboard_panel_size()));
+        }
+        let (live, panel) = self.plugin_target(target)?;
+        Some((
+            Content::Plugin {
+                manifest: std::sync::Arc::clone(&live.manifest),
+                view: std::sync::Arc::new(panel.clone()),
+                revision: live.snapshot.revision,
+            },
+            iced::Size::new(f32::from(panel.width), f32::from(panel.height)),
+        ))
+    }
+    pub(crate) fn clipboard_pane(&self) -> Option<&super::model::Pane> {
+        self.plugin
+            .pane
+            .as_ref()
+            .filter(|pane| matches!(pane.content, Content::Clipboard))
+    }
     pub(super) fn plugin_prepare_next(&mut self) -> Task<ShellMessage> {
         // Placement targets this shell's panel class, so replacement waits for in-flight placement.
         if self.plugin.retiring.is_some()
@@ -147,21 +175,28 @@ impl Shell {
         let Some(target) = self.plugin.pending.take() else {
             return Task::none();
         };
-        if self.plugin_target(&target).is_none() {
+        if self.pane_content(&target).is_none() {
             return Task::none();
         }
         self.plugin.serial = self.plugin.serial.wrapping_add(1);
         let serial = self.plugin.serial;
-        let id = widget_id(&format!("plugin:{}/{}", target.owner.id, target.element));
+        let id = if target.owner == clipboard_owner() {
+            widget_id(&target.element)
+        } else {
+            widget_id(&format!("plugin:{}/{}", target.owner.id, target.element))
+        };
         self.plugin.preparing = Some((serial, target));
         enzimos_shell::widget_bounds::bounds(self.panel, id)
             .map(move |anchor| message(Message::Anchor(serial, anchor)))
     }
-    pub(super) fn reflow_plugin(&mut self) -> Task<ShellMessage> {
+    pub(crate) fn reflow_plugin(&mut self) -> Task<ShellMessage> {
+        let clipboard = self.clipboard_panel_size();
         let Some(pane) = self.plugin.pane.as_mut() else {
             return Task::none();
         };
-        let body = iced::Size::new(f32::from(pane.view.width), f32::from(pane.view.height));
+        let body = pane.content.plugin().map_or(clipboard, |(_, view, _)| {
+            iced::Size::new(f32::from(view.width), f32::from(view.height))
+        });
         if body == pane.applied_body
             || !pane.started
             || !pane.visible
@@ -183,7 +218,7 @@ impl Shell {
             left,
             right,
             metrics: self.metrics,
-            anchor: Some(anchor),
+            anchor,
             body,
         };
         let compositor = self.compositor.clone();
@@ -215,6 +250,9 @@ impl Shell {
         self.plugin.serial = self.plugin.serial.wrapping_add(1);
         if let Some(pane) = self.plugin.pane.take() {
             self.plugin.retiring = Some(pane.window);
+            if matches!(pane.content, Content::Clipboard) {
+                self.clipboard_panel_closed();
+            }
             self.finish_panel_close(pane.window)
         } else {
             Task::none()
@@ -260,6 +298,9 @@ impl Shell {
             }
             window::Event::CloseRequested => self.close_plugin(),
             window::Event::Closed => {
+                if self.clipboard_pane().is_some() {
+                    self.clipboard_panel_closed();
+                }
                 self.plugin.pane = None;
                 self.plugin.preparing = None;
                 self.plugin_prepare_next()
@@ -267,15 +308,19 @@ impl Shell {
             _ => Task::none(),
         })
     }
-    pub(crate) fn plugin_view(&self, id: window::Id) -> Option<Element<'_, ShellMessage>> {
-        let pane = self.plugin.pane.as_ref().filter(|p| p.window == id)?;
+    fn plugin_panel_view<'a>(
+        &'a self,
+        pane: &'a Pane,
+        manifest: &'a Manifest,
+        panel: &'a Panel,
+        revision: u64,
+    ) -> Element<'a, ShellMessage> {
         let owner = pane.owner.clone();
         let image_owner = pane.owner.clone();
         let element = pane.element.clone();
-        let revision = pane.revision;
-        let content = view::panel(
-            &pane.view,
-            &format!("{} ({})", pane.manifest.name, pane.owner.id),
+        view::panel(
+            panel,
+            &format!("{} ({})", manifest.name, pane.owner.id),
             format!("plugin-panel:{}:{}:{}", owner.id, owner.run, element),
             view::Appearance {
                 theme: self.tokens(),
@@ -293,10 +338,21 @@ impl Shell {
             move |handle| self.clipboard_visual(&image_owner, handle),
             view::ChromeActions {
                 close: message(Message::Close),
-                inspect: message(Message::Inspect(id)),
+                inspect: message(Message::Inspect(pane.window)),
                 scroll: ShellMessage::RegionInterior,
             },
-        );
+        )
+    }
+    pub(crate) fn plugin_view(&self, id: window::Id) -> Option<Element<'_, ShellMessage>> {
+        let pane = self.plugin.pane.as_ref().filter(|p| p.window == id)?;
+        let content = match &pane.content {
+            Content::Clipboard => self.clipboard_panel_view(),
+            Content::Plugin {
+                manifest,
+                view,
+                revision,
+            } => self.plugin_panel_view(pane, manifest, view, *revision),
+        };
         let content = iced::widget::column![
             iced::widget::column(pane.geometry_error.iter().map(|error| {
                 enzui_widgets::banner::enz_banner(error.clone())
@@ -312,7 +368,11 @@ impl Shell {
         )])
         .width(Length::Fill)
         .height(Length::Fill);
-        let content: Element<'_, ShellMessage> = if pane.view.footer.is_some() {
+        let content: Element<'_, ShellMessage> = if pane
+            .content
+            .plugin()
+            .is_none_or(|(_, view, _)| view.footer.is_some())
+        {
             iced::widget::mouse_area(content)
                 .on_press(ShellMessage::RegionInterior)
                 .into()

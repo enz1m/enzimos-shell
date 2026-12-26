@@ -249,8 +249,9 @@ impl SettingsApp {
                 enz_text(format!("{}", index + 1))
                     .size(TextSize::Title2)
                     .into_element(),
-                enz_text(output.name.clone())
+                enz_text(displays.title(output))
                     .size(TextSize::Caption)
+                    .single_line_elided()
                     .muted_on(palette.surface_alt)
                     .into_element(),
             ]
@@ -275,7 +276,7 @@ impl SettingsApp {
             .style(PressableStyle::Plain)
             .selected(active)
             .selectable(true)
-            .aria_label(tr!("shell-display-2", "arg0" => format!("{:}", index + 1), "arg1" => output.title().clone()))
+            .aria_label(tr!("shell-display-2", "arg0" => format!("{:}", index + 1), "arg1" => displays.title(output)))
             .id(format!("display-tile-{}-{active}", output.name).into())
             .radius(8.0)
             .border_width(0.0)
@@ -334,21 +335,9 @@ impl SettingsApp {
                 .id("control-display/brightness".into())
                 .enabled(self.controls_live())
                 .into_element();
-                let readout = container(
-                    enz_text(format!("{percent}%"))
-                        .size_px(self.text_px(12.0))
-                        .muted_on(self.tokens().palette.surface)
-                        .into_element(),
-                )
-                .width(44.0)
-                .align_x(iced::alignment::Horizontal::Right);
                 crate::settings_app::settings_row(tr("shell-brightness"))
                     .icon("sun")
-                    .control(
-                        iced::widget::row![container(slider).width(240.0), readout]
-                            .spacing(10)
-                            .align_y(Alignment::Center),
-                    )
+                    .control(self.slider_control(slider, format!("{percent}%"), None))
                     .into_element()
             }
             BrightnessRow::Unavailable => crate::settings_app::settings_row(tr("shell-brightness"))
@@ -360,17 +349,20 @@ impl SettingsApp {
         };
         self.mark_setting("display/brightness", row)
     }
-    fn display_rows<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
+    fn display_rows<'a>(&'a self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let enabled = displays.outputs.iter().filter(|o| o.enabled).count();
         let mut rows = column![].spacing(2);
-        if displays.outputs.len() > 1 {
+        // The arrangement above picks a display, except one it does not draw.
+        let undrawn = self.settings.display_mirror
+            || displays.outputs.iter().any(|o| !o.enabled || o.current_mode().is_none());
+        if displays.outputs.len() > 1 && undrawn {
             let choices = displays
                 .outputs
                 .iter()
                 .enumerate()
                 .map(|(i, o)| {
                     (
-                        format!("{}. {}", i + 1, o.title()),
+                        format!("{}. {}", i + 1, displays.title(o)),
                         Parent::System(Message::SelectDisplay(o.name.clone())),
                     )
                 })
@@ -380,7 +372,7 @@ impl SettingsApp {
                     .icon("monitor")
                     .id_prefix("control-display/choose")
                     .value_menu(
-                        output.title(),
+                        displays.title(output),
                         self.menu.as_deref() == Some("display/choose"),
                         Parent::Menu("display/choose".into(), true),
                         Parent::Menu("display/choose".into(), false),
@@ -389,12 +381,14 @@ impl SettingsApp {
                     .enabled(self.controls_live())
                     .into_element(),
             );
+        }
+        if displays.outputs.len() > 1 {
             let choices = std::iter::once((
                 tr("shell-primary-display-automatic").to_owned(),
                 Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(None)),
             ))
             .chain(displays.outputs.iter().filter(|o| o.enabled).map(|o| (
-                o.title(),
+                displays.title(o),
                 Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
             )))
             .collect();
@@ -403,14 +397,14 @@ impl SettingsApp {
                 || tr("shell-primary-display-automatic").to_owned(),
                 |name| {
                     displays.outputs.iter().find(|o| o.name == name)
-                        .map_or_else(|| name.to_owned(), Output::title)
+                        .map_or_else(|| name.to_owned(), |o| displays.title(o))
                 },
             );
             rows = rows.push(
                 self.mark_setting(
                     "display/primary",
                     crate::settings_app::settings_row(tr("shell-primary-display"))
-                        .icon("monitor")
+                        .icon("monitor-check")
                         .id_prefix("control-display/primary")
                         .value_menu(
                             selected,
@@ -427,7 +421,7 @@ impl SettingsApp {
                 self.mark_setting(
                     "display/bar-all-displays",
                     crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
-                        .icon("monitor")
+                        .icon("panel-top")
                         .id_prefix("control-display/bar-all-displays")
                         .switch(self.settings.bar_all_displays, |on| {
                             Parent::Change(enzimos_shell::settings::Change::BarAllDisplays(on))
@@ -565,53 +559,144 @@ impl SettingsApp {
             .push(self.choice_setting("display/scale", scale_label(output.scale), scale_choices))
             .push(self.choice_setting("display/rotation", output.rotation.label(), rotation_choices))
             .push(color)
+            .push(self.hdr_rows(&output.name))
             .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzimos_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzimos_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
             .into()
+    }
+    fn hdr_rows<'a>(&'a self, name: &str) -> Element<'a, Parent> {
+        use enzimos_shell::{desktop_preferences::DisplayChange, settings::Change};
+        let Some(output) = self.display_colors.iter().find(|o| o.name == name && o.pq) else {
+            return Space::new().into();
+        };
+        let p = &self.settings.compositor;
+        // Keep the switch tied to the connector. The slider can have a
+        // pending value while the previous white point is still active.
+        let enabled = output.hdr_ready(output.sdr_white) || p.wants_hdr(&output.key);
+        let mut rows =
+            column![
+                self.switch_setting("display/hdr", enabled, move |on| Parent::Change(
+                    Change::Display(if on {
+                        DisplayChange::TryHdr(enzimos_shell::desktop_preferences::HdrTrial::new(
+                            output,
+                        ))
+                    } else {
+                        DisplayChange::HdrOff(output.key.clone())
+                    })
+                ))
+            ]
+            .spacing(2);
+        if output.hdr_ready(output.sdr_white) {
+            rows = rows.push(self.number_setting(
+                "display/sdr_white",
+                output.white(p).into(),
+                80,
+                output.white_limit().into(),
+                " nits",
+                move |value| {
+                    Parent::Change(Change::Display(DisplayChange::SdrWhite(
+                        output.key.clone(),
+                        value as u16,
+                    )))
+                },
+            ));
+        }
+        rows.into()
     }
     fn color_row<'a>(&self, name: &str) -> Element<'a, Parent> {
         use enzimos_shell::desktop_preferences::DisplayChange;
         let Some(support) = self.display_colors.iter().find(|s| s.name == name) else {
             return self.mark_control_anchor("display/color", Space::new());
         };
-        let label = |mode: &str| match mode {
-            "wide" => tr("shell-wide-colour"),
-            "hdr" => "HDR",
-            _ => enzimos_shell::i18n::tr("shell-standard-srgb"),
+        let gamut = match support.gamut.as_deref() {
+            None if support.applied_profile().is_none() => tr("shell-unknown").to_owned(),
+            None => tr("shell-gamut-unknown").to_owned(),
+            Some("sRGB") => tr("shell-gamut-standard").to_owned(),
+            Some("wide") => tr("shell-wide-colour").to_owned(),
+            Some(value) => tr!("shell-gamut-approx", "arg0" => value.to_owned()),
         };
-        let set = |mode: Option<&str>| {
-            Parent::Change(enzimos_shell::settings::Change::Display(
-                DisplayChange::ColorMode {
-                    output: name.to_owned(),
-                    mode: mode.map(str::to_owned),
-                },
-            ))
+        let hdr = match (support.panel_hdr, support.driver_hdr) {
+            (true, Some(true)) if support.pq => tr("shell-hdr-supported"),
+            (true, Some(true)) => tr("shell-hdr-driver"),
+            (true, Some(false)) => tr("shell-hdr-driver"),
+            (true, None) => tr("shell-hdr-unverified"),
+            (false, _) if support.gamut.is_none() => "",
+            _ => tr("shell-hdr-absent"),
         };
-        let wanted = self
-            .settings
-            .compositor
-            .color_modes
-            .get(name)
-            .map_or("srgb", String::as_str);
-        let mut choices = vec![(label("srgb").to_owned(), set(None))];
-        if support.wide || support.hdr {
-            choices.push((label("wide").to_owned(), set(Some("wide"))));
+        let mut note = if hdr.is_empty() {
+            gamut
+        } else {
+            format!("{gamut} · {hdr}")
+        };
+        if support.natural.is_some()
+            && self
+                .settings
+                .compositor
+                .color_modes
+                .values()
+                .any(|mode| matches!(mode.as_str(), "wide" | "hdr"))
+        {
+            note.push_str(" · ");
+            note.push_str(tr("shell-profile-legacy"));
         }
-        if support.hdr {
-            choices.push((label("hdr").to_owned(), set(Some("hdr"))));
+        if support.failed {
+            tr("shell-colour-modes-were-rejected").clone_into(&mut note);
+        } else if support.natural.is_some() && !support.active_pq {
+            note.push_str(" · ");
+            note.push_str(tr(if support.natural.as_deref() == Some("edid") {
+                "shell-profile-note"
+            } else {
+                "shell-profile-estimate"
+            }));
         }
-        if choices.len() == 1 {
+        if let Some(message) = support.hdr_message() {
+            tr(message).clone_into(&mut note);
+        }
+        if support.natural.is_none()
+            || support.mode == "icc"
+            || support.mode.is_empty()
+            || (support.pq && self.settings.compositor.wants_hdr(&support.key))
+        {
+            if support.mode == "icc" {
+                note.push_str(" · ICC");
+            } else if support.mode.is_empty() && !support.failed {
+                note.push_str(" · ");
+                note.push_str(tr("shell-unknown"));
+            }
             return self.mark_setting(
                 "display/color",
                 crate::settings_app::settings_row(tr("shell-colour"))
                     .icon("palette")
-                    .subtitle(tr(
-                        "shell-standard-srgb-this-display-does-not-report-wide-colour-or-hdr",
-                    ))
+                    .subtitle(note)
                     .subtitle_wrap(true)
                     .into_element(),
             );
         }
-        self.choice_setting("display/color", label(wanted), choices)
+        let profile = support.applied_profile();
+        let choices = [
+            ("natural", tr("shell-profile-natural")),
+            ("vibrant", tr("shell-profile-vibrant")),
+        ];
+        let current = match profile {
+            Some("natural") => choices[0].1,
+            Some("vibrant") => choices[1].1,
+            _ if support.mode == "icc" => "ICC",
+            _ => tr("shell-unknown"),
+        };
+        let actions = choices
+            .into_iter()
+            .map(|(mode, label)| {
+                (
+                    label.to_owned(),
+                    Parent::Change(enzimos_shell::settings::Change::Display(
+                        DisplayChange::ColorMode {
+                            output: support.key.clone(),
+                            mode: Some(mode.to_owned()),
+                        },
+                    )),
+                )
+            })
+            .collect();
+        self.choice_setting_with_note("display/color", current, actions, note)
     }
     fn position_row<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let layout = display::layout(displays);
@@ -627,7 +712,7 @@ impl SettingsApp {
             .outputs
             .iter()
             .find(|o| o.name == main)
-            .map(Output::title)
+            .map(|o| displays.title(o))
             .unwrap_or(main);
         let choices = Side::ALL
             .iter()
@@ -652,6 +737,22 @@ impl SettingsApp {
     pub(crate) fn display_confirm_notice(
         &self,
     ) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
+        use enzimos_shell::{desktop_preferences::DisplayChange, settings::Change as Preference};
+        if let Some(t) = &self.settings.compositor.hdr_trial
+            && let Some(o) = self.display_colors.iter().find(|o| {
+                o.key == t.key
+                    && o.trial_id == t.id
+                    && o.confirm_seconds > 0
+                    && o.hdr_ready(o.sdr_white)
+            })
+        {
+            return Some(enzui_widgets::notice_stack::EnzNotice::new(
+                "hdr-confirm",format!("{} · HDR · {}",o.name,tr("shell-keep-these-display-settings")),
+                enzui_widgets::toast::ToastTone::Warning)
+                .description(enzimos_shell::tr!("shell-reverting-in-s-if-you-do-nothing","arg0"=>enzimos_shell::i18n::argument(&o.confirm_seconds)))
+                .action(tr("shell-keep-changes"),Parent::Change(Preference::Display(DisplayChange::KeepHdr(t.clone()))))
+                .secondary_action(tr("shell-revert"),Parent::Change(Preference::Display(DisplayChange::HdrOff(t.key.clone())))));
+        }
         let deadline = self.system.display_confirm.as_ref()?.deadline;
         let left = deadline.saturating_duration_since(Instant::now()).as_secs();
         Some(
@@ -663,6 +764,38 @@ impl SettingsApp {
             .description(enzimos_shell::tr!("shell-reverting-in-s-if-you-do-nothing", "arg0" => enzimos_shell::i18n::argument(&(left))))
             .action(tr("shell-keep-changes"), Parent::System(Message::KeepDisplay))
             .secondary_action(tr("shell-revert"), Parent::System(Message::RevertDisplay)),
+        )
+    }
+    pub(in crate::settings_app) fn screen_corner_rows(
+        &self,
+    ) -> iced::widget::Column<'_, Parent> {
+        use enzimos_shell::desktop_preferences::DisplayChange;
+        let change = |change| Parent::Change(enzimos_shell::settings::Change::Display(change));
+        column![
+            self.switch_setting(
+                "display/rounded_corners",
+                self.settings.compositor.rounded_screen_corners,
+                move |on| change(DisplayChange::RoundedCorners(on)),
+            ),
+            self.switch_setting(
+                "display/external_corners",
+                self.settings.compositor.external_screen_corners,
+                move |on| change(DisplayChange::ExternalCorners(on)),
+            ),
+        ]
+        .spacing(2)
+    }
+    pub(in crate::settings_app) fn legacy_app_row(&self) -> Element<'_, Parent> {
+        use enzimos_shell::desktop_preferences::DisplayChange;
+        self.switch_setting_noted(
+            "display/x11_sharp",
+            self.settings.compositor.x11_sharp,
+            tr("shell-they-may-then-look-small-unless-they-have-their-own-size-setting"),
+            |on| {
+                Parent::Change(enzimos_shell::settings::Change::Display(
+                    DisplayChange::X11Sharp(on),
+                ))
+            },
         )
     }
     pub(super) fn display_page<'a>(
@@ -719,7 +852,7 @@ impl SettingsApp {
             ),
             Some(d) => {
                 let output = self.display_selected(d).expect("A display is listed");
-                let mut parts = vec![output.title()];
+                let mut parts = vec![output.details()];
                 if let Some(inches) = output.diagonal_inches() {
                     parts.push(format!("{inches:.0}″"));
                 }
@@ -765,19 +898,18 @@ impl SettingsApp {
                 .description(if subtitle.is_empty() { tr("shell-resolution-refresh-rate-and-scale") } else { &subtitle })
                 .into_element(),
         )
-        .push({
-            use enzimos_shell::desktop_preferences::DisplayChange;
-            let sharp = self.switch_setting_noted(
-                "display/x11_sharp",
-                self.settings.compositor.x11_sharp,
-                tr("shell-they-may-then-look-small-unless-they-have-their-own-size-setting"),
-                |on| Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::X11Sharp(on))),
-            );
-            self.section_card_for("display/x11_sharp", sharp)
+        .push(
+            self.section_card_for("display/rounded_corners", self.screen_corner_rows())
+                .title(tr("shell-rounded-screen-corners"))
+                .description(tr("shell-screen-corner-description"))
+                .into_element(),
+        )
+        .push(
+            self.section_card_for("display/x11_sharp", self.legacy_app_row())
                 .title(tr("shell-legacy-apps"))
                 .description(tr("shell-some-older-apps-can-t-follow-display-scaling-and-look-slightly-blurry"))
-                .into_element()
-        })
+                .into_element(),
+        )
         .push(
             self.section_card_for("display/night_light", self.night_light_rows())
                 .title(tr("shell-night-light"))
@@ -810,7 +942,7 @@ impl SettingsApp {
         );
     }
 
-    fn night_light_rows(&self) -> Element<'_, Parent> {
+    pub(in crate::settings_app) fn night_light_rows(&self) -> Element<'_, Parent> {
         use enzui_core::time_of_day::{HourCycle, TimeFormat, TimeOfDay};
         use enzimos_shell::night_light::{COOLEST, Change as Night, WARMEST};
         let night = self.settings.night_light;
@@ -847,14 +979,14 @@ impl SettingsApp {
                             })
                             .into_element()
                     )
-                    .center_x(24.0)
+                    .center_x(enzui_theme::text_scale::ui_px(24.0))
                     .padding(iced::Padding::default().top(22.0)),
                     enzui_widgets::time_field::enz_time_field(from_text, from, |event| {
                         Parent::System(Message::NightTime(true, event))
                     })
                     .format(format.clone())
                     .label(tr("shell-turns-on"))
-                    .id("night-light-from")
+                    .id(self.scoped("night-light-from".into()))
                     .enabled(self.controls_live())
                     .into_element(),
                     enzui_widgets::time_field::enz_time_field(to_text, to, |event| Parent::System(
@@ -862,7 +994,7 @@ impl SettingsApp {
                     ))
                     .format(format)
                     .label(tr("shell-turns-off"))
-                    .id("night-light-to")
+                    .id(self.scoped("night-light-to".into()))
                     .enabled(self.controls_live())
                     .into_element(),
                 ]

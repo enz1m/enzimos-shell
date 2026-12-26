@@ -21,15 +21,71 @@ pub struct AppWindows {
     pub minimized: u32,
 }
 
+/// The slice that systemd 263 and later give an app's units within `app.slice`.
+#[must_use]
+pub fn app_slice(app_id: &str) -> String {
+    use std::fmt::Write;
+    let mut slice = String::from("app-");
+    for (at, byte) in app_id.bytes().enumerate() {
+        if byte.is_ascii_alphanumeric() || b":_".contains(&byte) || (byte == b'.' && at > 0) {
+            slice.push(char::from(byte));
+        } else {
+            let _ = write!(slice, "\\x{byte:02x}");
+        }
+    }
+    slice + ".slice"
+}
+
+/// The app ID systemd reads from `app[-<launcher>]-<id>-<random>.scope` or
+/// `app[-<launcher>]-<id>[@<random>].service`.
+fn standard_app_id(unit: &str) -> Option<String> {
+    let name = if let Some(scope) = unit.strip_suffix(".scope") {
+        scope
+            .rsplit_once('-')
+            .filter(|(_, random)| !random.is_empty())?
+            .0
+    } else {
+        let service = unit.strip_suffix(".service")?;
+        service.split_once('@').map_or(service, |(name, _)| name)
+    };
+    let name = name.strip_prefix("app-")?;
+    let id = name.split_once('-').map_or(name, |(_, id)| id);
+    (!id.is_empty() && !id.contains('-'))
+        .then(|| unescape_unit(id))
+        .flatten()
+}
+
+/// The unit at `path` below the user manager: directly in `app.slice`, or in
+/// the slice systemd made there for exactly this unit.
+#[must_use]
+pub fn unit_in_app_slice(path: &str) -> Option<&str> {
+    let mut parts = path.strip_prefix("app.slice/")?.split('/');
+    let (first, second) = (parts.next()?, parts.next());
+    if parts.next().is_some() {
+        return None;
+    }
+    let Some(unit) = second else {
+        return Some(first);
+    };
+    (first == app_slice(&standard_app_id(unit)?)).then_some(unit)
+}
+
+fn app_unit(cgroup: &str) -> Option<&str> {
+    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
+    let (manager, unit) = path.split_once(".service/")?;
+    manager
+        .rsplit('/')
+        .next()?
+        .starts_with("user@")
+        .then(|| unit_in_app_slice(unit))
+        .flatten()
+}
+
 /// The app unit a process runs in, from its `/proc/PID/cgroup` text:
 /// (unit, app id). Only units under the user manager's `app.slice`.
 #[must_use]
 pub fn unit_of(cgroup: &str) -> Option<(String, String)> {
-    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
-    let (slice, unit) = path.rsplit_once('/')?;
-    if !slice.ends_with("/app.slice") || !slice.contains("/user@") {
-        return None;
-    }
+    let unit = app_unit(cgroup)?;
     let app = if let Some(id) = unit
         .strip_prefix("enzui-agent-")
         .and_then(|rest| rest.strip_suffix(".service"))
@@ -44,7 +100,8 @@ pub fn unit_of(cgroup: &str) -> Option<(String, String)> {
         if instance.is_empty() || !instance.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        id
+        // Only as systemd itself escapes it, so that one app has one name.
+        &unescape_unit(id).filter(|app| app_slice(app) == format!("app-{id}.slice"))?
     } else {
         let rest = unit.strip_prefix("app-enzui-")?.strip_suffix(".scope")?;
         rest.rsplit_once('-')?.0
@@ -64,15 +121,9 @@ pub fn unit_of(cgroup: &str) -> Option<(String, String)> {
 /// stand for the app's identity.
 #[must_use]
 pub fn launched_app_ids(cgroup: &str) -> Vec<String> {
-    let Some(path) = cgroup.lines().find_map(|line| line.strip_prefix("0::")) else {
+    let Some(unit) = app_unit(cgroup) else {
         return Vec::new();
     };
-    let Some((slice, unit)) = path.rsplit_once('/') else {
-        return Vec::new();
-    };
-    if !slice.ends_with("/app.slice") || !slice.contains("/user@") {
-        return Vec::new();
-    }
     let name = if let Some(rest) = unit.strip_suffix(".scope") {
         match rest.rsplit_once('-') {
             Some((name, random)) if !random.is_empty() => name,
@@ -224,7 +275,8 @@ impl Feed {
             .map(|a| {
                 (
                     a.app_id.clone(),
-                    a.unit.clone(),
+                    // Readers look for the app ID in the unit as it is written.
+                    a.unit.replace("\\x2d", "-"),
                     a.main_pid,
                     a.start_ticks,
                     a.mapped,
@@ -402,4 +454,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn units_count_in_app_slice_and_in_their_own_apps_slice_only() {
+        for (unit, id, slice) in [
+            (
+                "app-flatpak-dev.enzim.Browser-1492578366.scope",
+                "dev.enzim.Browser",
+                "app-dev.enzim.Browser.slice",
+            ),
+            (
+                r"app-flatpak-com.foo_bar.My\x2dApp-78.scope",
+                "com.foo_bar.My-App",
+                r"app-com.foo_bar.My\x2dApp.slice",
+            ),
+            (
+                "app-enzui-dev.enzim.Files-7f3a.scope",
+                "dev.enzim.Files",
+                "app-dev.enzim.Files.slice",
+            ),
+        ] {
+            let found = Some((unit.to_owned(), id.to_owned()));
+            assert_eq!(app_slice(id), slice);
+            assert_eq!(unit_of(&cgroup(unit)), found);
+            assert_eq!(unit_of(&cgroup(&format!("{slice}/{unit}"))), found);
+            for other in [
+                "app-dev.enzim.Other.slice",
+                "app-dev.enzim.slice",
+                "enzimos.slice",
+                "app.slice",
+            ] {
+                assert_eq!(unit_of(&cgroup(&format!("{other}/{unit}"))), None);
+            }
+            assert_eq!(unit_of(&cgroup(&format!("{slice}/{unit}/child"))), None);
+            assert_eq!(unit_of(&cgroup(&format!("{slice}/{slice}/{unit}"))), None);
+        }
+        assert_eq!(
+            unit_of(&cgroup(r"app-flatpak-com.foo\x2eBar-1.scope")),
+            None
+        );
+        // systemd cannot read an app ID with a plain dash and leaves the unit in `app.slice`.
+        let plain = "app-enzui-visual-studio-ab14.scope";
+        assert!(unit_of(&cgroup(plain)).is_some());
+        assert_eq!(unit_of(&cgroup(&format!("app-studio.slice/{plain}"))), None);
+        assert_eq!(
+            launched_app_ids(&cgroup("app-chatgpt.slice/app-chatgpt@0f2a.service")),
+            ["chatgpt"]
+        );
+    }
 }

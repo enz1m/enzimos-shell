@@ -116,8 +116,8 @@ impl Material {
         use enzui_theme::MaterialStyle;
         match self {
             Self::Panels => panels,
-            Self::Glass => Some(MaterialStyle::FlatFrosted),
-            Self::Frosted => Some(MaterialStyle::Frosted),
+            Self::Glass => Some(MaterialStyle::Clear),
+            Self::Frosted => Some(MaterialStyle::FlatFrosted),
             Self::Solid => None,
         }
     }
@@ -433,7 +433,7 @@ impl App {
     }
 
     fn image(&self, size: u32, pixels: u32) -> Option<std::path::PathBuf> {
-        let themed = |name| crate::icon_theme::lookup_for_output(name, size, pixels);
+        let themed = |name| crate::app_icons::themed(name, size, pixels);
         if let Some(name) = &self.item.theme_icon {
             return themed(name);
         }
@@ -455,7 +455,7 @@ impl App {
             };
             self.classes
                 .iter()
-                .find_map(|class| crate::search::catalogue::icon_for_app_id_at(class, size, pixels))
+                .find_map(|class| crate::app_icons::for_app(class, size, pixels))
                 .or_else(|| names.iter().find_map(|name| themed(name)))
         })
     }
@@ -589,6 +589,8 @@ pub struct Window {
     pub active: bool,
     pub urgent: bool,
     pub minimized: bool,
+    /// The address of the window this dialog belongs to.
+    pub parent: Option<String>,
 }
 impl Window {
     fn group_id(&self) -> String {
@@ -615,6 +617,17 @@ pub struct Group {
     pub windows: Vec<Window>,
     /// The app's desktop-entry actions, offered in its menu.
     pub actions: Vec<crate::search::EntryAction>,
+}
+/// The app's only window on any desktop, not counting its dialogs.
+pub fn sole_window<'a>(group: &Group, windows: &'a [Window]) -> Option<&'a Window> {
+    let id = group.windows.first()?.group_id();
+    let own: Vec<_> = windows.iter().filter(|w| w.group_id() == id).collect();
+    let mut main = own.iter().filter(|w| {
+        !own.iter()
+            .any(|other| w.parent.as_ref() == Some(&other.target.address))
+    });
+    let window = main.next()?;
+    main.next().is_none().then_some(*window)
 }
 fn stable_window_order(left: &Window, right: &Window) -> std::cmp::Ordering {
     left.target
@@ -718,11 +731,11 @@ pub fn groups(
                 .and_then(|a| a.image(size, pixels))
                 .or_else(|| {
                     own.first().and_then(|w| {
-                        crate::search::catalogue::icon_for_app_id_at(&w.class, size, pixels)
+                        crate::app_icons::for_app(&w.class, size, pixels)
                     })
                 })
                 .or_else(|| {
-                    crate::icon_theme::lookup_for_output("application-x-executable", size, pixels)
+                    crate::app_icons::themed("application-x-executable", size, pixels)
                 }),
             app: target,
             file_target: app.and_then(|app| app.item.file_target.clone()),
@@ -758,7 +771,7 @@ pub fn groups(
             icon: builtin.icon().into(),
             image: match &builtin {
                 Builtin::Folder(uri) => folder_path(uri).and_then(|path| {
-                    let themed = |name| crate::icon_theme::lookup_for_output(name, size, pixels);
+                    let themed = |name| crate::app_icons::themed(name, size, pixels);
                     crate::chooser_places::user_folder_icon(&path)
                         .and_then(themed)
                         .or_else(|| themed("folder"))
@@ -836,6 +849,35 @@ pub struct Geometry {
     pub output: String,
     pub output_id: i64,
     pub desktop: i64,
+    /// Where each window class has its icon, for windows minimized into the dock.
+    pub icons: Vec<(String, Rectangle)>,
+}
+impl Geometry {
+    /// The slot at `offset` along the strip, kept inside the body when the strip scrolls.
+    pub fn slot(&self, offset: f32, target: f32) -> Rectangle {
+        let [across, along] = if self.vertical {
+            [self.padding[1], self.padding[0]]
+        } else {
+            self.padding
+        };
+        let length = if self.vertical {
+            self.body.height
+        } else {
+            self.body.width
+        };
+        let offset = (along + offset).min(length - along - target).max(0.0);
+        let (x, y) = if self.vertical {
+            (across, offset)
+        } else {
+            (offset, across)
+        };
+        Rectangle {
+            x: self.body.x + x,
+            y: self.body.y + y,
+            width: target,
+            height: target,
+        }
+    }
 }
 pub fn geometry(
     p: &Preferences,
@@ -1015,6 +1057,7 @@ pub fn geometry(
         output: String::new(),
         output_id: 0,
         desktop: 1,
+        icons: Vec::new(),
     }
 }
 pub fn fullscreen(geometry: &Geometry, windows: &[Window]) -> bool {
@@ -1136,7 +1179,15 @@ impl crate::compositor::Compositor {
                         tags.iter().any(|tag| tag == "enzui-borderless-fullscreen")
                     }),
                 minimized: value["hidden"] == true || workspace <= 0,
+                parent: None,
             });
+        }
+        let mut seen = BTreeSet::new();
+        if !windows.iter().all(|window| seen.insert(window.group_id())) {
+            let parents = self.window_parents().await;
+            for window in &mut windows {
+                window.parent = parents.get(&window.target.address).cloned();
+            }
         }
         let scale = output["scale"]
             .as_f64()
@@ -1163,6 +1214,16 @@ impl crate::compositor::Compositor {
             output_id: output["id"].as_i64().unwrap_or(0),
             desktop: output["activeWorkspace"]["id"].as_i64().unwrap_or(1),
         })
+    }
+    async fn window_parents(&self) -> std::collections::HashMap<String, String> {
+        let lua = format!(
+            "{}\nlocal t={{}} for _,w in ipairs(hl.get_windows()) do local p=enzui_dock_parent(w.address) if p then t[#t+1]=string.format('\"%s\":\"%s\"',w.address,p) end end return '{{'..table.concat(t,',')..'}}'",
+            include_str!("../../../../config/dock-policy.lua"),
+        );
+        let Ok(text) = self.request(&["repl", &lua]).await else {
+            return Default::default();
+        };
+        serde_json::from_str(&text).unwrap_or_default()
     }
     pub async fn prepare_dock(&self, snapshot: &Snapshot) -> Result<(), String> {
         let lua = format!(
@@ -1435,8 +1496,25 @@ impl crate::compositor::Compositor {
         };
         let output =
             serde_json::to_string(&geometry.output).expect("serializing a string cannot fail");
+        let icons = geometry
+            .icons
+            .iter()
+            // JSON and Lua escape control characters differently.
+            .filter(|(class, _)| !class.contains(char::is_control))
+            .map(|(class, r)| {
+                format!(
+                    "[{}]={{{},{},{},{}}}",
+                    serde_json::to_string(class).expect("serializing a string cannot fail"),
+                    r.x,
+                    r.y,
+                    r.width,
+                    r.height
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
         let lua = format!(
-            "{}\n{}\n{}\n{}\nenzui_edge_dock({output}, {sensor})\nreturn enzui_dock_update({}, {output}, {}, {}, {}, {}, {}, {})",
+            "{}\n{}\n{}\n{}\nenzui_edge_dock({output}, {sensor})\nreturn enzui_dock_update({}, {output}, {}, {}, {}, {}, {}, {}, {{{icons}}})",
             include_str!("../../../../config/shell-reservations.lua"),
             include_str!("../../../../config/dock-policy.lua"),
             include_str!("../../../../config/output-size.lua"),

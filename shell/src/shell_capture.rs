@@ -334,18 +334,24 @@ impl Shell {
         self.desired_settings.capture.show_pointer
     }
 
+    pub(crate) fn capture_active(&self) -> bool {
+        self.capture.placing || !self.capture.screens.is_empty()
+    }
+
     pub(crate) fn open_capture(&mut self) -> Task<Message> {
         if !self.capture.screens.is_empty() || self.capture.placing {
             return self.close_capture();
         }
-        if self.recording.is_some() {
-            return self.stop_recording();
+        if self.recording.is_some() || self.recording_start.is_some() {
+            return self.capture_message(CaptureMessage::Screen);
         }
         self.capture.placing = true;
         self.capture.generation = self.capture.generation.wrapping_add(1);
         let generation = self.capture.generation;
+        let had_preview = self.private_preview_active();
+        let hide_preview = self.private_preview_sync();
         let (had_toast, hide) = self.pause_toasts(true);
-        let settle = Duration::from_millis(if had_toast { 180 } else { 0 });
+        let settle = Duration::from_millis(if had_toast || had_preview { 180 } else { 0 });
         let (compositor, controls) = (self.compositor.clone(), self.controls.clone());
         let grab = Task::perform(
             async move {
@@ -377,7 +383,7 @@ impl Shell {
             },
             move |result| Message::Capture(CaptureMessage::Frozen(generation, result)),
         );
-        Task::batch([hide, grab])
+        Task::batch([hide, hide_preview, grab])
     }
 
     pub(crate) fn close_capture(&mut self) -> Task<Message> {
@@ -390,13 +396,14 @@ impl Shell {
             self.capture.kind = screen.kind;
         }
         let (_, toasts) = self.pause_toasts(false);
-        Task::batch(
-            self.capture
-                .screens
-                .drain()
-                .map(|(id, _)| window::close(id))
-                .chain([toasts]),
-        )
+        let close_screens: Vec<_> = self
+            .capture
+            .screens
+            .drain()
+            .map(|(id, _)| window::close(id))
+            .collect();
+        let restore_preview = self.private_preview_sync();
+        Task::batch(close_screens.into_iter().chain([toasts, restore_preview]))
     }
 
     pub(crate) fn capture_window(
@@ -802,7 +809,7 @@ impl Shell {
             CaptureAction::GetTextModel => {
                 let close = self.close_capture();
                 close.chain(Task::done(Message::SettingsPage(
-                    enzimos_shell::ai_services::ServiceId::Ocr.row_route(),
+                    enzimos_shell::ai_services::ServiceId::Ocr.section_route(),
                 )))
             }
             CaptureAction::Take => self.take_capture(id),

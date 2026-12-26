@@ -130,7 +130,7 @@ pub fn label(id: &str) -> &str {
         "builtin.controls" => tr("shell-control-center-2"),
         "builtin.notifications" => tr("shell-notifications"),
         "builtin.assistant" => tr("shell-assistant"),
-        "plugin:clipboard/history" => tr("shell-clipboard"),
+        "builtin.clipboard" => tr("shell-clipboard"),
         _ => id,
     }
 }
@@ -189,7 +189,7 @@ fn element<'a, Message: 'a>(
         .spacing(8)
         .align_y(iced::Alignment::Center)
         .into(),
-        "plugin:clipboard/history" => row![
+        "builtin.clipboard" => row![
             icon("clipboard"),
             words(enzimos_shell::i18n::tr("shell-clipboard").into())
         ]

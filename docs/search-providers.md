@@ -28,11 +28,14 @@ ObjectPath=/dev/enzim/Mail/SearchProvider
 Version=1
 # Optional:
 MinQueryLength=2
+TakesText=false
 ```
 
 - `DesktopId` names the app. Search shows the app's own name and icon from its desktop entry, and drops the provider when that entry is missing, hidden, `NoDisplay`, or not allowed for the account by parental controls.
 - `BusName` must belong to the app: for an enzUI provider it is **exactly** the desktop ID without `.desktop` (`dev.enzim.Mail`); for a GNOME one, that ID or a name under it (`org.gnome.Epiphany.SearchProvider`). A declaration whose bus name names another app is ignored.
+- `TakesText=true` says that a result can be opened with text, as a chat can. Once the person has chosen the app, Search then also asks for an empty query, which the app answers with what was used last, and offers to write something before it opens the result.
 - A Flatpak app may only own names under its own ID. That is what ties a sandboxed provider to its app.
+- Flatpak doesn't export this file, so Search also reads `share/enzui/search-providers/<app ID>.ini` inside each installed app. Only the file named after the app counts, and it can only declare that app.
 - Files under `$XDG_DATA_HOME` override system ones with the same name. Unknown keys are ignored. Files larger than 4 KiB, or with an invalid bus name or object path, are ignored.
 
 GNOME providers are read from `$XDG_DATA_DIRS/gnome-shell/search-providers/*.ini` (`[Shell Search Provider]`, `Version=2`; `DefaultDisabled=true` ones are skipped). An enzUI provider for the same `DesktopId` wins.
@@ -78,7 +81,7 @@ and line breaks in the title, or beyond the limit are dropped. Tabs and line
 breaks become spaces. Text is shown as plain text on one line, never as
 markup.
 
-**`Activate` and `LaunchSearch` options:** `activation-token` (`s`), when the desktop has one: an XDG activation token the app passes to the window it raises, so focus goes to the app (see `xdg-activation-v1`). Search requests a fresh token from the window where the result was chosen and passes it to enzUI providers. Apps must still work without one when the compositor cannot provide it; receiving a token does not guarantee focus will be granted. GNOME's legacy provider interface has no token argument and retains its timestamp framing. `timestamp` (`u`) is included for GNOME-style apps.
+**`Activate` and `LaunchSearch` options:** `activation-token` (`s`), when the desktop has one: an XDG activation token the app passes to the window it raises, so focus goes to the app (see `xdg-activation-v1`). Search requests a fresh token from the window where the result was chosen and passes it to enzUI providers. Apps must still work without one when the compositor cannot provide it; receiving a token does not guarantee focus will be granted. GNOME's legacy provider interface has no token argument and retains its timestamp framing. `timestamp` (`u`) is included for GNOME-style apps. `Activate` also has `text` (`s`, up to 8 KiB) for an app that declares `TakesText`: what the person wrote for this result. The app puts it where they can still change it and never sends it by itself.
 
 ## 3. What Search does
 
@@ -88,6 +91,7 @@ markup.
   - only while the "In apps" source is enabled in Settings › Search;
   - only for providers the person hasn't switched off;
   - not while a category filter other than "In apps" is chosen.
+- **Searching inside one app.** "Search inside", one of the actions of an app's result, puts the app in the field. Only that provider is asked then, for up to 20 results, and D-Bus may start the app to answer, because the person chose it.
 - **Concurrency:**
   - every enabled provider is asked at once, about 120 ms after typing pauses;
   - a provider's answer counts only if the query is still current;

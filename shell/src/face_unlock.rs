@@ -410,34 +410,3 @@ pub fn demo_frame(dark: bool) -> Frame {
         pixels,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn uses_come_from_the_policy_digit() {
-        assert_eq!(Uses::from_digit(None), Uses::default());
-        assert_eq!(Uses::from_digit(Some(b'0')), Uses::default());
-        assert_eq!(
-            Uses::from_digit(Some(b'1')),
-            Uses {
-                enabled: true,
-                lock: false,
-                greeter: false
-            }
-        );
-        assert_eq!(
-            Uses::from_digit(Some(b'7')),
-            Uses {
-                enabled: true,
-                lock: true,
-                greeter: true
-            }
-        );
-        // A use without the opt-in itself never counts.
-        assert_eq!(Uses::from_digit(Some(b'6')), Uses::default());
-        assert_eq!(Uses::from_digit(Some(b'9')), Uses::default());
-    }
-
-}

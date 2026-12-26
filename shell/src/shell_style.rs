@@ -21,15 +21,10 @@ impl ShellStyle {
             Self::Islands => tr("shell-islands"),
         }
     }
-    pub fn from_json(value: Option<&Value>) -> Result<Self, String> {
-        match value {
-            None => Ok(Self::default()),
-            Some(value) => match value.as_str() {
-                Some("frame") => Ok(Self::Frame),
-                Some("islands") => Ok(Self::Islands),
-                _ => Err(tr("shell-invalid-shell-style").into()),
-            },
-        }
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Frame, Self::Islands]
+            .into_iter()
+            .find(|style| style.key() == key)
     }
 }
 

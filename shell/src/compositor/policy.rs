@@ -134,7 +134,7 @@ pub(super) fn popup_horizontal(
     ))
 }
 
-pub(super) fn bottom_panel_anchor(
+pub(super) fn panel_anchor(
     edge: crate::settings::BarEdge,
     pid: u32,
     x: f32,
@@ -142,11 +142,9 @@ pub(super) fn bottom_panel_anchor(
     width: f32,
     height: f32,
 ) -> String {
-    if edge != crate::settings::BarEdge::Bottom {
-        return String::new();
-    }
+    let bottom = edge == crate::settings::BarEdge::Bottom;
     format!(
-        "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene;if scene and type(scene.anchor_panel)==\"function\" and scene.owner_alive({pid}) then assert(scene.anchor_panel(w.address,{pid},{x},{y},{width},{height}),\"Panel anchor rejected\") end;"
+        "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene;if scene and type(scene.anchor_panel)==\"function\" and scene.owner_alive({pid}) then assert(scene.anchor_panel(w.address,{pid},{x},{y},{width},{height},{bottom}),\"Panel anchor rejected\") end;"
     )
 }
 
@@ -165,6 +163,17 @@ pub(super) fn shadowed(
         width + m.left + m.right,
         height + m.top + m.bottom,
     )
+}
+
+/// The height of a panel that changes size while it is attached. The
+/// compositor steps through a rule's earlier sizes around their center, so an
+/// odd step would leave the panel off the bar.
+pub(super) fn even_height(height: f32) -> f32 {
+    (height / 2.0).ceil() * 2.0
+}
+
+pub(super) fn control_height(preferred: f32, available: f32) -> f32 {
+    even_height(preferred).min((available / 2.0).floor() * 2.0)
 }
 
 pub(super) fn attached_y(

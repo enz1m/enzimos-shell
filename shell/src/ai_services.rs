@@ -94,28 +94,10 @@ impl ServiceId {
         }
     }
 
-    /// The row in the "AI services" list.
-    #[must_use]
-    pub fn row_route(self) -> &'static str {
-        match self {
-            Self::Chat => "ai/service-chat",
-            Self::Writing => "ai/service-writing-tools",
-            Self::Transcription => "ai/service-transcription",
-            Self::Speech => "ai/service-text-to-speech",
-            Self::Ocr => "ai/service-ocr",
-            Self::Translation => "ai/service-translation",
-            Self::Detection => "ai/service-object-detection",
-            Self::ObjectSelection => "ai/service-object-selection",
-            Self::Labels => "ai/service-image-labels",
-            Self::BackgroundRemoval => "ai/service-background-removal",
-            Self::Embeddings => "ai/service-embeddings",
-        }
-    }
-
     #[must_use]
     pub fn title_key(self) -> &'static str {
         match self {
-            Self::Chat => "ai-service-chat",
+            Self::Chat => "ai-chat-title",
             Self::Writing => "ai-service-writing",
             Self::Transcription => "ai-service-transcription",
             Self::Speech => "ai-service-speech",
@@ -389,7 +371,6 @@ fn http_service(id: ServiceId, inputs: &HttpInputs<'_>) -> Service {
             };
             (runtimes, inference.preferences.backend.clone(), vec![other])
         }
-        // The speech worker runs on the processor only.
         (Some(_), Kind::Speech) => (vec!["cpu".to_owned()], "cpu".to_owned(), Vec::new()),
         (None, _) => (Vec::new(), String::new(), Vec::new()),
     };
@@ -476,9 +457,11 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
                 })
                 .collect();
             let model = Some(text(entry, "model")).filter(|model| !model.is_empty());
+            let has_downloadable = models.iter().any(|m| !m.installed && !m.needs_runtime);
             let availability = match entry["state"].as_str() {
                 _ if entry["enabled"] == false => Availability::Off,
                 Some("ready") if model.is_some() => Availability::Ready,
+                Some("unavailable") if has_downloadable => Availability::NotInstalled,
                 Some("unavailable") => Availability::Unsupported,
                 Some("disabled") => Availability::Off,
                 _ => Availability::NotInstalled,
@@ -512,6 +495,22 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
             }
         })
         .collect()
+}
+
+/// Writing Tools' availability while it shares the chat models. The control
+/// interface calls the service unavailable whenever no model is installed;
+/// only the catalogue knows whether one can still be downloaded.
+#[must_use]
+pub fn shared_writing_availability(
+    control: &Availability,
+    catalogue: &Availability,
+) -> Availability {
+    match (control, catalogue) {
+        (Availability::Unsupported, Availability::NotInstalled | Availability::Downloading(_)) => {
+            catalogue.clone()
+        }
+        _ => control.clone(),
+    }
 }
 
 /// A runtime's name for people.
@@ -721,30 +720,3 @@ pub const IDLE_CHOICES: [u32; 6] = [5, 10, 30, 60, 300, 900];
 
 /// Benchmark results are kept per model and runtime.
 pub type BenchmarkKey = (String, String);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn service_keys_round_trip() {
-        for id in ServiceId::ALL {
-            assert_eq!(ServiceId::from_key(id.key()), Some(id));
-        }
-        assert_eq!(ServiceId::Detection.bus_id(), "vision.detect");
-        assert_eq!(ServiceId::Labels.bus_id(), "vision.labels");
-        assert_eq!(ServiceId::Transcription.section_route(), "ai/voice-typing");
-        for id in ServiceId::ALL {
-            assert!(
-                crate::settings_catalog::find(id.row_route()).is_some(),
-                "{id:?}"
-            );
-            assert!(
-                crate::settings_catalog::SECTIONS
-                    .iter()
-                    .any(|section| section.route == id.section_route()),
-                "{id:?}"
-            );
-        }
-    }
-}

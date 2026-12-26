@@ -13,6 +13,7 @@ use std::{
 pub const MAX_ACTIVE: usize = 64;
 pub const MAX_PER_APP: usize = 16;
 pub const MAX_HISTORY: usize = 256;
+const MAX_WAIT_MS: u64 = 8 * 24 * 60 * 60 * 1000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Allow,
@@ -25,6 +26,8 @@ pub struct Policy {
     pub dnd: bool,
     pub allow_critical: bool,
     pub hold_fullscreen: bool,
+    /// Whether pop-ups are rows of one panel, which has room for a sender's burst.
+    pub rows: bool,
     pub toast_ms: u32,
     pub rules: BTreeMap<String, Rule>,
     pub history: bool,
@@ -39,6 +42,7 @@ impl Default for Policy {
             dnd: false,
             allow_critical: false,
             hold_fullscreen: true,
+            rows: false,
             toast_ms: 5000,
             rules: BTreeMap::new(),
             history: false,
@@ -96,6 +100,35 @@ pub struct Notification {
     pub unread: bool,
     pub expires: Option<Instant>,
     pub toast: Toast,
+    /// The wall time at which a message put off for later comes back.
+    pub later: Option<u64>,
+}
+impl Notification {
+    /// Whether a person can put this off: a message from an app, not a
+    /// notice that follows the state of something.
+    pub fn can_wait(&self) -> bool {
+        !self.origin.is_internal()
+            && !self.draft.ringing
+            && !self.draft.transient
+            && !self.draft.resident
+            && self.draft.value.is_none()
+            && !self.draft.on_call
+    }
+    /// Whether it goes when all are cleared. An alarm and a call wait for
+    /// their own answer.
+    pub fn clears_with_others(&self) -> bool {
+        !self.draft.ringing && !self.draft.on_call && self.later.is_none()
+    }
+    /// Whether it follows something that goes on: a call, or progress.
+    pub fn is_live(&self) -> bool {
+        !self.origin.is_gone()
+            && !self.draft.ringing
+            && !self.draft.transient
+            && (self.draft.on_call || self.draft.value.is_some_and(|value| value < 100))
+    }
+    pub fn is_ringing(&self) -> bool {
+        self.draft.ringing
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseReason {
@@ -123,6 +156,23 @@ pub struct Archived {
     pub reason: CloseReason,
 }
 impl Archived {
+    pub(super) fn current(notification: &Notification) -> Self {
+        Self {
+            id: 0,
+            principal: notification.origin.principal.clone(),
+            source: notification.origin.label.clone(),
+            summary: notification.draft.summary.clone(),
+            body: notification.draft.body.clone(),
+            image: notification.draft.image.clone(),
+            received_ms: notification.received_ms,
+            closed_ms: notification.updated_ms,
+            reason: CloseReason::Unspecified,
+        }
+    }
+    /// The archived form of [`Origin::group`](super::origin::Origin::group).
+    pub fn group(&self) -> (&str, &str) {
+        (&self.principal, &self.source)
+    }
     pub fn bytes(&self) -> usize {
         self.principal.len()
             + self.source.len()
@@ -292,7 +342,10 @@ impl Model {
                 .ok_or_else(|| tr("shell-notification-identities-exhausted"))?,
         };
         let received_ms = previous.map_or(wall_ms, |old| old.received_ms);
-        let received_at = previous.map_or(now, |old| old.received_at);
+        // A call counts from when it is answered.
+        let received_at = previous
+            .filter(|old| old.draft.on_call == draft.on_call)
+            .map_or(now, |old| old.received_at);
         let revision = self
             .revision
             .checked_add(1)
@@ -301,7 +354,7 @@ impl Model {
         if previous.is_none() {
             self.next_id = id;
         }
-        if self.policy.rule(&origin.principal) == Rule::Block {
+        if self.policy.rule(&origin.principal) == Rule::Block && !draft.ringing {
             self.dirty |= self.active.remove(&id).is_some();
             closed.push(Closed {
                 origin,
@@ -326,8 +379,8 @@ impl Model {
                 let oldest = self
                     .active
                     .values()
-                    .filter(|n| n.origin.principal == origin.principal)
-                    .min_by_key(|n| n.key.revision)
+                    .filter(|n| n.origin.principal == origin.principal && !n.draft.ringing)
+                    .min_by_key(|n| (n.later.is_some(), n.key.revision))
                     .expect("the active set exceeds its nonzero capacity")
                     .key
                     .id;
@@ -337,7 +390,8 @@ impl Model {
                 let oldest = self
                     .active
                     .values()
-                    .min_by_key(|n| n.key.revision)
+                    .filter(|n| !n.draft.ringing)
+                    .min_by_key(|n| (n.later.is_some(), n.key.revision))
                     .expect("the active set exceeds its nonzero capacity")
                     .key
                     .id;
@@ -363,12 +417,17 @@ impl Model {
                     && entry.draft.urgency != Urgency::Critical
                     && entry.toast.visible(now)
             });
-        let held = (!banner || grouped) && draft.urgency != Urgency::Critical;
-        let toast = !held && self.policy.toast(&origin.principal, draft.urgency);
+        let held = (!banner || grouped && !self.policy.rows) && draft.urgency != Urgency::Critical;
+        let toast = draft.ringing || !held && self.policy.toast(&origin.principal, draft.urgency);
         self.revision = revision;
         self.dirty = true;
         let expires = timeout_ms.map(|ms| now + Duration::from_millis(ms.into()));
-        let toast_deadline = now + Duration::from_millis(self.policy.toast_ms.into());
+        let toast_deadline = now
+            + if draft.ringing {
+                Duration::from_secs(24 * 60 * 60)
+            } else {
+                Duration::from_millis(self.policy.toast_ms.into())
+            };
         let toast_until =
             toast.then(|| expires.map_or(toast_deadline, |at| at.min(toast_deadline)));
         let notification = Arc::new(Notification {
@@ -385,12 +444,13 @@ impl Model {
             unread: true,
             expires,
             toast: Toast::new(toast_until),
+            later: None,
         });
         self.active.insert(id, std::sync::Arc::clone(&notification));
         Ok(Posted {
             id,
             notification: Some(notification),
-            toast,
+            toast: toast && !grouped,
             closed,
         })
     }
@@ -402,7 +462,9 @@ impl Model {
             .get(key)
             .filter(|notification| notification.expires.is_none_or(|at| at > now))
             .ok_or_else(|| tr("shell-notification-changed-expired-or-closed"))?;
-        if self.policy.rule(&notification.origin.principal) == Rule::Block {
+        if self.policy.rule(&notification.origin.principal) == Rule::Block
+            && !notification.draft.ringing
+        {
             return Err(tr("shell-notification-app-is-blocked").into());
         }
         match &action {
@@ -435,7 +497,7 @@ impl Model {
     pub fn mark_read(&mut self, key: Key) {
         if self
             .get(key)
-            .is_some_and(|notification| notification.unread)
+            .is_some_and(|notification| notification.unread && !notification.draft.ringing)
             && let Some(notification) = self.active.get_mut(&key.id)
         {
             self.dirty = true;
@@ -443,6 +505,106 @@ impl Model {
             notification.unread = false;
             notification.toast.clear();
         }
+    }
+    /// Puts a message away until `until_ms`; `desktop` is what opens its app
+    /// should the app have closed by then.
+    pub fn postpone(
+        &mut self,
+        key: Key,
+        until_ms: u64,
+        wall_ms: u64,
+        desktop: Option<std::path::PathBuf>,
+    ) {
+        if until_ms <= wall_ms
+            || until_ms - wall_ms > MAX_WAIT_MS
+            || !self.get(key).is_some_and(|entry| entry.can_wait())
+        {
+            return;
+        }
+        if let Some(entry) = self.active.get_mut(&key.id) {
+            let entry = Arc::make_mut(entry);
+            entry.later = Some(until_ms);
+            entry.unread = false;
+            entry.expires = None;
+            entry.toast.clear();
+            if entry.origin.desktop.is_none() {
+                entry.origin.desktop = desktop;
+            }
+            self.dirty = true;
+        }
+    }
+    /// Takes back the messages an earlier session put off.
+    pub(crate) fn restore_later(&mut self, entries: Vec<super::later::Entry>, now: Instant) {
+        for entry in entries.into_iter().take(MAX_ACTIVE) {
+            let (Some(id), Some(revision)) =
+                (self.next_id.checked_add(1), self.revision.checked_add(1))
+            else {
+                return;
+            };
+            if self.policy.rule(&entry.origin.principal) == Rule::Block {
+                continue;
+            }
+            self.next_id = id;
+            self.revision = revision;
+            self.dirty = true;
+            self.active.insert(
+                id,
+                Arc::new(Notification {
+                    key: Key {
+                        epoch: self.epoch,
+                        id,
+                        revision,
+                    },
+                    origin: entry.origin,
+                    draft: entry.draft,
+                    received_ms: entry.received_ms,
+                    received_at: now,
+                    updated_ms: entry.received_ms,
+                    unread: false,
+                    expires: None,
+                    toast: Toast::default(),
+                    later: Some(entry.until_ms),
+                }),
+            );
+        }
+    }
+    /// The messages whose time has come.
+    pub fn due(&self, wall_ms: u64) -> Vec<Arc<Notification>> {
+        self.active
+            .values()
+            .filter(|entry| entry.later.is_some_and(|until| until <= wall_ms))
+            .cloned()
+            .collect()
+    }
+    /// Shows a put-off message as if it had just arrived, and says whether it
+    /// pops up. Without its sender only its words and its app are left.
+    pub fn bring_back(&mut self, id: u32, sender_gone: bool, now: Instant, banner: bool) -> bool {
+        let Some(revision) = self.revision.checked_add(1) else {
+            return false;
+        };
+        let Some(entry) = self.active.get_mut(&id) else {
+            return false;
+        };
+        let entry = Arc::make_mut(entry);
+        let toast = banner
+            && self
+                .policy
+                .toast(&entry.origin.principal, entry.draft.urgency);
+        self.revision = revision;
+        self.dirty = true;
+        entry.key.revision = revision;
+        entry.later = None;
+        entry.unread = true;
+        entry.received_at = now;
+        entry.expires = Some(now + Duration::from_secs(24 * 60 * 60));
+        entry.toast =
+            Toast::new(toast.then(|| now + Duration::from_millis(self.policy.toast_ms.into())));
+        if sender_gone {
+            entry.origin.leave();
+            entry.draft.actions.clear();
+            entry.draft.reply = None;
+        }
+        toast
     }
     pub fn hold_toasts(&mut self, keys: &[Key], now: Instant) {
         let keys: BTreeSet<_> = keys.iter().take(MAX_ACTIVE).copied().collect();
@@ -482,7 +644,7 @@ impl Model {
     }
     /// Whether a notification is showing, so expiry and toast motion need ticks.
     pub fn has_active(&self) -> bool {
-        !self.active.is_empty()
+        self.active.values().any(|entry| entry.later.is_none())
     }
     pub fn expire(&mut self, now: Instant, wall_ms: u64) -> Vec<Closed> {
         let expired: Vec<_> = self
@@ -518,7 +680,10 @@ impl Model {
         let blocked: Vec<_> = self
             .active
             .values()
-            .filter(|notification| self.policy.rule(&notification.origin.principal) == Rule::Block)
+            .filter(|notification| {
+                self.policy.rule(&notification.origin.principal) == Rule::Block
+                    && !notification.draft.ringing
+            })
             .map(|notification| notification.key.id)
             .collect();
         let closed = blocked
@@ -526,9 +691,10 @@ impl Model {
             .filter_map(|id| self.remove(id, CloseReason::Dismissed, wall_ms, false))
             .collect();
         for notification in self.active.values_mut() {
-            if !self
-                .policy
-                .toast(&notification.origin.principal, notification.draft.urgency)
+            if !notification.draft.ringing
+                && !self
+                    .policy
+                    .toast(&notification.origin.principal, notification.draft.urgency)
             {
                 Arc::make_mut(notification).toast.clear();
             }

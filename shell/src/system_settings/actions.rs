@@ -26,6 +26,7 @@ impl SystemSettings {
             Request::HotspotStop(uuid) => hotspot::stop(uuid).await,
             Request::AgentRevokeIdentity(_)
             | Request::AgentRevokePermission { .. }
+            | Request::AgentAppGrant { .. }
             | Request::AgentClearActivity => {
                 let request = request.clone();
                 tokio::task::spawn_blocking(move || match request {
@@ -35,6 +36,9 @@ impl SystemSettings {
                         app,
                         function,
                     } => crate::agent_center::revoke_permission(&agent, &app, &function),
+                    Request::AgentAppGrant { agent, app, grant } => {
+                        crate::agent_center::set_app_grant(&agent, &app, grant)
+                    }
                     _ => crate::agent_center::clear_activity(),
                 })
                 .await
@@ -1755,6 +1759,8 @@ fn explain(tool: &str, line: &str) -> String {
         && (lower.contains("authenticationfailed") || lower.contains("authentication"))
     {
         tr("shell-pairing-was-rejected-put-the-device-in-pairing-mode-and-try-again").into()
+    } else if matches!(tool, "timedatectl" | "hostnamectl") && lower.contains("timed out") {
+        tr("shell-administrator-authorization-timed-out").into()
     } else if line.is_empty() {
         tr!("shell-could-not-complete-the-change", "arg0" => tool.to_owned())
     } else {

@@ -94,6 +94,7 @@ mod tests {
         snapshot.active = (1..=64)
             .map(|id| {
                 Arc::new(Notification {
+                    later: None,
                     key: Key {
                         epoch: 1,
                         id,
@@ -123,11 +124,13 @@ mod tests {
                         image: None,
                         urgency: Urgency::Normal,
                         value: None,
+                        on_call: false,
                         resident: false,
                         transient: false,
                         suppress_sound: false,
                         timeout_ms: 0,
                         saved_file: None,
+                        ringing: false,
                     },
                     received_ms: 1,
                     received_at: std::time::Instant::now(),

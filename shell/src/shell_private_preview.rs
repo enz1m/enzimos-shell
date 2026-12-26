@@ -40,18 +40,36 @@ fn covering(rect: Rectangle) -> Rectangle {
     }
 }
 
+fn preview_window_settings(room: Rectangle) -> window::Settings {
+    // Keep the toplevel resizable so Wayland does not lock xdg_toplevel min/max size to the
+    // first preview's width when a longer entry arrives later; the compositor rule prevents
+    // interactive focus and resizing.
+    let mut settings = window_settings(CLASS, room.width, room.height);
+    settings.resizable = true;
+    settings
+}
+
 impl Shell {
     pub(crate) fn owns_private_preview(&self, id: window::Id) -> bool {
         self.private_preview.window == Some(id)
+    }
+
+    pub(crate) fn private_preview_active(&self) -> bool {
+        self.private_preview.window.is_some() || self.private_preview.preparing
     }
 
     /// The room on the primary bar the window should cover now.
     fn private_preview_wanted(&self) -> Option<Rectangle> {
         let state = &self.private_preview;
         let (owner, room) = state.slot.as_ref()?;
-        (self.chrome_shown() && !state.fullscreen && self.plugin_bar_preview(owner).is_some())
-            .then(|| covering(*room))
-            .filter(|room| room.width >= 1.0 && room.height >= 1.0)
+        should_show_private_preview(
+            self.chrome_shown(),
+            state.fullscreen,
+            self.capture_active(),
+            self.plugin_bar_preview(owner).is_some(),
+        )
+        .then(|| covering(*room))
+        .filter(|room| room.width >= 1.0 && room.height >= 1.0)
     }
 
     pub(crate) fn private_preview_slot(&mut self, owner: String, room: Rectangle) -> Task<Message> {
@@ -122,7 +140,7 @@ impl Shell {
         if self.private_preview.window.is_some() || self.private_preview_wanted().is_none() {
             return Task::none();
         }
-        let (id, open) = window::open(window_settings(CLASS, room.width, room.height));
+        let (id, open) = window::open(preview_window_settings(room));
         self.private_preview.window = Some(id);
         self.private_preview.placed = Some(room);
         open.map(Message::Opened)
@@ -131,6 +149,10 @@ impl Shell {
     pub(crate) fn private_preview_fullscreen(&mut self, fullscreen: bool) -> Task<Message> {
         self.private_preview.fullscreen = fullscreen;
         Task::none()
+    }
+
+    pub(crate) fn private_preview_compositor_reloaded(&mut self) {
+        self.private_preview.placed = None;
     }
 
     pub(crate) fn private_preview_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
@@ -160,15 +182,36 @@ impl Shell {
     }
 
     /// Compositor window events while the bar shows a preview, to follow fullscreen windows,
-    /// which hide the desktop's chrome.
+    /// which hide the desktop's chrome, and pointer presses that can raise the bar over it.
     pub(crate) fn private_preview_subscription(&self) -> Subscription<Message> {
         if self.private_preview.slot.is_none() {
             return Subscription::none();
         }
-        iced::Subscription::run_with(self.compositor.event_socket(), |socket| {
+        let events = iced::Subscription::run_with(self.compositor.event_socket(), |socket| {
             enzimos_shell::workspaces::dock_events(socket.clone())
         })
-        .map(|()| Message::PrivatePreviewCheckFullscreen)
+        .map(|()| Message::PrivatePreviewCheckFullscreen);
+        if self.private_preview.window.is_none() {
+            return events;
+        }
+        let presses = iced::event::listen_raw(|event, _, id| match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+                Some(Message::PrivatePreviewPressed(id))
+            }
+            _ => None,
+        });
+        Subscription::batch([events, presses])
+    }
+
+    /// A pointer press raises the floating bar after the focus change that the compositor
+    /// configuration re-raises the preview on, and a press on an already focused bar changes no
+    /// focus at all, so the preview is raised again once the bar has the press.
+    pub(crate) fn private_preview_pressed(&self, id: window::Id) -> Task<Message> {
+        if !raise_after_press(self.private_preview.window, self.panel, id) {
+            return Task::none();
+        }
+        let compositor = self.compositor.clone();
+        Task::future(async move { compositor.raise_private_preview().await }).discard()
     }
 
     pub(crate) fn private_preview_check_fullscreen(&self) -> Task<Message> {
@@ -177,5 +220,34 @@ impl Shell {
             async move { compositor.desktop_fullscreen().await },
             Message::PrivatePreviewFullscreen,
         )
+    }
+}
+
+/// Whether a pointer press in `pressed` may have raised the bar over an open preview window.
+fn raise_after_press(preview: Option<window::Id>, bar: window::Id, pressed: window::Id) -> bool {
+    preview.is_some() && pressed == bar
+}
+
+
+fn should_show_private_preview(
+    chrome_shown: bool,
+    fullscreen: bool,
+    capture_active: bool,
+    has_preview: bool,
+) -> bool {
+    chrome_shown && !fullscreen && !capture_active && has_preview
+}
+
+#[cfg(test)]
+mod private_preview_tests {
+    use super::should_show_private_preview;
+
+    #[test]
+    fn private_preview_hides_while_capture_overlay_is_active() {
+        assert!(should_show_private_preview(true, false, false, true));
+        assert!(!should_show_private_preview(true, false, true, true));
+        assert!(!should_show_private_preview(false, false, false, true));
+        assert!(!should_show_private_preview(true, true, false, true));
+        assert!(!should_show_private_preview(true, false, false, false));
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use iced::widget::column;
 
 impl SettingsApp {
@@ -10,7 +11,9 @@ impl SettingsApp {
             (
                 "shield-alert",
                 tr("shell-backups-are-not-set-up").to_owned(),
-                if safety.home_history {
+                if let Some(error) = &safety.history_error {
+                    error.clone()
+                } else if safety.home_history {
                     tr("shell-home-history-keeps-earlier-versions-on-this-computer-but-a-backup-on-another").to_owned()
                 } else {
                     tr("shell-nothing-is-kept-anywhere-else-turn-on-home-history-and-add-a-backup-drive").to_owned()
@@ -71,7 +74,9 @@ impl SettingsApp {
                 Some((tr("shell-working"), BadgeTone::Accent)),
             )
         } else if let Some(last) = &safety.last_backup {
-            let where_ = if safety.share_only() {
+            let where_ = if safety.share_only() && safety.remote.to_server() {
+                safety.remote.server_name().to_owned()
+            } else if safety.share_only() {
                 tr!("shell-share-on-server", "arg0" => safety.remote.share.clone(), "arg1" => safety.remote.server.clone())
             } else {
                 safety
@@ -87,6 +92,12 @@ impl SettingsApp {
                 _ => String::new(),
             };
             match last.state.as_str() {
+                "completed" if safety.copy_failed && !safety.share_only() => (
+                    "shield-alert",
+                    tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
+                    tr!("shell-backup-copy-failed", "drive" => where_, "server" => safety.remote.server_name().to_owned()),
+                    Some((tr("shell-check"), BadgeTone::Warning)),
+                ),
                 "completed" => (
                     "shield-check",
                     tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
@@ -117,43 +128,126 @@ impl SettingsApp {
             } else if safety.schedule_enabled {
                 tr("shell-backups-run-automatically-every-day")
             } else {
-                tr("shell-automatic-backups-are-off-back-up-by-hand-below")
+                tr("shell-automatic-backups-are-off")
             };
             (
                 "shield",
                 tr("shell-backups-are-set-up").to_owned(),
-                schedule.to_owned(),
+                schedule.trim_start().to_owned(),
                 None,
             )
         };
         let mut status = crate::settings_app::settings_row(title)
+            .subtitle_wrap(true)
             .subtitle(subtitle)
             .icon(icon);
+        let mut controls = row![].spacing(10).align_y(iced::Alignment::Center);
         if let Some((label, tone)) = badge {
-            status = status.control(self.status_badge(label, tone));
+            controls = controls.push(self.status_badge(label, tone));
         }
-        let mut rows =
-            column![self.mark_setting("backups/overview", status.into_element())].spacing(2);
-        // The backend does not measure the encrypted repository; free space
-        // on the verified drive is shown alone then.
-        match (
-            safety.repository_bytes.or(safety.repository_measured),
-            safety.destination_free,
-        ) {
-            (Some(used), Some(free)) => {
-                rows = rows.push(crate::settings_app::settings_row(tr("shell-space")).subtitle(tr!("shell-used-by-backups-free", "arg0" => super::developer::size_text(used), "arg1" => super::developer::size_text(free))).icon("hard-drive").into_element());
-            }
-            (None, Some(free)) => {
-                rows = rows.push(
-                    crate::settings_app::settings_row(tr("shell-free-on-the-backup-drive"))
-                        .subtitle(super::developer::size_text(free))
-                        .icon("hard-drive")
+        let mut rows = column![].spacing(2);
+        if !running && self.system.jobs.contains_key(&LongJob::BackupNow) {
+            let status = status.control(controls).into_element();
+            rows = rows.push(self.mark_setting("backups/overview", status));
+            rows = rows.push(self.mark_setting(
+                "backups/now",
+                self.job_row(
+                    LongJob::BackupNow,
+                    tr("shell-back-up-now"),
+                    tr("shell-makes-a-new-encrypted-backup-of-the-system-and-your-files"),
+                    tr("shell-back-up-now"),
+                    None,
+                ),
+            ));
+            return rows.into();
+        }
+        let action = if !safety.destination() {
+            Some((
+                tr("shell-set-up-2"),
+                Parent::Section("backups/schedule"),
+                "backup-set-up",
+                true,
+            ))
+        } else if safety.can_back_up() && !running {
+            Some((
+                tr("shell-back-up-now"),
+                Parent::System(super::Message::StartJob(LongJob::BackupNow, None)),
+                "backup-now",
+                self.system_writes(),
+            ))
+        } else {
+            None
+        };
+        if let Some((label, message, id, enabled)) = action {
+            status = status.accessory_width(enzui_theme::text_scale::ui_px(200.0));
+            controls = controls.push(
+                enz_button(label, message)
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id(id.into())
+                    .enabled(enabled)
+                    .into_element(),
+            );
+        }
+        rows.push(self.mark_setting(
+            "backups/overview",
+            self.anchor_setting("backups/now", status.control(controls).into_element()),
+        ))
+        .into()
+    }
+
+    /// Going back to an earlier system, whole.
+    fn system_card<'a>(&self) -> Element<'a, Parent> {
+        let rows = column![
+            crate::settings_app::settings_row(tr("shell-go-back-to-an-earlier-system"))
+                .subtitle(tr("shell-each-update-is-kept-as-its-own-version-start-an-earlier-one-from-updates-you"))
+                .subtitle_wrap(true)
+                .icon("rotate-ccw")
+                .control(enz_button(tr("shell-versions"), Parent::Page(enzimos_shell::settings_catalog::Category::Updates)).id("backups-versions".into()).kind(ButtonKind::Secondary).size(ButtonSize::Sm).into_element())
+                .into_element(),
+            crate::settings_app::settings_row(tr("shell-system-snapshots"))
+                .subtitle(tr("shell-system-snapshots-review-detail"))
+                .subtitle_wrap(true)
+                .icon("layers")
+                .control(
+                    enz_button(tr("shell-review"), send(BackupsMessage::OpenSystemRecovery))
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id("backup-system-recovery".into())
+                        .enabled(self.system_writes())
                         .into_element(),
-                );
-            }
-            _ => {}
-        }
-        rows.into()
+                )
+                .into_element(),
+        ]
+        .spacing(2);
+        self.section_card(rows)
+            .title(tr("shell-the-whole-system"))
+            .description(tr("shell-your-files-stay-as-they-are"))
+            .into_element()
+    }
+
+    fn show_all<'a>(
+        &self,
+        all: bool,
+        count: usize,
+        id: &'static str,
+        message: BackupsMessage,
+    ) -> Element<'a, Parent> {
+        let label = if all {
+            tr("shell-show-fewer").to_owned()
+        } else {
+            tr!("shell-show-all-2", "arg0" => count.to_string())
+        };
+        iced::widget::container(
+            enz_button(label, send(message))
+                .id(id.into())
+                .kind(ButtonKind::Ghost)
+                .size(ButtonSize::Sm)
+                .into_element(),
+        )
+        // The label lines up with the titles above, past the button's own padding.
+        .padding(iced::Padding::ZERO.left(crate::settings_app::row_form::nested_inset()))
+        .into()
     }
 
     fn snapshot_row<'a>(
@@ -232,21 +326,7 @@ impl SettingsApp {
             left: 10.0,
         })]
         .spacing(2);
-        if state.system_tab {
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-system-snapshots"))
-                    .control(
-                        enz_button(tr("shell-review"), send(BackupsMessage::OpenSystemRecovery))
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .id("backup-system-recovery".into())
-                            .enabled(self.system_writes())
-                            .into_element(),
-                    )
-                    .into_element(),
-            );
-        }
-        if list.is_empty() {
+        if list.is_empty() && (state.system_tab || safety.history_error.is_none()) {
             rows = rows.push(self.caption_row(if state.system_tab {
                 tr("shell-no-system-snapshots-yet")
             } else if safety.home_history {
@@ -264,36 +344,12 @@ impl SettingsApp {
             rows = rows.push(self.snapshot_row(snapshot, now));
         }
         if list.len() > SHORT_SNAPSHOTS {
-            let label = if state.all_snapshots {
-                tr("shell-show-fewer").to_owned()
-            } else {
-                tr!("shell-show-all-2", "arg0" => format!("{:}", list.len()))
-            };
-            rows = rows.push(
-                iced::widget::container(
-                    enz_button(
-                        label,
-                        send(BackupsMessage::AllSnapshots(!state.all_snapshots)),
-                    )
-                    .id("backups-all-snapshots".into())
-                    .kind(ButtonKind::Ghost)
-                    .size(ButtonSize::Sm)
-                    .into_element(),
-                )
-                .padding(iced::Padding {
-                    left: 34.0,
-                    ..iced::Padding::ZERO
-                }),
-            );
-        }
-        if state.system_tab {
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-go-back-to-an-earlier-system"))
-                    .subtitle(tr("shell-each-update-is-kept-as-its-own-version-start-an-earlier-one-from-updates-you"))
-                    .icon("rotate-ccw")
-                    .control(enz_button(tr("shell-versions"), Parent::Page(enzimos_shell::settings_catalog::Category::Updates)).id("backups-versions".into()).kind(ButtonKind::Secondary).size(ButtonSize::Sm).into_element())
-                    .into_element(),
-            );
+            rows = rows.push(self.show_all(
+                state.all_snapshots,
+                list.len(),
+                "backups-all-snapshots",
+                BackupsMessage::AllSnapshots(!state.all_snapshots),
+            ));
         }
         rows.into()
     }
@@ -315,15 +371,16 @@ impl SettingsApp {
             subtitle = tr!("shell-incomplete", "arg0" => subtitle.clone());
         }
         let id = point.id.get(..12).unwrap_or(&point.id);
+        let form_open = (state.restore.as_ref()).is_some_and(|form| form.point == point.id);
         let mut actions = row![].spacing(6).align_y(iced::Alignment::Center);
-        if state.working.as_deref() == Some(point.id.as_str()) {
+        if state.working.as_deref() == Some(point.id.as_str()) && !form_open {
             actions = actions.push(self.status_badge(tr("shell-working"), BadgeTone::Accent));
         } else {
             if safety.remote_configured && point.place == Place::Local {
                 actions = actions.push(
                     enz_toolbar_icon(
                         "cloud-upload",
-                        send(BackupsMessage::Move(point.id.clone(), true)),
+                        send(BackupsMessage::CopyToShare(point.id.clone())),
                     )
                     .aria_label(tr("shell-copy-to-the-network-share"))
                     .tooltip(tr("shell-copy-to-the-network-share"))
@@ -332,31 +389,23 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            if point.place == Place::Remote {
-                actions = actions.push(
-                    enz_button(
-                        tr("shell-bring-back"),
-                        send(BackupsMessage::Move(point.id.clone(), false)),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(format!("backup-retrieve-{id}").into())
-                    .enabled(writes && !busy)
-                    .into_element(),
-                );
-            } else {
-                actions = actions.push(
-                    enz_button(
-                        tr("shell-restore"),
-                        send(BackupsMessage::OpenRestore(point.id.clone())),
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id(format!("backup-restore-{id}").into())
-                    .enabled(writes && !busy && point.complete)
-                    .into_element(),
-                );
-            }
+            actions = actions.push(
+                enz_button(
+                    tr("shell-restore"),
+                    send(BackupsMessage::OpenRestore(point.id.clone())),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(format!("backup-restore-{id}").into())
+                .enabled(
+                    writes
+                        && !busy
+                        && point.complete
+                        && !form_open
+                        && safety.offers("own-file-restore"),
+                )
+                .into_element(),
+            );
         }
         crate::settings_app::settings_row(when(&point.time, now))
             .subtitle(subtitle)
@@ -365,96 +414,136 @@ impl SettingsApp {
             .into_element()
     }
 
-    fn restore_form<'a>(&'a self, form: &'a RestoreForm, safety: &Safety) -> Element<'a, Parent> {
-        let now = chrono::Local::now();
+    pub(in crate::settings_app) fn backup_forms(&self) -> Vec<OpenForm> {
+        let state = &self.system.backups;
+        let shown = self.tab(enzimos_shell::settings_catalog::Category::Backups);
+        let on = |tab: &str| shown == Some(tab);
+        let restore = state
+            .restore
+            .as_ref()
+            .filter(|_| on("backups/points"))
+            .map(|form| OpenForm {
+                name: format!("restore/{}", form.point),
+                opener: format!(
+                    "backup-restore-{}",
+                    form.point.get(..12).unwrap_or(&form.point)
+                ),
+                busy: state.working.is_some(),
+                close: send(BackupsMessage::CloseRestore),
+            });
+        let retention = state
+            .retention
+            .as_ref()
+            .filter(|form| {
+                on(if form.home.is_some() {
+                    "backups/history"
+                } else {
+                    "backups/schedule"
+                })
+            })
+            .map(|form| {
+                let (name, opener) = if form.home.is_some() {
+                    ("keep-snapshots", "backup-retention-change")
+                } else {
+                    ("keep-backups", "backup-keep-change")
+                };
+                OpenForm {
+                    name: name.into(),
+                    opener: opener.into(),
+                    busy: state.asking,
+                    close: send(BackupsMessage::EditRetention(None)),
+                }
+            });
+        let setup = on("backups/schedule").then(|| {
+            self.backup_setup_form()
+                .into_iter()
+                .chain(self.backup_share_form())
+        });
+        restore
+            .into_iter()
+            .chain(retention)
+            .chain(setup.into_iter().flatten())
+            .collect()
+    }
+
+    fn restore_form<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        form: &'a RestoreForm,
+    ) -> Element<'a, Parent> {
         let working = self.system.backups.working.is_some();
-        let from = safety
-            .points
-            .iter()
-            .flatten()
-            .find(|p| p.id == form.point)
-            .map_or_else(
-                || tr("shell-the-chosen-backup").to_owned(),
-                |p| when(&p.time, now).to_lowercase(),
-            );
-        let kind = enz_view_switcher(
-            vec![
-                SwitcherPage::new("file", tr("shell-a-file")),
-                SwitcherPage::new("folder", tr("shell-a-folder")),
-            ],
-            usize::from(form.folder),
-            |index| send(BackupsMessage::Folder(index == 1)),
-        )
-        .aria_label(tr("shell-restore-2"))
-        .tab_id_prefix("backup-restore-kind")
-        .into_element();
         let mut field = enz_text_field(
             enzimos_shell::i18n::current().text("shell-its-place-in-your-home-folder"),
-            if form.folder {
-                "Pictures/Holiday 2026"
-            } else {
-                "Documents/report.odt"
-            },
+            "Documents/report.odt",
             &form.path,
             |text| send(BackupsMessage::Path(text)),
         )
         .on_submit(send(BackupsMessage::Restore))
-        .id("backup-restore-path".into());
+        .id("backup-restore-path".into())
+        .enabled(!form.running);
         if let Some(error) = &form.error {
             field = field.error(error.as_str());
         }
-        let field = field.into_element();
-        let single = !form.folder && safety.offers("own-file-restore");
+        let caption = match &form.review {
+            Some(plan) => {
+                let place = &plan.place;
+                let mut text = if place.moved {
+                    tr!("shell-restore-to-home-instead", "folder" => place.original.clone(), "name" => place.name.clone())
+                } else if place.original.is_empty() {
+                    tr!("shell-restore-to-home", "name" => place.name.clone())
+                } else {
+                    tr!("shell-restore-to-folder", "folder" => place.original.clone(), "name" => place.name.clone())
+                };
+                if let Some(bytes) = plan.bytes {
+                    text = format!("{} · {text}", super::super::developer::size_text(bytes));
+                }
+                text
+            }
+            None => tr("shell-restore-hint").into(),
+        };
+        let mut content = column![field.into_element(), self.caption(caption)].spacing(6);
+        if form.running {
+            let progress = form.progress;
+            let fraction = progress.map_or(0.0, |now| now.bytes as f32 / now.total.max(1) as f32);
+            content = content
+                .push(enzui_widgets::progress_bar::enz_progress_bar(
+                    fraction.clamp(0.0, 1.0),
+                ))
+                .push(self.caption(match progress {
+                    Some(now) => tr!("shell-of",
+                        "arg0" => super::super::developer::size_text(now.bytes),
+                        "arg1" => super::super::developer::size_text(now.total)),
+                    None => tr("shell-finding-it-in-the-backup").into(),
+                }));
+        }
         let label = match (working, &form.review) {
-            (true, Some(_) | None) if !single => tr("shell-restoring"),
             (true, None) => tr("shell-checking"),
             (true, Some(_)) => tr("shell-restoring"),
-            (false, None) if single => tr("shell-continue"),
-            (false, _) => tr("shell-restore-2"),
+            (false, None) => tr("shell-continue"),
+            (false, Some(_)) => tr("shell-restore-2"),
         };
-        let buttons = row![
-            iced::widget::space::horizontal(),
+        let leave = if form.running {
+            enz_button(tr("shell-stop"), send(BackupsMessage::StopRestore))
+                .id("backup-restore-stop".into())
+                .enabled(!form.stopping)
+        } else {
             enz_button(tr("shell-cancel"), send(BackupsMessage::CloseRestore))
                 .id("backups-restore-cancel".into())
-                .kind(ButtonKind::Ghost)
-                .size(ButtonSize::Sm)
                 .enabled(!working)
-                .into_element(),
-            enz_button(label, send(BackupsMessage::Restore))
-                .kind(ButtonKind::Primary)
-                .size(ButtonSize::Sm)
-                .id("backup-restore-go".into())
-                .enabled(!working && !form.path.trim().is_empty() && self.system_writes())
-                .into_element(),
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-        let caption = match (&form.review, form.folder, single) {
-            (Some(plan), _, _) => tr!("shell-it-arrives-as-in-your-home-folder-nothing-is-overwritten-an-administra", "arg0" => plan.filename.clone()),
-            (None, true, _) => tr("shell-the-folder-is-saved-as-one-archive-file-in-your-home-folder-at-most-4096-ite").into(),
-            (None, false, true) => tr("shell-the-file-arrives-as-a-new-file-in-your-home-folder-so-nothing-is-overwritten").into(),
-            (None, false, false) => tr("shell-the-file-arrives-as-a-new-file-in-your-home-folder-nothing-is-overwritten-an").into(),
         };
-        self.mark_setting(
-            "backups/points",
-            iced::widget::container(
-                column![
-                    enz_text(enzimos_shell::tr!("shell-restore-from-the-backup-made", "arg0" => enzimos_shell::i18n::argument(&(from))))
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                    kind,
-                    field,
-                    self.caption(caption),
-                    buttons,
-                ]
-                .spacing(10),
+        RowForm::new(opener, content)
+            .buttons(
+                leave,
+                enz_button(label, send(BackupsMessage::Restore))
+                    .id("backup-restore-go".into())
+                    .enabled(!working && !form.path.trim().is_empty() && self.system_writes()),
             )
-            .padding([10, 12]),
-        )
+            .view(self)
     }
 
     fn retention_row<'a>(&self, retention: Retention, safety: &Safety) -> Element<'a, Parent> {
         let state = &self.system.backups;
+        let form = state.retention.as_ref().filter(|form| form.home.is_some());
         let parts: Vec<String> = [
             (retention.hourly, "hourly"),
             (retention.daily, "daily"),
@@ -473,7 +562,7 @@ impl SettingsApp {
             .subtitle(parts.join(", "))
             .subtitle_wrap(true)
             .icon("layers");
-        if safety.offers("home-retention-set") && state.retention.is_none() {
+        if safety.offers("home-retention-set") {
             row = row.control(
                 enz_button(
                     tr("shell-change-2"),
@@ -482,15 +571,14 @@ impl SettingsApp {
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
                 .id("backup-retention-change".into())
-                .enabled(self.system_writes())
+                .enabled(self.system_writes() && form.is_none())
                 .into_element(),
             );
         }
-        let mut column = column![row.into_element()].spacing(2);
-        if let Some(form) = state.retention.as_ref().filter(|form| form.home.is_some()) {
-            column = column.push(self.retention_form(form));
+        match form {
+            Some(form) => self.retention_form(row.into_element(), form),
+            None => row.into_element(),
         }
-        column.into()
     }
 
     fn cleanup_row<'a>(
@@ -546,11 +634,15 @@ impl SettingsApp {
         rows.into()
     }
 
-    fn retention_form<'a>(&self, form: &RetentionForm) -> Element<'a, Parent> {
+    fn retention_form<'a>(
+        &self,
+        opener: Element<'a, Parent>,
+        form: &RetentionForm,
+    ) -> Element<'a, Parent> {
         let asking = self.system.backups.asking;
         let stepper =
             |index: usize, title: &'static str, value: u32, min: u32| -> Element<'a, Parent> {
-                crate::settings_app::settings_row(title)
+                form_row(title)
                     .control(
                         enzui_widgets::stepper::enz_stepper(
                             i32::try_from(value).unwrap_or(0),
@@ -564,7 +656,7 @@ impl SettingsApp {
                     )
                     .into_element()
             };
-        let mut rows = column![].spacing(2);
+        let mut rows = column![];
         if let Some(home) = form.home {
             rows = rows
                 .push(self.caption(tr("shell-home-snapshots-kept-by-future-cleanup")))
@@ -576,7 +668,7 @@ impl SettingsApp {
                 .push(stepper(5, tr("shell-taken-by-hand"), home.manual, 1));
         }
         if let Some(policy) = form.backup {
-            rows = rows.push(crate::settings_app::settings_row(tr("shell-remove-old-backups-automatically"))
+            rows = rows.push(form_row(tr("shell-remove-old-backups-automatically"))
                 .subtitle(tr("shell-cleanup-follows-successful-local-backups-and-network-copies-turning-it-off-c"))
                 .switch(policy.automatic, |v| send(BackupsMessage::CleanupAutomatic(v))).enabled(!asking).into_element());
             let picker = enzui_widgets::combo_box::enz_combo_box(
@@ -601,7 +693,7 @@ impl SettingsApp {
             .enabled(!asking)
             .into_element();
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-keep-backups"))
+                form_row(tr("shell-keep-backups"))
                     .control(picker)
                     .into_element(),
             );
@@ -622,67 +714,47 @@ impl SettingsApp {
         } else {
             tr("shell-keep-at-least-one-snapshot-taken-by-hand-and-between-1-and-1000-timed-ones-i")
         }));
-        rows = rows.push(
-            row![
-                iced::widget::space::horizontal(),
+        RowForm::new(opener, rows)
+            .buttons(
                 enz_button(
                     tr("shell-cancel"),
-                    send(BackupsMessage::EditRetention(None))
+                    send(BackupsMessage::EditRetention(None)),
                 )
                 .id("backups-retention-cancel".into())
-                .kind(ButtonKind::Ghost)
-                .size(ButtonSize::Sm)
-                .enabled(!asking)
-                .into_element(),
+                .enabled(!asking),
                 enz_button(
                     if asking {
                         enzimos_shell::i18n::tr("shell-waiting")
                     } else {
                         enzimos_shell::i18n::tr("shell-apply")
                     },
-                    send(BackupsMessage::ApplyRetention)
+                    send(BackupsMessage::ApplyRetention),
                 )
-                .kind(ButtonKind::Primary)
-                .size(ButtonSize::Sm)
                 .id("backup-retention-apply".into())
-                .enabled(!asking && valid && self.system_writes())
-                .into_element(),
-            ]
-            .spacing(8),
-        );
-        iced::widget::container(rows)
-            .padding(iced::Padding {
-                left: 28.0,
-                top: 4.0,
-                bottom: 8.0,
-                right: 0.0,
-            })
-            .into()
+                .enabled(!asking && valid && self.system_writes()),
+            )
+            .view(self)
     }
 
-    fn outcome_banner<'a>(&self, in_history: bool) -> Option<Element<'a, Parent>> {
+    fn outcome_banner<'a>(&self, card: &str) -> Option<Element<'a, Parent>> {
         let state = &self.system.backups;
         let outcome = state
             .outcome
             .as_ref()
-            .filter(|_| state.outcome_in_history == in_history)?;
+            .filter(|_| state.outcome_on == card)?;
         let banner = match outcome {
-            Outcome::Restored(name, true) => enz_banner(tr!("shell-the-folder-was-saved-as-one-archive-file", "arg0" => name.clone()))
+            Outcome::Restored(item) => enz_banner(tr!("shell-restore-done", "name" => item.name.clone()))
                 .tone(BannerTone::Success)
-                .body(tr("shell-it-is-a-tar-archive-in-your-home-folder-open-it-in-files-to-take-out-what-yo"))
-                .action_text(tr("shell-show-in-files"))
-                .on_action(send(BackupsMessage::ShowHome)),
-            Outcome::Restored(name, false) => enz_banner(tr!("shell-restored-as-in-your-home-folder", "arg0" => name.clone()))
-                .tone(BannerTone::Success)
-                .body(if name.ends_with(".bin") {
-                    tr("shell-rename-it-to-use-it-the-file-you-have-now-was-not-replaced")
+                .body(if item.moved {
+                    tr!("shell-restore-done-home-instead", "folder" => item.original.clone())
+                } else if item.original.is_empty() {
+                    tr("shell-restore-done-home").into()
                 } else {
-                    tr("shell-it-keeps-its-type-so-it-opens-like-the-original-the-file-you-have-now-was-no")
+                    tr!("shell-restore-done-folder", "folder" => item.original.clone())
                 })
                 .action_text(tr("shell-show-in-files"))
-                .on_action(send(BackupsMessage::ShowHome)),
-            Outcome::Copied(true) => enz_banner(tr("shell-the-backup-was-copied-to-the-network-share")).tone(BannerTone::Success),
-            Outcome::Copied(false) => enz_banner(tr("shell-the-backup-was-brought-back-to-this-computer")).tone(BannerTone::Success),
+                .on_action(send(BackupsMessage::ShowFolder(item.folder.clone()))),
+            Outcome::Copied => enz_banner(tr("shell-the-backup-was-copied-to-the-network-share")).tone(BannerTone::Success),
             Outcome::Snapshot(number) => enz_banner(tr!("shell-snapshot-of-your-home-folder-was-taken", "arg0" => format!("{:}", number))).tone(BannerTone::Success),
             Outcome::Kept => enz_banner(tr("shell-what-is-kept-was-changed"))
                 .tone(BannerTone::Success)
@@ -725,20 +797,33 @@ impl SettingsApp {
                 .into_element(),
             );
         };
-        let now = chrono::Local::now();
-        let mut body = body.push(
-            self.section_card_for("backups/overview", self.backups_overview(safety))
-                .title(tr("shell-overview"))
-                .into_element(),
-        );
+        let page = enzimos_shell::settings_catalog::Category::Backups;
+        let body = body
+            .push(
+                self.section_card_for("backups/overview", self.backups_overview(safety))
+                    .into_element(),
+            )
+            .push(self.tab_bar(page));
+        match self.tab(page) {
+            Some("backups/schedule") => body
+                .push(self.encrypted_backups_card(safety))
+                .push(self.backup_rules_card(safety)),
+            Some("backups/history") => body.push(self.snapshots_card(safety)),
+            Some("backups/space") => body.push(self.backup_space_card(safety)),
+            _ => body
+                .push(self.restore_card(safety))
+                .push(self.system_card()),
+        }
+    }
 
-        let mut history =
-            column![
-                self.switch_setting("backups/history", safety.home_history, |on| Self::request(
-                    Request::HomeHistory(on)
-                ))
-            ]
-            .spacing(2);
+    fn snapshots_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
+        let switch = match &safety.history_error {
+            Some(error) => self.mark_setting("backups/history", self.caption_row(error.clone())),
+            None => self.switch_setting("backups/history", safety.home_history, |on| {
+                Self::request(Request::HomeHistory(on))
+            }),
+        };
+        let mut history = column![switch].spacing(2);
         if safety.home_history
             && !safety.home_history_state.is_empty()
             && !matches!(safety.home_history_state.as_str(), "active" | "enabled")
@@ -768,17 +853,18 @@ impl SettingsApp {
         if let Some(retention) = safety.home_retention {
             history = history.push(self.retention_row(retention, safety));
         }
-        if let Some(banner) = self.outcome_banner(true) {
+        if let Some(banner) = self.outcome_banner("backups/history") {
             history = history.push(iced::widget::container(banner).padding([6, 4]));
         }
         history = history.push(self.mark_setting("backups/snapshots", self.snapshot_list(safety)));
-        body = body.push(
-            self.section_card_for("backups/history", history)
-                .title(tr("shell-snapshots"))
-                .description(tr("shell-quick-snapshots-of-your-home-folder-and-of-the-system-kept-on-this-disk-they"))
-                .into_element(),
-        );
+        self.section_card_for("backups/history", history)
+            .title(tr("shell-snapshots"))
+            .description(tr("shell-quick-snapshots-of-your-home-folder-and-of-the-system-kept-on-this-disk-they"))
+            .into_element()
+    }
 
+    fn encrypted_backups_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
+        let now = chrono::Local::now();
         let mut backups = column![].spacing(2);
         let setup_offered = (safety.setup_available || self.system.backups.setup.job_present())
             && self.system.backups.setup.shown(safety.local_configured);
@@ -879,7 +965,7 @@ impl SettingsApp {
                         top: 2.0,
                         right: 10.0,
                         bottom: 6.0,
-                        left: 44.0,
+                        left: crate::settings_app::row_form::text_inset(),
                     }),
                 );
             }
@@ -948,7 +1034,13 @@ impl SettingsApp {
             let mut row = crate::settings_app::settings_row(tr("shell-keep-backups"))
                 .subtitle(summary)
                 .icon("archive");
-            if safety.offers("backup-retention-set") && self.system.backups.retention.is_none() {
+            let form = self
+                .system
+                .backups
+                .retention
+                .as_ref()
+                .filter(|form| form.backup.is_some());
+            if safety.offers("backup-retention-set") {
                 row = row.control(
                     enz_button(
                         tr("shell-change-2"),
@@ -957,20 +1049,14 @@ impl SettingsApp {
                     .kind(ButtonKind::Secondary)
                     .size(ButtonSize::Sm)
                     .id("backup-keep-change".into())
-                    .enabled(self.system_writes())
+                    .enabled(self.system_writes() && form.is_none())
                     .into_element(),
                 );
             }
-            backups = backups.push(row.into_element());
-            if let Some(form) = self
-                .system
-                .backups
-                .retention
-                .as_ref()
-                .filter(|form| form.backup.is_some())
-            {
-                backups = backups.push(self.retention_form(form));
-            }
+            backups = backups.push(match form {
+                Some(form) => self.retention_form(row.into_element(), form),
+                None => row.into_element(),
+            });
         } else if let Some(keep) = safety.keep_last {
             backups = backups.push(crate::settings_app::settings_row(tr("shell-backups-kept")).subtitle(tr!("shell-the-last-this-backend-does-not-report-the-current-cleanup-policy", "arg0" => format!("{:}", keep))).into_element());
         }
@@ -983,105 +1069,113 @@ impl SettingsApp {
             backups =
                 backups.push(self.cleanup_row(tr("shell-last-network-cleanup"), cleanup, now));
         }
-        backups = backups.push(self.mark_setting(
-            "backups/now",
-            if safety.can_back_up() || self.system.jobs.contains_key(&LongJob::BackupNow) {
-                self.job_row(
-                    LongJob::BackupNow,
-                    tr("shell-back-up-now"),
-                    tr("shell-makes-a-new-encrypted-backup-of-the-system-and-your-files"),
-                    tr("shell-back-up-now"),
-                    None,
-                )
-            } else {
-                crate::settings_app::settings_row(tr("shell-back-up-now"))
-                    .subtitle(if safety.share_only() {
-                        tr("shell-back-up-now-needs-drive")
-                    } else {
-                        tr("shell-available-once-a-backup-destination-is-set-up")
-                    })
-                    .icon("hard-drive-upload")
-                    .into_element()
-            },
-        ));
-        body = body.push(
-            self.section_card_for("backups/schedule", backups)
-                .title(tr("shell-encrypted-backups"))
-                .description(tr("shell-encrypted-copies-of-the-whole-system-and-your-files-on-another-drive-or-a-ne"))
-                .into_element(),
-        );
-        body = body.push(self.backup_rules_card(safety));
-        body = body.push(self.backup_space_card(safety));
-
-        let Some(points) = &safety.points else {
-            let row = self.info_row(
-                "archive",
-                if safety.points_error.is_some() { tr("shell-backups-could-not-be-read") } else { tr("shell-backup-browsing-is-not-available") },
-                safety.points_error.as_deref().unwrap_or_else(|| tr("shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not")),
-            );
-            return body.push(
-                self.section_card_for("backups/points", self.mark_setting("backups/points", row))
-                    .title(tr("shell-restore-from-a-backup"))
-                    .description(tr("shell-bring-back-a-file-or-folder-from-any-backup-it-arrives-as-a-new-file-so-noth"))
-                    .into_element(),
-            );
-        };
-        {
-            let state = &self.system.backups;
-            let mut rows = column![].spacing(2);
-            if let Some(banner) = self.outcome_banner(false) {
-                rows = rows.push(iced::widget::container(banner).padding([6, 4]));
-            }
-            if let Some(form) = &state.restore {
-                rows = rows.push(self.restore_form(form, safety));
-            }
-            if points.is_empty() {
-                rows = rows.push(self.mark_setting(
-                    "backups/points",
-                    self.info_row(
-                        "archive",
-                        tr("shell-no-backups-yet"),
-                        tr("shell-each-backup-you-make-appears-here-ready-to-restore-from"),
-                    ),
-                ));
-            }
-            let shown = if state.all_points {
-                points.len()
-            } else {
-                points.len().min(SHORT_LIST)
-            };
-            for (index, point) in points[..shown].iter().enumerate() {
-                let row = self.point_row(point, safety, now);
-                rows = rows.push(if index == 0 && state.restore.is_none() {
-                    self.mark_setting("backups/points", row)
-                } else {
-                    row
-                });
-            }
-            if points.len() > SHORT_LIST {
-                let label = if state.all_points {
-                    tr("shell-show-fewer").to_owned()
-                } else {
-                    tr!("shell-show-all-2", "arg0" => format!("{:}", points.len()))
-                };
-                rows = rows.push(
-                    iced::widget::container(
-                        enz_button(label, send(BackupsMessage::AllPoints(!state.all_points)))
-                            .id("backups-all-points".into())
-                            .kind(ButtonKind::Ghost)
-                            .size(ButtonSize::Sm)
-                            .into_element(),
-                    )
-                    .padding([4, 8]),
-                );
-            }
-            body = body.push(
-                self.section_card_for("backups/points", rows)
-                    .title(tr("shell-restore-from-a-backup"))
-                    .description(tr("shell-bring-back-a-file-or-folder-from-any-backup-it-arrives-as-a-new-file-so-noth"))
-                    .into_element(),
-            );
+        if let Some(banner) = self.outcome_banner("backups/schedule") {
+            backups = backups.push(iced::widget::container(banner).padding([6, 4]));
         }
-        body
+        self.section_card_for("backups/schedule", backups)
+            .title(tr("shell-encrypted-backups"))
+            .description(tr("shell-encrypted-copies-of-the-whole-system-and-your-files-on-another-drive-or-a-ne"))
+            .into_element()
+    }
+
+    pub(in crate::settings_app) fn backups_unread_row<'a>(
+        &self,
+        icon: &'a str,
+        title: &'static str,
+        error: String,
+    ) -> Element<'a, Parent> {
+        crate::settings_app::settings_row(title)
+            .subtitle(error)
+            .subtitle_wrap(true)
+            .icon(icon)
+            .control(
+                enz_button(tr("shell-try-again"), send(BackupsMessage::ReadAgain))
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id("backups-read-again".into())
+                    .into_element(),
+            )
+            .into_element()
+    }
+
+    fn restore_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
+        let now = chrono::Local::now();
+        let Some(points) = &safety.points else {
+            let row = if let Some(error) = &safety.points_error {
+                self.backups_unread_row(
+                    "archive",
+                    tr("shell-backups-could-not-be-read"),
+                    error.clone(),
+                )
+            } else if safety.lists_points {
+                self.loading_row()
+            } else {
+                self.info_row(
+                    "archive",
+                    tr("shell-backup-browsing-is-not-available"),
+                    tr("shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not"),
+                )
+            };
+            return self
+                .section_card_for("backups/points", self.mark_setting("backups/points", row))
+                .title(tr("shell-files-and-folders"))
+                .description(tr("shell-choose-a-day-then-the-file"))
+                .into_element();
+        };
+        let state = &self.system.backups;
+        let mut rows = column![].spacing(2);
+        if let Some(banner) = self.outcome_banner("backups/points") {
+            rows = rows.push(iced::widget::container(banner).padding([6, 4]));
+        }
+        if let Some(form) = &state.restore
+            && !points.iter().any(|point| point.id == form.point)
+        {
+            let row = self.info_row("archive", tr("shell-the-chosen-backup"), "");
+            rows = rows.push(self.restore_form(row, form));
+        }
+        if points.is_empty() {
+            rows = rows.push(self.mark_setting(
+                "backups/points",
+                self.info_row(
+                    "archive",
+                    tr("shell-no-backups-yet"),
+                    tr("shell-each-backup-you-make-appears-here-ready-to-restore-from"),
+                ),
+            ));
+        }
+        let shown = if state.all_points {
+            points.len()
+        } else {
+            points.len().min(SHORT_LIST)
+        };
+        for (index, point) in points.iter().enumerate() {
+            let form = state.restore.as_ref().filter(|form| form.point == point.id);
+            // The backup being restored from stays, however short the list is.
+            if index >= shown && form.is_none() {
+                continue;
+            }
+            let row = self.point_row(point, safety, now);
+            let row = match form {
+                Some(form) => self.restore_form(row, form),
+                None => row,
+            };
+            rows = rows.push(if index == 0 {
+                self.mark_setting("backups/points", row)
+            } else {
+                row
+            });
+        }
+        if points.len() > SHORT_LIST {
+            rows = rows.push(self.show_all(
+                state.all_points,
+                points.len(),
+                "backups-all-points",
+                BackupsMessage::AllPoints(!state.all_points),
+            ));
+        }
+        self.section_card_for("backups/points", rows)
+            .title(tr("shell-files-and-folders"))
+            .description(tr("shell-choose-a-day-then-the-file"))
+            .into_element()
     }
 }

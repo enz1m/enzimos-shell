@@ -5,11 +5,12 @@ mod cups;
 #[path = "portal_print/options.rs"]
 mod options;
 
-pub use options::{Duplex, Orientation, Pages, Paper, Printer, Selection};
+pub use options::{Duplex, Orientation, Pages, Paper, Printer, Route, Selection};
 
 use super::{Chooser, Event, PortalRequest, owned, text};
 use std::collections::HashMap;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, oneshot};
@@ -22,8 +23,22 @@ type Response = (u32, Dict);
 const TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_TOKENS: usize = 256;
 
+/// Name of a memory file whose text must not stay with the printing service.
+pub const PRIVATE_DOCUMENT: &str = "enzimos-private-document";
+
+/// Private jobs that are still to be deleted.
+static PRIVATE_JOBS: AtomicUsize = AtomicUsize::new(0);
+
+fn private(document: &OwnedFd) -> bool {
+    std::fs::read_link(format!("/proc/self/fd/{}", document.as_raw_fd())).is_ok_and(|name| {
+        name.to_string_lossy()
+            .strip_prefix("/memfd:")
+            .is_some_and(|name| name.starts_with(PRIVATE_DOCUMENT))
+    })
+}
+
 /// A print dialog and its starting settings.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct DialogRequest {
     /// Identifier shared with Request.Close.
     pub id: u64,
@@ -43,10 +58,12 @@ pub struct DialogRequest {
     pub has_current_page: bool,
     /// Whether the requesting app can render selected pages.
     pub has_selected_pages: bool,
+    /// Whether the document holds a secret, so the dialog says where a printer takes it.
+    pub private: bool,
 }
 
 /// Outcome of a Shell print dialog.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum DialogAnswer {
     /// The user chose a printer and confirmed the settings.
     Chosen(Box<Selection>),
@@ -136,6 +153,19 @@ pub(super) struct Print {
 }
 
 impl Print {
+    pub(super) fn busy(&self) -> bool {
+        if PRIVATE_JOBS.load(Ordering::Relaxed) > 0 {
+            return true;
+        }
+        let now = Instant::now();
+        self.tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+            .values()
+            .any(|token| token.expires > now)
+    }
+
     pub(super) fn new(chooser: Arc<Chooser>) -> Self {
         Self {
             chooser,
@@ -181,6 +211,10 @@ impl Print {
         response
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one print dialog request, passed on as it came"
+    )]
     async fn ask(
         &self,
         id: u64,
@@ -188,6 +222,7 @@ impl Print {
         title: &str,
         (settings, page_setup): (&Dict, &Dict),
         options: &Dict,
+        private: bool,
         cancel: &Notify,
     ) -> Result<Selection, Response> {
         let (printers, selection);
@@ -230,6 +265,7 @@ impl Print {
             selection,
             has_current_page,
             has_selected_pages,
+            private,
         };
         let (reply, answer) = oneshot::channel();
         if self
@@ -290,6 +326,7 @@ impl Print {
                     title,
                     (&settings, &page_setup),
                     &options,
+                    false,
                     &cancel,
                 )
                 .await
@@ -345,6 +382,8 @@ impl Print {
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .take(token, &caller, Instant::now())
                 });
+            let document: OwnedFd = fd.into();
+            let private = private(&document);
             let (selection, prepared) = match prepared {
                 Some(selection) => (selection, true),
                 None => match self
@@ -354,6 +393,7 @@ impl Print {
                         title,
                         (&Dict::new(), &Dict::new()),
                         &options,
+                        private,
                         &cancel,
                     )
                     .await
@@ -367,14 +407,22 @@ impl Print {
                 .filter(|c| !c.is_control())
                 .take(200)
                 .collect();
-            let document: OwnedFd = fd.into();
             tokio::select! {
                 biased;
                 () = cancel.notified() => return cancelled(),
                 () = std::future::ready(()) => {}
             }
             match tokio::task::spawn_blocking(move || {
-                cups::submit(&selection, &title, document, prepared)
+                let job = cups::submit(&selection, &title, document, prepared)?;
+                if private {
+                    PRIVATE_JOBS.fetch_add(1, Ordering::Relaxed);
+                    let queue = selection.queue().to_owned();
+                    std::thread::spawn(move || {
+                        cups::forget_when_printed(&queue, job);
+                        PRIVATE_JOBS.fetch_sub(1, Ordering::Relaxed);
+                    });
+                }
+                Ok::<_, String>(job)
             })
             .await
             {

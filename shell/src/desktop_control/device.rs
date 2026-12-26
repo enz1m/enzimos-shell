@@ -84,7 +84,14 @@ struct ReadSetting {
 #[serde(deny_unknown_fields)]
 struct Open {
     app: String,
+    #[serde(default, deserialize_with = "optional_folder")]
     folder: Option<String>,
+}
+
+fn optional_folder<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(input)?.filter(|folder| !folder.is_empty()))
 }
 
 #[derive(Deserialize)]
@@ -149,6 +156,20 @@ pub(super) async fn execute(
     }
 }
 
+/// Ends before the broker's request timeout, so a change reported as failed is
+/// never applied afterwards.
+const SAVE_WAIT: Duration = Duration::from_secs(2);
+
+async fn save(change: Change) -> Result<()> {
+    let store = Store::from_environment().ok_or(UNAVAILABLE)?;
+    tokio::task::spawn_blocking(move || store.update_within(SAVE_WAIT, change))
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .map(|_| ())
+        .ok_or(UNAVAILABLE)
+}
+
 async fn set(Setting { setting, value }: Setting) -> Result<Value> {
     let controls = SystemControls::from_environment();
     match setting.as_str() {
@@ -163,10 +184,7 @@ async fn set(Setting { setting, value }: Setting) -> Result<Value> {
             } else {
                 Change::Notification(notifications::preferences::Change::Dnd(enabled))
             };
-            Store::from_environment()
-                .ok_or(UNAVAILABLE)?
-                .update(change)
-                .map_err(|_| UNAVAILABLE)?;
+            save(change).await?;
             Ok(json!({"setting":setting, "enabled":enabled}))
         }
         "brightness" | "volume" => {
@@ -238,7 +256,6 @@ async fn open(compositor: &Compositor, root: &Path, Open { app, folder }: Open) 
     }
     if let Some(folder) = folder {
         if !app.eq_ignore_ascii_case("Files")
-            || folder.is_empty()
             || folder.len() > 1024
             || folder.chars().any(char::is_control)
         {

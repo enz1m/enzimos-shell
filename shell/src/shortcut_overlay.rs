@@ -174,13 +174,20 @@ impl Shell {
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .into_element(),
             search.into_element(),
-            enz_scroll_view(list).height(Length::Fill).into_element(),
+            enz_scroll_view(
+                iced::widget::container(list).padding(iced::Padding {
+                    right: 12.0,
+                    ..Default::default()
+                }),
+            )
+            .height(Length::Fill)
+            .into_element(),
             row![Space::new().width(Length::Fill), settings],
         ]
         .spacing(16);
         let surface = enz_modal_surface(content.into())
             .width(width)
-            .height((size.height - 48.0).clamp(1.0, 880.0))
+            .height((size.height - 48.0).clamp(1.0, 960.0))
             .padding(24.0)
             .on_dismiss(|| {
                 ShellMessage::ShortcutOverlay(Message::Host(ModalHostEvent::Dismissed(
@@ -232,19 +239,17 @@ impl State {
             return enz_text(tr("shell-shortcuts-no-matches")).into_element();
         }
 
-        let mut placement: Vec<_> = (0..groups.len()).collect();
-        if columns > 1 {
-            placement.sort_by_key(|&index| std::cmp::Reverse(groups[index].1.len()));
-        }
-        let mut assigned = vec![Vec::new(); columns];
-        let mut heights = vec![0; columns];
-        for index in placement {
-            let column = (0..columns)
-                .min_by_key(|&column| heights[column])
-                .unwrap_or(0);
-            assigned[column].push(index);
-            heights[column] += groups[index].1.len() + 2;
-        }
+        let group_weights: Vec<usize> = groups
+            .iter()
+            .map(|(_, entries)| {
+                let rows: usize = entries
+                    .iter()
+                    .map(|(binding, _)| 1 + binding.name.chars().count() / 34)
+                    .sum();
+                rows + 2
+            })
+            .collect();
+        let mut assigned = balance_columns(&group_weights, columns);
         for column in &mut assigned {
             column.sort_unstable();
         }
@@ -288,4 +293,21 @@ impl State {
         .spacing(GAP)
         .into()
     }
+}
+
+fn balance_columns(weights: &[usize], columns: usize) -> Vec<Vec<usize>> {
+    let mut placement: Vec<usize> = (0..weights.len()).collect();
+    if columns > 1 {
+        placement.sort_by_key(|&index| std::cmp::Reverse(weights[index]));
+    }
+    let mut assigned = vec![Vec::new(); columns];
+    let mut heights = vec![0usize; columns];
+    for index in placement {
+        let column = (0..columns)
+            .min_by_key(|&column| heights[column])
+            .unwrap_or(0);
+        assigned[column].push(index);
+        heights[column] += weights[index];
+    }
+    assigned
 }

@@ -9,6 +9,7 @@ const NAMES: &[&str] = &[
     "AssistantTrigger",
     "Authentication",
     "Capture",
+    "ClipboardPicker",
     "ClipboardPreview",
     "ControlCenter",
     "Desktop",

@@ -242,7 +242,7 @@ impl Shell {
         self.desktop_busy = true;
         self.desktop_generation = self.desktop_generation.wrapping_add(1);
         let generation = self.desktop_generation;
-        let compositor = self.compositor.clone();
+        let compositor = self.overview_compositor();
         let search = self.search.shown_epoch();
         Task::perform(
             async move { compositor.overview_desktop_focus(id, search).await },
@@ -256,7 +256,7 @@ impl Shell {
         }
         self.quiet = false;
         let band = self.overview_band();
-        self.spread_message(SpreadMessage::Overview(band))
+        self.follow_overview_desktop(band)
     }
 
     pub(crate) fn overview_spread_failed(&mut self) {

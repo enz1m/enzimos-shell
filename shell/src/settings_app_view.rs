@@ -7,7 +7,11 @@ use iced::widget::prewarm::intent;
 const SECTION_PADDING_Y: f32 = 5.0;
 impl SettingsApp {
     pub(super) fn publish_text_size(&self) {
+        let before = i18n::current_label_index();
         i18n::select(self.settings.language);
+        if i18n::current_label_index() != before {
+            std::thread::spawn(enzimos_shell::settings_catalog::prepare_search);
+        }
         i18n::select_formats(self.settings.formats);
         let factor = self.themes.as_ref().map_or_else(
             || self.settings.effective_metrics().text_scale(),
@@ -50,10 +54,22 @@ impl SettingsApp {
     pub(super) fn theme(&self) -> iced::Theme {
         self.tokens().iced_theme()
     }
+    /// Settings can also run without a window, for the Assistant.
+    pub(super) fn ai_page_shown(&self) -> bool {
+        self.page == super::Page::Ai && self.window.is_some() && !self.closing
+    }
     pub(super) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.assistant.config.is_some() && !self.closing {
+                self.assistant
+                    .terminal
+                    .changes()
+                    .map(|()| Message::Assistant(assistant_settings::Message::ConfigChanged))
+            } else {
+                Subscription::none()
+            },
             iced::time::every(self.tick_period()).map(|_| Message::Tick),
-            if self.page == super::Page::Ai && !self.closing {
+            if self.ai_page_shown() {
                 iced::time::every(std::time::Duration::from_secs(3))
                     .map(|_| Message::LocalAi(super::local_ai_settings::Message::RefreshStatus))
             } else {
@@ -64,9 +80,11 @@ impl SettingsApp {
                 .map_or_else(Subscription::none, |watch| {
                     watch.subscription().map(|_| Message::FilesChanged)
                 }),
+            enzimos_shell::ai_readiness::changes().map(|usable| Message::AssistantAi(usable.ai)),
             window::close_requests().map(|_| Message::Close),
             window::open_events().map(Message::Opened),
             self.shortcut_capture_subscription(),
+            self.search_subscription(),
             if self.page == Page::Keyboard {
                 enzimos_shell::shortcut_map::key_labels_subscription().map(|labels| {
                     Message::Shortcuts(shortcuts_settings::Message::KeyLabels(labels))
@@ -126,6 +144,9 @@ impl SettingsApp {
                     else {
                         return None;
                     };
+                    if key == Key::Named(Named::Escape) && modifiers.is_empty() {
+                        return Some(Message::Escape);
+                    }
                     (modifiers == Modifiers::CTRL
                         && key
                             .to_latin(physical_key)
@@ -152,6 +173,7 @@ impl SettingsApp {
             ),
             numeric::subscription(),
             navigation::interrupt_subscription(),
+            self.highlight.subscription(),
             self.agent.subscription(),
             self.file_chooser.subscription(),
             self.process_subscription(),
@@ -164,6 +186,12 @@ impl SettingsApp {
             } else {
                 Subscription::none()
             },
+            if self.page == Page::Sound {
+                enzimos_shell::privacy::subscription().map(|_| Message::AudioChanged)
+            } else {
+                Subscription::none()
+            },
+            self.recovery_key_subscription(),
             if self.page == Page::Updates && !self.closing {
                 Subscription::batch([
                     enzimos_shell::session_activity::subscription().map(|activity| {
@@ -224,7 +252,7 @@ impl SettingsApp {
             Assistant,
             Startup,
             Background,
-            BackupShare,
+            RecoveryKey,
         }
         let (dialog, label, open) = if let Some(dialog) = self.startup_dialog() {
             (Some(dialog), tr("shell-add-startup-app"), Open::Startup)
@@ -234,8 +262,8 @@ impl SettingsApp {
                 tr("shell-background-activity"),
                 Open::Background,
             )
-        } else if let Some(dialog) = self.backup_share_dialog() {
-            (Some(dialog), tr("shell-network-share"), Open::BackupShare)
+        } else if let Some(dialog) = self.recovery_key_dialog() {
+            (Some(dialog), tr("shell-recovery-key"), Open::RecoveryKey)
         } else if let Some(dialog) = self.app_permissions_dialog() {
             (Some(dialog), tr("shell-app-permissions"), Open::Permissions)
         } else if let Some(dialog) = self.plugin_details_dialog() {
@@ -269,7 +297,7 @@ impl SettingsApp {
                 Open::Background => {
                     Message::Background(background_settings::Message::DetailHost(event))
                 }
-                Open::BackupShare => system_pages::backup_share_host(event),
+                Open::RecoveryKey => system_pages::recovery_key_host(event),
             })
             .label(label);
         let page = match self
@@ -279,6 +307,11 @@ impl SettingsApp {
             Some(focus) => host.scoped_to(focus).into_element(),
             None => host.into_element(),
         };
+        let page = enzui_widgets::confirm_dialog::confirm_dialog_host(
+            page,
+            self.removal_dialog(),
+            |event| Message::Removal(removal::Message::Dialog(event)),
+        );
         let mut notices = Vec::new();
         if let Some(error) = &self.error {
             notices.push(
@@ -293,6 +326,17 @@ impl SettingsApp {
         if let Some(notice) = self.users_notice() {
             notices.push(notice);
         }
+        if self
+            .display_colors
+            .iter()
+            .any(|o| o.name.is_empty() && o.hdr_note == "disconnected")
+        {
+            notices.push(enzui_widgets::notice_stack::EnzNotice::new(
+                "hdr-disconnected",
+                tr("shell-hdr-disconnected"),
+                enzui_widgets::toast::ToastTone::Warning,
+            ));
+        }
         if let Some(confirm) = self.display_confirm_notice() {
             notices.push(confirm);
         }
@@ -301,7 +345,7 @@ impl SettingsApp {
         let page = enzui_widgets::toast_host::enz_toast_layer(
             self.background_host(page),
             overlay,
-            enzui_widgets::toast_host::ToastOverlayPlacement::default().trailing(),
+            enzui_widgets::toast_host::ToastOverlayPlacement::default().centred(),
         );
         self.file_chooser.view(page)
     }
@@ -312,17 +356,16 @@ impl SettingsApp {
         let sidebar_theme = theme.clone();
         let top_level_tokens = SidebarRowTokens {
             row_padding_x: 4.0,
-            icon_gap: 3.0,
+            icon_gap: 4.0,
             row_height: (36.0 * scale).max(36.0),
             ..row_tokens
         };
-        let groups = self.matching_search_groups();
-        let first = groups.first().map(|group| group.destination);
-        enz_app_shell(move || self.page_view(&groups))
+        enz_app_shell(|| self.page_view())
             .layout(ShellLayout::TitlebarSidebarContent)
             .tokens(
                 ShellTokens::default()
                     .sidebar_width(theme.sizing.sidebar_width + 24.0)
+                    .content_minimum(460.0)
                     .pane_gutter(0.0),
             )
             .breakpoints(theme.breakpoints)
@@ -336,7 +379,8 @@ impl SettingsApp {
                             "navigation.back",
                             Message::HistoryButton(false),
                         )
-                        .label(tr("shell-navigation-back"))
+                        .aria_label(tr("shell-navigation-back"))
+                        .tooltip("")
                         .id(navigation::BACK_BUTTON.into())
                         .enabled(self.navigation.can_go_back() && !self.closing)
                         .into_element(),
@@ -346,32 +390,13 @@ impl SettingsApp {
                             "navigation.forward",
                             Message::HistoryButton(true),
                         )
-                        .label(tr("shell-forward"))
+                        .aria_label(tr("shell-forward"))
+                        .tooltip("")
                         .id(navigation::FORWARD_BUTTON.into())
                         .enabled(self.navigation.can_go_forward() && !self.closing)
                         .into_element(),
                     )
-                    .center(
-                        {
-                            let field = enzui_widgets::search_field::enz_titlebar_search(
-                                &self.filter,
-                                Message::Filter,
-                            );
-                            use enzimos_shell::settings_catalog::SearchDestination;
-                            match first {
-                                Some(SearchDestination::Page(page)) => {
-                                    field.on_submit(Message::Page(page))
-                                }
-                                Some(SearchDestination::Section(route)) => {
-                                    field.on_submit(Message::RevealSection(route))
-                                }
-                                None => field,
-                            }
-                        }
-                        .placeholder(tr("shell-find-a-setting"))
-                        .id(SEARCH_FIELD)
-                        .into_element(),
-                    )
+                    .center(self.search_field())
                     .id("settings-window")
                     .into_element()
             })
@@ -421,7 +446,7 @@ impl SettingsApp {
                     }
                     let sections = self.sections(category);
                     match category.folder() {
-                        None if sections.len() <= 1 => {
+                        None if sections.len() <= 1 || !super::tabs::tabs(category).is_empty() => {
                             categories = categories.push(intent(
                                 enz_sidebar_row(
                                     category.title(),
@@ -430,7 +455,7 @@ impl SettingsApp {
                                 .tokens(top_level_tokens)
                                 .icon(category.icon())
                                 .id(format!("settings-category-{}", category.page()).into())
-                                .selected(self.page == category && self.filter.trim().is_empty())
+                                .selected(self.page == category)
                                 .enabled(!self.closing)
                                 .into_element(),
                                 Message::Prewarm(category),
@@ -467,6 +492,8 @@ impl SettingsApp {
                                 .filter(|page| self.category_available(*page))
                             {
                                 let sections = self.sections(page);
+                                let listed =
+                                    sections.len() > 1 && super::tabs::tabs(page).is_empty();
                                 pages = pages.push(intent(
                                     enz_sidebar_row(page.title(), Message::Page(page))
                                         .tokens(row_tokens)
@@ -475,15 +502,13 @@ impl SettingsApp {
                                         .id(format!("settings-category-{}", page.page()).into())
                                         .selected(
                                             self.page == page
-                                                && self.filter.trim().is_empty()
-                                                && (self.navigation.selected.is_none()
-                                                    || sections.len() <= 1),
+                                                && (self.navigation.selected.is_none() || !listed),
                                         )
                                         .enabled(!self.closing)
                                         .into_element(),
                                     Message::Prewarm(page),
                                 ));
-                                if self.page == page && sections.len() > 1 {
+                                if self.page == page && listed {
                                     pages = pages.push(self.sidebar_sections(
                                         sections,
                                         30.0,
@@ -549,10 +574,9 @@ impl SettingsApp {
             ..PressableTokens::from_palette(palette)
         };
         let enabled = !self.closing;
-        let searching = !self.filter.trim().is_empty();
         iced::widget::column(entries.into_iter().map(|section| {
             let label = tr(section.label);
-            let selected = !searching && self.navigation.selected == Some(section.route);
+            let selected = self.navigation.selected == Some(section.route);
             let mut semantics = Semantics::new(Role::ListItem)
                 .label(label)
                 .selected(selected);
@@ -615,7 +639,6 @@ impl SettingsApp {
     ) -> Element<'a, Message> {
         let palette = &theme.palette;
         let scale = theme.typography.scale_factor().factor();
-        let active = active && self.filter.trim().is_empty();
         let mut tokens = enzui_widgets::expander::ExpanderTokens::from_palette(palette);
         tokens.header_height = (36.0 * scale).max(36.0);
         tokens.content_inset = 8.0;
@@ -631,9 +654,9 @@ impl SettingsApp {
         } else {
             palette.text_muted
         };
-        enzui_widgets::expander::enz_expander(
+        let expander = enzui_widgets::expander::enz_expander(
             title,
-            expanded && self.filter.trim().is_empty(),
+            expanded,
             move |expanded| {
                 if expanded {
                     open.clone()
@@ -643,23 +666,32 @@ impl SettingsApp {
             },
         )
         .icon(icon)
+        .title_weight(enzui_theme::WeightRung::Medium)
         .id(format!("settings-category-{id}"))
         .tokens(tokens)
-        .content(content.into())
-        .into_element()
+        .content(content.into());
+        match self
+            .updates_attention()
+            .filter(|_| id == enzimos_shell::settings_catalog::Category::Updates.page())
+        {
+            Some(state) => expander
+                .aria_label(format!("{title}, {state}"))
+                .header_action(
+                    enzui_widgets::status_dot::enz_status_dot(
+                        enzui_widgets::status_dot::StatusKind::Info,
+                    )
+                    .decorative()
+                    .into_element(),
+                )
+                .into_element(),
+            None => expander.into_element(),
+        }
     }
     pub(super) fn window_title(&self) -> String {
-        tr!("shell-settings-4", "arg0" => (if self.filter.trim().is_empty() {
-            self.page.title()
-        } else {
-            tr("shell-search")
-        }).to_owned())
+        tr!("shell-settings-4", "arg0" => self.page.title().to_owned())
     }
-    pub(super) fn page_view(
-        &self,
-        groups: &[enzimos_shell::settings_catalog::SearchGroup],
-    ) -> Element<'_, Message> {
-        let page = self.settings_page(groups);
+    pub(super) fn page_view(&self) -> Element<'_, Message> {
+        let page = self.settings_page();
         iced::widget::prewarm::prewarm(page)
             .ahead(self.prewarm.and_then(|page| self.prewarmed_page(page)))
             .into()

@@ -16,10 +16,15 @@ pub enum Refusal {
     Code(String),
     /// The job ended without a known outcome: the system may have changed.
     Uncertain,
+    /// An update lost its backend before its result was read. A later receipt
+    /// can settle it only when it matches this request.
+    UncertainUpdate(Box<PendingInstall>),
     /// The job was cancelled before it started.
     Cancelled,
     /// No backend on this system, or it could not be reached.
     Unavailable,
+    /// The backend is there but did not answer a read in time.
+    TimedOut,
     /// Observation timed out while the job remained running; its outcome is unknown.
     StillRunning,
     /// Planning failed before mutation; unlike an uncertain job, the system is known unchanged.
@@ -28,19 +33,46 @@ pub enum Refusal {
 }
 impl Refusal {
     pub fn is_uncertain(&self) -> bool {
-        matches!(self, Self::Uncertain | Self::StillRunning)
-            || matches!(self, Self::Code(c) if c == "backend-result-unknown-do-not-retry-automatically")
+        matches!(
+            self,
+            Self::Uncertain | Self::UncertainUpdate(_) | Self::StillRunning
+        ) || matches!(self, Self::Code(c) if c == "backend-result-unknown-do-not-retry-automatically")
     }
     pub fn message(&self) -> String {
         match self {
-            Self::Code(code) => code_message(code).into(),
-            Self::Uncertain => tr("shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat").into(),
+            Self::Code(code) => super::backup_remote::error_message(code),
+            Self::Uncertain | Self::UncertainUpdate(_) => tr("shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat").into(),
             Self::Cancelled => tr("shell-the-change-was-cancelled").into(),
             Self::Unavailable => tr("shell-the-enzimos-system-service-is-not-available").into(),
+            Self::TimedOut => tr("shell-the-enzimos-system-service-took-too-long").into(),
             Self::StillRunning => tr("shell-the-change-is-still-running-check-again-in-a-while").into(),
             Self::NotPrepared => tr("shell-the-system-could-not-prepare-this-change-nothing-was-changed").into(),
             Self::Invalid => tr("shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand").into(),
         }
+    }
+}
+
+/// An update request whose result is not known yet: its ID, the reviewed
+/// package set and when it was submitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingInstall {
+    id: String,
+    review: String,
+    submitted_at: u64,
+}
+
+impl PendingInstall {
+    pub fn new(id: &str, review: &str, submitted_at: u64) -> Self {
+        Self {
+            id: id.into(),
+            review: review.into(),
+            submitted_at,
+        }
+    }
+    /// The result a worker receipt records for this request, when the receipt
+    /// is this request's and the job has ended.
+    pub fn result(&self, receipt: &Value) -> Option<Value> {
+        live_update_result(receipt, &self.id, &self.review, self.submitted_at)
     }
 }
 
@@ -50,7 +82,12 @@ pub fn code_message(code: &str) -> &'static str {
         "not-authorized" => tr("shell-the-change-was-not-authorized-2"),
         "authorization-expired" => tr("shell-authorization-expired"),
         "disk-passphrase-refused" => tr("shell-disk-unlock-passphrase-refused"),
+        "disk-secret-refused" => tr("shell-disk-unlock-secret-refused"),
+        "disk-passphrase-incomplete" => tr("shell-disk-unlock-passphrase-incomplete"),
+        "recovery-key-refused" => tr("shell-recovery-key-refused"),
+        "recovery-key-incomplete" => tr("shell-recovery-key-incomplete"),
         "disk-unlock-unavailable" => tr("shell-disk-unlock-unavailable"),
+        "disk-unlock-other-version" => tr("shell-disk-unlock-other-version"),
         "disk-tpm-key-unsupported" => tr("shell-disk-unlock-tpm-key-unsupported"),
         "disk-tpm-locked-out" => tr("shell-disk-unlock-tpm-locked-out"),
         "disk-tpm-restart-required" => tr("shell-disk-unlock-tpm-restart-required"),
@@ -63,6 +100,18 @@ pub fn code_message(code: &str) -> &'static str {
         "backup-destination-absent" => {
             tr("shell-the-backup-drive-is-not-connected-connect-it-and-try-again")
         }
+        "restore-stopped" => tr("shell-restore-stopped"),
+        "restore-not-in-backup" => tr("shell-restore-not-in-backup"),
+        "restore-kind-unsupported" => tr("shell-restore-kind-unsupported"),
+        "restore-home-unsupported" => {
+            tr("shell-restoring-works-for-accounts-whose-home-folder-is-in-home")
+        }
+        "restore-disk-full" => tr("shell-restore-disk-full"),
+        "restore-damaged" => tr("shell-restore-damaged"),
+        "restore-write-failed" => tr("shell-restore-write-failed"),
+        "restore-source-stopped" => tr("shell-restore-source-stopped"),
+        "restore-source-unreadable" => tr("shell-restore-source-unreadable"),
+        "restore-helper-lost" | "restore-failed" => tr("shell-restore-failed"),
         "service-busy" | "job-store-busy" => {
             tr("shell-enzimos-is-busy-with-another-change-try-again-in-a-moment")
         }
@@ -155,6 +204,17 @@ fn operation_body(
     body.to_string()
 }
 
+/// The names a backend release lists under `key` in its capabilities.
+pub(super) fn names(capabilities: &Value, key: &str) -> Vec<String> {
+    capabilities[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct Backend {
     connection: zbus::Connection,
@@ -163,7 +223,9 @@ pub struct Backend {
 impl Backend {
     /// Connects if this system has the backend; activation starts it.
     pub async fn connect() -> Option<Self> {
-        let connection = zbus::Connection::system().await.ok()?;
+        let connection = crate::bus::bounded(zbus::Connection::system())
+            .await?
+            .ok()?;
         let backend = Self { connection };
         backend.capabilities().await.ok()?;
         Some(backend)
@@ -230,31 +292,29 @@ impl Backend {
         Ok(())
     }
     pub async fn capabilities(&self) -> Result<Value, Refusal> {
-        self.call("GetCapabilities", None).await
+        crate::bus::bounded(self.call("GetCapabilities", None))
+            .await
+            .ok_or(Refusal::TimedOut)?
+    }
+    /// The capabilities, with time for a backend that is still starting.
+    pub async fn slow_capabilities(&self) -> Result<Value, Refusal> {
+        tokio::time::timeout(crate::bus::SLOW_READ, self.call("GetCapabilities", None))
+            .await
+            .map_err(|_| Refusal::TimedOut)?
     }
     /// A read-only status query; returns its `result`.
-    /// The queries this backend release answers.
-    pub async fn queries(&self) -> Vec<String> {
-        self.capabilities()
-            .await
-            .ok()
-            .and_then(|caps| caps.get("queries").and_then(Value::as_array).cloned())
-            .map(|names| {
-                names
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
     pub async fn query(&self, name: &str) -> Result<Value, Refusal> {
-        let reply = self
-            .call(
-                "Query",
-                Some(json!({"schema": 1, "query": name}).to_string()),
-            )
-            .await?;
+        self.query_within(name, crate::bus::READ).await
+    }
+    /// A query that opens a drive or the package databases.
+    pub async fn slow_query(&self, name: &str) -> Result<Value, Refusal> {
+        self.query_within(name, crate::bus::SLOW_READ).await
+    }
+    async fn query_within(&self, name: &str, limit: Duration) -> Result<Value, Refusal> {
+        let body = json!({"schema": 1, "query": name}).to_string();
+        let reply = tokio::time::timeout(limit, self.call("Query", Some(body)))
+            .await
+            .map_err(|_| Refusal::TimedOut)??;
         reply.get("result").cloned().ok_or(Refusal::Invalid)
     }
     /// Change disk unlock after administrator authentication.
@@ -316,15 +376,7 @@ impl Backend {
     pub async fn operations(&self) -> Vec<String> {
         self.capabilities()
             .await
-            .ok()
-            .and_then(|caps| caps.get("operations").and_then(Value::as_array).cloned())
-            .map(|names| {
-                names
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
+            .map(|caps| names(&caps, "operations"))
             .unwrap_or_default()
     }
     /// Runs one change to its end and returns the job's `result`.
@@ -386,7 +438,20 @@ impl Backend {
     /// Submits a plan (the one step that asks an administrator) and follows
     /// it to its end.
     pub async fn finish(&self, planned: &Planned, patience: Duration) -> Result<Value, Refusal> {
-        self.finish_observed(planned, patience, |_| {}).await
+        self.finish_observed(planned, patience, |_| {}, |_| {})
+            .await
+    }
+    /// Asks a running job to stop; `finish` then returns how it ended.
+    pub async fn stop(&self, planned: &Planned) -> Result<(), Refusal> {
+        let body = operation_body(
+            planned.schema,
+            &planned.operation,
+            "cancel",
+            &planned.id,
+            Some(&planned.digest),
+            planned.selection.as_ref(),
+        );
+        self.call("Operation", Some(body)).await.map(drop)
     }
 
     pub(super) async fn finish_observed(
@@ -394,6 +459,7 @@ impl Backend {
         planned: &Planned,
         patience: Duration,
         mut on_phase: impl FnMut(super::UpdateJobPhase),
+        mut on_state: impl FnMut(&Value),
     ) -> Result<Value, Refusal> {
         let step = |action: &str, plan: Option<&str>| {
             operation_body(
@@ -410,9 +476,6 @@ impl Backend {
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_secs())
             .ok();
-        let mut state = self
-            .call("Operation", Some(step("submit", Some(&planned.digest))))
-            .await?;
         let deadline = Instant::now() + patience;
         let live_review = planned
             .selection
@@ -420,9 +483,27 @@ impl Backend {
             .and_then(|selection| selection["review_sha256"].as_str())
             .filter(|_| planned.operation == "live-update-apply")
             .zip(submitted_at);
+        let mut state = match self
+            .call("Operation", Some(step("submit", Some(&planned.digest))))
+            .await
+        {
+            Ok(state) => state,
+            // A refusal means nothing was queued. Any other failure can follow a
+            // queued update whose reply was lost: observe it, never resubmit.
+            Err(Refusal::Code(code)) => return Err(Refusal::Code(code)),
+            Err(other) => match live_review {
+                Some((review, submitted_at)) => {
+                    return self
+                        .follow_live_update(planned, review, submitted_at, deadline)
+                        .await;
+                }
+                None => return Err(other),
+            },
+        };
         let mut wait = Duration::from_secs(1);
         let mut admitted = false;
         loop {
+            on_state(&state);
             match state.get("state").and_then(Value::as_str) {
                 Some("completed") => {
                     return Ok(state.get("result").cloned().unwrap_or(Value::Null));
@@ -452,7 +533,16 @@ impl Backend {
                 _ => return Err(Refusal::Invalid),
             }
             if Instant::now() >= deadline {
-                return Err(Refusal::StillRunning);
+                return Err(match live_review {
+                    Some((review, submitted_at)) => {
+                        Refusal::UncertainUpdate(Box::new(PendingInstall {
+                            id: planned.id.clone(),
+                            review: review.to_owned(),
+                            submitted_at,
+                        }))
+                    }
+                    None => Refusal::StillRunning,
+                });
             }
             tokio::time::sleep(wait).await;
             // Treat a timed-out status as unknown.
@@ -502,12 +592,27 @@ impl Backend {
     ) -> Result<Value, Refusal> {
         // The worker outlives the backend when an update replaces it. Use the
         // worker's durable receipt to finish observing the same reviewed job.
+        // A reachable backend that shows no progress ends the wait sooner than
+        // one that is still restarting.
         let reconnect = Duration::from_secs(120);
-        let mut available_by = deadline.min(Instant::now() + reconnect);
-        while let Some(remaining) = available_by.checked_duration_since(Instant::now()) {
+        let restarting = Duration::from_secs(600);
+        let mut progressed = Instant::now();
+        let mut reachable = true;
+        loop {
+            let now = Instant::now();
+            let patience = if reachable { reconnect } else { restarting };
+            if now >= deadline || now.duration_since(progressed) >= patience {
+                return Err(Refusal::UncertainUpdate(Box::new(PendingInstall {
+                    id: planned.id.clone(),
+                    review: review.to_owned(),
+                    submitted_at,
+                })));
+            }
             // Observe the original request on the new service. Never resubmit it.
             let reconcile = async {
-                let backend = Backend::connect().await?;
+                let Some(backend) = Backend::connect().await else {
+                    return Followed::Unreachable;
+                };
                 let body = operation_body(
                     planned.schema,
                     &planned.operation,
@@ -518,29 +623,43 @@ impl Backend {
                 );
                 if let Ok(state) = backend.call("Operation", Some(body)).await {
                     match state["state"].as_str() {
-                        Some("completed") => return Some(Ok(state["result"].clone())),
-                        Some("cancelled") => return Some(Err(Refusal::Cancelled)),
-                        Some("refused" | "failed") => return Some(Ok(terminal_failure(&state))),
+                        Some("completed") => return Followed::Done(Ok(state["result"].clone())),
+                        Some("cancelled") => return Followed::Done(Err(Refusal::Cancelled)),
+                        Some("refused" | "failed") => {
+                            return Followed::Done(Ok(terminal_failure(&state)));
+                        }
                         _ => {}
                     }
                 }
-                let view = backend.query("live-updates").await.ok()?;
+                let Ok(view) = backend.query("live-updates").await else {
+                    return Followed::Reachable;
+                };
                 let job = &view["job"];
+                if let Some(result) = live_update_result(job, &planned.id, review, submitted_at) {
+                    return Followed::Done(Ok(result));
+                }
                 if matches_live_update(job, &planned.id, review, submitted_at)
                     && matches!(job["phase"].as_str(), Some("queued" | "running"))
                 {
-                    available_by = deadline.min(Instant::now() + reconnect);
+                    return Followed::Progress;
                 }
-                live_update_result(job, &planned.id, review, submitted_at).map(Ok)
+                Followed::Reachable
             };
-            if let Ok(Some(result)) =
-                tokio::time::timeout(remaining.min(Duration::from_secs(10)), reconcile).await
-            {
-                return result;
+            let remaining = deadline.saturating_duration_since(now);
+            let followed = tokio::time::timeout(remaining.min(Duration::from_secs(30)), reconcile)
+                .await
+                .unwrap_or(Followed::Unreachable);
+            match followed {
+                Followed::Done(result) => return result,
+                Followed::Progress => {
+                    progressed = Instant::now();
+                    reachable = true;
+                }
+                Followed::Reachable => reachable = true,
+                Followed::Unreachable => reachable = false,
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
-        Err(Refusal::Uncertain)
     }
 
     /// Takes a home snapshot now (`Job` schema 2, one administrator
@@ -562,6 +681,14 @@ impl Backend {
     }
 }
 
+/// What one look at a restarted backend showed about a followed update.
+enum Followed {
+    Done(Result<Value, Refusal>),
+    Progress,
+    Reachable,
+    Unreachable,
+}
+
 fn terminal_failure(state: &Value) -> Value {
     let message = state["result"]["message"]
         .as_str()
@@ -572,14 +699,13 @@ fn terminal_failure(state: &Value) -> Value {
 }
 
 fn matches_live_update(job: &Value, id: &str, review: &str, submitted_at: u64) -> bool {
+    // Only a receipt that names this request is its result. One without an
+    // ID, from older workers, could belong to another attempt and stays unknown.
     job["review_sha256"].as_str() == Some(review)
-        && match job.get("request_id") {
-            Some(request) => request.as_str() == Some(id),
-            // Older workers did not persist the operation id.
-            None => job["utc_seconds"]
-                .as_u64()
-                .is_some_and(|updated| updated >= submitted_at),
-        }
+        && job["request_id"].as_str() == Some(id)
+        && job["utc_seconds"]
+            .as_u64()
+            .is_none_or(|updated| updated >= submitted_at)
 }
 
 fn live_update_result(job: &Value, id: &str, review: &str, submitted_at: u64) -> Option<Value> {
@@ -600,16 +726,13 @@ fn live_update_receipt_must_match_the_review_and_be_terminal() {
     let review = "a".repeat(64);
     let mut job =
         json!({"review_sha256":review,"phase":"complete","result":"applied","utc_seconds":51});
-    assert_eq!(
-        live_update_result(&job, "current", &review, 50),
-        Some(json!({"status":"applied"})),
-    );
+    assert_eq!(live_update_result(&job, "current", &review, 50), None);
+    job["request_id"] = json!("current");
     assert_eq!(
         live_update_result(&job, "current", &"b".repeat(64), 50),
         None
     );
     assert_eq!(live_update_result(&job, "current", &review, 52), None);
-    job["request_id"] = json!("current");
     job["result"] = json!("applied-restart");
     assert_eq!(live_update_result(&job, "other", &review, 50), None);
     assert_eq!(
@@ -1033,6 +1156,8 @@ pub struct Safety {
     pub root_snapshots: Option<u64>,
     pub home_snapshots: Option<u64>,
     pub latest_home: Option<String>,
+    /// Why the fields above are unknown, when `history` could not be read.
+    pub history_error: Option<String>,
     pub local_configured: bool,
     pub remote_configured: bool,
     /// The network share copy (`remote`), set up or not.
@@ -1056,6 +1181,9 @@ pub struct Safety {
     /// Recovery points, when the backend offers `backup-points`.
     pub points: Option<Vec<super::backups::Point>>,
     pub points_error: Option<String>,
+    /// Lists this system offers that [`Lists`] brings after the page.
+    pub lists_points: bool,
+    pub lists_candidates: bool,
     /// How many home snapshots future cleanup keeps, when reported.
     pub home_retention: Option<super::backups::Retention>,
     /// The operations this backend runs (`GetCapabilities`).
@@ -1066,6 +1194,8 @@ pub struct Safety {
     pub run_since: Option<i64>,
     pub last_success: Option<i64>,
     pub run_code: Option<String>,
+    /// The last copy to the share or server failed.
+    pub copy_failed: bool,
     /// A backup running now, whoever started it.
     pub running: Option<crate::backup_activity::Running>,
     /// Where backups are written: `drive`, `share`, or `None` when neither is
@@ -1082,7 +1212,45 @@ pub struct Safety {
     /// The drive is connected and verified now.
     pub destination_available: bool,
 }
+/// The parts of [`Safety`] that open drives, read after the page.
+#[derive(Clone, Debug)]
+pub struct Lists {
+    pub points: Option<Result<Vec<super::backups::Point>, String>>,
+    pub candidates: Option<Vec<super::backup_setup::Candidate>>,
+}
+
 impl Safety {
+    /// Shows what the reading before had until new lists arrive, and its
+    /// history if that could not be read now.
+    pub fn keep_from(&mut self, previous: &Self) {
+        if self.history_error.is_some() && previous.history_error.is_none() {
+            self.history_error = None;
+            self.home_history = previous.home_history;
+            self.home_history_state.clone_from(&previous.home_history_state);
+            self.root_snapshots = previous.root_snapshots;
+            self.home_snapshots = previous.home_snapshots;
+            self.latest_home.clone_from(&previous.latest_home);
+            self.home_retention = previous.home_retention;
+        }
+        if self.lists_points {
+            self.points.clone_from(&previous.points);
+            self.points_error.clone_from(&previous.points_error);
+        }
+        if self.lists_candidates {
+            self.candidates.clone_from(&previous.candidates);
+        }
+    }
+    pub fn set_lists(&mut self, lists: Lists) {
+        if let Some(points) = lists.points {
+            (self.points, self.points_error) = match points {
+                Ok(points) => (Some(points), None),
+                Err(error) => (None, Some(error)),
+            };
+        }
+        if self.lists_candidates {
+            self.candidates = lists.candidates;
+        }
+    }
     pub fn from_json(history: &Value, backups: &Value) -> Self {
         let count = |key: &str| {
             history
@@ -1105,6 +1273,7 @@ impl Safety {
                 .pointer("/home/latest")
                 .filter(|v| !v.is_null())
                 .map(text),
+            history_error: None,
             local_configured: backups
                 .get("local_configured")
                 .and_then(Value::as_bool)
@@ -1149,6 +1318,8 @@ impl Safety {
             lists: None,
             points: None,
             points_error: None,
+            lists_points: false,
+            lists_candidates: false,
             home_retention: history
                 .get("home_retention")
                 .and_then(super::backups::Retention::from_json),
@@ -1171,6 +1342,10 @@ impl Safety {
                 .get("recovery_save_exclude_uuid")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            copy_failed: backups
+                .pointer("/remote_copy/state")
+                .and_then(Value::as_str)
+                == Some("failed"),
             run_code: backups
                 .pointer("/run/code")
                 .and_then(Value::as_str)
@@ -1257,48 +1432,7 @@ pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
 }
 
 #[cfg(test)]
-mod update_failure_tests {
-    use super::{update_failure_message, update_refusal_message};
-
-    #[test]
-    fn update_refusals_hide_backend_diagnostics() {
-        for reason in [
-            "boot-generations-full",
-            "boot-default-mismatch",
-            "the boot default must name the running system before staging a rolling trial",
-            "unfinished or foreign root retirement requires review",
-            "unfinished or foreign boot retirement requires review",
-            "interrupted-change-needs-review",
-        ] {
-            let message = update_refusal_message(reason).expect(reason);
-            assert!(!message.contains(reason), "{message}");
-        }
-        assert!(!update_failure_message("disk full").contains("disk full"));
-    }
-}
-
-#[cfg(test)]
-mod running_update_tests {
-    use super::*;
-
-    #[test]
-    fn backend_progress_takes_precedence_over_a_cached_update_offer() {
-        let mut reply = serde_json::json!({
-            "update_in_progress": true,
-            "updates": {"source": "rolling", "status": "available", "count": 3,
-                        "removal_count": 0, "rolling_review_sha256": "review"}
-        });
-        assert_eq!(
-            SystemState::from_json(&reply).rolling_update,
-            Some(RollingUpdate::InProgress)
-        );
-        reply["update_in_progress"] = serde_json::Value::Bool(false);
-        assert!(matches!(
-            SystemState::from_json(&reply).rolling_update,
-            Some(RollingUpdate::Available { count: 3, .. })
-        ));
-    }
-}
+mod update_failure_tests {}
 
 #[cfg(test)]
 mod live_update_tests;

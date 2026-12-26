@@ -1,6 +1,7 @@
-//! Read-only, bounded file-chooser places from user folders, pins, mounts and recent files.
+//! Bounded file-chooser places from user folders, pins, mounts and the shared recent files.
 
 use enzimos_shell::i18n::tr;
+use enzui_icons::file_type::FileTypeTable;
 use std::path::{Path, PathBuf};
 
 /// A sidebar entry.
@@ -106,7 +107,14 @@ pub(crate) fn user_folder_icon(path: &Path) -> Option<&'static str> {
                     ]
                     .into_iter()
                     .filter_map(|(key, icon)| {
-                        user_folder(&home, &user_dirs, key).map(|path| (path, icon))
+                        user_folder(&home, &user_dirs, key)
+                            .or_else(|| {
+                                USER_FOLDERS
+                                    .iter()
+                                    .find(|folder| folder.0 == key)
+                                    .map(|folder| home.join(folder.1))
+                            })
+                            .map(|path| (path, icon))
                     }),
                 )
                 .map(|(path, icon)| (path.canonicalize().unwrap_or(path), icon))
@@ -115,6 +123,37 @@ pub(crate) fn user_folder_icon(path: &Path) -> Option<&'static str> {
     ICONS
         .iter()
         .find_map(|(folder, icon)| (folder == path).then_some(*icon))
+}
+
+/// The person's own folders, which Search looks through unless they chose others.
+pub fn search_folders() -> Vec<String> {
+    const FIRST: [&str; 6] = [
+        "file-text",
+        "download",
+        "monitor",
+        "image",
+        "music",
+        "video",
+    ];
+    let home = home();
+    let places = user_folders();
+    let mut folders: Vec<String> = Vec::new();
+    for icon in FIRST {
+        for place in places.iter().filter(|place| place.icon == icon) {
+            let path = place
+                .path
+                .canonicalize()
+                .unwrap_or_else(|_| place.path.clone());
+            if let Some(path) = path
+                .to_str()
+                .filter(|_| path != home && path != Path::new("/"))
+                && !folders.iter().any(|known| known == path)
+            {
+                folders.push(path.to_owned());
+            }
+        }
+    }
+    folders
 }
 
 /// Home, the user's folders from `user-dirs.dirs` (standard names otherwise).
@@ -162,7 +201,7 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn file_uri(uri: &str) -> Option<PathBuf> {
+pub fn file_uri(uri: &str) -> Option<PathBuf> {
     let path = PathBuf::from(percent_decode(uri.strip_prefix("file://")?)?);
     (path.is_absolute() && !path.as_os_str().is_empty()).then_some(path)
 }
@@ -209,6 +248,10 @@ pub fn pinned_from(files_app: &str, gtk: &str) -> Vec<Place> {
 
 /// Pinned folders that exist and are not already a standard place.
 pub fn pinned(standard: &[Place]) -> Vec<Place> {
+    pin_candidates(standard).into_iter().filter(|place| place.path.is_dir()).collect()
+}
+
+pub fn pin_candidates(standard: &[Place]) -> Vec<Place> {
     let home = home();
     let config = config_home(&home);
     pinned_from(
@@ -216,8 +259,15 @@ pub fn pinned(standard: &[Place]) -> Vec<Place> {
         &read_bounded(&config.join("gtk-3.0/bookmarks")),
     )
     .into_iter()
-    .filter(|place| place.path.is_dir() && !standard.iter().any(|s| s.path == place.path))
+    .filter(|place| !standard.iter().any(|s| s.path == place.path))
     .collect()
+}
+
+/// Whether `path` is one of the user's folders or a folder pinned in Files.
+pub fn is_offered(path: &Path) -> bool {
+    let places = user_folders();
+    places.iter().any(|place| place.path == path)
+        || pinned(&places).iter().any(|place| place.path == path)
 }
 
 /// Mounted removable drives (`/run/media/$USER/*`, `/media/$USER/*`), then
@@ -269,23 +319,31 @@ pub fn devices() -> Vec<Place> {
     drives
 }
 
+/// An attribute of an XML start tag, unescaped.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    let value = tag.get(start..)?.split('"').next()?;
+    Some(
+        value
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&"),
+    )
+}
+
 /// Files from `recently-used.xbel`, most recently used first: their paths
 /// and when they were used (RFC 3339, as written).
 pub fn recent_from(xbel: &str) -> Vec<(PathBuf, String)> {
     let mut recent: Vec<(PathBuf, String)> = Vec::new();
-    for tag in xbel.split("<bookmark ").skip(1) {
-        let Some(head) = tag.split('>').next() else {
+    for tag in xbel.split("<bookmark").skip(1) {
+        let head = tag.split('>').next().unwrap_or_default();
+        let Some(path) = attribute(head, "href").as_deref().and_then(file_uri) else {
             continue;
         };
-        let attribute = |name: &str| {
-            let start = head.find(&format!("{name}=\""))? + name.len() + 2;
-            Some(head.get(start..)?.split('"').next()?.replace("&amp;", "&"))
-        };
-        let Some(path) = attribute("href").as_deref().and_then(file_uri) else {
-            continue;
-        };
-        let when = attribute("visited")
-            .or_else(|| attribute("modified"))
+        let when = attribute(head, "visited")
+            .or_else(|| attribute(head, "modified"))
             .unwrap_or_default();
         recent.retain(|(seen, _)| *seen != path);
         recent.push((path, when));
@@ -297,13 +355,102 @@ pub fn recent_from(xbel: &str) -> Vec<(PathBuf, String)> {
 
 /// Recently used files that still exist.
 pub fn recent() -> Vec<PathBuf> {
+    recent_paths().into_iter().filter(|path| path.is_file()).collect()
+}
+
+pub fn recent_paths() -> Vec<PathBuf> {
     recent_from(&read_bounded(
         &data_home(&home()).join("recently-used.xbel"),
     ))
     .into_iter()
     .map(|(path, _)| path)
-    .filter(|path| path.is_file())
     .collect()
+}
+
+const XBEL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xbel version="1.0"
+      xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
+      xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"
+>
+</xbel>
+"#;
+
+/// `xbel` with `path` used at `when`: its entry gets the new time, or is added.
+fn used(xbel: &str, path: &Path, mime: &str, when: &str) -> Option<String> {
+    let uri = crate::desktop_portal::uri(path)
+        .replace('&', "&amp;")
+        .replace('\'', "&apos;");
+    // Apps differ in what they escape, so the entry is found by its path.
+    let known = xbel.match_indices("<bookmark ").find_map(|(at, _)| {
+        let (before, rest) = xbel.split_at(at);
+        let (tag, after) = rest.split_once('>')?;
+        let href = attribute(tag, "href")?;
+        (file_uri(&href)? == path).then_some((before, tag, after))
+    });
+    if let Some((before, old, after)) = known {
+        let added = attribute(old, "added").unwrap_or_else(|| when.to_owned());
+        let end = if old.ends_with('/') { "/" } else { "" };
+        return Some(format!(
+            r#"{before}<bookmark href="{uri}" added="{added}" modified="{when}" visited="{when}"{end}>{after}"#
+        ));
+    }
+    let (before, after) = xbel.rsplit_once("</xbel>")?;
+    let mime = mime.replace(['"', '<', '&'], "");
+    Some(format!(
+        r#"{before}  <bookmark href="{uri}" added="{when}" modified="{when}" visited="{when}">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <mime:mime-type type="{mime}"/>
+        <bookmark:applications>
+          <bookmark:application name="enzimOS" exec="&apos;gio open %u&apos;" modified="{when}" count="1"/>
+        </bookmark:applications>
+      </metadata>
+    </info>
+  </bookmark>
+</xbel>{after}"#
+    ))
+}
+
+/// Empties the recent files that apps share.
+pub fn clear_recent() {
+    let list = data_home(&home()).join("recently-used.xbel");
+    if list.exists()
+        && let Err(error) = std::fs::write(&list, XBEL)
+    {
+        eprintln!("recent files could not be cleared: {error}");
+    }
+}
+
+/// Adds an opened file to the recent files that apps share. A list that cannot
+/// be read is left alone.
+pub fn remember(path: &Path) {
+    use std::io::Write as _;
+    let folder = data_home(&home());
+    let list = folder.join("recently-used.xbel");
+    let known = if list.exists() {
+        read_bounded(&list)
+    } else {
+        XBEL.to_owned()
+    };
+    let mime = path
+        .file_name()
+        .map(|name| FileTypeTable::host().classify(&name.to_string_lossy()).mime)
+        .unwrap_or_default();
+    let when = chrono::Utc::now()
+        .format("%Y-%m-%dT%H:%M:%S%.6fZ")
+        .to_string();
+    let Some(text) = used(&known, path, &mime, &when) else {
+        return;
+    };
+    let written = std::fs::create_dir_all(&folder)
+        .and_then(|()| tempfile::NamedTempFile::new_in(&folder))
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.persist(&list).map(drop).map_err(|error| error.error)
+        });
+    if let Err(error) = written {
+        eprintln!("recent files could not be saved: {error}");
+    }
 }
 
 /// Whether `folder` holds configuration or other hidden data, such as `~/.config/autostart`,
@@ -359,7 +506,7 @@ pub fn resolve(typed: &str, folder: &Path, home: &Path) -> Option<PathBuf> {
 }
 
 /// Why a new folder cannot have this name, if it cannot.
-pub fn folder_name_problem(name: &str, folder: &Path) -> Option<&'static str> {
+pub fn folder_name_problem(name: &str, taken: impl Fn(&str) -> bool) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() {
         Some(tr("shell-type-a-name-for-the-new-folder"))
@@ -367,7 +514,7 @@ pub fn folder_name_problem(name: &str, folder: &Path) -> Option<&'static str> {
         Some(tr("shell-folder-names-can-t-contain-slashes"))
     } else if name.len() > 255 {
         Some(tr("shell-this-name-is-too-long"))
-    } else if folder.join(name).symlink_metadata().is_ok() {
+    } else if taken(name) {
         Some(tr("shell-something-with-this-name-is-already-here"))
     } else {
         None

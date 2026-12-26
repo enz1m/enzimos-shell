@@ -17,8 +17,6 @@ pub struct IslandPlacement {
     pub attachment: crate::reveal::Attachment,
     /// Joined to the frame's bar rather than floating by the islands.
     pub frame: bool,
-    /// The card dims the rest of the screen.
-    pub dim: bool,
     pub overview: bool,
 }
 impl IslandPlacement {
@@ -26,7 +24,7 @@ impl IslandPlacement {
         // The window keeps shadow room around the card (`reveal::margins`).
         let m = crate::reveal::margins(self.bottom, self.attachment);
         format!(
-            "{{x={},bar_end={},side_gap={},far_gap={},bottom={},ml={},mt={},mr={},mb={},dim={},frame={},overview={}}}",
+            "{{x={},bar_end={},side_gap={},far_gap={},bottom={},ml={},mt={},mr={},mb={},frame={},overview={}}}",
             self.local_x,
             self.bar_end,
             self.side_gap,
@@ -36,7 +34,6 @@ impl IslandPlacement {
             m.top,
             m.right,
             m.bottom,
-            self.dim,
             self.frame,
             self.overview
         )
@@ -72,6 +69,33 @@ pub struct SwitchEntry {
     pub title: String,
     pub class: String,
     pub image: Option<std::path::PathBuf>,
+    /// The compositor draws a title bar for this window; `size` includes it.
+    pub title_bar: bool,
+    pub size: iced::Size,
+    /// The number of the window's desktop when that is not the current one.
+    pub desktop: Option<u64>,
+}
+
+impl SwitchEntry {
+    fn new(value: &serde_json::Value, target: WindowTarget) -> Self {
+        let class = value["class"].as_str().unwrap_or("");
+        let length = |value: &serde_json::Value| {
+            value
+                .as_f64()
+                .filter(|n| (0.0..1e6).contains(n))
+                .unwrap_or(0.0) as f32
+        };
+        let bar = length(&value["titleBar"]);
+        Self {
+            target,
+            title: display_text(value["title"].as_str().unwrap_or(""), 256),
+            class: display_text(class, 128),
+            image: crate::search::catalogue::icon_for_app_id(class),
+            title_bar: bar > 0.0,
+            size: iced::Size::new(length(&value["size"][0]), length(&value["size"][1]) + bar),
+            desktop: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -79,7 +103,12 @@ pub struct SwitcherSnapshot {
     pub revision: u64,
     pub session: Option<u64>,
     pub selected: usize,
-    pub size: iced::Size,
+    /// Where the switcher's window was clicked, in its own coordinates.
+    pub press: Option<iced::Point>,
+    /// The output's logical size.
+    pub room: iced::Size,
+    /// Physical pixels per logical pixel on the output.
+    pub scale: f32,
     pub entries: Vec<SwitchEntry>,
 }
 
@@ -133,9 +162,12 @@ fn retained_search_focus(value: &serde_json::Value, pid: u32) -> bool {
 /// A window of the window spread, in global logical pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpreadWindow {
+    /// The compositor draws a title bar for this window; `at` and `size` include it.
+    pub title_bar: bool,
     pub address: String,
     /// Monotonic identity assigned when the compositor creates the window.
     pub stable_id: u64,
+    pub floating: bool,
     pub pid: u32,
     pub title: String,
     pub class: String,
@@ -157,10 +189,18 @@ pub struct SpreadDesktop {
     pub desktop: i64,
     /// Bottom-most first, as they are stacked.
     pub windows: Vec<SpreadWindow>,
+    /// Other regular workspaces on the same output, for horizontal Activity travel.
+    pub pages: std::collections::BTreeMap<i64, Vec<SpreadWindow>>,
+}
+
+const MINIMIZED_WORKSPACE: &str = "special:enzui-dock-minimized";
+
+fn is_minimized_workspace(value: &serde_json::Value) -> bool {
+    value["workspace"]["name"].as_str() == Some(MINIMIZED_WORKSPACE)
 }
 
 // The windows a spread shows: the app windows (floating or tiled) on `desktop` of
-// `monitor`, maximized and fullscreen ones included; not pinned, held by the
+// `monitor`, maximized, fullscreen and minimized ones included; not pinned, held by the
 // sidebar or remote.
 fn spread_window(
     value: &serde_json::Value,
@@ -175,7 +215,7 @@ fn spread_window(
         && value["pinned"] != true
         && matches!(value["fullscreen"].as_i64(), Some(0..=2))
         && value["monitor"].as_i64() == Some(monitor)
-        && value["workspace"]["id"].as_i64() == Some(desktop);
+        && (value["workspace"]["id"].as_i64() == Some(desktop) || is_minimized_workspace(value));
     if !shown {
         return None;
     }
@@ -185,8 +225,9 @@ fn spread_window(
             .filter(|n| n.is_finite() && n.abs() < 1e6)
             .map(|n| n as f32)
     };
-    let at = [number(&value["at"][0])?, number(&value["at"][1])?];
-    let size = [number(&value["size"][0])?, number(&value["size"][1])?];
+    let bar = number(&value["titleBar"]).unwrap_or(0.0).max(0.0);
+    let at = [number(&value["at"][0])?, number(&value["at"][1])? - bar];
+    let size = [number(&value["size"][0])?, number(&value["size"][1])? + bar];
     if size[0] < 1.0 || size[1] < 1.0 {
         return None;
     }
@@ -194,8 +235,10 @@ fn spread_window(
     Some((
         value["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
         SpreadWindow {
+            title_bar: bar > 0.0,
             address: target.address,
             stable_id: u64::from_str_radix(&target.stable_id, 16).ok()?,
+            floating: value["floating"].as_bool().unwrap_or(true),
             pid: target.pid,
             title: display_text(value["title"].as_str().unwrap_or(""), 256),
             class: display_text(class, 128),
@@ -206,10 +249,10 @@ fn spread_window(
 }
 
 impl Compositor {
-    /// The windows of the focused output's active desktop, bottom-most first.
+    /// Windows on the overview output, bottom-most first. The first load uses the focused output.
     /// Activities keeps the oldest windows when the spread reaches its size limit.
     pub async fn spread_windows(&self, overview: bool) -> Result<SpreadDesktop, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let scale = output["scale"]
             .as_f64()
             .filter(|s| (0.5..=4.0).contains(s))
@@ -239,19 +282,46 @@ impl Compositor {
             serde_json::from_str(&text).map_err(|_| tr("shell-invalid-window-list"))?;
         const SPREAD_LIMIT: usize = 32;
         const CLIENT_LIMIT: usize = 512;
-        let mut windows: Vec<(i64, SpreadWindow)> = values
+        let clients = values
             .as_array()
-            .ok_or_else(|| tr("shell-invalid-window-list"))?
-            .iter()
-            .take(CLIENT_LIMIT)
-            .filter_map(|value| spread_window(value, monitor, desktop, std::process::id()))
-            .take(if overview { CLIENT_LIMIT } else { SPREAD_LIMIT })
-            .collect();
-        if overview && windows.len() > SPREAD_LIMIT {
-            windows.sort_unstable_by_key(|(_, window)| window.stable_id);
-            windows.truncate(SPREAD_LIMIT);
+            .ok_or_else(|| tr("shell-invalid-window-list"))?;
+        let minimized_workspaces = if clients.iter().take(CLIENT_LIMIT).any(is_minimized_workspace) {
+            self.minimized_workspaces().await
+        } else {
+            std::collections::HashMap::new()
+        };
+        let mut grouped = std::collections::BTreeMap::<i64, Vec<_>>::new();
+        for value in clients.iter().take(CLIENT_LIMIT) {
+            let id = if let Some(id) = value["workspace"]["id"].as_i64().filter(|id| *id > 0) {
+                id
+            } else if is_minimized_workspace(value) {
+                value["stableId"]
+                    .as_str()
+                    .and_then(|stable| minimized_workspaces.get(stable).copied())
+                    .filter(|id| *id > 0)
+                    .unwrap_or(desktop)
+            } else {
+                continue;
+            };
+            if id > 0
+                && (overview || id == desktop)
+                && let Some(window) = spread_window(value, monitor, id, std::process::id())
+            {
+                grouped.entry(id).or_default().push(window);
+            }
         }
-        windows.sort_by_key(|(history, _)| std::cmp::Reverse(*history));
+        let mut pages: std::collections::BTreeMap<_, Vec<_>> = grouped
+            .into_iter()
+            .map(|(id, mut windows)| {
+                if overview && windows.len() > SPREAD_LIMIT {
+                    windows.sort_unstable_by_key(|(_, window)| window.stable_id);
+                }
+                windows.truncate(SPREAD_LIMIT);
+                windows.sort_by_key(|(history, _)| std::cmp::Reverse(*history));
+                (id, windows.into_iter().map(|(_, window)| window).collect())
+            })
+            .collect();
+        let windows = pages.remove(&desktop).unwrap_or_default();
         let output_name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-output"))?
@@ -262,8 +332,22 @@ impl Compositor {
             output: geometry,
             scale: scale as f32,
             desktop,
-            windows: windows.into_iter().map(|(_, window)| window).collect(),
+            windows,
+            pages,
         })
+    }
+
+    async fn minimized_workspaces(&self) -> std::collections::HashMap<String, i64> {
+        let Ok(text) = self
+            .request(&[
+                "--batch",
+                "repl local t={} for k,v in pairs(enzui_dock_minimized or {}) do if type(k)=='string' and type(v)=='number' and v>0 and v%1==0 then t[#t+1]=string.format('\"%s\":%d',k,v) end end return '{'..table.concat(t,',')..'}'",
+            ])
+            .await
+        else {
+            return std::collections::HashMap::new();
+        };
+        serde_json::from_str(&text).unwrap_or_default()
     }
 
     /// Whether the keyboard is still with Search. In the overview, a press on
@@ -325,15 +409,9 @@ impl Compositor {
             })
             .filter_map(|value| {
                 let target = target(value).filter(|t| t.sidebar.is_none())?;
-                let class = value["class"].as_str().unwrap_or("");
                 Some((
                     value["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
-                    SwitchEntry {
-                        title: display_text(value["title"].as_str().unwrap_or(""), 256),
-                        class: display_text(class, 128),
-                        image: crate::search::catalogue::icon_for_app_id(class),
-                        target,
-                    },
+                    SwitchEntry::new(value, target),
                 ))
             })
             .collect();
@@ -384,21 +462,29 @@ impl Compositor {
             .filter(|i| (1..=64).contains(i))
             .ok_or("Invalid switcher selection")? as usize
             - 1;
-        let dimension = |axis, limit| {
-            state["size"][axis]
+        let dimension = |axis: usize| {
+            state["room"][axis]
                 .as_u64()
                 .and_then(|value| u16::try_from(value).ok())
-                .filter(|value| (1..=limit).contains(value))
+                .filter(|value| *value > 0)
                 .map(f32::from)
                 .ok_or_else(|| tr("shell-invalid-overlay-geometry"))
         };
-        let size = iced::Size::new(dimension(0_usize, 1600)?, dimension(1_usize, 900)?);
+        let room = iced::Size::new(dimension(0)?, dimension(1)?);
+        let scale = state["scale"]
+            .as_f64()
+            .filter(|scale| (0.1..=10.0).contains(scale))
+            .ok_or_else(|| tr("shell-invalid-overlay-geometry"))? as f32;
+        let press = state["press"][0]
+            .as_u64()
+            .zip(state["press"][1].as_u64())
+            .map(|(x, y)| iced::Point::new(x as f32, y as f32));
         let ids = state["entries"]
             .as_array()
             .filter(|ids| ids.len() <= 64)
             .ok_or_else(|| tr("shell-invalid-switcher-entries"))?;
         let mut entries = Vec::new();
-        for id in ids {
+        for (index, id) in ids.iter().enumerate() {
             let id = id
                 .as_str()
                 .ok_or_else(|| tr("shell-invalid-switcher-identity"))?;
@@ -407,12 +493,9 @@ impl Compositor {
                 .find(|value| value["stableId"].as_str() == Some(id))
                 .ok_or_else(|| tr("shell-switcher-window-changed"))?;
             let target = target(value).ok_or_else(|| tr("shell-switcher-window-changed"))?;
-            let class = value["class"].as_str().unwrap_or("");
             entries.push(SwitchEntry {
-                target,
-                title: display_text(value["title"].as_str().unwrap_or(""), 256),
-                class: display_text(class, 128),
-                image: crate::search::catalogue::icon_for_app_id(class),
+                desktop: state["desktops"][index].as_u64().filter(|number| *number > 0),
+                ..SwitchEntry::new(value, target)
             });
         }
         if active && selected >= entries.len() || !active && !entries.is_empty() {
@@ -422,9 +505,21 @@ impl Compositor {
             revision,
             session,
             selected,
-            size,
+            press,
+            room,
+            scale,
             entries,
         })
+    }
+    /// Sets the size the switcher's window maps at. `false` when that switcher is already
+    /// closed.
+    pub async fn switcher_place(&self, session: u64, size: iced::Size) -> Result<bool, String> {
+        let request = format!(
+            "repl return enzui_switcher_place({session},{},{})",
+            size.width.ceil() as u32,
+            size.height.ceil() as u32
+        );
+        Ok(self.request(&["--batch", &request]).await?.trim() == "ok")
     }
     pub async fn switcher_action(&self, command: crate::commands::Command) -> Result<(), String> {
         use crate::commands::Command;
@@ -445,17 +540,21 @@ impl Compositor {
             Err(tr("shell-switcher-action-refused").into())
         }
     }
-    pub async fn switcher_pick(&self, revision: u64, index: usize) -> Result<(), String> {
-        if index >= 64 {
+    /// Answers a click on the switcher; `None` when it hit no window.
+    pub async fn switcher_pick(&self, revision: u64, index: Option<usize>) -> Result<(), String> {
+        if index.is_some_and(|index| index >= 64) {
             return Err(tr("shell-invalid-switcher-selection").into());
         }
         let reply = self
             .request(&[
                 "--batch",
-                &format!("repl return enzui_switcher_pick({revision},{})", index + 1),
+                &format!(
+                    "repl return enzui_switcher_pick({revision},{})",
+                    index.map_or(0, |index| index + 1)
+                ),
             ])
             .await?;
-        if reply.trim() == "ok" {
+        if reply.trim() == "ok" || index.is_none() {
             Ok(())
         } else {
             Err(tr("shell-switcher-selection-changed").into())
@@ -489,6 +588,18 @@ impl Compositor {
             })
             .filter_map(|m| m["id"].as_i64())
             .collect();
+        let mut numbers = std::collections::HashMap::new();
+        for output in monitors.as_array().into_iter().flatten() {
+            if let Some(id) = output["id"].as_i64()
+                && allowed.contains(&id)
+                && let Some(name) = output["name"].as_str()
+                && let Ok(desktops) = self.desktop_snapshot_for(name).await
+            {
+                for (index, desktop) in desktops.entries.iter().enumerate() {
+                    numbers.insert((id, i64::from(desktop.id)), index + 1);
+                }
+            }
+        }
         let mut result = Windows::default();
         for value in values.iter().take(512) {
             if !allowed.contains(&value["monitor"].as_i64().unwrap_or(-1))
@@ -515,15 +626,21 @@ impl Compositor {
                     .unwrap_or_else(|| tr("shell-application")),
                 128,
             );
-            let image =
-                crate::search::catalogue::icon_for_app_id(value["class"].as_str().unwrap_or(""));
+            let (name, image) = crate::search::catalogue::app_identity(&class);
+            let class = name.unwrap_or(class);
             if active["address"] == value["address"] && window.sidebar.is_none() {
                 result.focused = Some(window.clone());
             }
             let subtitle = if window.sidebar.is_some() {
                 tr!("shell-pinned-app", "arg0" => class.clone())
+            } else if let Some(number) = value["monitor"]
+                .as_i64()
+                .zip(value["workspace"]["id"].as_i64())
+                .and_then(|key| numbers.get(&key))
+            {
+                tr!("shell-desktop-2", "arg0" => class.clone(), "arg1" => number.to_string())
             } else {
-                tr!("shell-desktop-2", "arg0" => class.clone(), "arg1" => value["workspace"]["name"].as_str().unwrap_or("").to_owned())
+                class.clone()
             };
             result.items.push(
                 Item::new(
@@ -719,8 +836,6 @@ impl Compositor {
                     attachment,
                     frame: false,
                     overview: false,
-                    // A panel joined to the bar stays one surface with it, undimmed.
-                    dim: matches!(attachment, crate::reveal::Attachment::Island { .. }),
                 }),
             });
         }
@@ -764,7 +879,6 @@ impl Compositor {
                 attachment,
                 frame: true,
                 overview: false,
-                dim: matches!(attachment, crate::reveal::Attachment::Island { .. }),
             }),
         })
     }
@@ -893,6 +1007,12 @@ impl Compositor {
     ) -> Result<(), String> {
         if !crate::desktop_session::phone() {
             drop(session::Target::from_environment()?.connect()?);
+            if let Target::App(app) = &target
+                && let Some(open) = crate::phone_app::find(&app.desktop_id()).await
+            {
+                open.offer(self.clone(), root.to_owned(), app.clone());
+                return Ok(());
+            }
         }
         let mut command = tokio::process::Command::new("/usr/bin/gio");
         match target {
@@ -991,17 +1111,29 @@ impl Compositor {
                     size: metadata.size(),
                     modified: (metadata.mtime(), metadata.mtime_nsec()),
                 };
-                if actual != identity
+                if identity.is_some_and(|identity| identity != actual)
                     || directory != metadata.is_dir()
-                    || (!directory && metadata.mode() & 0o111 != 0)
+                    || !(directory || metadata.is_file())
                 {
                     return Err(tr(
                         "shell-file-changed-refresh-search-sources-and-choose-it-again",
                     )
                     .into());
                 }
-                command.args(["open", "--"]).arg(path);
+                // A file that can run is only shown.
+                if !directory && metadata.mode() & 0o111 != 0 {
+                    return self.show_in_files(root, &path).await;
+                }
+                command.args(["open", "--"]).arg(&path);
+                spawn_desktop_application(command).await?;
+                if !directory {
+                    let _ =
+                        tokio::task::spawn_blocking(move || crate::chooser_places::remember(&path))
+                            .await;
+                }
+                return Ok(());
             }
+            Target::Folder(path) => return self.open_dock_folder(root, &path).await,
             Target::Web(url) => {
                 if super::web_url(&url).is_none() {
                     return Err(tr("shell-only-http-s-addresses-can-be-opened").into());
@@ -1059,6 +1191,29 @@ impl Compositor {
         {
             return Err(tr("shell-dock-folder-unavailable").into());
         }
+        self.open_in_files(root, path).await
+    }
+
+    /// Opens the folder a file is in, with the file selected.
+    pub async fn show_in_files(&self, root: &Path, path: &Path) -> Result<(), String> {
+        // Files unpacks an archive and installs an extension it is given.
+        const ACTED_ON: [&str; 13] = [
+            "enzfiles", "zip", "tar", "gz", "tgz", "xz", "txz", "zst", "bz2", "7z", "rar", "iso",
+            "img",
+        ];
+        let acted_on = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ACTED_ON
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(extension))
+            });
+        let shown = if acted_on { path.parent() } else { Some(path) };
+        self.open_in_files(root, shown.unwrap_or(path)).await
+    }
+
+    async fn open_in_files(&self, root: &Path, path: &Path) -> Result<(), String> {
         let desktop_id = crate::catalog::desktop_id("enzim-files").expect("registered Files app");
         let executable = crate::catalog::executable(root, "enzim-files");
         let mut command = if executable.is_file() {
@@ -1151,7 +1306,7 @@ async fn activate_action(name: &str, action: &str) -> Result<(), String> {
     .map_err(|_| tr("shell-application-could-not-be-started").into())
 }
 
-pub(crate) async fn activate_application_on(
+pub async fn activate_application_on(
     connection: &zbus::Connection,
     name: &str,
     token: Option<&str>,

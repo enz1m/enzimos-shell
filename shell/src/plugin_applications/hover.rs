@@ -279,10 +279,18 @@ impl State {
 fn message(event: Event) -> Message {
     Message::Dock(dock_ui::Event::Preview(event))
 }
+/// How long the pointer rests on an icon before its name or previews appear.
+pub(crate) const DWELL: Duration = Duration::from_millis(350);
+
 fn delay(serial: u64, dwell: bool) -> Task<Message> {
     Task::perform(
         async move {
-            tokio::time::sleep(Duration::from_millis(if dwell { 350 } else { 400 })).await;
+            tokio::time::sleep(if dwell {
+                DWELL
+            } else {
+                Duration::from_millis(400)
+            })
+            .await;
             serial
         },
         move |serial| {
@@ -687,6 +695,7 @@ impl Shell {
                         enzimos_shell::previews::capture_window(
                             root,
                             target.address.clone(),
+                            false,
                             pixels[0],
                             pixels[1],
                         ),

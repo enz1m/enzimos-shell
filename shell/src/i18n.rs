@@ -9,109 +9,47 @@ const WELCOME_ENGLISH: &str = include_str!("locales/welcome/en-US.ftl");
 /// Process environment override shared by desktop applications.
 pub const LOCALE_ENV: &str = "ENZUI_LOCALE";
 
-/// Desktop translations by catalog tag: the Shell's catalog, then Welcome's.
-/// British English holds only the messages that differ from American English.
-pub(crate) const TRANSLATIONS: [(&str, &str, &str); 10] = [
-    (
-        "en-GB",
-        include_str!("locales/en-GB.ftl"),
-        include_str!("locales/welcome/en-GB.ftl"),
-    ),
-    (
-        "de",
-        include_str!("locales/de.ftl"),
-        include_str!("locales/welcome/de.ftl"),
-    ),
-    (
-        "es",
-        include_str!("locales/es.ftl"),
-        include_str!("locales/welcome/es.ftl"),
-    ),
-    (
-        "fr",
-        include_str!("locales/fr.ftl"),
-        include_str!("locales/welcome/fr.ftl"),
-    ),
-    (
-        "it",
-        include_str!("locales/it.ftl"),
-        include_str!("locales/welcome/it.ftl"),
-    ),
-    (
-        "hu",
-        include_str!("locales/hu.ftl"),
-        include_str!("locales/welcome/hu.ftl"),
-    ),
-    (
-        "nl",
-        include_str!("locales/nl.ftl"),
-        include_str!("locales/welcome/nl.ftl"),
-    ),
-    (
-        "pl",
-        include_str!("locales/pl.ftl"),
-        include_str!("locales/welcome/pl.ftl"),
-    ),
-    (
-        "pt-BR",
-        include_str!("locales/pt-BR.ftl"),
-        include_str!("locales/welcome/pt-BR.ftl"),
-    ),
-    (
-        "sv",
-        include_str!("locales/sv.ftl"),
-        include_str!("locales/welcome/sv.ftl"),
-    ),
-];
+include!(concat!(env!("OUT_DIR"), "/embedded_locales.rs"));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Language {
-    #[default]
-    Automatic,
-    English,
-    BritishEnglish,
-    German,
-    Spanish,
-    French,
-    Italian,
-    Hungarian,
-    Dutch,
-    Polish,
-    BrazilianPortuguese,
-    Swedish,
-}
+pub struct Language(u16);
 
 impl Language {
-    pub const ALL: [Self; 12] = [
-        Self::Automatic,
-        Self::English,
-        Self::BritishEnglish,
-        Self::German,
-        Self::Spanish,
-        Self::French,
-        Self::Italian,
-        Self::Hungarian,
-        Self::Dutch,
-        Self::Polish,
-        Self::BrazilianPortuguese,
-        Self::Swedish,
-    ];
+    #[allow(
+        non_upper_case_globals,
+        reason = "Preserve the former enum variant spelling"
+    )]
+    pub const Automatic: Self = Self(0);
+
+    pub const ALL: [Self; LANGUAGE_COUNT] = {
+        let mut all = [Self(0); LANGUAGE_COUNT];
+        let mut index = 0;
+        while index < LANGUAGE_COUNT {
+            all[index] = Self(index as u16);
+            index += 1;
+        }
+        all
+    };
 
     /// Saved setting values, in [`Self::ALL`] order.
-    pub const KEYS: [&'static str; 12] = [
-        "auto", "en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "sv",
-    ];
+    pub const KEYS: [&'static str; LANGUAGE_COUNT] = LANGUAGE_KEYS;
 
     pub fn key(self) -> &'static str {
-        Self::KEYS[self as usize]
+        Self::KEYS[self.0 as usize]
     }
 
     /// An empty override lets applications use the system locale.
     pub fn activation_locale(self) -> &'static str {
-        match self {
-            Self::Automatic => "",
-            language => language.key(),
+        if self == Self::Automatic {
+            ""
+        } else {
+            self.key()
         }
+    }
+
+    /// POSIX locale string passed to AccountsService (`""` for Automatic).
+    pub fn posix_locale(self) -> &'static str {
+        LANGUAGE_POSIX[self.0 as usize]
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
@@ -119,28 +57,18 @@ impl Language {
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Automatic => tr("language-automatic"),
-            Self::English => "English (United States)",
-            Self::BritishEnglish => "English (United Kingdom)",
-            Self::German => "Deutsch",
-            Self::Spanish => "Español",
-            Self::French => "Français",
-            Self::Italian => "Italiano",
-            Self::Hungarian => "Magyar",
-            Self::Dutch => "Nederlands",
-            Self::Polish => "Polski",
-            Self::BrazilianPortuguese => "Português (Brasil)",
-            Self::Swedish => "Svenska",
+        if self == Self::Automatic {
+            tr("language-automatic")
+        } else {
+            LANGUAGE_LABELS[self.0 as usize]
         }
     }
 
     fn preferred(self) -> Vec<Locale> {
-        match self {
-            Self::Automatic => {
-                localization::preferred_locales_from_env(|key| std::env::var(key).ok())
-            }
-            language => vec![language.key().parse().expect("a supported locale")],
+        if self == Self::Automatic {
+            localization::preferred_locales_from_env(|key| std::env::var(key).ok())
+        } else {
+            vec![self.key().parse().unwrap_or_default()]
         }
     }
 }
@@ -228,28 +156,54 @@ pub fn formats_locale() -> Locale {
         .locale(current().locale())
 }
 
+fn build_catalog(translations: &[(&str, &str, Option<&str>)]) -> Catalog {
+    let mut builder = CatalogBuilder::new();
+    builder
+        .add_resource("en-US", ENGLISH)
+        .expect("valid embedded English messages");
+    builder
+        .add_resource("en-US", WELCOME_ENGLISH)
+        .expect("valid embedded English Welcome messages");
+    for &(tag, shell, welcome) in translations {
+        if let Err(error) = builder.add_resource(tag, shell) {
+            eprintln!("warning: skipping invalid shell translation {tag:?}: {error}");
+            continue;
+        }
+        if let Some(welcome) = welcome
+            && let Err(error) = builder.add_resource(tag, welcome)
+        {
+            eprintln!("warning: skipping invalid welcome translation {tag:?}: {error}");
+        }
+    }
+    builder.build()
+}
+
 pub(crate) fn catalog() -> Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG
         .get_or_init(|| {
-            let mut builder = CatalogBuilder::new();
-            builder
-                .add_resource("en-US", ENGLISH)
-                .expect("valid embedded English messages");
-            builder
-                .add_resource("en-US", WELCOME_ENGLISH)
-                .expect("valid embedded English Welcome messages");
-            for (tag, shell, welcome) in TRANSLATIONS {
-                builder
-                    .add_resource(tag, shell)
-                    .expect("valid embedded translated messages");
-                builder
-                    .add_resource(tag, welcome)
-                    .expect("valid embedded translated Welcome messages");
-            }
-            builder.build()
+            Catalog::from_embedded(
+                [("en-US", ENGLISH), ("en-US", WELCOME_ENGLISH)]
+                    .into_iter()
+                    .chain(TRANSLATIONS.into_iter().flat_map(|(tag, shell, welcome)| {
+                        std::iter::once((tag, shell)).chain(welcome.map(|w| (tag, w)))
+                    })),
+            )
+            .unwrap_or_else(|error| {
+                eprintln!("warning: falling back to resilient catalog loader: {error}");
+                build_catalog(&TRANSLATIONS)
+            })
         })
         .clone()
+}
+
+#[test]
+fn embedded_languages_resolve_without_resource_errors() {
+    for tag in LABEL_LOCALES {
+        let localizer = Localizer::new(catalog(), vec![tag.parse().unwrap()], Locale::default());
+        let message = localizer.resolve("shell-authentication-required", None);
+        assert!(message.errors.is_empty(), "{tag}: {:?}", message.errors);
+    }
 }
 
 pub fn localizer() -> &'static Localizer {
@@ -279,7 +233,12 @@ pub(crate) fn application_environment() -> Option<(&'static str, &'static str)> 
 }
 
 pub fn select(language: Language) -> bool {
-    localizer().select(language.preferred())
+    let changed = localizer().select(language.preferred());
+    let locale = localizer().locale().to_string();
+    if let Ok(mut fonts) = iced::advanced::graphics::text::font_system().write() {
+        fonts.set_locale(&locale);
+    }
+    changed
 }
 
 // Installed declarations must remain identical to the packaged metadata in every UI language.
@@ -337,7 +296,7 @@ fn texts(index: usize) -> &'static BTreeMap<&'static str, String> {
     static TEXT: [OnceLock<BTreeMap<&'static str, String>>; LABEL_LOCALES.len()] =
         [const { OnceLock::new() }; LABEL_LOCALES.len()];
     TEXT[index].get_or_init(|| {
-        let locale = LABEL_LOCALES[index].parse().expect("a supported locale");
+        let locale = LABEL_LOCALES[index].parse().unwrap_or_default();
         let localizer = Localizer::new(catalog(), vec![locale], Locale::default());
         ENGLISH
             .lines()
@@ -369,8 +328,41 @@ pub fn translated_labels(key: &str) -> impl Iterator<Item = (&'static str, &'sta
         })
 }
 
+/// For helpers whose only localized output is an error diagnostic.
+pub fn diagnostic(key: &'static str) -> &'static str {
+    let language = crate::settings::Store::from_environment()
+        .and_then(|store| store.load().ok())
+        .map_or(Language::Automatic, |settings| settings.language);
+    // Shared helper code can run inside the Shell too. Leave its localizer alone.
+    let locale = Localizer::new(catalog(), language.preferred(), Locale::default()).locale();
+    tr_at(label_index(&locale.to_string()), key)
+}
+
 pub fn tr(key: &'static str) -> &'static str {
     tr_at(current_label_index(), key)
+}
+
+/// The current language's own text for `key`: `None` where a translation would
+/// show the English one.
+pub fn tr_own(key: &'static str) -> Option<&'static str> {
+    has_own(key).then(|| tr(key))
+}
+
+/// Whether the current language has its own text for `key`.
+pub fn has_own(key: &str) -> bool {
+    static KEYS: [OnceLock<std::collections::BTreeSet<&'static str>>; TRANSLATIONS.len()] =
+        [const { OnceLock::new() }; TRANSLATIONS.len()];
+    let index = current_label_index();
+    LABEL_LOCALES[index].starts_with("en")
+        || KEYS[index - 1]
+            .get_or_init(|| {
+                TRANSLATIONS[index - 1]
+                    .1
+                    .lines()
+                    .filter_map(|line| Some(line.split_once(" =")?.0))
+                    .collect()
+            })
+            .contains(key)
 }
 
 pub(crate) fn tr_at(index: usize, key: &'static str) -> &'static str {
@@ -562,4 +554,43 @@ pub fn number(text: String) -> String {
 
 pub fn argument(value: &impl std::fmt::Display) -> String {
     value.to_string()
+}
+
+// These service replies are single literal labels. Avoid retaining the UI
+// catalog in the registered processes after a cancellation or a retry.
+fn literal_at(index: usize, key: &'static str) -> &'static str {
+    let source = if index == 0 {
+        ENGLISH
+    } else {
+        TRANSLATIONS[index - 1].1
+    };
+    source
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(" = ")?;
+            (name == key && !value.contains('{')).then_some(value)
+        })
+        .unwrap_or_else(|| tr_at(index, key))
+}
+
+pub(crate) fn service_label(key: &'static str) -> &'static str {
+    literal_at(current_label_index(), key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_registry_covers_all_discovered_translations() {
+        assert_eq!(Language::ALL.len(), TRANSLATIONS.len() + 2);
+        assert_eq!(Language::from_key("auto"), Some(Language::Automatic));
+        assert_eq!(Language::from_key("en-US").map(Language::label), Some("English (United States)"));
+        for (tag, _, _) in TRANSLATIONS {
+            let lang = Language::from_key(tag).expect("discovered locale must be in Language::ALL");
+            assert_eq!(lang.key(), tag);
+            assert!(!lang.label().is_empty());
+            assert!(!lang.posix_locale().is_empty());
+        }
+    }
 }

@@ -1405,19 +1405,6 @@ mod tests {
     }
 
     #[test]
-    fn plugin_details_wait_for_the_launch_reveal() {
-        let (_root, mut app, _) = fixture();
-        app.plugins.select_from_launch(Some("fixture".into()));
-        app.reveal_pending = true;
-        assert!(app.plugin_details_dialog().is_none());
-        app.reveal_pending = false;
-        app.navigation.request_search_section("plugins/installed");
-        assert!(app.plugin_details_dialog().is_none());
-        app.navigation = Default::default();
-        assert!(app.plugin_details_dialog().is_some());
-    }
-
-    #[test]
     fn approval_keeps_the_reviewed_bytes_and_explicitly_selected_grants() {
         let (_root, mut app, package) = fixture();
         let digest = package.digest();

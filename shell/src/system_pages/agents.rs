@@ -1,4 +1,5 @@
 use super::{Parent, SettingsApp};
+use enzimos_shell::agent_center::{AppGrant, Permission};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::{Agents, Panel, Reading, Request};
 use enzimos_shell::tr;
@@ -6,7 +7,13 @@ use enzui_widgets::{
     badge::BadgeTone,
     button::{ButtonKind, ButtonSize, enz_button},
 };
-use iced::{Element, widget::column};
+use iced::{
+    Element,
+    widget::{Column, column},
+};
+
+/// How many of the newest actions the list shows.
+const ACTIVITY: usize = 50;
 
 fn when(unix_ms: u64, clock_24h: bool) -> String {
     i64::try_from(unix_ms)
@@ -20,6 +27,12 @@ fn when(unix_ms: u64, clock_24h: bool) -> String {
 // "settings.set_system" drops its namespace ("Set system"), which the row's
 // app already names.
 fn function_label(id: &str) -> String {
+    // A target-scoped rule is revoked using its complete opaque key.
+    // Only the action and subject belong in the visible label.
+    let mut parts = id.splitn(3, '#');
+    if let (Some(action), Some(_), Some(target)) = (parts.next(), parts.next(), parts.next()) {
+        return format!("{} · {target}", function_label(action));
+    }
     let id = id.rsplit_once('.').map_or(id, |(_, name)| name);
     let words = id.replace(['_', '-'], " ");
     let mut chars = words.trim().chars();
@@ -47,44 +60,121 @@ fn outcome(outcome: &str, correlated: bool) -> (&'static str, BadgeTone) {
     }
 }
 
-impl SettingsApp {
-    pub(super) fn agents_page<'a>(
-        &'a self,
-        body: iced::widget::Column<'a, Parent>,
-    ) -> iced::widget::Column<'a, Parent> {
-        let agents = match self.reading(Panel::Agents) {
-            Some(Reading::Agents(a)) => Some(a),
-            _ => None,
-        };
-        let live = self.controls_live();
-        let named = |name: &Option<String>, id: &str| {
-            name.clone()
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| id.to_owned())
-        };
-        let unavailable = |route: &'static str,
-                           agents: &Option<Agents>|
-         -> Option<Element<'a, Parent>> {
-            match agents {
-                None => Some(self.mark_setting(route, self.loading_row())),
-                Some(Agents { available: false, .. }) => Some(self.mark_setting(
-                    route,
-                    self.info_row("bot", tr("shell-the-mcp-center-is-not-set-up"), tr("shell-agents-can-use-apps-once-the-enzui-mcp-center-runs-for-this-account")),
-                )),
-                Some(Agents { error: Some(error), .. }) => Some(self.mark_setting(route, self.info_row("triangle-alert", tr("shell-the-mcp-center-did-not-answer"), error.clone()))),
-                Some(_) => None,
-            }
-        };
+fn grant_label(grant: Option<AppGrant>) -> &'static str {
+    tr(match grant {
+        None => "shell-agent-grant-ask",
+        Some(AppGrant::Look) => "shell-agent-grant-look",
+        Some(AppGrant::Change) => "shell-agent-grant-change",
+        Some(AppGrant::Everything) => "shell-agent-grant-everything",
+    })
+}
 
-        let route = "agents/permissions";
+impl SettingsApp {
+    fn app_grant_row<'a>(&'a self, permission: &Permission) -> Element<'a, Parent> {
+        let key = format!(
+            "agent-grant-{}-{}",
+            permission.agent_id, permission.app_id
+        );
+        let choices: Vec<_> = std::iter::once(None)
+            .chain(permission.available_grants.iter().copied().map(Some))
+            .map(|grant| {
+                let request = Request::AgentAppGrant {
+                    agent: permission.agent_id.clone(),
+                    app: permission.app_id.clone(),
+                    grant,
+                };
+                (grant_label(grant).to_owned(), Self::request(request))
+            })
+            .collect();
+        let agent = permission
+            .agent_name
+            .clone()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| permission.agent_id.clone());
+        let subtitle = if permission.app_grant == Some(AppGrant::Everything) {
+            format!("{agent} · {}", tr("shell-consent-app-sends"))
+        } else {
+            tr!("shell-since", "arg0" => agent, "arg1" => when(permission.updated_unix_ms, self.settings.session.clock_24h))
+        };
+        crate::settings_app::settings_row(
+            permission
+                .app_name
+                .clone()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| permission.app_id.clone()),
+        )
+        .subtitle(subtitle)
+        .subtitle_wrap(true)
+        .icon("shield")
+        .id_prefix(key.clone())
+        .accessory_width(crate::settings_app::components::value_menu_width(
+            choices.iter().map(|(label, _)| label.as_str()),
+        ))
+        .value_menu(
+            grant_label(permission.app_grant).to_owned(),
+            self.menu.as_deref() == Some(key.as_str()),
+            Parent::Menu(key.clone(), true),
+            Parent::Menu(key, false),
+            choices,
+        )
+        .enabled(self.controls_live())
+        .into_element()
+    }
+
+    fn agents(&self) -> Option<Agents> {
+        match self.reading(Panel::Agents) {
+            Some(Reading::Agents(agents)) => Some(agents),
+            _ => None,
+        }
+    }
+
+    /// What stands in for a list the MCP Center can't give yet.
+    fn agents_unavailable<'a>(&self, route: &'static str) -> Option<Element<'a, Parent>> {
+        let row = match self.agents() {
+            None => self.loading_row(),
+            Some(Agents {
+                available: false, ..
+            }) => self.info_row(
+                "bot",
+                tr("shell-the-mcp-center-is-not-set-up"),
+                tr("shell-agents-can-use-apps-once-the-enzui-mcp-center-runs-for-this-account"),
+            ),
+            Some(Agents {
+                error: Some(error), ..
+            }) => self.info_row(
+                "triangle-alert",
+                tr("shell-the-mcp-center-did-not-answer"),
+                error,
+            ),
+            Some(_) => return None,
+        };
+        Some(self.mark_setting(route, row))
+    }
+
+    pub(in crate::settings_app) fn app_permissions_card(&self) -> Element<'_, Parent> {
+        let route = "ai/app-permissions";
+        let agents = self.agents();
+        let live = self.controls_live();
         let mut rows = column![].spacing(2);
-        if let Some(row) = unavailable(route, &agents) {
+        if let Some(row) = self.agents_unavailable(route) {
             rows = rows.push(row);
         } else if let Some(agents) = &agents {
             if agents.permissions.is_empty() {
                 rows = rows.push(self.mark_setting(route, self.info_row("shield-check", tr("shell-no-remembered-decisions"), tr("shell-agents-ask-each-time-until-you-choose-always-allow-or-never-allow"))));
             }
-            for (index, permission) in agents.permissions.iter().enumerate() {
+            let (grants, rules): (Vec<_>, Vec<_>) = agents
+                .permissions
+                .iter()
+                .partition(|permission| permission.app_grant.is_some());
+            for (index, permission) in grants.iter().enumerate() {
+                let row = self.app_grant_row(permission);
+                rows = rows.push(if index == 0 {
+                    self.mark_setting(route, row)
+                } else {
+                    row
+                });
+            }
+            for (index, permission) in rules.into_iter().enumerate() {
                 let badge = if permission.allowed {
                     self.status_badge(tr("shell-always-allowed"), BadgeTone::Success)
                 } else {
@@ -100,41 +190,44 @@ impl SettingsApp {
                             function: permission.function_id.clone(),
                         }),
                     )
-                    .aria_label(enzimos_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzimos_shell::i18n::argument(&(permission.function_id))))
-                    .tooltip(enzimos_shell::i18n::tr("shell-forget"))
+                    .aria_label(enzimos_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzimos_shell::i18n::argument(&function_label(&permission.function_id))))
+                    .tooltip("")
                     .id(format!("agent-permission-forget-{index}").into())
                     .enabled(live)
                     .into_element(),
                 ]
                 .spacing(8)
                 .align_y(iced::Alignment::Center);
-                let row = crate::settings_app::settings_row(format!("{} · {}", named(&permission.app_name, &permission.app_id), function_label(&permission.function_id)))
-                    .subtitle(tr!("shell-since", "arg0" => named(&permission.agent_name, &permission.agent_id).clone(), "arg1" => when(permission.updated_unix_ms, self.settings.session.clock_24h).clone()))
+                let row = crate::settings_app::settings_row(format!("{} · {}", named(permission.app_name.as_deref(), &permission.app_id), function_label(&permission.function_id)))
+                    .subtitle(tr!("shell-since", "arg0" => named(permission.agent_name.as_deref(), &permission.agent_id).clone(), "arg1" => when(permission.updated_unix_ms, self.settings.session.clock_24h).clone()))
                     .icon("shield")
                     .control(control)
                     .into_element();
-                rows = rows.push(if index == 0 {
+                rows = rows.push(if index == 0 && grants.is_empty() {
                     self.mark_setting(route, row)
                 } else {
                     row
                 });
             }
         }
-        let mut body = body
-            .push(self.assistant_section())
-            .push(self.assistant_extensions_section())
-            .push(
-                self.section_card_for(route, rows)
-                    .title(tr("shell-permissions"))
-                    .description(tr(
-                        "shell-choices-agents-remember-forgetting-one-makes-the-agent-ask-again",
-                    ))
-                    .into_element(),
-            );
+        self.section_card(rows)
+            .title(tr("shell-apps"))
+            .description(tr(
+                "shell-choices-agents-remember-forgetting-one-makes-the-agent-ask-again",
+            ))
+            .into_element()
+    }
 
-        let route = "agents/identities";
+    /// Programs that may connect to the apps on this computer.
+    pub(in crate::settings_app) fn connected_page<'a>(
+        &'a self,
+        body: Column<'a, Parent>,
+    ) -> Column<'a, Parent> {
+        let route = "ai/connected";
+        let agents = self.agents();
+        let live = self.controls_live();
         let mut rows = column![].spacing(2);
-        if let Some(row) = unavailable(route, &agents) {
+        if let Some(row) = self.agents_unavailable(route) {
             rows = rows.push(row);
         } else if let Some(agents) = &agents {
             let enrolled: Vec<_> = agents
@@ -183,16 +276,43 @@ impl SettingsApp {
                 });
             }
         }
-        body = body.push(
+        body.push(
             self.section_card_for(route, rows)
-                .title(tr("shell-identities"))
                 .description(tr("shell-agents-and-apps-enrolled-on-this-computer-a-revoked-identity-can-no-longer-c"))
                 .into_element(),
-        );
+        )
+    }
 
-        let route = "agents/activity";
+    pub(in crate::settings_app) fn activity_card(&self) -> Element<'_, Parent> {
+        let count = self
+            .agents()
+            .map(|agents| {
+                enzimos_shell::agent_center::latest_per_request(&agents.activity)
+                    .into_iter()
+                    .take(ACTIVITY)
+                    .count()
+            })
+            .unwrap_or_default();
+        self.section_card(
+            crate::settings_app::settings_row(tr("ai-activity-title"))
+                .icon("history")
+                .action(count.to_string(), Parent::Section("ai/activity"))
+                .id("ai-activity-open".into())
+                .into_element(),
+        )
+        .into_element()
+    }
+
+    /// Which program used which app.
+    pub(in crate::settings_app) fn activity_page<'a>(
+        &'a self,
+        body: Column<'a, Parent>,
+    ) -> Column<'a, Parent> {
+        let route = "ai/activity";
+        let agents = self.agents();
+        let live = self.controls_live();
         let mut rows = column![].spacing(2);
-        if let Some(row) = unavailable(route, &agents) {
+        if let Some(row) = self.agents_unavailable(route) {
             rows = rows.push(row);
         } else if let Some(agents) = &agents {
             if agents.activity.is_empty() {
@@ -207,18 +327,18 @@ impl SettingsApp {
             }
             for (index, event) in enzimos_shell::agent_center::latest_per_request(&agents.activity)
                 .into_iter()
-                .take(50)
+                .take(ACTIVITY)
                 .enumerate()
             {
                 let (label, tone) = outcome(&event.outcome, event.request_id.is_some());
                 let row = crate::settings_app::settings_row(format!(
                     "{} · {}",
-                    named(&event.app_name, &event.app_id),
+                    named(event.app_name.as_deref(), &event.app_id),
                     function_label(&event.function_id)
                 ))
                 .subtitle(format!(
                     "{} · {}",
-                    named(&event.agent_name, &event.agent_id),
+                    named(event.agent_name.as_deref(), &event.agent_id),
                     when(event.created_unix_ms, self.settings.session.clock_24h)
                 ))
                 .icon("activity")
@@ -252,9 +372,14 @@ impl SettingsApp {
         }
         body.push(
             self.section_card_for(route, rows)
-                .title(tr("shell-activity"))
                 .description(tr("shell-which-agent-used-which-app-function-and-how-it-ended-arguments-and-results-a"))
                 .into_element(),
         )
     }
+}
+
+fn named(name: Option<&str>, id: &str) -> String {
+    name.filter(|name| !name.is_empty())
+        .unwrap_or(id)
+        .to_owned()
 }

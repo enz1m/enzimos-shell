@@ -26,6 +26,8 @@ pub(super) struct Drag {
     pub(super) origin: Point,
     pub(super) width: f32,
     pub(super) initial: Rectangle,
+    /// The grid's row height when the drag started.
+    pub(super) row_height: f32,
     pub(super) resize: bool,
     pub(super) started: bool,
     pub(super) preview: Model,

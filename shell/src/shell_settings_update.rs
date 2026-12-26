@@ -34,19 +34,55 @@ impl Shell {
                 )
             }
             Message::SettingsLaunched(serial, result) => {
-                if serial == self.panel_action_serial
-                    && let Err(error) = result
-                {
-                    self.notice = Some(error);
+                // Reopening the panel invalidates a toast, not the helper's health.
+                self.setup_errors.settings = result.err();
+                if serial == self.panel_action_serial && !self.control_visible {
+                    self.notice.clone_from(&self.setup_errors.settings);
+                }
+                self.control_body = None;
+                self.reflow_controls()
+            }
+            Message::CheckHdr => {
+                if self.preferences_busy || self.checking_hdr {
+                    return Task::none();
+                }
+                if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
+                    return Task::none();
+                }
+                self.checking_hdr = true;
+                let compositor = self.compositor.clone();
+                let prefs = self.desired_settings.compositor.clone();
+                Task::perform(
+                    async move {
+                        compositor.color_support().await.is_ok_and(|outputs| {
+                            outputs.iter().any(|o| {
+                                !o.disabled
+                                    && prefs.hdr_enabled.contains(&o.key)
+                                    && (o.bad_link || (o.pq && !o.hdr_ready(o.white(&prefs))))
+                            })
+                        })
+                    },
+                    Message::HdrChecked,
+                )
+            }
+            Message::HdrChecked(recheck) => {
+                self.checking_hdr = false;
+                if recheck && !self.preferences_busy {
+                    // Re-read before taking action so a stale check cannot reset a new display.
+                    self.hdr_safety.pending = true;
                 }
                 Task::none()
             }
-            Message::DesktopPreferencesApplied(wanted, result) => {
+            Message::DesktopPreferencesApplied(safety, wanted, result) => {
+                self.hdr_safety = safety;
                 self.preferences_busy = false;
                 match result {
                     Ok(()) => {
-                        self.desktop_applied = Some(wanted);
-                        self.desktop_retry_at = None;
+                        self.desktop_applied = (!self.outputs_changed).then_some(wanted);
+                        self.desktop_retry_at = self
+                            .hdr_safety
+                            .pending
+                            .then(|| Instant::now() + Duration::from_millis(750));
                         self.setup_errors.preferences = None;
                         return self.shortcuts_refresh();
                     }
@@ -67,6 +103,7 @@ impl Shell {
                     }
                     Task::none()
                 } else {
+                    let previous = self.setup_errors.sidebar.clone();
                     match result {
                         Ok(input) => {
                             if self.metrics.islands.is_none()
@@ -77,6 +114,7 @@ impl Shell {
                             {
                                 input.reset();
                             }
+                            self.setup_errors.sidebar = None;
                             self.surface_globals = Some(input.globals());
                             self.surface_inputs.insert(id, input);
                             self.sidebar_input_failed = false;
@@ -86,7 +124,12 @@ impl Shell {
                             self.setup_errors.sidebar = Some(error);
                         }
                     }
-                    Task::none()
+                    if previous != self.setup_errors.sidebar {
+                        self.control_body = None;
+                        self.reflow_controls()
+                    } else {
+                        Task::none()
+                    }
                 }
             }
             Message::SurfaceInputReady(id, result) => {
@@ -141,6 +184,7 @@ impl Shell {
                     self.quiet = again.units() == 0;
                     again
                 } else {
+                    let result = self.with_assistant(result);
                     let same = result
                         .as_ref()
                         .is_ok_and(|settings| *settings == self.desired_settings);
@@ -163,6 +207,7 @@ impl Shell {
                 if let Err(error) = &result {
                     self.search.feedback = Some(error.clone());
                 }
+                let result = self.with_assistant(result);
                 let applied = Task::batch([self.accept_settings(result), self.refresh_bar_glass()]);
                 if let Some(change) = self.settings_queue.pop_front() {
                     Task::batch([applied, self.save_setting(change)])
@@ -296,9 +341,18 @@ impl Shell {
             }
             Message::SettingsShortcutReady(result) => {
                 self.settings_shortcut_busy = false;
-                let before = self.setup_errors.shortcut.clone();
+                let before = (
+                    self.setup_errors.shortcut.clone(),
+                    self.setup_errors.settings.clone(),
+                );
                 match result {
-                    Ok(()) => {
+                    Ok(available) => {
+                        if !available {
+                            self.setup_errors.settings = Some(
+                                enzimos_shell::i18n::tr("shell-settings-executable-is-unavailable")
+                                    .into(),
+                            );
+                        }
                         self.setup_errors.shortcut = None;
                         self.settings_shortcut_retry_at = None;
                     }
@@ -309,8 +363,14 @@ impl Shell {
                             Some(Instant::now() + Duration::from_secs(3));
                     }
                 }
-                self.quiet = self.setup_errors.shortcut == before;
-                Task::none()
+                self.quiet = self.setup_errors.shortcut == before.0
+                    && self.setup_errors.settings == before.1;
+                if self.quiet {
+                    Task::none()
+                } else {
+                    self.control_body = None;
+                    self.reflow_controls()
+                }
             }
             _ => Task::none(),
         }

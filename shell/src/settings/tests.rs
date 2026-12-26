@@ -1,9 +1,51 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::*;
+use crate::i18n::tr;
+
+#[test]
+fn the_assistant_follows_the_ai_until_someone_decides() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let shown = || {
+        let settings = store.load().unwrap();
+        [false, true].map(|ai| settings.assistant_shown(ai))
+    };
+    // Undecided: on with an AI, and again when an AI comes back.
+    std::fs::write(store.path(), "{}").unwrap();
+    assert_eq!(shown(), [false, true]);
+    store.update(Change::AssistantEnabled(false)).unwrap();
+    assert_eq!(shown(), [false, false]);
+    store.update(Change::AssistantEnabled(true)).unwrap();
+    assert_eq!(shown(), [false, true]);
+}
 
 #[test]
 fn settings_behaviour() {
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::at(temp.path().join("settings.json")).unwrap();
+        std::fs::write(store.path(), r#"{"compositor":{"x11_sharp":true}}"#).unwrap();
+        let mut settings = store.load().unwrap();
+        assert!(!settings.compositor.rounded_screen_corners);
+        assert!(!settings.compositor.external_screen_corners);
+        let external = Change::Display(crate::desktop_preferences::DisplayChange::ExternalCorners(true));
+        settings.preview(external.clone()).unwrap();
+        store.update(external).unwrap();
+        for enabled in [true, false] {
+            let change = Change::Display(
+                crate::desktop_preferences::DisplayChange::RoundedCorners(enabled),
+            );
+            settings.preview(change.clone()).unwrap();
+            store.update(change).unwrap();
+            let saved = store.load().unwrap();
+            assert_eq!(saved.compositor.rounded_screen_corners, enabled);
+            assert!(saved.compositor.external_screen_corners);
+            assert_eq!(saved.compositor, settings.compositor);
+            assert!(saved.compositor.x11_sharp);
+        }
+    }
     {
         let temp = tempfile::tempdir().unwrap();
         let store = Store {
@@ -39,7 +81,7 @@ fn settings_behaviour() {
         layout.set_enabled("builtin.desktops", false).unwrap();
         layout
             .add_default(
-                "plugin:clipboard/history",
+                "plugin:example/status",
                 Section::End,
                 Some("builtin.controls"),
             )
@@ -193,7 +235,7 @@ fn settings_behaviour() {
             store.path(),
             r#"{"control_center_layout":{"version":1,"columns":6,
                 "order":["network","bluetooth","appearance","phone","tiling","volume","brightness",
-                         "dnd","screenshot","lock","power","night_light","power_mode","keyboard",
+                         "dnd","screenshot","lock","power","stay_awake","night_light","power_mode","keyboard",
                          "drives","game_mode","dictation"]}}"#,
         )
         .unwrap();
@@ -211,11 +253,21 @@ fn settings_behaviour() {
             selected(&defaults),
             [
                 Network, Bluetooth, Appearance, Phone, Tiling, Volume, Brightness, Dnd, Screenshot,
-                NightLight, PowerMode, Keyboard, Drives, GameMode, Dictation,
+                StayAwake, PowerMode, Keyboard, Drives, GameMode, Dictation,
             ]
         );
+        assert!(defaults.shows(StayAwake));
+        assert!(!defaults.shows(NightLight));
+        store
+            .update(Change::QuickAction(NightLight, true))
+            .unwrap();
+        let with_night_light = store.load().unwrap();
+        assert!(with_night_light.shows(NightLight));
         store
             .update(Change::QuickAction(NightLight, false))
+            .unwrap();
+        store
+            .update(Change::QuickAction(StayAwake, false))
             .unwrap();
         let saved = store.load().unwrap();
         assert_eq!(saved.controls, defaults.controls);
@@ -223,7 +275,7 @@ fn settings_behaviour() {
             selected(&saved),
             selected(&defaults)
                 .into_iter()
-                .filter(|&action| action != NightLight)
+                .filter(|&action| action != StayAwake)
                 .collect::<Vec<_>>()
         );
         std::fs::write(store.path(), r#"{"quick_actions":["network"]}"#).unwrap();
@@ -375,4 +427,52 @@ fn history_fixture(store: &Store) -> crate::notifications::server::Snapshot {
         reason: CloseReason::Dismissed,
     });
     snapshot
+}
+
+#[test]
+fn control_center_tiles_share_one_height_unless_taller_tiles_are_on() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let mut layout = crate::control_layout::Layout::default();
+    layout.set_column_count(4).unwrap();
+    let heights = |layout: &crate::control_layout::Layout| {
+        let row = crate::control_layout::row_height(13.0);
+        layout
+            .placements(260.0, row, |_| true)
+            .iter()
+            .map(|tile| (tile.bounds.height - row).round())
+            .collect::<Vec<_>>()
+    };
+    assert!(heights(&layout).iter().all(|extra| *extra == 0.0));
+    layout.set_taller(true);
+    store
+        .update(Change::ControlsLayout {
+            expected: store.load().unwrap().controls,
+            value: layout.into(),
+        })
+        .unwrap();
+    let saved = store.load().unwrap();
+    assert!(saved.controls.taller());
+    assert!(heights(&saved.controls).iter().any(|extra| *extra > 0.0));
+}
+
+#[test]
+fn a_save_outwaits_a_slow_one_and_explains_when_it_cannot() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let slow = std::fs::File::create(temp.path().join("settings.lock")).unwrap();
+    slow.lock().unwrap();
+    assert_eq!(
+        store
+            .update_within(Duration::from_millis(20), Change::Light(true))
+            .unwrap_err(),
+        tr("shell-change-not-saved-settings-busy")
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(1500));
+            slow.unlock().unwrap();
+        });
+        assert!(store.update(Change::Light(true)).unwrap().light);
+    });
 }

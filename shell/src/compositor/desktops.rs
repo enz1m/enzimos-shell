@@ -6,6 +6,15 @@ use super::{
     types::{Compositor, ControlGeometry},
 };
 
+// The scene enables input when the committed bar matches the whole-pixel
+// layout from enzui_output_w. The supplied output is already oriented.
+pub(super) fn bar_width(output: &serde_json::Value) -> Result<f64, String> {
+    control_geometry(output)?;
+    Ok((output["width"].as_f64().expect("validated width")
+        / output["scale"].as_f64().expect("validated scale"))
+    .round())
+}
+
 impl Compositor {
     /// Shell input raised by compositor bindings.
     pub fn commands(&self) -> iced::Subscription<crate::commands::Event> {
@@ -82,6 +91,7 @@ impl Compositor {
                 crate::window_feed::stream(Self {
                     executable: executable.clone(),
                     instance: instance.clone(),
+                    workspace_output: None,
                 })
             },
         )
@@ -132,11 +142,35 @@ impl Compositor {
             .ok_or_else(|| tr("shell-invalid-desktop-window-count").into())
     }
 
+    /// Keep a running overview on its original monitor even when the pointer
+    /// crosses onto another output during a capture or desktop switch.
+    #[must_use]
+    pub fn on_workspace_output(&self, output: Option<&str>) -> Self {
+        Self {
+            workspace_output: output.map(str::to_owned),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) async fn workspace_output(&self) -> Result<serde_json::Value, String> {
+        match self.workspace_output.as_deref() {
+            Some(name) => self.named_desktop_output(name).await,
+            None => self.focused_output().await,
+        }
+    }
+
     pub async fn desktop_snapshot(&self) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
+        self.desktop_snapshot_for(name).await
+    }
+
+    pub(crate) async fn desktop_snapshot_for(
+        &self,
+        name: &str,
+    ) -> Result<crate::workspaces::Desktops, String> {
         let query = format!(
             "repl return enzui_workspace_snapshot({})",
             serde_json::to_string(name).expect("serializing a string cannot fail")
@@ -151,7 +185,7 @@ impl Compositor {
         if direction != -1 && direction != 1 {
             return Err(tr("shell-invalid-desktop-direction").into());
         }
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -166,7 +200,7 @@ impl Compositor {
     }
 
     pub async fn desktop_focus(&self, id: u32) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -187,7 +221,7 @@ impl Compositor {
         id: u32,
         search_epoch: Option<u64>,
     ) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -197,8 +231,9 @@ impl Compositor {
                 std::process::id()
             )
         });
+        let keep_focus = search_epoch.is_some();
         let query = format!(
-            "{}\n{}\nlocal focused=enzui_workspace_focus({}, {id})\nif type(focused)~='table' or focused.ok~=true then return focused end\n{follow}\nreturn focused",
+            "{}\n{}\nlocal focused=enzui_workspace_focus({}, {id}, {keep_focus})\nif type(focused)~='table' or focused.ok~=true then return focused end\n{follow}\nreturn focused",
             include_str!("../../../config/output-size.lua"),
             include_str!("../../../config/search-policy.lua"),
             serde_json::to_string(name).expect("serializing a string cannot fail")
@@ -207,6 +242,17 @@ impl Compositor {
             return Err(tr("shell-desktop-selection-was-rejected").into());
         }
         self.desktop_snapshot().await
+    }
+
+    pub async fn initialize_desktop(&self) -> Result<String, String> {
+        for delay in [1, 3] {
+            match self.prepare_desktop_frame().await {
+                Ok(output) => return Ok(output),
+                Err(error) => eprintln!("enzimos-shell: desktop initialization: {error}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+        }
+        self.prepare_desktop_frame().await
     }
 
     pub async fn prepare_desktop_frame(&self) -> Result<String, String> {
@@ -219,12 +265,15 @@ impl Compositor {
             *primary = Some(super::core::OutputKey::of(&output));
         }
         let policy = format!(
-            "{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()\nenzui_desktop_policy_ready = {}",
+            include_str!("../../../config/output-size.lua"),
+            include_str!("../../../config/dock-policy.lua"),
             include_str!("../../../config/desktop-policy.lua"),
             include_str!("../../../config/display-frame.lua"),
             include_str!("../../../config/panel-policy.lua"),
             include_str!("../../../config/workspace-policy.lua"),
-            include_str!("../../../config/output-rules.lua")
+            include_str!("../../../config/output-rules.lua"),
+            std::process::id()
         );
         let response = self
             .request_within(&["eval", &policy], super::core::STARTUP_REQUEST_LIMIT)
@@ -357,7 +406,6 @@ impl Compositor {
         epoch: u64,
     ) -> Result<ControlGeometry, String> {
         let output = self.desktop_output().await?;
-        control_geometry(&output)?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -369,12 +417,7 @@ impl Compositor {
             return Err(tr("shell-invalid-bar-generation").into());
         }
         let islands = metrics.islands.is_some();
-        let width = output["width"]
-            .as_f64()
-            .expect("control_geometry validated finite output dimensions and scale")
-            / output["scale"]
-                .as_f64()
-                .expect("control_geometry validated finite output dimensions and scale");
+        let width = bar_width(&output)?;
         let owner = std::process::id();
         let quoted_output = serde_json::to_string(name).expect("serializing a string cannot fail");
         let native = format!(
@@ -407,13 +450,7 @@ impl Compositor {
         }
         super::core::record_reflow(&output);
         Ok(ControlGeometry {
-            width: (output["width"]
-                .as_f64()
-                .expect("control_geometry validated finite output dimensions and scale")
-                / output["scale"]
-                    .as_f64()
-                    .expect("control_geometry validated finite output dimensions and scale"))
-                as f32,
+            width: width as f32,
             height: f32::from(metrics.bar),
             output: name.into(),
             attachment: Default::default(),

@@ -1,4 +1,5 @@
 use super::{Message as ParentMessage, SettingsApp};
+use enzimos_shell::agent_harness::terminal::{self, Action};
 use enzimos_shell::agent_harness::{self, ApprovalMode, Edit, Server, Summary};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
@@ -11,7 +12,7 @@ use enzui_widgets::{
 };
 use iced::{
     Element, Task,
-    widget::{column, row, text_editor},
+    widget::{Column, column, row, text_editor},
 };
 
 #[derive(Default)]
@@ -20,17 +21,18 @@ pub(super) struct State {
     // `Ok(None)`: no configuration yet.
     pub(super) config: Option<Result<Option<serde_json::Value>, String>>,
     running: bool,
-    models: Option<Result<Vec<String>, String>>,
+    models: Option<Result<Vec<agent_harness::ChatModel>, String>>,
+    reading_models: bool,
     root: String,
     skills: String,
-    error: Option<String>,
+    pub(super) error: Option<String>,
     busy: bool,
     // What the running harness lists; `None` until read.
     found: Option<Result<Vec<agent_harness::Skill>, String>>,
     server: Option<ServerDraft>,
     skill: Option<SkillDraft>,
     // Turning on terminal commands waits for an explicit confirmation.
-    confirm_terminal: bool,
+    pub(super) terminal: terminal::Control,
 }
 
 #[derive(Default)]
@@ -91,17 +93,33 @@ pub(super) enum Message {
     Created(Result<(), String>),
     Listed(Result<Vec<agent_harness::Skill>, String>),
     Close,
-    Loaded(Result<Option<serde_json::Value>, String>, bool),
+    Loaded(bool, terminal::Snapshot),
     Create,
     Edit(Edit),
     Root(String),
     Skills(String),
     ListModels,
-    Models(String, Result<Vec<String>, String>),
+    Models(String, Result<Vec<agent_harness::ChatModel>, String>),
     Run(bool),
     Ran(Result<(), String>),
-    Terminal(bool),
-    ConfirmTerminal(bool),
+    Terminal(Action),
+    ConfigChanged,
+    ConfigRead(terminal::Snapshot),
+}
+
+impl State {
+    pub(super) fn busy(&self) -> bool {
+        self.busy
+    }
+
+    /// Reads the models of the chosen provider, once.
+    pub(super) fn read_models(&mut self) -> Task<ParentMessage> {
+        if self.models.is_some() || self.reading_models || self.busy || self.loading {
+            return Task::none();
+        }
+        self.reading_models = true;
+        Task::done(ParentMessage::Assistant(Message::ListModels))
+    }
 }
 
 fn list() -> Task<ParentMessage> {
@@ -118,17 +136,11 @@ fn list() -> Task<ParentMessage> {
     )
 }
 
-fn load() -> Task<ParentMessage> {
+fn load(terminal: &mut terminal::Control) -> Task<ParentMessage> {
+    let read = terminal.refresh();
     Task::perform(
-        async {
-            (
-                tokio::task::spawn_blocking(agent_harness::load)
-                    .await
-                    .unwrap_or_else(|_| Err(tr("shell-the-configuration-cannot-be-read").into())),
-                agent_harness::running().await,
-            )
-        },
-        |(config, running)| ParentMessage::Assistant(Message::Loaded(config, running)),
+        async move { tokio::join!(agent_harness::running(), read) },
+        |(running, snapshot)| ParentMessage::Assistant(Message::Loaded(running, snapshot)),
     )
 }
 
@@ -139,12 +151,35 @@ impl SettingsApp {
             return Task::none();
         }
         self.assistant.loading = true;
-        load()
+        load(&mut self.assistant.terminal)
+    }
+    /// Has new chats answered by `provider`, setting the Assistant up if needed.
+    pub(super) fn assistant_use(&mut self, provider: String) -> Task<ParentMessage> {
+        if !self.controls_live()
+            || self.assistant.busy
+            || !self.local_ai.provider_selectable(&provider)
+        {
+            return Task::none();
+        }
+        self.assistant.busy = true;
+        self.assistant.error = None;
+        self.assistant.models = None;
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || agent_harness::use_provider(&provider))
+                    .await
+                    .unwrap_or_else(|_| Err(tr("shell-the-configuration-cannot-be-written").into()))
+            },
+            |result| ParentMessage::Assistant(Message::Ran(result)),
+        )
     }
     pub(super) fn assistant_message(&mut self, message: Message) -> Task<ParentMessage> {
         let state = &mut self.assistant;
         match message {
-            Message::Loaded(config, running) => {
+            Message::Loaded(running, snapshot) => {
+                let Some(config) = state.terminal.accept(snapshot) else {
+                    return Task::none();
+                };
                 state.loading = false;
                 state.busy = false;
                 state.running = running;
@@ -331,27 +366,49 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Create => self.assistant_save(agent_harness::starter()),
-            Message::Terminal(true) => {
-                state.confirm_terminal = true;
+            Message::ConfigChanged => {
+                if !state.loading && !state.busy {
+                    return Task::perform(state.terminal.refresh(), |snapshot| {
+                        ParentMessage::Assistant(Message::ConfigRead(snapshot))
+                    });
+                }
                 Task::none()
             }
-            Message::Terminal(false) | Message::ConfirmTerminal(true) => {
-                let on = matches!(message, Message::ConfirmTerminal(true));
-                state.confirm_terminal = false;
-                let Some(Ok(Some(mut config))) = state.config.clone() else {
-                    return Task::none();
-                };
-                if let Err(error) = agent_harness::apply(&mut config, &Edit::TerminalCommands(on)) {
-                    state.error = Some(error);
+            Message::ConfigRead(snapshot) => {
+                if !state.loading
+                    && !state.busy
+                    && let Some(config) = state.terminal.accept(snapshot)
+                {
+                    state.config = Some(config);
+                }
+                Task::none()
+            }
+            Message::Terminal(action) => {
+                if matches!(action, Action::Arm(_) | Action::Cancel) {
+                    state.terminal.request(action);
                     return Task::none();
                 }
-                // The harness reads this setting again at the start of each turn.
-                self.assistant_save(config)
+                if state.busy || state.loading || self.closing {
+                    return Task::none();
+                }
+                let Some(on) = state.terminal.request(action) else {
+                    if matches!(action, Action::Switch(true)) && state.terminal.confirming() {
+                        return Task::batch([
+                            iced::widget::operation::focus("assistant-terminal-cancel"),
+                            Task::perform(state.terminal.arm_after_delay(), |action| {
+                                ParentMessage::Assistant(Message::Terminal(action))
+                            }),
+                        ]);
+                    }
+                    return Task::none();
+                };
+                state.busy = true;
+                state.error = None;
+                Task::perform(terminal::set(on), |result| {
+                    ParentMessage::Assistant(Message::Ran(result))
+                })
             }
-            Message::ConfirmTerminal(false) => {
-                state.confirm_terminal = false;
-                Task::none()
-            }
+            Message::Edit(Edit::TerminalCommands(_)) => Task::none(),
             Message::Edit(edit) => {
                 if let Edit::ApproveProvider(id) = &edit
                     && !self.local_ai.provider_selectable(id)
@@ -388,6 +445,7 @@ impl SettingsApp {
                 Task::none()
             }
             Message::ListModels => {
+                state.reading_models = false;
                 let Some(Ok(Some(config))) = &state.config else {
                     return Task::none();
                 };
@@ -395,11 +453,17 @@ impl SettingsApp {
                     gateway, provider, ..
                 } = agent_harness::summary(config);
                 state.models = None;
+                state.reading_models = true;
                 Task::perform(
                     async move {
+                        if enzimos_shell::agent_accounts::name(&provider).is_some()
+                            && let Err(error) = agent_harness::ready().await
+                        {
+                            return (provider, Err(error));
+                        }
                         let selected = provider.clone();
                         let models = tokio::task::spawn_blocking(move || {
-                            agent_harness::models(&gateway, &provider)
+                            agent_harness::model_catalogue(&gateway, &provider)
                         })
                         .await
                         .unwrap_or_else(|_| Err(tr("shell-the-ai-gateway-did-not-answer").into()));
@@ -411,6 +475,7 @@ impl SettingsApp {
                 )
             }
             Message::Models(provider, models) => {
+                state.reading_models = false;
                 if let Some(Ok(Some(config))) = &state.config
                     && agent_harness::summary(config).provider == provider
                 {
@@ -427,17 +492,23 @@ impl SettingsApp {
             }
             Message::Ran(result) => {
                 state.error = result.err();
-                load()
+                load(&mut state.terminal)
             }
         }
     }
     fn assistant_save(&mut self, config: serde_json::Value) -> Task<ParentMessage> {
         let state = &mut self.assistant;
+        let previous = state
+            .config
+            .as_ref()
+            .and_then(|v| v.as_ref().ok())
+            .cloned()
+            .flatten();
         state.busy = true;
         state.error = None;
         Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || agent_harness::save(&config))
+                tokio::task::spawn_blocking(move || agent_harness::save(&config, previous.as_ref()))
                     .await
                     .unwrap_or_else(|_| Err(tr("shell-the-configuration-cannot-be-written").into()))
             },
@@ -449,203 +520,150 @@ impl SettingsApp {
             },
         )
     }
-    pub(super) fn assistant_section(&self) -> Element<'_, ParentMessage> {
+    /// The Assistant's own file, or one row that says why it can't be used yet.
+    fn assistant_file(&self) -> Result<Summary, Element<'_, ParentMessage>> {
         let state = &self.assistant;
         let live = self.controls_live() && !state.busy;
-        let palette = self.tokens().palette;
-        let note = |text: String| {
-            enz_text(text)
-                .size_px(self.text_px(12.0))
-                .muted_on(palette.surface)
-                .wrap(true)
-                .into_element()
-        };
-        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
-        let mut rows = column![self.switch_setting_noted(
-            "agents/assistant-close-on-blur",
-            self.settings.assistant_close_on_blur,
-            tr("shell-assistant-pinned-exception"),
-            |enabled| ParentMessage::Change(enzimos_shell::settings::Change::AssistantCloseOnBlur(
-                enabled
-            )),
-        )]
-        .spacing(2);
-        if !agent_harness::installed() {
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-the-assistant-is-not-installed"))
-                    .subtitle(tr("shell-assistant-not-installed-detail"))
-                    .icon("bot")
-                    .into_element(),
-            );
+        let note = if !agent_harness::installed() {
+            crate::settings_app::settings_row(tr("shell-the-assistant-is-not-installed"))
+                .subtitle(tr("shell-assistant-not-installed-detail"))
         } else {
             match &state.config {
-                None => rows = rows.push(note(tr("shell-reading").into())),
+                None => crate::settings_app::settings_row(tr("shell-reading")),
                 Some(Err(error)) => {
-                    rows = rows.push(
-                        crate::settings_app::settings_row(tr(
-                            "shell-the-assistant-cannot-be-set-up",
-                        ))
+                    crate::settings_app::settings_row(tr("shell-the-assistant-cannot-be-set-up"))
                         .subtitle(error.clone())
-                        .subtitle_wrap(true)
-                        .icon("triangle-alert")
-                        .into_element(),
-                    );
                 }
                 Some(Ok(None)) => {
-                    rows = rows.push(
-                        crate::settings_app::settings_row(tr("shell-set-up-the-assistant"))
-                            .subtitle(tr("shell-uses-the-local-provider-only-with-no-folders-and-no-action-without-asking-no"))
-                            .subtitle_wrap(true)
-                            .icon("bot")
-                            .control(enz_button(tr("shell-set-up"), ParentMessage::Assistant(Message::Create)).id("assistant-set-up".into()).kind(ButtonKind::Secondary).enabled(live).into_element())
+                    crate::settings_app::settings_row(tr("shell-set-up-the-assistant"))
+                        .subtitle(tr("shell-uses-the-local-provider-only-with-no-folders-and-no-action-without-asking-no"))
+                        .control(
+                            enz_button(
+                                tr("shell-set-up"),
+                                ParentMessage::Assistant(Message::Create),
+                            )
+                            .id("assistant-set-up".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(live)
                             .into_element(),
-                    );
+                        )
                 }
-                Some(Ok(Some(config))) => {
-                    rows = rows.push(self.assistant_rows(
-                        &agent_harness::summary(config),
-                        live,
-                        &edit,
-                    ));
-                }
+                Some(Ok(Some(config))) => return Ok(agent_harness::summary(config)),
             }
-        }
-        if let Some(error) = &state.error {
-            rows = rows.push(note(error.clone()));
-        }
-        self.section_card_for(
-            "agents/assistant",
-            self.mark_setting("agents/assistant", rows),
-        )
-        .title(tr("shell-assistant"))
-        .description(tr("shell-assistant-description"))
-        .into_element()
-    }
-    pub(super) fn assistant_provider_rows(&self) -> iced::widget::Column<'_, ParentMessage> {
-        use enzui_widgets::combo_box::enz_combo_box;
-        let state = &self.assistant;
-        let mut rows = column![].spacing(2);
-        let Some(Ok(Some(config))) = &state.config else {
-            return rows;
         };
-        let summary = agent_harness::summary(config);
-        let live = self.controls_live() && !state.busy;
-        let edit = |edit| ParentMessage::Assistant(Message::Edit(edit));
-        let mut providers = self.selectable_providers();
-        if !providers.contains(&summary.provider) {
-            providers.push(summary.provider.clone());
-        }
-        let choices = providers
-            .into_iter()
-            .map(|id| {
-                let title = self.provider_title(&id).to_owned();
-                (title, edit(Edit::ApproveProvider(id)))
-            })
-            .collect();
-        rows = rows.push(
-            self.mark_setting(
-                "ai/chat-provider",
-                crate::settings_app::settings_row(tr("shell-assistant-provider"))
-                    .subtitle(tr("shell-assistant-provider-detail"))
-                    .subtitle_wrap(true)
-                    .value_menu(
-                        self.provider_title(&summary.provider).to_owned(),
-                        self.menu.as_deref() == Some("assistant-provider"),
-                        ParentMessage::Menu("assistant-provider".into(), true),
-                        ParentMessage::Menu("assistant-provider".into(), false),
-                        choices,
-                    )
-                    .enabled(live)
-                    .into_element(),
-            ),
-        );
-        let mut models = if summary.provider == "local" {
-            self.local_text_model_ids()
-        } else {
-            state
-                .models
-                .as_ref()
-                .and_then(|result| result.as_ref().ok())
-                .cloned()
-                .unwrap_or_default()
-        };
-        if summary.provider == "local" {
-            models.insert(0, String::new());
-        }
-        if !summary.model.is_empty() && !models.contains(&summary.model) {
-            models.push(summary.model.clone());
-        }
-        let titles = models
-            .iter()
-            .map(|model| {
-                if model.is_empty() {
-                    tr("shell-assistant-automatic-model").to_owned()
-                } else {
-                    self.model_title(model).to_owned()
-                }
-            })
-            .collect::<Vec<_>>();
-        let selected = models.iter().position(|model| *model == summary.model);
-        let picker = enz_combo_box("", titles, None, |_| ParentMessage::Noop)
-            .aria_label(tr("shell-assistant-default-model"))
-            .selected_index(selected)
-            .on_select_index(move |index| {
-                models.get(index).map_or(ParentMessage::Noop, |model| {
-                    edit(Edit::Model(model.clone()))
-                })
-            })
-            .id("assistant-model".into())
-            .enabled(
-                live && (summary.provider == "local"
-                    || state.models.as_ref().is_some_and(Result::is_ok)),
-            )
-            .width(220)
-            .into_element();
-        let mut row = crate::settings_app::settings_row(tr("shell-assistant-default-model"));
-        if summary.provider == "local" {
-            row = row.control(picker);
-        } else {
-            row = row.control(
-                row![
-                    picker,
-                    enz_button(
-                        tr("shell-ai-load-models"),
-                        ParentMessage::Assistant(Message::ListModels),
-                    )
-                    .id("assistant-list-models".into())
-                    .kind(ButtonKind::Secondary)
-                    .enabled(live)
-                    .into_element(),
-                ]
-                .spacing(8)
-                .align_y(iced::Alignment::Center),
-            );
-        }
-        rows = rows.push(row.into_element());
-        if let Some(Err(error)) = &state.models {
-            rows = rows.push(crate::settings_app::settings_row(error.clone()).into_element());
-        }
-        rows
+        Err(note.subtitle_wrap(true).icon("bot").into_element())
     }
 
-    fn assistant_rows<'a>(
-        &'a self,
-        summary: &Summary,
-        live: bool,
-        edit: &dyn Fn(Edit) -> ParentMessage,
-    ) -> Element<'a, ParentMessage> {
+    /// Why the last change was not saved, and when a saved one counts.
+    fn assistant_note(&self) -> Option<Element<'_, ParentMessage>> {
         let state = &self.assistant;
-        let palette = self.tokens().palette;
-        let mut rows = column![].spacing(2);
-        rows = rows.push(
-            crate::settings_app::settings_row(if state.running {
+        self.assistant_error().or_else(|| {
+            state.running.then(|| {
+                self.assistant_line(tr("shell-changes-reach-the-service-when-it-starts-again"))
+            })
+        })
+    }
+
+    /// Why the last change was not saved, or the service did not start or stop.
+    pub(super) fn assistant_error(&self) -> Option<Element<'_, ParentMessage>> {
+        let error = self.assistant.error.as_deref()?;
+        Some(self.assistant_line(error))
+    }
+
+    fn assistant_line(&self, text: &str) -> Element<'_, ParentMessage> {
+        enz_text(text.to_owned())
+            .size_px(self.text_px(12.0))
+            .muted_on(self.tokens().palette.background)
+            .wrap(true)
+            .into_element()
+    }
+
+    /// The approval mode of new chats, for the line that leads to it.
+    pub(super) fn approval_default(&self) -> String {
+        match &self.assistant.config {
+            Some(Ok(Some(config))) => agent_harness::summary(config)
+                .approval_default
+                .label()
+                .to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    /// Settings › AI › Chat › What AI may do.
+    pub(super) fn permissions_page<'a>(
+        &'a self,
+        body: Column<'a, ParentMessage>,
+    ) -> Column<'a, ParentMessage> {
+        let live = self.controls_live() && !self.assistant.busy;
+        let summary = match self.assistant_file() {
+            Ok(summary) => summary,
+            Err(note) => {
+                return body
+                    .push(self.section_card_for("ai/permissions", note).into_element())
+                    .push(self.app_permissions_card())
+                    .push(self.activity_card())
+                    .push(self.assistant_note());
+            }
+        };
+        // Commands that are allowed stay in sight.
+        let commands = self.assistant.terminal.enabled();
+        let shown = commands || self.advanced_open("ai/permissions");
+        body.push(
+            self.section_card_for("ai/permissions", self.approval_rows(&summary, live))
+                .title(tr("ai-may-ask-title"))
+                .into_element(),
+        )
+        .push(self.app_permissions_card())
+        .push(
+            self.section_card(self.mark_setting("ai/folders", self.folder_rows(&summary, live)))
+                .title(tr("ai-may-folders-title"))
+                .description(tr("ai-may-folders-detail"))
+                .into_element(),
+        )
+        .push(self.activity_card())
+        .push((!commands).then(|| self.advanced_line("ai/permissions")))
+        .push(shown.then(|| self.section_card(self.command_rows(live)).into_element()))
+        .push(self.assistant_note())
+    }
+
+    /// Settings › AI › Advanced › Tool servers and skills.
+    pub(super) fn tools_page<'a>(
+        &'a self,
+        body: Column<'a, ParentMessage>,
+    ) -> Column<'a, ParentMessage> {
+        let live = self.controls_live() && !self.assistant.busy;
+        let body = match self.assistant_file() {
+            Err(note) => body.push(self.section_card_for("ai/tools", note).into_element()),
+            Ok(summary) => body
+                .push(
+                    self.section_card_for("ai/tools", self.server_rows(&summary, live))
+                        .title(tr("ai-tool-servers-title"))
+                        .description(tr("ai-tool-servers-detail"))
+                        .into_element(),
+                )
+                .push(
+                    self.section_card(
+                        self.mark_setting("ai/skills", self.skill_rows(&summary, live)),
+                    )
+                    .title(tr("shell-skills"))
+                    .description(tr(
+                        "shell-instructions-you-can-add-to-a-message-in-the-assistant-they-never-grant-file",
+                    ))
+                    .into_element(),
+                ),
+        };
+        body.push(self.assistant_extensions_section())
+            .push(self.assistant_note())
+    }
+
+    pub(super) fn assistant_service_row(&self) -> Element<'_, ParentMessage> {
+        let state = &self.assistant;
+        crate::settings_app::settings_row(tr("ai-assistant-service-title"))
+            .subtitle(if state.running {
                 tr("shell-running")
             } else {
                 tr("shell-stopped")
             })
-            .subtitle(tr(
-                "shell-for-this-login-it-does-not-start-at-sign-in-by-itself",
-            ))
             .icon("bot")
             .control(
                 enz_button(
@@ -658,20 +676,202 @@ impl SettingsApp {
                 )
                 .id("assistant-run".into())
                 .kind(ButtonKind::Secondary)
-                .enabled(live && (state.running || !summary.roots.is_empty()))
+                .enabled(
+                    self.controls_live()
+                        && !state.busy
+                        && matches!(state.config, Some(Ok(Some(_)))),
+                )
                 .into_element(),
             )
-            .into_element(),
-        );
-        rows = rows.push(
-            iced::widget::container(
-                enz_text(tr("shell-workspace-folders"))
-                    .size_px(self.text_px(13.0))
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
+            .into_element()
+    }
+
+    /// The model of the AI that answers in Chat.
+    pub(super) fn assistant_model_rows(&self) -> Option<Column<'_, ParentMessage>> {
+        use enzui_widgets::combo_box::enz_combo_box;
+        let state = &self.assistant;
+        let Some(Ok(Some(config))) = &state.config else {
+            return None;
+        };
+        let summary = agent_harness::summary(config);
+        if summary.provider.is_empty() {
+            return None;
+        }
+        let local = summary.provider == "local";
+        let mut models: Vec<(String, String)> = if local {
+            self.local_text_model_ids()
+                .into_iter()
+                .map(|id| (self.model_title(&id).to_owned(), id))
+                .collect()
+        } else {
+            state
+                .models
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|model| {
+                    let title = model.name.as_ref().unwrap_or(&model.id);
+                    (title.clone(), model.id.clone())
+                })
+                .collect()
+        };
+        if local && models.is_empty() {
+            return None;
+        }
+        models.insert(0, (tr("shell-automatic").to_owned(), String::new()));
+        if !models.iter().any(|(_, id)| *id == summary.model) {
+            let title = self.model_title(&summary.model).to_owned();
+            models.push((title, summary.model.clone()));
+        }
+        let selected = models.iter().position(|(_, id)| *id == summary.model);
+        let (titles, ids): (Vec<_>, Vec<_>) = models.into_iter().unzip();
+        let reading = !local && state.models.is_none();
+        let picker = enz_combo_box("", titles, None, |_| ParentMessage::Noop)
+            .aria_label(tr("shell-model"))
+            .selected_index(selected)
+            .on_select_index(move |index| {
+                ids.get(index).map_or(ParentMessage::Noop, |model| {
+                    ParentMessage::Assistant(Message::Edit(Edit::Model(model.clone())))
+                })
+            })
+            .id("assistant-model".into())
+            .enabled(self.controls_live() && !state.busy && !reading)
+            .width(220)
+            .into_element();
+        let mut row = crate::settings_app::settings_row(tr("shell-model"))
+            .icon("box")
+            .control(picker);
+        if reading && state.reading_models {
+            row = row.subtitle(tr("shell-reading"));
+        }
+        let mut rows = column![self.mark_setting("ai/chat-model", row.into_element())].spacing(2);
+        if let Some(Err(error)) = state.models.as_ref().filter(|_| !local) {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("ai-chat-models-failed"))
+                    .subtitle(error.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .action(
+                        tr("shell-try-again"),
+                        ParentMessage::Assistant(Message::ListModels),
+                    )
+                    .id("assistant-list-models".into())
+                    .into_element(),
+            );
+        }
+        Some(rows)
+    }
+
+    fn approval_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        column![
+            self.mark_setting(
+                "ai/approval",
+                crate::settings_app::settings_row(tr("shell-agent-approval-default"))
+                    .icon("shield-check")
+                    .subtitle(tr("shell-agent-approval-default-detail"))
+                    .subtitle_wrap(true)
+                    .value_menu(
+                        summary.approval_default.label().to_owned(),
+                        self.menu.as_deref() == Some("assistant-approval-default"),
+                        ParentMessage::Menu("assistant-approval-default".into(), true),
+                        ParentMessage::Menu("assistant-approval-default".into(), false),
+                        ApprovalMode::ALL
+                            .into_iter()
+                            .map(|mode| (
+                                mode.label().to_owned(),
+                                edit(Edit::ApprovalDefault(mode))
+                            ))
+                            .collect(),
+                    )
+                    .enabled(live)
+                    .into_element()
+            )
+        ]
+        .spacing(2)
+    }
+
+    fn command_rows(&self, live: bool) -> Column<'_, ParentMessage> {
+        let state = &self.assistant;
+        let palette = self.tokens().palette;
+        let mut rows = column![
+            self.mark_setting(
+                "ai/commands",
+                crate::settings_app::settings_row(tr("shell-agent-terminal"))
+                    .icon("terminal")
+                    .subtitle(
+                        state
+                            .terminal
+                            .blocked()
+                            .unwrap_or_else(|| tr("shell-agent-terminal-detail"))
+                            .to_owned(),
+                    )
+                    .subtitle_wrap(true)
+                    .id_prefix("assistant-terminal".to_owned())
+                    .switch(state.terminal.enabled(), |on| {
+                        ParentMessage::Assistant(Message::Terminal(Action::Switch(on)))
+                    })
+                    .enabled(
+                        live && state.terminal.blocked().is_none() && !state.terminal.confirming(),
+                    )
                     .into_element(),
             )
-            .padding([6, 10]),
-        );
+        ]
+        .spacing(2);
+        if state.terminal.confirming() {
+            rows = rows.push(
+                column![
+                    row![
+                        enz_icon("triangle-alert")
+                            .size(16.0)
+                            .tint(palette.danger)
+                            .into_element(),
+                        enz_text(tr("shell-agent-terminal-warning"))
+                            .size_px(self.text_px(13.0))
+                            .color(palette.text)
+                            .wrap(true)
+                            .width(iced::Length::Fill)
+                            .into_element(),
+                    ]
+                    .spacing(8),
+                    row![
+                        iced::widget::space().width(iced::Length::Fill),
+                        enz_button(
+                            tr("shell-cancel"),
+                            ParentMessage::Assistant(Message::Terminal(Action::Cancel)),
+                        )
+                        .aria_label(format!(
+                            "{}, {}",
+                            tr("shell-cancel"),
+                            tr("shell-agent-terminal-warning")
+                        ))
+                        .id("assistant-terminal-cancel".into())
+                        .kind(ButtonKind::Quiet)
+                        .into_element(),
+                        enz_button(
+                            tr("shell-agent-terminal-confirm"),
+                            ParentMessage::Assistant(Message::Terminal(
+                                state.terminal.confirm_action()
+                            )),
+                        )
+                        .id("assistant-terminal-confirm".into())
+                        .kind(ButtonKind::Destructive)
+                        .enabled(live && state.terminal.armed())
+                        .into_element(),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(8)
+                .padding([6, 10]),
+            );
+        }
+        rows
+    }
+
+    fn folder_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let state = &self.assistant;
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        let mut rows = column![].spacing(2);
         if summary.roots.is_empty() {
             rows = rows.push(
                 crate::settings_app::settings_row(tr("shell-no-folders-yet"))
@@ -702,84 +902,13 @@ impl SettingsApp {
             )
             .padding([4, 10]),
         );
-        rows = rows.push(
-            crate::settings_app::settings_row(tr("shell-agent-approval-default"))
-                .subtitle(tr("shell-agent-approval-default-detail"))
-                .subtitle_wrap(true)
-                .value_menu(
-                    summary.approval_default.label().to_owned(),
-                    self.menu.as_deref() == Some("assistant-approval-default"),
-                    ParentMessage::Menu("assistant-approval-default".into(), true),
-                    ParentMessage::Menu("assistant-approval-default".into(), false),
-                    ApprovalMode::ALL
-                        .into_iter()
-                        .map(|mode| (mode.label().to_owned(), edit(Edit::ApprovalDefault(mode))))
-                        .collect(),
-                )
-                .enabled(live)
-                .into_element(),
-        );
-        rows = rows.push(
-            crate::settings_app::settings_row(tr("shell-agent-terminal"))
-                .icon("terminal")
-                .subtitle(tr("shell-agent-terminal-detail"))
-                .subtitle_wrap(true)
-                .id_prefix("assistant-terminal".to_owned())
-                .switch(summary.terminal_commands || state.confirm_terminal, |on| {
-                    ParentMessage::Assistant(Message::Terminal(on))
-                })
-                .enabled(live)
-                .into_element(),
-        );
-        if state.confirm_terminal && !summary.terminal_commands {
-            rows = rows.push(
-                column![
-                    row![
-                        enz_icon("triangle-alert")
-                            .size(16.0)
-                            .tint(palette.danger)
-                            .into_element(),
-                        enz_text(tr("shell-agent-terminal-warning"))
-                            .size_px(self.text_px(13.0))
-                            .color(palette.text)
-                            .wrap(true)
-                            .width(iced::Length::Fill)
-                            .into_element(),
-                    ]
-                    .spacing(8),
-                    row![
-                        iced::widget::space().width(iced::Length::Fill),
-                        enz_button(
-                            tr("shell-cancel"),
-                            ParentMessage::Assistant(Message::ConfirmTerminal(false)),
-                        )
-                        .id("assistant-terminal-cancel".into())
-                        .kind(ButtonKind::Quiet)
-                        .into_element(),
-                        enz_button(
-                            tr("shell-agent-terminal-confirm"),
-                            ParentMessage::Assistant(Message::ConfirmTerminal(true)),
-                        )
-                        .id("assistant-terminal-confirm".into())
-                        .kind(ButtonKind::Destructive)
-                        .enabled(live)
-                        .into_element(),
-                    ]
-                    .spacing(8),
-                ]
-                .spacing(8)
-                .padding([6, 10]),
-            );
-        }
-        rows = rows.push(
-            iced::widget::container(
-                enz_text(tr("shell-skill-folders"))
-                    .size_px(self.text_px(13.0))
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .into_element(),
-            )
-            .padding([6, 10]),
-        );
+        rows
+    }
+
+    fn skill_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let state = &self.assistant;
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        let mut rows = column![].spacing(2);
         for folder in &summary.skills {
             rows = rows.push(
                 crate::settings_app::settings_row(folder.clone())
@@ -795,7 +924,7 @@ impl SettingsApp {
                     "",
                     "/home/you/.config/enzimos/skills",
                     &state.skills,
-                    |text| ParentMessage::Assistant(Message::Skills(text))
+                    |text| ParentMessage::Assistant(Message::Skills(text)),
                 )
                 .submit_action(tr("shell-add-2"), edit(Edit::AddSkills(state.skills.clone())))
                 .submit_action_id("assistant-add-skills".into())
@@ -805,16 +934,27 @@ impl SettingsApp {
             .padding([4, 10]),
         );
         rows = rows.push(match &state.found {
-            _ if !state.running => crate::settings_app::settings_row(tr("shell-skills")).subtitle(tr("shell-start-the-assistant-to-see-and-create-its-skills")).subtitle_wrap(true).icon("ai.assistant").into_element(),
-            None => crate::settings_app::settings_row(tr("shell-skills")).subtitle(tr("shell-reading")).icon("ai.assistant").into_element(),
-            Some(Err(error)) => crate::settings_app::settings_row(tr("shell-skills-are-unavailable")).subtitle(error.clone()).subtitle_wrap(true).icon("triangle-alert").into_element(),
+            _ if !state.running => crate::settings_app::settings_row(tr("shell-skills"))
+                .subtitle(tr("shell-start-the-assistant-to-see-and-create-its-skills"))
+                .subtitle_wrap(true)
+                .icon("ai.assistant")
+                .into_element(),
+            None => crate::settings_app::settings_row(tr("shell-skills"))
+                .subtitle(tr("shell-reading"))
+                .icon("ai.assistant")
+                .into_element(),
+            Some(Err(error)) => {
+                crate::settings_app::settings_row(tr("shell-skills-are-unavailable"))
+                    .subtitle(error.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element()
+            }
             Some(Ok(found)) => crate::settings_app::settings_row(match found.len() {
                 0 => tr("shell-no-skills-yet").to_owned(),
                 1 => "1 skill".to_owned(),
                 count => tr!("shell-skills-2", "arg0" => format!("{:}", count)),
             })
-            .subtitle(tr("shell-instructions-you-can-add-to-a-message-in-the-assistant-they-never-grant-file"))
-            .subtitle_wrap(true)
             .icon("ai.assistant")
             .action(tr("shell-new-skill"), ParentMessage::Assistant(Message::OpenSkill))
             .enabled(live && !summary.writable_skills.is_empty())
@@ -836,15 +976,12 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        rows = rows.push(
-            iced::widget::container(
-                enz_text(tr("shell-tool-servers-mcp"))
-                    .size_px(self.text_px(13.0))
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .into_element(),
-            )
-            .padding([6, 10]),
-        );
+        rows
+    }
+
+    fn server_rows<'a>(&'a self, summary: &Summary, live: bool) -> Column<'a, ParentMessage> {
+        let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
+        let mut rows = column![].spacing(2);
         rows = rows.push(
             crate::settings_app::settings_row(if summary.servers.is_empty() {
                 tr("shell-no-servers")
@@ -876,7 +1013,7 @@ impl SettingsApp {
                 )
                 .id(format!("assistant-server-remove-{name}").into())
                 .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(name))))
-                .tooltip(enzimos_shell::i18n::tr("shell-remove"))
+                .tooltip("")
                 .enabled(live)
                 .into_element(),
             ]
@@ -890,17 +1027,7 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        if state.running {
-            rows = rows.push(
-                iced::widget::container(
-                    enz_text(tr("shell-changes-reach-the-service-when-it-starts-again"))
-                        .size_px(self.text_px(12.0))
-                        .into_element(),
-                )
-                .padding([6, 10]),
-            );
-        }
-        rows.into()
+        rows
     }
 }
 

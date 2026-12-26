@@ -2,6 +2,8 @@ use enzimos_shell::ai_services::{self, Service, ServiceId};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
@@ -187,13 +189,58 @@ pub(in crate::settings_app) fn error_message(error: zbus::Error) -> String {
     }
 }
 
+/// The channel kept between reads while the AI page is shown.
+#[derive(Clone, Default)]
+pub(super) struct Channel(Arc<Mutex<Option<Client>>>);
+
+impl Channel {
+    fn kept(&self) -> std::sync::MutexGuard<'_, Option<Client>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn close(&self) {
+        self.kept().take();
+    }
+
+    pub(super) async fn snapshot(&self) -> Option<Snapshot> {
+        self.read(&socket().ok()?).await
+    }
+
+    async fn read(&self, socket: &Path) -> Option<Snapshot> {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let kept = self.kept().take();
+            if let Some(client) = kept
+                && let Some(snapshot) = client.snapshot().await
+            {
+                *self.kept() = Some(client);
+                return Some(snapshot);
+            }
+            // The service may have restarted since the last read.
+            let client = Client::open(socket).await.ok()?;
+            let snapshot = client.snapshot().await?;
+            *self.kept() = Some(client);
+            Some(snapshot)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+}
+
+fn socket() -> Result<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .ok_or_else(|| zbus::Error::Failure("AI runtime directory is unavailable".into()))?;
+    Ok(Path::new(&runtime).join("enzimos-ai/trusted.sock"))
+}
+
 pub(in crate::settings_app) struct Client(zbus::Connection);
 
 impl Client {
     pub(in crate::settings_app) async fn connect() -> Result<Self> {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-            .ok_or_else(|| zbus::Error::Failure("AI runtime directory is unavailable".into()))?;
-        let socket = std::path::Path::new(&runtime).join("enzimos-ai/trusted.sock");
+        Self::open(&socket()?).await
+    }
+
+    async fn open(socket: &Path) -> Result<Self> {
         let stream = tokio::net::UnixStream::connect(socket).await?;
         zbus::connection::Builder::unix_stream(stream)
             .p2p()
@@ -214,69 +261,63 @@ impl Client {
             .deserialize::<R>()
     }
 
-    pub(super) async fn snapshot() -> Option<Snapshot> {
-        tokio::time::timeout(Duration::from_secs(3), async {
-            let client = Self::connect().await.ok()?;
-            let services: Vec<Dict> = client.call("ListServices", &()).await.ok()?;
-            let models: Vec<Dict> = client.call("ListModels", &(Options::new(),)).await.ok()?;
-            let memory: Dict = client.call("GetMemoryPolicy", &()).await.ok()?;
-            let services = Json::Array(services.into_iter().map(object).collect());
-            let independent_writing = services
-                .as_array()?
-                .iter()
-                .any(|entry| entry["id"] == "writing");
-            let app_writing_service = services
-                .as_array()?
-                .iter()
-                .any(|entry| entry["id"] == "text");
-            // A broker without remembered grants answers with none.
-            let grants: Vec<Dict> = client.call("ListGrants", &()).await.unwrap_or_default();
-            let mut grants = app_grants(&Json::Array(grants.into_iter().map(object).collect()));
-            for app in &mut grants {
-                app.name = flatpak_name(&app.app_id);
-            }
-            let memory = object(memory);
-            let revision = memory["revision"].as_str()?.to_owned();
-            let minimum = number(&memory, "min_cap_mib");
-            let safe_max = number(&memory, "safe_max_cap_mib");
-            let idle_min = number(&memory, "idle_unload_min");
-            let idle_max = number(&memory, "idle_unload_max");
-            if minimum == 0 || safe_max < minimum || idle_min == 0 || idle_max < idle_min {
-                return None;
-            }
-            let vram = memory["gpus"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|gpu| gpu["unified"] == false)
-                .map(|gpu| number(gpu, "vram_total_mib"))
-                .filter(|mib| *mib > 0)
-                .max();
-            Some(Snapshot {
-                services: ai_services::from_control(
-                    &services,
-                    &Json::Array(models.into_iter().map(object).collect()),
-                ),
-                memory: Memory {
-                    revision,
-                    cap: number(&memory, "cap_mib"),
-                    minimum,
-                    safe_max,
-                    idle: number(&memory, "idle_unload_seconds"),
-                    idle_min,
-                    idle_max,
-                    ram: number(&memory, "ram_total_mib"),
-                    vram,
-                    vram_max: number(&memory, "gpu_safe_max_mib"),
-                },
-                independent_writing,
-                app_writing_service,
-                grants,
-            })
+    async fn snapshot(&self) -> Option<Snapshot> {
+        let services: Vec<Dict> = self.call("ListServices", &()).await.ok()?;
+        let models: Vec<Dict> = self.call("ListModels", &(Options::new(),)).await.ok()?;
+        let memory: Dict = self.call("GetMemoryPolicy", &()).await.ok()?;
+        let services = Json::Array(services.into_iter().map(object).collect());
+        let independent_writing = services
+            .as_array()?
+            .iter()
+            .any(|entry| entry["id"] == "writing");
+        let app_writing_service = services
+            .as_array()?
+            .iter()
+            .any(|entry| entry["id"] == "text");
+        // A broker without remembered grants answers with none.
+        let grants: Vec<Dict> = self.call("ListGrants", &()).await.unwrap_or_default();
+        let mut grants = app_grants(&Json::Array(grants.into_iter().map(object).collect()));
+        for app in &mut grants {
+            app.name = flatpak_name(&app.app_id);
+        }
+        let memory = object(memory);
+        let revision = memory["revision"].as_str()?.to_owned();
+        let minimum = number(&memory, "min_cap_mib");
+        let safe_max = number(&memory, "safe_max_cap_mib");
+        let idle_min = number(&memory, "idle_unload_min");
+        let idle_max = number(&memory, "idle_unload_max");
+        if minimum == 0 || safe_max < minimum || idle_min == 0 || idle_max < idle_min {
+            return None;
+        }
+        let vram = memory["gpus"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|gpu| gpu["unified"] == false)
+            .map(|gpu| number(gpu, "vram_total_mib"))
+            .filter(|mib| *mib > 0)
+            .max();
+        Some(Snapshot {
+            services: ai_services::from_control(
+                &services,
+                &Json::Array(models.into_iter().map(object).collect()),
+            ),
+            memory: Memory {
+                revision,
+                cap: number(&memory, "cap_mib"),
+                minimum,
+                safe_max,
+                idle: number(&memory, "idle_unload_seconds"),
+                idle_min,
+                idle_max,
+                ram: number(&memory, "ram_total_mib"),
+                vram,
+                vram_max: number(&memory, "gpu_safe_max_mib"),
+            },
+            independent_writing,
+            app_writing_service,
+            grants,
         })
-        .await
-        .ok()
-        .flatten()
     }
 
     pub(super) async fn set_memory(
@@ -340,6 +381,28 @@ impl Client {
         self.job("InstallModel", &(model, options), Some(progress), None)
             .await
             .map(|_| ())
+    }
+
+    /// The acceleration bundles the service can download for this device and
+    /// has not installed: id, title and size.
+    pub(in crate::settings_app) async fn acceleration_offers(
+        &self,
+    ) -> Result<Vec<(String, String, u64)>> {
+        let models: Vec<Dict> = self.call("ListModels", &(Options::new(),)).await?;
+        Ok(models
+            .into_iter()
+            .map(object)
+            .filter(|model| {
+                model["accelerator_bundle"] == true
+                    && model["installed"] != true
+                    && model["downloadable"] == true
+            })
+            .filter_map(|model| {
+                let id = model["id"].as_str()?.to_owned();
+                let title = model["title"].as_str().unwrap_or(&id).to_owned();
+                Some((id, title, model["bytes"].as_u64().unwrap_or(0)))
+            })
+            .collect())
     }
 
     pub(super) async fn benchmark(
@@ -445,12 +508,59 @@ impl Client {
 mod tests {
     use super::*;
 
-    #[test]
-    fn install_retry_respects_the_service_hint_and_wait_budget() {
-        let budget = Duration::from_secs(2);
-        assert_eq!(install_delay("retry_after_ms=2000", budget), Some(budget));
-        assert_eq!(install_delay("retry_after_ms=2001", budget), None);
-        assert_eq!(install_delay("retry_after_ms=0", Duration::ZERO), None);
-        assert_eq!(install_delay("unavailable", budget), None);
+    struct Control;
+
+    #[zbus::interface(name = "dev.enzim.AI1.Control")]
+    impl Control {
+        fn list_services(&self) -> Vec<Dict> {
+            Vec::new()
+        }
+        fn list_models(&self, _options: Dict) -> Vec<Dict> {
+            Vec::new()
+        }
+        fn get_memory_policy(&self) -> HashMap<&str, Value<'_>> {
+            HashMap::from([
+                ("revision", Value::from("1")),
+                ("min_cap_mib", Value::from(1024u32)),
+                ("safe_max_cap_mib", Value::from(4096u32)),
+                ("idle_unload_min", Value::from(30u32)),
+                ("idle_unload_max", Value::from(3600u32)),
+            ])
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_share_a_channel_until_the_service_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trusted.sock");
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let served = Arc::new(Mutex::new(Vec::new()));
+        let accepted = Arc::clone(&served);
+        let server = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let connection = zbus::connection::Builder::unix_stream(stream)
+                    .server(zbus::Guid::generate())
+                    .unwrap()
+                    .p2p()
+                    .serve_at(PATH, Control)
+                    .unwrap()
+                    .build()
+                    .await
+                    .unwrap();
+                accepted.lock().unwrap().push(connection);
+            }
+        });
+        let channel = Channel::default();
+        for _ in 0..3 {
+            assert!(channel.read(&path).await.is_some());
+        }
+        assert_eq!(served.lock().unwrap().len(), 1);
+
+        let first = served.lock().unwrap()[0].clone();
+        first.close().await.unwrap();
+        assert!(channel.read(&path).await.is_some());
+        assert_eq!(served.lock().unwrap().len(), 2);
+        server.abort();
     }
 }

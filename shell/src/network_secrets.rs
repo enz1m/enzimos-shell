@@ -3,9 +3,9 @@
 //! Answers return over D-Bus without persistence or logging. Cancellation, expiry or
 //! service-owner replacement withdraws pending questions.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,27 +26,44 @@ const MAX_HINT_BYTES: usize = 1024;
 const MAX_FIELDS: usize = 8;
 
 /// One thing to type.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub key: String,
     pub label: String,
     pub secret: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    Service(String),
+    User(String),
+    MissingUser,
+}
+
+impl Notice {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Service(text) => text.clone(),
+            Self::User(user) => tr!("shell-signing-in-as", "arg0" => user.clone()),
+            Self::MissingUser => tr("shell-this-vpn-has-no-sign-in-name-yet-add-it-in-settings-network-vpn-then-connect").into(),
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub id: u64,
     /// The connection's name, as the person saved it.
     pub connection: String,
     pub kind: Kind,
     /// Extra words the VPN service sent with its question, if any.
-    pub message: Option<String>,
+    pub message: Option<Notice>,
     /// The previous answer was refused.
     pub retry: bool,
     pub fields: Vec<Field>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Wifi,
     Enterprise,
@@ -54,7 +71,7 @@ pub enum Kind {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Ask(Ask),
     Done { id: u64 },
@@ -70,6 +87,31 @@ pub enum Command {
     Cancel {
         id: u64,
     },
+}
+
+use crate::dialog_process::{Prompt, Reply, Route};
+impl Prompt for Event {
+    type Command = Command;
+    const BINARY: &'static str = "enzimos-network-secrets";
+    fn route(&self) -> Route {
+        match self {
+            Self::Ask(request) => Route::Start(request.id),
+            Self::Done { id } => Route::End(*id),
+            Self::Unavailable(_) => Route::Unavailable,
+        }
+    }
+    fn command(id: u64, reply: Reply) -> Command {
+        match reply {
+            Reply::Fields(values) => Command::Answer { id, values },
+            _ => Command::Cancel { id },
+        }
+    }
+    fn reply(command: Command) -> Reply {
+        match command {
+            Command::Answer { values, .. } => Reply::Fields(values),
+            Command::Cancel { .. } => Reply::Cancel,
+        }
+    }
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -137,7 +179,7 @@ fn vpn_data(settings: &Settings) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn field(key: &str, label: &str, secret: bool) -> Field {
+fn field(key: &str, label: &'static str, secret: bool) -> Field {
     Field {
         key: key.into(),
         label: label.into(),
@@ -151,26 +193,26 @@ pub fn fields(
     settings: &Settings,
     setting: &str,
     hints: &[String],
-) -> Result<(Kind, Option<String>, Vec<Field>), String> {
+) -> Result<(Kind, Option<Notice>, Vec<Field>), String> {
     let mut message = None;
     let mut named = Vec::new();
     for hint in hints {
         if let Some(text) = hint.strip_prefix("x-vpn-message:") {
-            message = Some(text.chars().take(400).collect());
+            message = Some(Notice::Service(text.chars().take(400).collect()));
         } else if !hint.starts_with("x-") && !hint.is_empty() && hint.len() <= 64 {
             named.push(hint.clone());
         }
     }
     let label = |key: &str| match key {
-        "password" => tr("shell-password"),
-        "psk" => tr("shell-wi-fi-password"),
-        "cert-pass" => tr("shell-certificate-password"),
-        "challenge-response" => tr("shell-one-time-code"),
+        "password" => "shell-password",
+        "psk" => "shell-wi-fi-password",
+        "cert-pass" => "shell-certificate-password",
+        "challenge-response" => "shell-one-time-code",
         "pin" => "PIN",
-        "private-key" => tr("shell-private-key"),
-        "Xauth password" => tr("shell-password"),
-        "IPSec secret" => tr("shell-shared-secret"),
-        _ => tr("shell-secret"),
+        "private-key" => "shell-private-key",
+        "Xauth password" => "shell-password",
+        "IPSec secret" => "shell-shared-secret",
+        _ => "shell-secret",
     };
     match setting {
         "vpn" => {
@@ -208,7 +250,7 @@ pub fn fields(
                 .map(|key| field(key, label(key), true))
                 .collect();
             if let Some(user) = data.get("username").filter(|u| !u.is_empty()) {
-                message.get_or_insert_with(|| tr!("shell-signing-in-as", "arg0" => user.chars().take(64).collect::<String>()));
+                message.get_or_insert_with(|| Notice::User(user.chars().take(64).collect()));
             } else if service.ends_with(".openvpn")
                 && matches!(
                     data.get("connection-type").map(String::as_str),
@@ -217,7 +259,7 @@ pub fn fields(
             {
                 // NetworkManager takes the name from the profile only, so no
                 // password can succeed until it is set.
-                message = Some(tr("shell-this-vpn-has-no-sign-in-name-yet-add-it-in-settings-network-vpn-then-connect").into());
+                message = Some(Notice::MissingUser);
             }
             fields.dedup_by(|a, b| a.key == b.key);
             Ok((Kind::Vpn, message, fields))
@@ -232,7 +274,7 @@ pub fn fields(
             Ok((
                 Kind::Wifi,
                 message,
-                vec![field(key, tr("shell-wi-fi-password"), true)],
+                vec![field(key, "shell-wi-fi-password", true)],
             ))
         }
         "802-1x" => {
@@ -245,18 +287,18 @@ pub fn fields(
             let credential = if tls {
                 field(
                     "private-key-password",
-                    tr("shell-wired-private-key-password"),
+                    "shell-wired-private-key-password",
                     true,
                 )
             } else {
-                field("password", tr("shell-password"), true)
+                field("password", "shell-password", true)
             };
             Ok((Kind::Enterprise, message, vec![credential]))
         }
         "wireguard" => Ok((
             Kind::Vpn,
             message,
-            vec![field("private-key", tr("shell-private-key"), true)],
+            vec![field("private-key", "shell-private-key", true)],
         )),
         _ if !named.is_empty() => Ok((
             Kind::Other,
@@ -335,12 +377,13 @@ fn auth_dialog_output(output: &str) -> Vec<(String, SecretText)> {
 }
 
 /// Run the plugin's sign-in program and return the secrets it produced.
-async fn run_auth_dialog(
+async fn vpn_request(
     dialog: &std::path::Path,
     connection: &Settings,
     retry: bool,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    deadline: tokio::time::Instant,
 ) -> Result<Settings, AgentError> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     let uuid = text(connection, "connection", "uuid").unwrap_or_default();
     let name = text(connection, "connection", "id").unwrap_or_default();
     let service = text(connection, "vpn", "service-type").unwrap_or_default();
@@ -356,8 +399,32 @@ async fn run_auth_dialog(
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| {
-            AgentError::NoSecrets(tr("shell-the-vpn-sign-in-program-is-not-installed").into())
+            AgentError::NoSecrets(
+                tr(if dialog.exists() {
+                    "shell-the-vpn-sign-in-program-could-not-be-started"
+                } else {
+                    "shell-the-vpn-sign-in-program-is-not-installed"
+                })
+                .into(),
+            )
         })?;
+    let failure = tokio::select! {
+        biased;
+        _=commands.recv()=>"shell-the-sign-in-was-cancelled",
+        ()=tokio::time::sleep_until(deadline)=>"shell-nobody-answered-in-time",
+        result=exchange_vpn(&mut child,connection)=>return result,
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(1), child.kill()).await;
+    Err(AgentError::AgentCanceled(
+        crate::i18n::service_label(failure).into(),
+    ))
+}
+
+async fn exchange_vpn(
+    child: &mut tokio::process::Child,
+    connection: &Settings,
+) -> Result<Settings, AgentError> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     let mut stdin = child
         .stdin
         .take()
@@ -366,9 +433,14 @@ async fn run_auth_dialog(
         .stdout
         .take()
         .ok_or_else(|| AgentError::NoSecrets(tr("shell-the-vpn-sign-in-did-not-finish").into()))?;
-    let _ = stdin
-        .write_all(auth_dialog_input(&vpn_data(connection)).as_bytes())
-        .await;
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        stdin.write_all(auth_dialog_input(&vpn_data(connection)).as_bytes()),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .ok_or_else(|| AgentError::NoSecrets(tr("shell-the-vpn-sign-in-did-not-finish").into()))?;
     let read = async {
         let mut reader = tokio::io::BufReader::new(stdout).lines();
         let mut text = String::new();
@@ -386,22 +458,14 @@ async fn run_auth_dialog(
         }
         SecretText::new(text)
     };
-    let output = tokio::time::timeout(DEADLINE, read).await;
-    // The program waits for QUIT before it exits.
+    let output = read.await;
     let _ = stdin.write_all(b"QUIT\n\n").await;
     drop(stdin);
-    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
-    let values = match output {
-        Ok(output) => auth_dialog_output(output.expose_secret()),
-        Err(_) => {
-            return Err(AgentError::AgentCanceled(
-                tr("shell-nobody-answered-in-time").into(),
-            ));
-        }
-    };
+    let _ = child.wait().await;
+    let values = auth_dialog_output(output.expose_secret());
     if values.is_empty() {
         return Err(AgentError::UserCanceled(
-            tr("shell-the-sign-in-was-cancelled").into(),
+            crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
         ));
     }
     Ok(reply("vpn", &values))
@@ -449,24 +513,7 @@ impl Agent {
                 tr("shell-the-enzui-agent-keeps-no-secrets").into(),
             ));
         }
-        if setting_name == "vpn"
-            && let Some(dialog) =
-                auth_dialog(&text(&connection, "vpn", "service-type").unwrap_or_default())
-        {
-            return run_auth_dialog(&dialog, &connection, flags & REQUEST_NEW != 0).await;
-        }
-        let (kind, message, fields) =
-            fields(&connection, &setting_name, &hints).map_err(AgentError::NoSecrets)?;
-        if fields.len() > MAX_FIELDS {
-            return Err(AgentError::NoSecrets(
-                tr("shell-the-request-asks-for-more-than-this-agent-shows").into(),
-            ));
-        }
-        let name = text(&connection, "connection", "id")
-            .unwrap_or_else(|| "network".into())
-            .chars()
-            .take(80)
-            .collect();
+        let deadline = tokio::time::Instant::now() + DEADLINE;
         let id = {
             let mut next = lock(&self.next);
             *next += 1;
@@ -482,41 +529,72 @@ impl Agent {
             }
             pending.insert(id, (connection_path.to_string(), setting_name.clone(), tx));
         }
-        let _ = self.events.send(Event::Ask(Ask {
-            id,
-            connection: name,
-            kind,
-            message,
-            retry: flags & REQUEST_NEW != 0,
-            fields: fields.clone(),
-        }));
-        let answer = tokio::time::timeout(DEADLINE, commands.recv()).await;
-        lock(&self.pending).remove(&id);
-        let _ = self.events.send(Event::Done { id });
-        match answer {
-            Ok(Some(Command::Answer { values, .. })) => {
-                let values: Vec<(String, SecretText)> = values
-                    .into_iter()
-                    .filter(|(key, value)| {
-                        fields.iter().any(|f| &f.key == key)
-                            && !value.is_empty()
-                            && value.expose_secret().len() <= 4096
-                    })
-                    .collect();
-                if values.is_empty() {
-                    return Err(AgentError::UserCanceled(
-                        tr("shell-nothing-was-entered").into(),
-                    ));
-                }
-                Ok(reply(&setting_name, &values))
-            }
-            Ok(Some(Command::Cancel { .. }) | None) => Err(AgentError::UserCanceled(
-                tr("shell-the-sign-in-was-cancelled").into(),
-            )),
-            Err(_) => Err(AgentError::AgentCanceled(
-                tr("shell-nobody-answered-in-time").into(),
-            )),
+        if setting_name == "vpn"
+            && let Some(dialog) =
+                auth_dialog(&text(&connection, "vpn", "service-type").unwrap_or_default())
+        {
+            let answer = vpn_request(
+                &dialog,
+                &connection,
+                flags & REQUEST_NEW != 0,
+                &mut commands,
+                deadline,
+            )
+            .await;
+            lock(&self.pending).remove(&id);
+            return answer;
         }
+        let result = async {
+            let (kind, message, fields) =
+                fields(&connection, &setting_name, &hints).map_err(AgentError::NoSecrets)?;
+            if fields.len() > MAX_FIELDS {
+                return Err(AgentError::NoSecrets(
+                    tr("shell-the-request-asks-for-more-than-this-agent-shows").into(),
+                ));
+            }
+            let name = text(&connection, "connection", "id")
+                .unwrap_or_else(|| "network".into())
+                .chars()
+                .take(80)
+                .collect();
+            let _ = self.events.send(Event::Ask(Ask {
+                id,
+                connection: name,
+                kind,
+                message,
+                retry: flags & REQUEST_NEW != 0,
+                fields: fields.clone(),
+            }));
+            let answer = tokio::time::timeout_at(deadline, commands.recv()).await;
+            let _ = self.events.send(Event::Done { id });
+            match answer {
+                Ok(Some(Command::Answer { values, .. })) => {
+                    let values: Vec<(String, SecretText)> = values
+                        .into_iter()
+                        .filter(|(key, value)| {
+                            fields.iter().any(|f| &f.key == key)
+                                && !value.is_empty()
+                                && value.expose_secret().len() <= 4096
+                        })
+                        .collect();
+                    if values.is_empty() {
+                        return Err(AgentError::UserCanceled(
+                            tr("shell-nothing-was-entered").into(),
+                        ));
+                    }
+                    Ok(reply(&setting_name, &values))
+                }
+                Ok(Some(Command::Cancel { .. }) | None) => Err(AgentError::UserCanceled(
+                    crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
+                )),
+                Err(_) => Err(AgentError::AgentCanceled(
+                    crate::i18n::service_label("shell-nobody-answered-in-time").into(),
+                )),
+            }
+        }
+        .await;
+        lock(&self.pending).remove(&id);
+        result
     }
     #[allow(
         clippy::unused_async,
@@ -629,8 +707,13 @@ pub async fn run(
     );
     register(&system).await?;
     use iced::futures::StreamExt;
+    const SERVICE: &str = "enzimos-network-secrets-service";
+    let update =
+        crate::dialog_process::after_update(SERVICE, &system, || lock(&pending).is_empty());
+    tokio::pin!(update);
     loop {
         tokio::select! {
+            ()=&mut update=>return Ok(()),
             command = commands.recv() => {
                 let Some(command) = command else { return Ok(()) };
                 let id = match &command {
@@ -662,6 +745,68 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn vpn_withdrawal_and_deadline_reap_the_helper() {
+        for cancel in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let script = dir.path().join("prompt");
+            let pid = dir.path().join("pid");
+            crate::test_files::write_executable(
+                &script,
+                format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", pid.display()),
+                0o700,
+            );
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let limit = Duration::from_secs(30);
+            let deadline = tokio::time::Instant::now() + limit;
+            let connection = Settings::new();
+            let request = vpn_request(&script, &connection, false, &mut rx, deadline);
+            tokio::pin!(request);
+            let started = async {
+                while !std::fs::read_to_string(&pid).is_ok_and(|pid| pid.ends_with('\n')) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                answer = &mut request => panic!("ended before the helper started: {answer:?}"),
+                () = started => {}
+            }
+            if cancel {
+                tx.send(Command::Cancel { id: 1 }).unwrap();
+            } else {
+                // Only the clock moves; ending the helper takes real time.
+                tokio::time::pause();
+                tokio::time::advance(limit).await;
+                tokio::time::resume();
+            }
+            let answer = tokio::time::timeout(limit, request).await.unwrap();
+            assert!(matches!(answer, Err(AgentError::AgentCanceled(_))));
+            assert_eq!(cancel, tokio::time::Instant::now() < deadline);
+            let pid = std::fs::read_to_string(pid).unwrap();
+            assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_missing_vpn_helper_is_called_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        for (helper, key) in [
+            (
+                dir.path().join("missing"),
+                "shell-the-vpn-sign-in-program-is-not-installed",
+            ),
+            (
+                dir.path().to_path_buf(),
+                "shell-the-vpn-sign-in-program-could-not-be-started",
+            ),
+        ] {
+            let (_tx, mut rx) = mpsc::unbounded_channel();
+            let deadline = tokio::time::Instant::now() + DEADLINE;
+            let answer = vpn_request(&helper, &Settings::new(), false, &mut rx, deadline).await;
+            assert!(matches!(answer, Err(AgentError::NoSecrets(text)) if text == tr(key)));
+        }
+    }
 
     fn settings(entries: &[(&str, &str, Value<'_>)]) -> Settings {
         let mut out: Settings = HashMap::new();
@@ -810,7 +955,10 @@ mod tests {
                 let (kind, message, asked) = fields(&openvpn, "vpn", &[]).unwrap();
                 assert_eq!(kind, Kind::Vpn);
                 assert_eq!(
-                    message.unwrap().replace(['\u{2068}', '\u{2069}'], ""),
+                    message
+                        .unwrap()
+                        .text()
+                        .replace(['\u{2068}', '\u{2069}'], ""),
                     "Signing in as ann"
                 );
                 assert_eq!(
@@ -843,7 +991,7 @@ mod tests {
                 )
                 .unwrap();
                 assert!(
-                    message.unwrap().contains("no sign-in name"),
+                    message.unwrap().text().contains("no sign-in name"),
                     "the missing name is the reason, not the password"
                 );
                 let (_, message, asked) = fields(
@@ -855,7 +1003,7 @@ mod tests {
                     ],
                 )
                 .unwrap();
-                assert_eq!(message.as_deref(), Some("Enter your token"));
+                assert_eq!(message.unwrap().text(), "Enter your token");
                 assert_eq!(asked.len(), 1);
                 for (method, key) in [("tls", "private-key-password"), ("ttls", "password")] {
                     let profile = settings(&[("802-1x", "eap", Value::from(vec![method]))]);

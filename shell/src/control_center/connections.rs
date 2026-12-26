@@ -1,4 +1,4 @@
-use super::{Message, Shell, detail_panel, option_row, section_label};
+use super::{Message, Shell, detail_panel, off_panel, option_row, section_label};
 use enzimos_shell::{
     i18n::tr,
     settings::QuickAction,
@@ -45,8 +45,15 @@ pub(crate) enum Snapshot {
 pub(crate) struct State {
     epoch: u64,
     flight: Option<u64>,
+    /// The flight changes something rather than only reading.
+    working: bool,
+    /// A read asked for during a flight, and whether it scans.
+    again: Option<bool>,
+    /// The height the list had before it was emptied.
+    held: f32,
     reading: Option<Snapshot>,
     error: Option<String>,
+    switch_error: Option<String>,
     join: Option<Join>,
     prompt: Option<pairing::Prompt>,
     pin: String,
@@ -79,10 +86,26 @@ impl State {
         self.flight.is_some()
     }
 
+    pub(crate) fn working(&self) -> bool {
+        self.flight.is_some() && self.working
+    }
+
+    /// Why the last on or off switch failed, until something else is tried.
+    pub(crate) fn switch_failed(&mut self, error: Option<String>) {
+        self.switch_error = error;
+    }
+
+    fn message(&self) -> Option<&String> {
+        self.switch_error.as_ref().or(self.error.as_ref())
+    }
+
     pub(crate) fn reset(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.reading = None;
         self.error = None;
+        self.switch_error = None;
+        self.held = 0.0;
+        self.again = None;
         self.clear_forms();
     }
 
@@ -99,7 +122,7 @@ fn send(event: Event) -> Message {
     Message::ControlConnections(event)
 }
 
-fn active(shell: &Shell) -> Option<QuickAction> {
+pub(crate) fn active(shell: &Shell) -> Option<QuickAction> {
     shell.control_details.filter(|action| {
         matches!(action, QuickAction::Network | QuickAction::Bluetooth)
             && shell.control_details_open
@@ -132,13 +155,65 @@ fn backend(shell: &Shell) -> SystemSettings {
 }
 
 pub(super) fn radio_toggle_allowed(shell: &Shell) -> bool {
-    shell.system.system_writes && !shell.control_connections.busy()
+    shell.system.system_writes && !shell.control_connections.working()
+}
+
+/// Whether an area that already shows its devices is reading or changing them.
+pub(super) fn updating(shell: &Shell, action: QuickAction) -> bool {
+    active(shell) == Some(action)
+        && shell.control_connections.busy()
+        && match radio(shell, action) {
+            Radio::Unknown | Radio::Starting => false,
+            Radio::Off => true,
+            Radio::On => {
+                action != QuickAction::Network
+                    || shell
+                        .control_connections
+                        .reading
+                        .as_ref()
+                        .is_some_and(lists_networks)
+            }
+        }
+}
+
+/// What an area shows for its radio, which the desktop learns of before the area's own reading.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Radio {
+    Unknown,
+    Off,
+    /// On, with a reading still from before.
+    Starting,
+    On,
+}
+
+fn radio(shell: &Shell, action: QuickAction) -> Radio {
+    let (live, read) = match (&shell.control_connections.reading, action) {
+        (Some(Snapshot::Network(network)), QuickAction::Network) => {
+            (shell.system.network.wifi_enabled, network.wifi_radio)
+        }
+        (Some(Snapshot::Bluetooth(devices)), QuickAction::Bluetooth) => (
+            shell.system.bluetooth,
+            devices.adapter.as_ref().map(|adapter| adapter.powered),
+        ),
+        _ => return Radio::Unknown,
+    };
+    match (live.or(read), read) {
+        (_, None) => Radio::Unknown,
+        (Some(false), _) => Radio::Off,
+        (_, Some(false)) => Radio::Starting,
+        _ => Radio::On,
+    }
+}
+
+pub(super) fn wired(shell: &Shell) -> bool {
+    shell.system.network.ethernet_present
+        || matches!(&shell.control_connections.reading, Some(Snapshot::Network(network))
+            if network.interfaces.iter().any(|link| link.kind == InterfaceKind::Ethernet))
 }
 
 fn permitted(shell: &Shell) -> bool {
     shell.system.system_writes
         && !shell.control_placing
-        && !shell.system_action_busy
         && shell.confirm.is_none()
         && !shell.power_menu
         && !shell.accessibility_menu
@@ -154,7 +229,11 @@ fn start(
     let state = &mut shell.control_connections;
     let epoch = state.epoch;
     state.flight = Some(epoch);
+    state.working = request.is_some();
     state.error = None;
+    if state.working {
+        state.switch_error = None;
+    }
     Task::perform(
         async move {
             let result = match request {
@@ -175,6 +254,7 @@ fn pair(shell: &mut Shell, address: String) -> Task<Message> {
     let state = &mut shell.control_connections;
     let epoch = state.epoch;
     state.flight = Some(epoch);
+    state.working = true;
     state.error = None;
     Task::run(
         iced::stream::channel(8, async move |mut events: Sender<Event>| {
@@ -198,6 +278,10 @@ fn pair(shell: &mut Shell, address: String) -> Task<Message> {
     )
 }
 
+fn lists_networks(reading: &Snapshot) -> bool {
+    matches!(reading, Snapshot::Network(network) if !network.access_points.is_empty())
+}
+
 fn finished(
     shell: &mut Shell,
     epoch: u64,
@@ -213,8 +297,9 @@ fn finished(
     let Some(action) = action else {
         return Task::none();
     };
-    if epoch != state.epoch {
-        return start(shell, action, None, false);
+    let again = state.again.take();
+    if epoch != state.epoch || (again.is_some() && result.is_ok()) {
+        return start(shell, action, None, again.unwrap_or(false));
     }
     state.prompt = None;
     state.pin.clear();
@@ -225,7 +310,14 @@ fn finished(
     }
     state.error = result.err();
     match reading {
-        Ok(reading) => state.reading = Some(reading),
+        Ok(reading) => {
+            let listed = lists_networks(&reading);
+            state.reading = Some(reading);
+            if listed && radio(shell, QuickAction::Network) == Radio::On {
+                let height = network_detail_height(shell);
+                shell.control_connections.held = height;
+            }
+        }
         Err(error) => {
             state.reading = None;
             state.join = None;
@@ -267,6 +359,10 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                     let request = (scan && allowed && action == QuickAction::Bluetooth)
                         .then_some(Request::BluetoothSearch);
                     start(shell, action, request, scan && allowed)
+                }
+                Event::Refresh(scan) if state.flight.is_some() && !state.working => {
+                    state.again = Some(scan || state.again == Some(true));
+                    Task::none()
                 }
                 Event::Pin(pin) if state.prompt.is_some() => {
                     state.pin = pin.0.chars().take(16).collect();
@@ -440,10 +536,11 @@ fn can_disconnect_wifi(network: &Network) -> bool {
 }
 
 const QUICK_WIFI_OTHER: usize = 5;
+const OFF_HEIGHT: f32 = 64.0;
 
 /// The network details' height for the rows they show, up to the fixed maximum.
 pub(super) fn network_detail_height(shell: &Shell) -> f32 {
-    let maximum = enzimos_shell::control_tile::detail_height(QuickAction::Network);
+    let maximum = enzimos_shell::control_tile::open_height(QuickAction::Network);
     let state = &shell.control_connections;
     let font = f32::from(shell.metrics.text);
     let small = (font - 2.0).max(10.0);
@@ -452,12 +549,14 @@ pub(super) fn network_detail_height(shell: &Shell) -> f32 {
     let note = 8.0 + line(small);
     let label = 8.0 + line(enzui_theme::text_scale::effective().apply_px(11.0));
     let mut rows = Vec::new();
-    if state.error.is_some() {
+    if state.message().is_some() {
         rows.push(note);
     }
-    if state.busy() {
+    let radio = radio(shell, QuickAction::Network);
+    if state.busy() && !updating(shell, QuickAction::Network) {
         rows.push(note);
     }
+    let mut held = 0.0;
     if let Some(Snapshot::Network(network)) = &state.reading {
         if state.join.is_some() {
             return maximum;
@@ -472,9 +571,17 @@ pub(super) fn network_detail_height(shell: &Shell) -> f32 {
                 .count();
             rows.extend(std::iter::repeat_n(option, wired));
             if network.has_wifi() {
-                rows.push(label);
-                if network.wifi_radio == Some(true) {
-                    if network.access_points.is_empty() && !state.busy() {
+                let wired = self::wired(shell);
+                if wired {
+                    rows.push(label);
+                }
+                if radio == Radio::Off || network.access_points.is_empty() {
+                    held = state.held;
+                }
+                if radio == Radio::Off && !wired {
+                    rows.push(OFF_HEIGHT);
+                } else if radio == Radio::On {
+                    if network.access_points.is_empty() {
                         rows.push(note);
                     }
                     let (visible, hidden) = network.visible_access_points(QUICK_WIFI_OTHER, None);
@@ -490,8 +597,8 @@ pub(super) fn network_detail_height(shell: &Shell) -> f32 {
     }
     let content = rows.iter().sum::<f32>() + 4.0 * rows.len().saturating_sub(1) as f32;
     // Panel padding, then the action buttons below the list.
-    let height = 24.0 + content.max(note) + 8.0 + 32.0;
-    height.min(maximum)
+    let height = enzimos_shell::control_tile::DETAIL_HEADER + 24.0 + content.max(note) + 8.0 + 32.0;
+    height.max(held).min(maximum)
 }
 
 pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
@@ -499,12 +606,14 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
     let busy = state.busy();
     let writes = permitted(shell) && !busy;
     let mut content = column![];
-    if let Some(error) = &state.error {
+    if let Some(error) = state.message() {
         content = content.push(note(shell, error.clone()));
     }
-    if busy {
+    if busy && !updating(shell, QuickAction::Network) {
         content = content.push(note(shell, tr("shell-checking")));
     }
+    let radio = radio(shell, QuickAction::Network);
+    let wired = wired(shell);
     let mut actions = vec![settings("network/wifi")];
     if let Some(Snapshot::Network(network)) = &state.reading {
         if let Some(join) = &state.join {
@@ -584,9 +693,20 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                 ));
             }
             if network.has_wifi() {
-                content = content.push(section_label(shell, tr("shell-wi-fi")));
-                match network.wifi_radio {
-                    Some(true) => {
+                if radio == Radio::Off && !wired {
+                    return off_panel(
+                        shell,
+                        "wifi-off",
+                        tr("shell-wi-fi-is-off"),
+                        content,
+                        actions,
+                    );
+                }
+                if wired {
+                    content = content.push(section_label(shell, tr("shell-wi-fi")));
+                }
+                match radio {
+                    Radio::On => {
                         if network.access_points.is_empty() && !busy {
                             content = content.push(note(shell, tr("shell-no-networks-found")));
                         }
@@ -648,8 +768,9 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                             small_button(tr("shell-refresh"), Event::Refresh(true), !busy),
                         );
                     }
-                    Some(false) => content = content.push(note(shell, tr("shell-off"))),
-                    None => {
+                    Radio::Off => content = content.push(note(shell, tr("shell-wi-fi-is-off"))),
+                    Radio::Starting => {}
+                    Radio::Unknown => {
                         content =
                             content.push(note(shell, tr("shell-network-settings-are-unavailable")));
                     }
@@ -671,10 +792,11 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
     let writes = permitted(shell) && !busy;
     let mut content = column![];
     let mut actions = vec![settings("bluetooth/devices")];
-    if let Some(error) = &state.error {
+    if let Some(error) = state.message() {
         content = content.push(note(shell, error.clone()));
     }
-    if busy && state.prompt.is_none() {
+    let radio = radio(shell, QuickAction::Bluetooth);
+    if busy && state.prompt.is_none() && !updating(shell, QuickAction::Bluetooth) {
         content = content.push(note(shell, tr("shell-checking")));
     }
     if let Some(prompt) = &state.prompt {
@@ -687,11 +809,16 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
             |text| note(shell, text),
         ));
     } else if let Some(Snapshot::Bluetooth(devices)) = &state.reading {
-        if devices
-            .adapter
-            .as_ref()
-            .is_some_and(|adapter| adapter.powered)
-        {
+        if radio == Radio::Off {
+            return off_panel(
+                shell,
+                "bluetooth-off",
+                tr("shell-bluetooth-is-off"),
+                content,
+                actions,
+            );
+        }
+        if radio == Radio::On {
             content = content.push(section_label(shell, tr("shell-paired-devices")));
             if devices.devices.is_empty() {
                 content = content.push(note(shell, tr("shell-no-paired-devices")));
@@ -751,13 +878,8 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
                 0,
                 small_button(tr("shell-check-again"), Event::Refresh(false), !busy),
             );
-        } else {
-            let key = if devices.adapter.is_some() {
-                "shell-turn-bluetooth-on-to-add-devices"
-            } else {
-                "shell-no-bluetooth-adapter"
-            };
-            content = content.push(note(shell, tr(key)));
+        } else if radio == Radio::Unknown {
+            content = content.push(note(shell, tr("shell-no-bluetooth-adapter")));
         }
     }
     detail_panel(shell, content, actions)

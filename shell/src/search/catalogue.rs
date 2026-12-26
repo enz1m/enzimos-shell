@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Where a program named without a path is looked for.
+const PROGRAMS: [&str; 3] = ["/usr/local/bin", "/usr/bin", "/bin"];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileIdentity {
     pub device: u64,
@@ -149,7 +152,7 @@ fn desktop_entry(
         let available = if Path::new(value).is_absolute() {
             Path::new(value).is_file()
         } else {
-            ["/usr/local/bin", "/usr/bin", "/bin"]
+            PROGRAMS
                 .iter()
                 .any(|directory| Path::new(directory).join(value).is_file())
         };
@@ -209,7 +212,7 @@ fn desktop_entry(
     )
     .with_image(image);
     if !search_terms.trim().is_empty() {
-        item = item.with_app_search_terms(&search_terms);
+        item = item.search_terms(&search_terms);
     }
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
     item.actions = actions;
@@ -449,7 +452,7 @@ fn exec_words(exec: &str) -> Option<Vec<String>> {
 }
 
 pub fn scan(root: &Path, directories: &[PathBuf]) -> Vec<Item> {
-    scan_catalogue(
+    scan_if_changed(
         root,
         directories,
         &std::sync::atomic::AtomicBool::new(false),
@@ -461,7 +464,106 @@ pub fn scan_cancellable(
     directories: &[PathBuf],
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Vec<Item> {
-    scan_catalogue(root, directories, cancel, true)
+    scan_if_changed(root, directories, cancel, true)
+}
+
+/// Everything a scan reads, cheap enough to compare before each one.
+#[derive(PartialEq)]
+struct Sources {
+    root: PathBuf,
+    language: String,
+    filter: Option<crate::parental::AppFilter>,
+    theme: String,
+    icons: u64,
+    files: Vec<(PathBuf, Option<FileIdentity>)>,
+}
+
+impl Sources {
+    fn read(root: &Path, directories: &[PathBuf]) -> Self {
+        let mut paths: Vec<PathBuf> = crate::catalog::APPS
+            .iter()
+            .map(|app| crate::catalog::executable(root, app.id))
+            .collect();
+        for directory in directories.iter().take(8) {
+            paths.push(directory.clone());
+            let mut entries: Vec<_> = fs::read_dir(directory)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .take(4096)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "desktop"))
+                .collect();
+            entries.sort();
+            paths.append(&mut entries);
+        }
+        paths.extend(PROGRAMS.map(PathBuf::from));
+        let theme = crate::icon_theme::current();
+        paths.extend(crate::icon_theme::watched(&theme));
+        Self {
+            root: root.to_owned(),
+            language: enzimos_shell::i18n::current().locale().to_string(),
+            filter: crate::parental::current(),
+            theme,
+            icons: crate::icon_theme::generation(),
+            files: paths
+                .into_iter()
+                .map(|path| {
+                    let identity = fs::metadata(&path)
+                        .ok()
+                        .map(|metadata| FileIdentity::from_metadata(&metadata));
+                    (path, identity)
+                })
+                .collect(),
+        }
+    }
+}
+
+fn scan_if_changed(
+    root: &Path,
+    directories: &[PathBuf],
+    cancel: &std::sync::atomic::AtomicBool,
+    search: bool,
+) -> Vec<Item> {
+    use std::sync::{Mutex, PoisonError};
+    struct Last {
+        sources: Sources,
+        revision: u64,
+        items: [Option<Vec<Item>>; 2],
+    }
+    static LAST: Mutex<Option<Last>> = Mutex::new(None);
+    let lock = || LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut sources = Sources::read(root, directories);
+    let revision = {
+        let mut last = lock();
+        match last.as_ref() {
+            Some(last) if last.sources == sources => {
+                if let Some(items) = &last.items[usize::from(search)] {
+                    return items.clone();
+                }
+                last.revision
+            }
+            _ => {
+                crate::icon_theme::refresh();
+                sources.icons = crate::icon_theme::generation();
+                let revision = last.as_ref().map_or(0, |last| last.revision + 1);
+                *last = Some(Last {
+                    sources,
+                    revision,
+                    items: [None, None],
+                });
+                revision
+            }
+        }
+    };
+    let items = scan_catalogue(root, directories, cancel, search);
+    if !cancel.load(std::sync::atomic::Ordering::Acquire)
+        && let Some(last) = lock().as_mut()
+        && last.revision == revision
+    {
+        last.items[usize::from(search)] = Some(items.clone());
+    }
+    items
 }
 
 fn scan_catalogue(
@@ -470,7 +572,6 @@ fn scan_catalogue(
     cancel: &std::sync::atomic::AtomicBool,
     search: bool,
 ) -> Vec<Item> {
-    crate::icon_theme::refresh();
     let mut result = Vec::new();
     let mut native = Vec::new();
     let mut twins = BTreeSet::new();
@@ -490,22 +591,22 @@ fn scan_catalogue(
         } else if let Some(id) = crate::catalog::desktop_id(app.id) {
             absent.push((result.len(), format!("{id}.desktop")));
         }
-        result.push(
-            Item::new(
-                format!("app:{}", app.id),
-                Category::Apps,
-                app.display_name(),
-                if installed {
-                    app.display_description()
-                } else {
-                    tr("shell-not-installed-in-this-desktop")
-                },
-                tr("shell-open"),
-                app.icon,
-                installed.then(|| Target::App(AppTarget::Prepared(app.id.into()))),
-            )
-            .with_image(app.themed_icon(48)),
-        );
+        let mut item = Item::new(
+            format!("app:{}", app.id),
+            Category::Apps,
+            app.display_name(),
+            if installed {
+                app.display_description()
+            } else {
+                tr("shell-not-installed-in-this-desktop")
+            },
+            tr("shell-open"),
+            app.icon,
+            installed.then(|| Target::App(AppTarget::Prepared(app.id.into()))),
+        )
+        .with_image(app.themed_icon(48));
+        item.theme_icon = app.theme_icon.map(str::to_owned);
+        result.push(item);
     }
     let mut seen = BTreeMap::new();
     let mut flatpaks = Vec::new();
@@ -640,7 +741,7 @@ fn find_app_for_executable(
         if path.is_absolute() {
             return Some(path.to_owned());
         }
-        ["/usr/local/bin", "/usr/bin", "/bin"]
+        PROGRAMS
             .iter()
             .map(|dir| Path::new(dir).join(program))
             .find(|p| p.is_file())
@@ -698,10 +799,10 @@ fn exec_program(path: &Path) -> Option<String> {
 
 /// Resolves a running app ID through its desktop entry, then the icon theme.
 pub fn icon_for_app_id(id: &str) -> Option<PathBuf> {
-    icon_for_app_id_at(id, 48, 48)
+    crate::app_icons::for_app(id, 48, 48)
 }
 
-pub(crate) fn icon_for_app_id_at(id: &str, size: u32, pixels: u32) -> Option<PathBuf> {
+pub(crate) fn find_icon_for_app_id(id: &str, size: u32, pixels: u32) -> Option<PathBuf> {
     let id = id.trim();
     if id.is_empty() || id.len() > 200 || id.contains(['/', '\0']) || id.starts_with('.') {
         return None;
@@ -727,6 +828,16 @@ pub(crate) fn icon_for_app_id_at(id: &str, size: u32, pixels: u32) -> Option<Pat
                 .find_map(|name| crate::icon_theme::lookup_for_output(name, size, pixels))
         })
 }
+/// Whether an app is a web browser, or not known not to be one.
+pub fn is_browser(id: &str) -> bool {
+    installed_entry(id)
+        .and_then(|path| fs::read_to_string(path).ok())
+        .is_none_or(|text| {
+            desktop_fields(&text, "[Desktop Entry]")
+                .get("Categories")
+                .is_some_and(|names| names.split(';').any(|name| name == "WebBrowser"))
+        })
+}
 /// A running app ID's display name from its desktop entry, when one exists.
 pub fn name_for_app_id(id: &str) -> Option<String> {
     let id = id.trim();
@@ -749,31 +860,45 @@ pub fn name_for_app_id(id: &str) -> Option<String> {
         })
         .filter(|name| !name.trim().is_empty())
 }
-/// A running app's name and icon for shell views that redraw every frame:
-/// resolved from its desktop entry once per app ID, then cached. Refreshed
-/// with [`crate::icon_theme::generation`] so a theme change re-resolves.
+/// A running app's name and icon for shell views that redraw every frame.
 pub fn app_identity(id: &str) -> (Option<String>, Option<PathBuf>) {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    type Cache = (u64, HashMap<String, (Option<String>, Option<PathBuf>)>);
-    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    let generation = crate::icon_theme::generation();
-    let mut cache = CACHE
-        .get_or_init(|| Mutex::new((generation, HashMap::new())))
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if cache.0 != generation {
-        *cache = (generation, HashMap::new());
-    }
-    if cache.1.len() > 256 {
-        cache.1.clear();
-    }
-    cache
-        .1
-        .entry(id.to_owned())
-        .or_insert_with(|| (name_for_app_id(id), icon_for_app_id(id)))
-        .clone()
+    crate::app_icons::identity(id)
 }
+/// Returns true when the desktop entry declares `SingleMainWindow=true`.
+pub fn single_main_window(path: &Path) -> bool {
+    let Ok(identity) = FileIdentity::capture(path) else {
+        return false;
+    };
+    if identity.size > 65536 {
+        return false;
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let mut active = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            active = line == "[Desktop Entry]";
+        } else if active
+            && line
+                .split_once('=')
+                .is_some_and(|(k, v)| k.trim() == "SingleMainWindow" && v.trim() == "true")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true when the target application declares `SingleMainWindow=true`.
+pub fn app_single_main_window(app: &AppTarget) -> bool {
+    match app {
+        AppTarget::Desktop { path, .. } => single_main_window(path),
+        AppTarget::Prepared(id) => installed_entry(crate::catalog::desktop_id(id).unwrap_or(id))
+            .is_some_and(|path| single_main_window(&path)),
+    }
+}
+
 /// Returns the validated desktop-entry bus name for DBusActivatable entries.
 pub fn dbus_activatable(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?.strip_suffix(".desktop")?;
@@ -843,6 +968,12 @@ fn directories_from(
         });
     roots.extend(dirs.into_iter().take(32));
     // A first user install can create these after the login environment was built.
+    if let Some(flatpak_user) = std::env::var_os("FLATPAK_USER_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        roots.push(flatpak_user.join("exports/share"));
+    }
     if let Some(data) = user_data {
         roots.push(data.join("flatpak/exports/share"));
     }

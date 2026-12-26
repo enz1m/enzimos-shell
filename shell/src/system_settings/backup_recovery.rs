@@ -257,8 +257,8 @@ async fn protected_helper(
 async fn request(
     interface: &str,
     member: &str,
-    document: Option<&OwnedFd>,
-) -> Result<HashMap<String, OwnedValue>, String> {
+    document: Option<(&OwnedFd, &str)>,
+) -> Result<(u32, HashMap<String, OwnedValue>), String> {
     let connection = zbus::Connection::session()
         .await
         .map_err(|_| tr("shell-the-desktop-dialog-service-is-unavailable"))?;
@@ -286,17 +286,9 @@ async fn request(
         .await
         .map_err(|_| tr("shell-the-desktop-dialog-service-is-unavailable"))?;
     let mut options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
-    let opened: OwnedObjectPath = if let Some(document) = document {
+    let opened: OwnedObjectPath = if let Some((document, title)) = document {
         portal
-            .call(
-                member,
-                &(
-                    "",
-                    enzimos_shell::i18n::tr("shell-enzimos-recovery-password"),
-                    Fd::from(document),
-                    options,
-                ),
-            )
+            .call(member, &("", title, Fd::from(document), options))
             .await
     } else {
         options.insert("current_name", Value::from("enzimOS-recovery-password.txt"));
@@ -327,10 +319,16 @@ async fn request(
         )
         .into());
     };
-    let (code, values): (u32, HashMap<String, OwnedValue>) = signal
+    signal
         .body()
         .deserialize()
-        .map_err(|_| tr("shell-invalid-desktop-dialog-response"))?;
+        .map_err(|_| tr("shell-invalid-desktop-dialog-response").into())
+}
+
+/// The values of a dialog that was not cancelled.
+fn accepted(
+    (code, values): (u32, HashMap<String, OwnedValue>),
+) -> Result<HashMap<String, OwnedValue>, String> {
     if code != 0 {
         return Err(tr(
             "shell-recovery-delivery-was-cancelled-no-recovery-copy-confirmation-was-recorded",
@@ -341,7 +339,8 @@ async fn request(
 }
 
 async fn choose_destination() -> Result<(PathBuf, String), String> {
-    let mut response = request("org.freedesktop.portal.FileChooser", "SaveFile", None).await?;
+    let mut response =
+        accepted(request("org.freedesktop.portal.FileChooser", "SaveFile", None).await?)?;
     let uris: Vec<String> = response
         .remove("uris")
         .ok_or_else(|| tr("shell-no-file-selected"))?
@@ -402,23 +401,60 @@ fn local_destination(uri: &str) -> Result<(PathBuf, String), String> {
 }
 
 async fn print_document(document: &OwnedFd) -> Result<(), String> {
-    request("org.freedesktop.portal.Print", "Print", Some(document))
-        .await
-        .map(drop)
+    let response = print(document, tr("shell-enzimos-recovery-password")).await?;
+    accepted(response).map(drop)
+}
+
+async fn print(
+    document: &OwnedFd,
+    title: &str,
+) -> Result<(u32, HashMap<String, OwnedValue>), String> {
+    request(
+        "org.freedesktop.portal.Print",
+        "Print",
+        Some((document, title)),
+    )
+    .await
+}
+
+/// Print a PDF from sealed memory, so its text never reaches a file.
+pub async fn print_private(pdf: &[u8], title: &str) -> Result<(), String> {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    use std::io::Write as _;
+
+    let document = memfd_create(
+        crate::desktop_portal::print_portal::PRIVATE_DOCUMENT,
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )
+    .map_err(|_| tr("shell-could-not-prepare-a-private-print-document"))?;
+    let mut file = std::fs::File::from(document);
+    file.write_all(pdf)
+        .map_err(|_| tr("shell-could-not-prepare-a-private-print-document"))?;
+    fcntl_add_seals(
+        &file,
+        SealFlags::SEAL | SealFlags::GROW | SealFlags::SHRINK | SealFlags::WRITE,
+    )
+    .map_err(|_| tr("shell-could-not-protect-the-print-document"))?;
+    match print(&OwnedFd::from(file), title).await? {
+        // 1 is a dialog the person closed.
+        (0 | 1, _) => Ok(()),
+        _ => Err(tr("shell-print-service-unavailable").into()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{Read, Seek, SeekFrom, Write};
-    use std::os::unix::fs::PermissionsExt;
 
     #[tokio::test]
     async fn backup_recovery_async_behaviour() {
         {
             let dir = tempfile::tempdir().unwrap();
             let helper = dir.path().join("native-fixture");
-            std::fs::write(&helper, r#"#!/usr/bin/python3
+            crate::test_files::write_executable(
+                &helper,
+                r#"#!/usr/bin/python3
 import os,sys,json,fcntl
 assert sys.argv[1]=='backup-recovery'
 action=sys.argv[2];args=dict(zip(sys.argv[3::2],sys.argv[4::2]))
@@ -433,8 +469,7 @@ if action=='print':
  os.write(out,b'%PDF-PUBLIC-FIXTURE')
  fcntl.fcntl(out,fcntl.F_ADD_SEALS,fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE)
 print(json.dumps({'status':'recovery-print-document-ready' if action=='print' else 'recovery-file-saved','confirmation_recorded':False}))
-"#).unwrap();
-            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+"#, 0o700);
             for delivery in [Delivery::Save, Delivery::Print] {
                 let fd = rustix::fs::memfd_create(
                     "public-recovery-fixture",
@@ -506,15 +541,14 @@ print(json.dumps({'status':'recovery-print-document-ready' if action=='print' el
             let dir = tempfile::tempdir().unwrap();
             let helper = dir.path().join("stalled-fixture");
             let pid_file = dir.path().join("pid");
-            std::fs::write(
+            crate::test_files::write_executable(
                 &helper,
                 format!(
                     "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
                     pid_file.display()
                 ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+                0o700,
+            );
             let input: OwnedFd = rustix::fs::memfd_create(
                 "public-recovery-fixture",
                 rustix::fs::MemfdFlags::CLOEXEC,

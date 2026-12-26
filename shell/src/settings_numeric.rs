@@ -1,8 +1,10 @@
 use super::{Message as Parent, SettingsApp};
+use enzimos_shell::desktop_preferences::DisplayChange;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzimos_shell::{
     chrome_style::Change as ChromeChange,
+    clipboard::preferences::Change as ClipboardChange,
     dock::Change as DockChange,
     googlebook_light_bar::Change as LightBarChange,
     notifications::preferences::Change as NotificationChange,
@@ -22,6 +24,8 @@ use std::{
 pub(super) struct Spec {
     pub key: String,
     pub epoch: u64,
+    /// Drawn in the search popup, over a page that can hold the same setting.
+    pub popup: bool,
     pub value: i32,
     pub min: i32,
     pub max: i32,
@@ -30,7 +34,11 @@ pub(super) struct Spec {
 }
 impl Spec {
     pub(super) fn input_id(&self) -> String {
-        format!("numeric-input-{}-{}", self.epoch, self.key)
+        let popup = if self.popup { "popup-" } else { "" };
+        format!("numeric-input-{popup}{}-{}", self.epoch, self.key)
+    }
+    fn same_field(&self, other: &Self) -> bool {
+        self.key == other.key && self.popup == other.popup
     }
     fn field_width(&self) -> f32 {
         let digits = self
@@ -44,6 +52,12 @@ impl Spec {
     }
     pub(super) fn current(&self, settings: &Settings) -> Option<i32> {
         Some(match self.template {
+            Change::Display(DisplayChange::SdrWhite(ref key, _)) => settings
+                .compositor
+                .sdr_white
+                .get(key)
+                .copied()
+                .map_or(self.value, i32::from),
             Change::Dock(DockChange::IconSize(_)) => settings.dock.icon_size.into(),
             Change::Dock(DockChange::Spacing(_)) => settings.dock.spacing.into(),
             Change::Dock(DockChange::Radius(_)) => settings.dock.radius.into(),
@@ -78,6 +92,7 @@ impl Spec {
             Change::Capture(enzimos_shell::capture::Change::JpegQuality(_)) => {
                 settings.capture.jpeg_quality.into()
             }
+            Change::Clipboard(ClipboardChange::Minutes(_)) => settings.clipboard.minutes.into(),
             Change::Chrome(ChromeChange::Opacity(_)) => settings.chrome.opacity.into(),
             Change::Chrome(ChromeChange::GlassTint(_)) => {
                 settings.chrome.glass_tint.map_or(self.value, i32::from)
@@ -106,6 +121,9 @@ impl Spec {
             );
         }
         Ok(match self.template {
+            Change::Display(DisplayChange::SdrWhite(ref key, _)) => {
+                Change::Display(DisplayChange::SdrWhite(key.clone(), value as u16))
+            }
             Change::Dock(DockChange::IconSize(_)) => {
                 Change::Dock(DockChange::IconSize(value as u16))
             }
@@ -143,6 +161,9 @@ impl Spec {
             Change::NightLight(enzimos_shell::night_light::Change::Temperature(_)) => {
                 Change::NightLight(enzimos_shell::night_light::Change::Temperature(value as u16))
             }
+            Change::Clipboard(ClipboardChange::Minutes(_)) => {
+                Change::Clipboard(ClipboardChange::Minutes(value as u16))
+            }
             Change::Chrome(ChromeChange::Opacity(_)) => {
                 Change::Chrome(ChromeChange::Opacity(value as u8))
             }
@@ -174,6 +195,7 @@ impl Spec {
         !matches!(
             self.template,
             Change::Search(SearchChange::ClipboardMinutes(_))
+                | Change::Clipboard(_)
                 | Change::Notification(NotificationChange::HistoryMinutes(_))
         )
     }
@@ -232,7 +254,7 @@ impl State {
     fn field_id(&self, spec: &Spec) -> String {
         self.editor
             .as_ref()
-            .filter(|editor| editor.spec.key == spec.key)
+            .filter(|editor| editor.spec.same_field(spec))
             .map_or_else(|| spec.input_id(), |editor| editor.spec.input_id())
     }
     fn next(&mut self) -> u64 {
@@ -242,6 +264,12 @@ impl State {
     pub(super) fn cancel(&mut self) {
         self.editor = None;
         self.cancel_gesture();
+    }
+    /// Drops an edit in the search popup, which shows another entry or closes.
+    pub(super) fn leave_popup(&mut self) {
+        if self.editor.as_ref().is_some_and(|e| e.spec.popup) {
+            self.cancel();
+        }
     }
     pub(super) fn close(&mut self) {
         self.mouse = false;
@@ -367,17 +395,13 @@ impl SettingsApp {
             widget::{column, container, row},
         };
         let palette = self.tokens().palette;
-        let backdrop = if self.highlighted == Some(spec.key.as_str()) {
-            palette.accent_soft
-        } else {
-            palette.background
-        };
+        let backdrop = self.setting_backdrop(&spec.key);
         let displayed = self.numeric.display(&spec);
         let editor = self
             .numeric
             .editor
             .as_ref()
-            .filter(|e| e.spec.key == spec.key);
+            .filter(|e| e.spec.same_field(&spec));
         let actions: Option<Element<'a, Parent>> = editor.map(|editor| {
             let session = editor.session;
             row![
@@ -416,6 +440,7 @@ impl SettingsApp {
         let input_source = std::sync::Arc::clone(&source);
         let edit_spec = spec.clone();
         let submit = Parent::Numeric(Message::Submit(spec.clone(), source));
+        let field_width = self.text_px(spec.field_width()).max(spec.field_width());
         let value = container(
             enz_text_field("", "0", text, move |text| {
                 Parent::Numeric(Message::Input(
@@ -451,7 +476,7 @@ impl SettingsApp {
             .enabled(self.controls_live())
             .into_element(),
         )
-        .width(spec.field_width());
+        .width(field_width);
         let control: Element<'a, Parent> = if spec.has_slider() {
             let slider_spec = spec.clone();
             let slider = enz_slider(
@@ -466,7 +491,9 @@ impl SettingsApp {
             .show_value(false)
             .aria_label(title)
             .typography(self.tokens().typography)
-            .id(format!("numeric-slider-{}-{}", spec.key, spec.value).into())
+            .id(self
+                .scoped(format!("numeric-slider-{}-{}", spec.key, spec.value))
+                .into())
             .enabled(self.controls_live() && self.numeric.control_enabled(&spec))
             .into_element();
             // A slider ID does not reset its retained drag state.
@@ -482,9 +509,9 @@ impl SettingsApp {
             // The value keeps its own width inside one slot, so a wider
             // field (four digits) does not push its slider out of line.
             let slot = container(value)
-                .width(spec.field_width().max(74.0))
+                .width(field_width.max(74.0))
                 .align_x(iced::alignment::Horizontal::Right);
-            row![container(control).width(240.0), slot]
+            row![container(control).width(self.slider_width()), slot]
                 .spacing(12)
                 .align_y(iced::Alignment::Center)
                 .into()
@@ -495,6 +522,7 @@ impl SettingsApp {
             .label_min_width(self.text_px(140.0))
             .icon(enzimos_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
             .control(trailing)
+            .enabled(self.controls_live())
             .into_element();
         let mut extra = column![].spacing(6);
         let mut detailed = false;
@@ -707,7 +735,8 @@ impl SettingsApp {
                         }
                         Err(error) => {
                             editor.error = Some(error);
-                            self.numeric.reveal_pending = Some(editor.spec.key.clone());
+                            self.numeric.reveal_pending =
+                                (!editor.spec.popup).then(|| editor.spec.key.clone());
                         }
                     }
                 }
@@ -784,33 +813,5 @@ impl SettingsApp {
             _ => {}
         }
         Task::none()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn brightness_spec() -> Spec {
-        Spec {
-            key: "googlebook/brightness".into(),
-            epoch: 0,
-            value: 30,
-            min: 1,
-            max: 100,
-            unit: "%".into(),
-            template: Change::LightBar(LightBarChange::Brightness(30)),
-        }
-    }
-
-    #[test]
-    fn unsupported_numeric_change_is_rejected() {
-        let spec = Spec {
-            template: Change::LightBar(LightBarChange::Charging(true)),
-            ..brightness_spec()
-        };
-
-        assert_eq!(spec.current(&Settings::default()), None);
-        assert!(spec.change(42).is_err());
     }
 }

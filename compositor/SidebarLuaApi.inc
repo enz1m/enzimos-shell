@@ -1,3 +1,52 @@
+// Runtime monitor rules survive hotplug. Drop only the colour fields of
+// our forced rule synchronously before this connector can be reused.
+static std::map<std::string, uint64_t> colourConnections;
+static uint64_t nextColourConnection = 0;
+static void forgetColourRule(const std::string &name) {
+    colourConnections.erase(name);
+    for (auto &rule : Config::monitorRuleMgr()->allMut()) {
+        if (rule.m_name != name || rule.m_supportsHDR != 1 || rule.m_supportsWideColor != 1)
+            continue;
+        rule.m_cmType = NCMType::CM_SRGB;
+        rule.m_enable10bit = false;
+        rule.m_supportsHDR = rule.m_supportsWideColor = 0;
+        rule.m_sdrMaxLuminance = 80;
+        rule.m_minLuminance = -1.F;
+        rule.m_maxLuminance = rule.m_maxAvgLuminance = -1;
+    }
+}
+
+// The public monitor preset alone is stale while an ICC rule owns the transform.
+// Expose the applied policy without exposing profile paths to clients.
+static int colourState(lua_State *L) {
+    lua_newtable(L);
+    // The DRM properties can exist even when this session uses legacy KMS.
+    if (const auto legacy = std::getenv("AQ_NO_ATOMIC"); legacy && std::string_view(legacy) == "1") {
+        lua_pushliteral(L, "legacy");
+        lua_setfield(L, -2, "@kms");
+    }
+    static auto lock = static_cast<decltype(g_pSessionLockManager) *>(dlsym(RTLD_DEFAULT, "g_pSessionLockManager"));
+    const bool paused = !lock || !*lock || (*lock)->isSessionLocked() || (*lock)->forcesOpaqueLock();
+    for (const auto &monitor : State::monitorState()->monitors()) {
+        auto &generation = colourConnections[monitor->m_name];
+        if (!generation)
+            generation = ++nextColourConnection;
+        lua_pushstring(L, std::to_string(generation).c_str());
+        lua_setfield(L, -2, ("@connection:" + monitor->m_name).c_str());
+        if (!paused && monitor->m_enabled && monitor->m_dpmsStatus) {
+            lua_pushstring(L, std::to_string(generation).c_str());
+            lua_setfield(L, -2, ("@live:" + monitor->m_name).c_str());
+        }
+        const auto &rule = monitor->m_activeMonitorRule;
+        const auto value = rule.m_iccFile.empty()
+            ? std::format("{}:{}", NCMType::toString(monitor->m_cmType), rule.m_supportsWideColor)
+            : std::string{"icc"};
+        lua_pushlstring(L, value.data(), value.size());
+        lua_setfield(L, -2, monitor->m_name.c_str());
+    }
+    return 1;
+}
+
 static void wakePanelFrame(PHLWINDOW w) {
     if (auto surface = w->backend().surface()) {
         const auto now = Time::steadyNow();
@@ -106,6 +155,15 @@ static int motion(lua_State *L) {
     damage();
     return result(L, true);
 }
+// Ends the named spring once it is within a pixel instead of redrawing an invisible tail.
+static int springRest(lua_State* L) {
+    const auto& springs = Animation::mgr()->getAllSprings();
+    const auto spring = springs.find(luaL_checkstring(L, 1));
+    if (spring == springs.end() || !spring->second) return result(L, false);
+    spring->second->valueEpsilon = Enzui::springRest;
+    spring->second->velocityEpsilon = Enzui::springRestVelocity;
+    return result(L, true);
+}
 static int motionState(lua_State *L) {
     if (lua_gettop(L) != 1 || !motionOwner(L)) {
         lua_pushnil(L);
@@ -157,7 +215,7 @@ static int configure(lua_State *L) {
     if (!found || remote(found))
         return result(L, false);
     if (ownerPid != pid || output != found->m_monitor) {
-        searchDim = {};
+        resetPanelDim();
         clearWorkAreaViewport();
         resetBarRegions();
         pocket = {};

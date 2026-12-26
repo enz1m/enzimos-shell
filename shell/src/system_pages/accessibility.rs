@@ -123,15 +123,7 @@ impl SettingsApp {
         };
         self.mark_setting("accessibility/screen_reader", row)
     }
-    pub(super) fn accessibility_page<'a>(
-        &'a self,
-        body: iced::widget::Column<'a, Parent>,
-    ) -> iced::widget::Column<'a, Parent> {
-        let mut rows = self.compositor_rows();
-        let mut take = |route: &'static str| {
-            rows.remove(route)
-                .expect("the accessibility catalog contains each displayed row")
-        };
+    pub(in crate::settings_app) fn seeing_rows(&self) -> iced::widget::Column<'_, Parent> {
         use enzimos_shell::desktop_preferences::OptionKey;
         let filters = [
             "shell-off",
@@ -159,12 +151,21 @@ impl SettingsApp {
                 })
                 .collect(),
         );
-        let seeing = column![
-            take("windows/zoom"),
-            take("windows/cursor_size"),
-            filter_setting
+        column![
+            self.compositor_row(OptionKey::Zoom),
+            self.compositor_row(OptionKey::CursorSize),
+            filter_setting,
+            self.switch_setting(
+                "accessibility/reduce_motion",
+                self.theme.reduced_motion(),
+                Parent::ReduceMotion,
+            ),
+            self.page_only(|| self.screen_reader_row()),
         ]
-        .spacing(2);
+        .spacing(2)
+    }
+    pub(in crate::settings_app) fn typing_aid_rows(&self) -> iced::widget::Column<'_, Parent> {
+        use enzimos_shell::desktop_preferences::OptionKey;
         let mut typing_options = column![].spacing(2);
         for (route, key, note) in [
             (
@@ -195,9 +196,9 @@ impl SettingsApp {
                 },
             ));
         }
-        let reduced = self.theme.reduced_motion();
-        let motion =
-            self.switch_setting("accessibility/reduce_motion", reduced, Parent::ReduceMotion);
+        typing_options
+    }
+    pub(in crate::settings_app) fn bar_button_rows(&self) -> iced::widget::Column<'_, Parent> {
         let typing =
             self.switch_setting("accessibility/keyboard", self.settings.osk_button, |on| {
                 Parent::Change(enzimos_shell::settings::Change::OskButton(on))
@@ -207,46 +208,28 @@ impl SettingsApp {
             self.settings.accessibility_menu,
             |on| Parent::Change(enzimos_shell::settings::Change::AccessibilityMenu(on)),
         );
-        let seeing = seeing.push(motion).push(self.screen_reader_row());
-        let bar = column![typing, menu].spacing(2);
-        let link = |route: &'static str, title: &'static str, icon: &'static str| {
-            let entry =
-                enzimos_shell::settings_catalog::find(route).expect("a linked setting is registered");
-            crate::settings_app::settings_row(tr(title))
-                .icon(icon)
-                .subtitle(entry.category().title())
-                .action("", Parent::Reveal(route))
-                .id(format!("accessibility-related-{route}").into())
-                .into_element()
-        };
-        let related = column![
-            link("sizing/text_size", "shell-text-size", "a-large-small"),
-            link("appearance/style", "shell-high-contrast", "contrast"),
-            link("keyboard/shortcuts", "shell-keyboard-shortcuts", "keyboard"),
-        ]
-        .spacing(2);
+        column![typing, menu].spacing(2)
+    }
+    pub(super) fn accessibility_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
         let body = body
             .push(
-                self.section_card_for("windows/zoom", seeing)
+                self.section_card_for("windows/zoom", self.seeing_rows())
                     .title(tr("shell-seeing"))
                     .description(tr("shell-zoom-follows-the-pointer-super-alt-and-super-alt-zoom-in-and-out-super-alt-8"))
                     .into_element(),
             )
             .push(
-                self.section_card_for("accessibility/sticky_keys", typing_options)
+                self.section_card_for("accessibility/sticky_keys", self.typing_aid_rows())
                     .title(tr("shell-access-typing"))
                     .into_element(),
             )
             .push(
-                self.section_card_for("accessibility/keyboard", bar)
+                self.section_card_for("accessibility/keyboard", self.bar_button_rows())
                     .title(tr("shell-bar-buttons"))
                     .description(tr("shell-reach-the-on-screen-keyboard-and-accessibility-options-from-the-bar"))
-                    .into_element(),
-            )
-            .push(
-                self.section_card(related)
-                    .title(tr("shell-related-settings"))
-                    .description(tr("shell-these-live-on-other-pages"))
                     .into_element(),
             );
         match self.desktop_status_note() {

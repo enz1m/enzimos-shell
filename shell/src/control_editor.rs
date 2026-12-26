@@ -29,6 +29,7 @@ pub(super) struct State {
     selected: Option<QuickAction>,
     details: Option<QuickAction>,
     details_open: bool,
+    unavailable_open: bool,
     brightness_draft: Option<u8>,
     brightness_busy: bool,
     brightness_queued: Option<u8>,
@@ -46,8 +47,10 @@ pub(super) enum Message {
     Snapshot(Box<SystemSnapshot>),
     Grid(Edit),
     Details(Option<QuickAction>),
+    Unavailable(bool),
     Shape(QuickAction, Shape, Arc<Layout>),
     Columns(u8, Arc<Layout>),
+    Taller(bool, Arc<Layout>),
     Move(QuickAction, i32, Arc<Layout>),
     Visible(QuickAction, bool, u32),
     Reset(Arc<Layout>),
@@ -125,8 +128,12 @@ impl SettingsApp {
             self.controls.loaded = true;
             return Task::none();
         }
+        if let Message::Unavailable(open) = message {
+            self.controls.unavailable_open = open;
+            return Task::none();
+        }
         if let Message::SetBrightness(percent) = message {
-            if self.closing || self.page != Page::Display || !self.filter.trim().is_empty() {
+            if self.closing || self.page != Page::Display {
                 return Task::none();
             }
             let percent = percent.clamp(5, 100);
@@ -179,7 +186,7 @@ impl SettingsApp {
             }
             return Task::none();
         }
-        if self.closing || self.page != Page::Shell || !self.filter.trim().is_empty() {
+        if self.closing || self.page != Page::Shell {
             return Task::none();
         }
         let (expected, value, focus) = match message {
@@ -220,6 +227,11 @@ impl SettingsApp {
                     return Task::none();
                 }
                 (expected, Arc::new(value), Some("controls-columns".into()))
+            }
+            Message::Taller(taller, expected) => {
+                let mut value = (*expected).clone();
+                value.set_taller(taller);
+                (expected, Arc::new(value), Some("controls-taller".into()))
             }
             Message::Shape(action, shape, expected) => {
                 let mut value = (*expected).clone();
@@ -274,6 +286,7 @@ impl SettingsApp {
         let mut unavailable = column![].spacing(2);
         let mut hidden = column![].spacing(2);
         let (mut hidden_count, mut unavailable_count) = (0_usize, 0_usize);
+        let mut unavailable_open = self.controls.unavailable_open;
         for action in QuickAction::ALL {
             let route = enzimos_shell::settings_catalog::find(&format!("controls/{}", action.key()))
                 .expect("the action belongs to the normalized controls catalog")
@@ -286,6 +299,7 @@ impl SettingsApp {
                     system,
                     self.settings.tiling.unwrap_or(false),
                     true,
+                    false,
                 );
                 let expanded_value = action == QuickAction::Brightness
                     && control_tile::inline_value(self.settings.controls.shape(action));
@@ -321,12 +335,13 @@ impl SettingsApp {
                         size.height,
                         font,
                         self.controls.details == Some(action) && self.controls.details_open,
+                        iced::Padding::ZERO,
                     )
                 });
                 items.push((action, disclosure, self.mark_control_anchor(route, tile)));
             } else {
                 let available = system.available(action);
-                let info = Info::read(action, &self.settings, system, false, true);
+                let info = Info::read(action, &self.settings, system, false, true, false);
                 let design: Element<'_, Parent> = if action == QuickAction::Bluetooth {
                     enz_toolbar_icon("eye", Parent::Controls(Message::Details(Some(action))))
                         .id("control-bluetooth-design".into())
@@ -378,6 +393,7 @@ impl SettingsApp {
                     hidden = hidden.push(entry);
                 } else {
                     unavailable_count += 1;
+                    unavailable_open |= self.highlighted == Some(route);
                     unavailable = unavailable.push(entry);
                     if self.controls.details_open && self.controls.details == Some(action) {
                         unavailable = unavailable.push(
@@ -417,6 +433,7 @@ impl SettingsApp {
                     system,
                     self.settings.tiling.unwrap_or(false),
                     true,
+                    false,
                 )
                 .active
                 {
@@ -447,6 +464,17 @@ impl SettingsApp {
                     .into_element(),
                 )
                 .into_element();
+        let controls = std::sync::Arc::clone(&self.settings.controls);
+        let taller = crate::settings_app::settings_row(tr("shell-taller-tiles"))
+            .icon("rows-2")
+            .subtitle(tr("shell-taller-tiles-detail"))
+            .subtitle_wrap(true)
+            .id_prefix("controls-taller")
+            .switch(self.settings.controls.taller(), move |taller| {
+                Parent::Controls(Message::Taller(taller, std::sync::Arc::clone(&controls)))
+            })
+            .enabled(!self.closing)
+            .into_element();
         let panel = container(
             container(Element::from(grid))
                 .width(enzimos_shell::control_layout::grid_width_for(font, columns)),
@@ -470,7 +498,7 @@ impl SettingsApp {
             ..Default::default()
         });
         let mut body = column![
-            column_choices,
+            column![column_choices, taller].spacing(2),
             self.preview_frame(
                 column![
                     enz_text(tr(
@@ -599,8 +627,19 @@ impl SettingsApp {
         }
         if unavailable_count > 0 {
             body = body
-                .push(heading(tr("shell-not-available-on-this-computer")))
-                .push(unavailable);
+                .push(
+                    crate::settings_app::settings_row(format!(
+                        "{} ({unavailable_count})",
+                        tr("shell-not-available-on-this-computer")
+                    ))
+                    .disclosure(
+                        unavailable_open,
+                        Parent::Controls(Message::Unavailable(!unavailable_open)),
+                    )
+                    .id("controls-unavailable".into())
+                    .into_element(),
+                )
+                .push(unavailable_open.then_some(unavailable));
         }
         body.push(iced::widget::row![
             iced::widget::space::horizontal(),

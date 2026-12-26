@@ -2,30 +2,37 @@
 
 #[path = "welcome_disk_unlock.rs"]
 mod disk_unlock;
+#[path = "welcome_pages.rs"]
+mod pages;
 #[path = "settings_preview_scene.rs"]
 mod scene;
 #[path = "theme_preview.rs"]
 mod theme_preview;
+#[path = "welcome_tutorial.rs"]
+mod tutorial;
 
-use enzui_core::semantics::{Role, Semantics};
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
-use enzui_core::wizard::Wizard;
+use enzimos_shell::agent_setup;
 use enzimos_shell::ai_recommended::{self, Plan};
 use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::local_ai::{self, Online, ProviderEdit};
+use enzimos_shell::network_connectivity::{self, Connectivity};
 use enzimos_shell::plugins::{
     store::{Record as PluginRecord, Store as PluginStore},
     worker::runtime_available,
 };
-use enzimos_shell::settings::{BarEdge, Change, Metric, Settings, Store, TextStep};
+use enzimos_shell::settings::{AssistantEntry, BarEdge, Change, Metric, Settings, Store, TextStep};
 use enzimos_shell::shell_style::ShellStyle;
 use enzimos_shell::shortcut_map;
-use enzimos_shell::system_settings::display::{self, Displays, SCALES, supports_scale};
+use enzimos_shell::system_settings::display::{self, Displays};
 use enzimos_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
 use enzimos_shell::theme_presets::Choices;
 use enzimos_shell::tr;
 use enzimos_shell::welcome::{self, Ai, Completion, Launch};
+use enzui_core::semantics::{Role, Semantics};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_core::wizard::Wizard;
+use enzui_security::secret::SecretText;
 use enzui_theme::EnzThemeMode;
 use enzui_widgets::{
     app_shell::{ShellLayout, enz_app_shell},
@@ -42,20 +49,14 @@ use enzui_widgets::{
     slider::enz_slider,
     text::{TextAlign, TextSize, TextTone, enz_text},
     title_bar::enz_title_bar,
-    view_switcher::{SwitcherPage, enz_view_switcher},
     wizard::WizardEvent,
 };
-use iced::widget::{Space, column, container, responsive, row, svg};
+use iced::widget::{Space, column, container, row, svg};
 use iced::{Alignment, Element, Length, Subscription, Task};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-const DESKTOP: usize = 0;
-const APPEARANCE: usize = 1;
-const WINDOWS: usize = 2;
-const AI: usize = 3;
-const DISK_UNLOCK: usize = 5;
-const STEPS: usize = 5;
+/// Pages before Disk unlock, which is added when enrollment is available.
 // Matches the Settings display confirmation.
 const SCALE_CONFIRM: Duration = Duration::from_secs(15);
 const PROVIDERS: [(&str, &str); 3] = [
@@ -89,6 +90,8 @@ pub(crate) enum Message {
     DockSaved(Result<DockSetting, String>),
     ThemeRead(Choices),
     Change(Change),
+    KeyboardSearch(Option<String>),
+    KeyboardSelected(String),
     Saved(Result<Settings, String>),
     Dark(bool),
     Choose(Choices),
@@ -102,6 +105,9 @@ pub(crate) enum Message {
     Reverted(Result<(), String>),
     Tick(Instant),
     AiEnabled(bool),
+    Dictation(bool),
+    Accounts(agent_setup::Message),
+    Network(Connectivity),
     Provider(usize),
     Key(Secret),
     Reveal,
@@ -112,6 +118,17 @@ pub(crate) enum Message {
     Finished(Result<(), Failure>),
     CloseAnyway,
     CloseRequested,
+    /// The scale slider moved to this stop.
+    ScaleSlide(f32),
+    ScaleDragStart,
+    ScaleRelease,
+    ProviderOpen,
+    /// The page's natural size, and the space it has.
+    Fit(iced::Size),
+    Viewport(iced::Size),
+    Tour(tutorial::Tour),
+    /// Settings read again for the tour, which describes them as saved.
+    TourSettings(Result<Settings, String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,8 +162,14 @@ impl From<PluginRecord> for DockSetting {
 pub(crate) struct Welcome {
     themes: ThemeIntegration,
     wizard: Wizard,
+    steps: Vec<pages::Page>,
+    /// An AI was set up before Welcome opened, beside on-device AI.
+    had_account: bool,
     store: Store,
     settings: Settings,
+    keyboard_search: Option<String>,
+    keyboards: Vec<(String, String)>,
+    system_layouts: Vec<String>,
     key_labels: shortcut_map::KeyLabels,
     loaded: bool,
     writes: VecDeque<Change>,
@@ -159,6 +182,13 @@ pub(crate) struct Welcome {
     scale: Option<PendingScale>,
     now: Instant,
     ai: bool,
+    dictation: bool,
+    dictation_changed: bool,
+    accounts: agent_setup::State,
+    /// Known to have no internet.
+    offline: bool,
+    /// This computer's memory in MiB.
+    memory: Option<u64>,
     provider: usize,
     key: Secret,
     reveal: bool,
@@ -166,12 +196,28 @@ pub(crate) struct Welcome {
     added: Vec<String>,
     plan: Option<Option<Plan>>,
     plan_loading: bool,
-    reopened: bool,
+    ai_choice: Option<bool>,
+    queue_failed: bool,
     finishing: bool,
     finish_after_write: Option<bool>,
     error: Option<String>,
     record_failed: bool,
     disk_unlock: Option<disk_unlock::Setup>,
+    /// The tour card's parsed illustration and the source it came from.
+    tour_art: std::cell::RefCell<Option<(String, enzui_widgets::animated_svg::AnimatedSvg)>>,
+    /// Theme choices still being written; Finish waits for them.
+    theme_saves: usize,
+    /// The stop a scale drag is over, applied on release.
+    scale_drag: Option<usize>,
+    scale_dragging: bool,
+    provider_open: bool,
+    /// The tour card shown once setup is saved.
+    tutorial: Option<usize>,
+    finished_skip: bool,
+    content_height: f32,
+    viewport: f32,
+    /// Screenshot fixtures stand in for services a preview lacks.
+    capture_fixture: bool,
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, fallback: T) -> T {
@@ -184,11 +230,17 @@ impl Welcome {
             enzui_core::app_data::AppId::new(welcome::APP_ID).expect("a valid app id"),
         );
         let reopened = welcome::record_path().is_some_and(|path| welcome::completed(&path));
+        let (keyboards, system_layouts) = enzimos_shell::system_settings::keyboard_layouts();
         let app = Self {
             themes,
-            wizard: Wizard::new(STEPS),
+            wizard: Wizard::new(pages::Page::list(false, false).len()),
+            steps: pages::Page::list(false, false),
+            had_account: enzimos_shell::ai_readiness::account_set_up(),
             store: store.clone(),
             settings: Settings::default(),
+            keyboards,
+            system_layouts,
+            keyboard_search: None,
             key_labels: shortcut_map::KeyLabels::default(),
             loaded: false,
             writes: VecDeque::new(),
@@ -200,7 +252,12 @@ impl Welcome {
             changing_scale: false,
             scale: None,
             now: Instant::now(),
-            ai: reopened && local_ai::enabled(),
+            ai: reopened && local_ai::chosen(),
+            dictation: reopened && local_ai::dictation_chosen(),
+            dictation_changed: false,
+            accounts: agent_setup::State::temporary(),
+            offline: false,
+            memory: enzimos_shell::ai_services::read_hardware().memory_mib,
             provider: 0,
             key: Secret::default(),
             reveal: false,
@@ -208,13 +265,26 @@ impl Welcome {
             added: Vec::new(),
             plan: None,
             plan_loading: false,
-            reopened,
+            ai_choice: None,
+            queue_failed: false,
             finishing: false,
             finish_after_write: None,
             error: None,
             record_failed: false,
             disk_unlock: None,
+            tour_art: std::cell::RefCell::new(None),
+            theme_saves: 0,
+            scale_drag: None,
+            scale_dragging: false,
+            provider_open: false,
+            tutorial: None,
+            finished_skip: false,
+            content_height: 0.0,
+            viewport: 0.0,
+            capture_fixture: false,
         };
+        #[cfg(feature = "welcome-capture")]
+        let app = capture_fixture(app);
         let dock = read_dock(store.clone());
         let load = Task::perform(
             blocking(
@@ -235,7 +305,7 @@ impl Welcome {
             ),
             Message::ThemeRead,
         );
-        let ai = app.ai;
+        let ai = app.ai && app.plan.is_none();
         let session = welcome::Session::from_environment();
         let disk_unlock = if session.installed && !session.remote {
             disk_unlock::query().map(Message::DiskUnlock)
@@ -271,6 +341,7 @@ impl Welcome {
                 .subscription()
                 .map(|event| Message::Theme(Box::new(event))),
             shortcut_map::key_labels_subscription().map(Message::KeyLabels),
+            network_connectivity::subscription().map(Message::Network),
             iced::window::close_requests().map(|_| Message::CloseRequested),
             iced::window::events().filter_map(|(_, event)| {
                 use iced::window::Event;
@@ -292,6 +363,34 @@ impl Welcome {
     fn live(&self) -> bool {
         self.loaded && !self.finishing && !self.changing_scale
     }
+
+    /// Applies the scale stop the slider rests on.
+    fn commit_scale(&mut self) -> Task<Message> {
+        let Some(index) = self.scale_drag.take() else {
+            return Task::none();
+        };
+        match self.scale_options() {
+            Some((stops, _)) if index < stops.len() => self.update(Message::Scale(stops[index])),
+            _ => Task::none(),
+        }
+    }
+
+    #[cfg(feature = "welcome-capture")]
+    fn log_fit(&self) {
+        if self.content_height > 0.0 && self.viewport > 0.0 {
+            eprintln!(
+                "WELCOME-FIT page={} tour={:?} content={:.0} viewport={:.0} overflow={:.0}",
+                self.wizard.current(),
+                self.tutorial,
+                self.content_height,
+                self.viewport,
+                (self.content_height - self.viewport).max(0.0)
+            );
+        }
+    }
+
+    #[cfg(not(feature = "welcome-capture"))]
+    fn log_fit(&self) {}
 
     fn current_choices(&self) -> Choices {
         let mut choices = self.choices;
@@ -353,8 +452,13 @@ impl Welcome {
         )
     }
 
+    /// Whether a settings, Dock or theme change is still being written.
+    fn saving(&self) -> bool {
+        self.writing || !self.writes.is_empty() || self.dock_writing || self.theme_saves > 0
+    }
+
     fn finish_pending(&mut self) -> Task<Message> {
-        if self.writing || !self.writes.is_empty() || self.dock_writing {
+        if self.saving() {
             return Task::none();
         }
         let Some(skip) = self.finish_after_write.take() else {
@@ -369,28 +473,42 @@ impl Welcome {
             return Task::none();
         }
         self.finishing = true;
-        if self.writing || self.dock_writing {
+        self.finished_skip = skip;
+        if self.saving() {
             self.finish_after_write = Some(skip);
             return Task::none();
         }
         self.error = None;
         let revert = self.scale.take().map(|pending| pending.previous);
-        let queued = match &self.plan {
-            Some(Some(plan)) if !skip && self.ai => plan.ids(),
+        let items = match &self.plan {
+            Some(Some(plan)) if !skip && self.ai => self.wanted(plan),
             _ => Vec::new(),
         };
+        let mut services: Vec<_> = items.iter().map(|item| item.service).collect();
+        services.dedup();
+        let queued: Vec<_> = items.into_iter().map(|item| item.id.clone()).collect();
+        let dictation = (!skip && (self.dictation_changed || self.ai_choice.is_some()))
+            .then_some(self.dictation);
+        // The Assistant answers with an account when nothing on this computer can.
+        let answers = self
+            .accounts
+            .signed_in()
+            .next()
+            .filter(|_| !self.ai)
+            .map(str::to_owned);
         let enrollment = if skip {
             None
         } else {
             self.disk_unlock.as_mut().and_then(disk_unlock::Setup::take)
         };
-        let local_enabled = !skip && self.ai;
-        let save_local_choice = !skip || !self.reopened;
+        let (choice, local) = welcome::local_choice(self.ai_choice, skip, self.queue_failed);
         let session = welcome::Session::from_environment();
-        let ai = if !skip && (self.ai || !self.added.is_empty()) {
+        let ai = if !skip && (self.ai || self.dictation || !self.added.is_empty())
+            || answers.is_some()
+        {
             Ai::Configured
         } else {
-            Ai::Skipped
+            local
         };
         Task::perform(
             blocking(
@@ -398,14 +516,32 @@ impl Welcome {
                     if let Some(previous) = revert {
                         let _ = display::apply(&previous);
                     }
-                    if save_local_choice && session.installed && !session.remote {
+                    if let Some(local_enabled) = choice
+                        && session.installed
+                        && !session.remote
+                    {
                         local_ai::set_enabled(local_enabled).map_err(Failure::Ai)?;
                     }
                     // Settings fetches them in its own unit and shows their
                     // progress, so Welcome closes once they are queued.
                     if !queued.is_empty() {
-                        welcome::queue_recommended(&welcome::settings_program())
+                        welcome::queue_recommended(&welcome::settings_program(), &services)
                             .map_err(Failure::Queue)?;
+                    }
+                    if let Some(on) = dictation
+                        && session.installed
+                        && !session.remote
+                        && (on || local_ai::dictation_enabled())
+                    {
+                        // The recommended models bring dictation's own files.
+                        if services.contains(&ServiceId::Transcription) {
+                            local_ai::switch_dictation(on).map_err(Failure::Ai)?;
+                        } else {
+                            local_ai::set_dictation_enabled(on).map_err(Failure::Queue)?;
+                        }
+                    }
+                    if let Some(account) = answers {
+                        use_account(&account);
                     }
                     if let Some(enrollment) = &enrollment {
                         disk_unlock::spawn(enrollment).map_err(Failure::DiskUnlock)?;
@@ -424,7 +560,62 @@ impl Welcome {
         )
     }
 
+    /// Whether the Assistant has an AI with what is chosen here.
+    fn assistant_on(&self) -> bool {
+        self.settings.assistant_enabled
+            && (self.ai
+                || self.had_account
+                || !self.added.is_empty()
+                || self.accounts.signed_in().next().is_some())
+    }
+
+    /// Lists the pages for the choices so far. A page after the accounts
+    /// comes or goes only before the person got there.
+    fn set_steps(&mut self) {
+        let assistant = if self.page() > pages::Page::Accounts {
+            self.steps.contains(&pages::Page::Assistant)
+        } else {
+            self.assistant_on()
+        };
+        let steps = pages::Page::list(assistant, self.disk_unlock.is_some());
+        if steps != self.steps {
+            self.wizard = extended(&self.wizard, steps.len());
+            self.steps = steps;
+        }
+    }
+
+    /// The models of `plan` that the choices ask for.
+    fn wanted<'a>(&self, plan: &'a Plan) -> Vec<&'a ai_recommended::Item> {
+        plan.items
+            .iter()
+            .filter(|item| self.dictation || item.service != ServiceId::Transcription)
+            .collect()
+    }
+
+    fn read_accounts(&mut self) -> Task<Message> {
+        if self.capture_fixture || self.page() != pages::Page::Accounts {
+            return Task::none();
+        }
+        self.accounts
+            .update(agent_setup::Message::Refresh, true)
+            .map(Message::Accounts)
+    }
+
+    fn load_plan(&mut self) -> Task<Message> {
+        if !self.ai || self.plan_loading || matches!(self.plan, Some(Some(_))) {
+            return Task::none();
+        }
+        self.plan_loading = true;
+        read_plan()
+    }
+
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        self.set_steps();
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Theme(event) => self
                 .themes
@@ -437,7 +628,6 @@ impl Welcome {
             Message::DiskUnlock(disk_unlock::Message::Available(available)) => {
                 if available && self.disk_unlock.is_none() && !self.finishing {
                     self.disk_unlock = Some(disk_unlock::Setup::new());
-                    self.wizard = extended(&self.wizard, STEPS + 1);
                 }
                 Task::none()
             }
@@ -448,13 +638,18 @@ impl Welcome {
                 Task::none()
             }
             Message::Wizard(WizardEvent::Finish) => self.finish(false),
+            Message::CloseRequested if self.tutorial.is_some() => iced::exit(),
             Message::Wizard(WizardEvent::Cancel) | Message::CloseRequested => self.finish(true),
             Message::Wizard(event) => {
                 enzui_widgets::wizard::apply(&mut self.wizard, event);
-                Task::none()
+                self.read_accounts()
             }
             Message::Loaded(Ok(settings)) => {
                 self.settings = settings;
+                #[cfg(feature = "welcome-capture")]
+                if std::env::var("WELCOME_CAPTURE_STYLE").as_deref() == Ok("frame") {
+                    self.settings.shell_style = ShellStyle::Frame;
+                }
                 self.loaded = true;
                 Task::none()
             }
@@ -485,10 +680,12 @@ impl Welcome {
                 }
                 self.write_next()
             }
+            Message::DockRead(Ok(_)) if self.capture_fixture => Task::none(),
             Message::DockRead(Ok(dock)) => {
                 self.dock = dock;
                 Task::none()
             }
+            Message::DockRead(Err(_)) if self.capture_fixture => Task::none(),
             Message::DockRead(Err(error)) => {
                 self.error = Some(error);
                 Task::none()
@@ -533,6 +730,16 @@ impl Welcome {
                 Task::none()
             }
             Message::Change(change) => self.change(change),
+            Message::KeyboardSearch(query) => {
+                self.keyboard_search = query;
+                Task::none()
+            }
+            Message::KeyboardSelected(code) => {
+                self.keyboard_search = None;
+                self.change(Change::KeyboardLayouts(
+                    enzimos_shell::system_settings::initial_layouts(&code),
+                ))
+            }
             Message::Dark(dark) => {
                 self.themes.set_mode_override(Some(if dark {
                     EnzThemeMode::Dark
@@ -546,6 +753,7 @@ impl Welcome {
                 if before == after {
                     return Task::none();
                 }
+                self.theme_saves += 1;
                 Task::perform(
                     blocking(
                         move || {
@@ -561,10 +769,21 @@ impl Welcome {
                 )
             }
             Message::ThemeSaved(Ok(choices)) => {
+                self.theme_saves = self.theme_saves.saturating_sub(1);
                 self.choices = choices;
-                self.change(Change::ThemeScheme(choices.scheme.to_id_string()))
+                let previous = self.error.clone();
+                let write = self.change(Change::ThemeScheme(choices.scheme.to_id_string()));
+                if self.error != previous && self.finish_after_write.take().is_some() {
+                    self.finishing = false;
+                    return write;
+                }
+                Task::batch([write, self.finish_pending()])
             }
             Message::ThemeSaved(Err(error)) => {
+                self.theme_saves = self.theme_saves.saturating_sub(1);
+                if self.finish_after_write.take().is_some() {
+                    self.finishing = false;
+                }
                 self.error = Some(tr!("welcome-save-failed", "reason" => error));
                 Task::none()
             }
@@ -616,7 +835,7 @@ impl Welcome {
             Message::Tick(now) => {
                 self.now = now;
                 match &self.scale {
-                    Some(pending) if now >= pending.deadline => self.update(Message::RevertScale),
+                    Some(pending) if now >= pending.deadline => self.handle(Message::RevertScale),
                     _ => Task::none(),
                 }
             }
@@ -643,11 +862,30 @@ impl Welcome {
             }
             Message::AiEnabled(enabled) => {
                 self.ai = enabled;
-                if enabled && !self.plan_loading && !matches!(self.plan, Some(Some(_))) {
-                    self.plan_loading = true;
-                    return read_plan();
-                }
+                self.ai_choice = Some(enabled);
+                self.load_plan()
+            }
+            Message::Dictation(on) => {
+                self.dictation = on;
+                self.dictation_changed = true;
                 Task::none()
+            }
+            Message::Accounts(message) => {
+                let live = !self.finishing && !self.offline;
+                let task = self.accounts.update(message, live);
+                // One open form fits the page without scrolling.
+                self.provider_open &= self.accounts.claude.is_none();
+                task.map(Message::Accounts)
+            }
+            Message::Network(_) if self.capture_fixture => Task::none(),
+            Message::Network(network) => {
+                use network_connectivity::State;
+                self.offline =
+                    matches!(network.state, State::None | State::Portal | State::Limited);
+                if self.offline {
+                    return Task::none();
+                }
+                self.load_plan()
             }
             Message::Provider(index) => {
                 self.provider = index.min(PROVIDERS.len() - 1);
@@ -674,7 +912,7 @@ impl Welcome {
                 let edit = ProviderEdit::AddOnline(Online {
                     name: name.to_owned(),
                     base_url: (*base_url).to_owned(),
-                    key: Some(std::mem::take(&mut self.key).0),
+                    key: Some(SecretText::new(std::mem::take(&mut self.key).0)),
                 });
                 Task::perform(
                     blocking(
@@ -700,7 +938,13 @@ impl Welcome {
                 self.plan = Some(plan);
                 Task::none()
             }
-            Message::Finished(Ok(())) => iced::exit(),
+            Message::Finished(Ok(())) if self.finished_skip => iced::exit(),
+            Message::Finished(Ok(())) => {
+                self.finishing = false;
+                self.error = None;
+                self.tutorial = Some(self.first_card());
+                self.reload_for_tour()
+            }
             Message::Finished(Err(failure)) => {
                 self.finishing = false;
                 match failure {
@@ -709,7 +953,9 @@ impl Welcome {
                         self.error = Some(tr!("welcome-tpm-failed", "reason" => reason));
                     }
                     Failure::Queue(reason) => {
-                        self.error = Some(tr!("welcome-downloads-failed", "reason" => reason));
+                        self.queue_failed = true;
+                        eprintln!("enzimos-welcome: could not queue model downloads: {reason}");
+                        self.error = Some(tr("welcome-downloads-failed").to_owned());
                     }
                     Failure::Record(reason) => {
                         self.record_failed = true;
@@ -719,182 +965,46 @@ impl Welcome {
                 read_displays()
             }
             Message::CloseAnyway => iced::exit(),
+            Message::ScaleDragStart => {
+                self.scale_dragging = true;
+                Task::none()
+            }
+            Message::ScaleSlide(position) => {
+                self.scale_drag = Some(position.round().max(0.0) as usize);
+                if self.scale_dragging {
+                    Task::none()
+                } else {
+                    self.commit_scale()
+                }
+            }
+            Message::ScaleRelease => {
+                self.scale_dragging = false;
+                self.commit_scale()
+            }
+            Message::ProviderOpen => {
+                self.provider_open = !self.provider_open;
+                self.accounts.claude = None;
+                Task::none()
+            }
+            Message::Fit(size) => {
+                self.content_height = size.height;
+                self.log_fit();
+                Task::none()
+            }
+            Message::Viewport(size) => {
+                self.viewport = size.height;
+                self.log_fit();
+                Task::none()
+            }
+            Message::Tour(event) => self.tour(event),
+            Message::TourSettings(Ok(settings)) => {
+                if !self.writing && self.writes.is_empty() {
+                    self.settings = settings;
+                }
+                Task::none()
+            }
+            Message::TourSettings(Err(_)) => Task::none(),
         }
-    }
-
-    pub(crate) fn view(&self) -> Element<'_, Message> {
-        enz_app_shell(move || self.body())
-            .layout(ShellLayout::TitlebarContent)
-            .titlebar(move || {
-                enz_title_bar()
-                    .center(self.progress_indicator())
-                    .show_close(false)
-                    .id("welcome-titlebar")
-                    .into_element()
-            })
-            .into_element()
-    }
-
-    fn progress_indicator(&self) -> Element<'_, Message> {
-        let steps = [
-            ("desktop", tr("welcome-step-desktop")),
-            ("appearance", tr("welcome-step-appearance")),
-            ("windows", tr("welcome-step-windows")),
-            ("ai", tr("welcome-step-ai")),
-            ("shortcuts", tr("welcome-step-shortcuts")),
-            ("disk-unlock", tr("welcome-step-disk-unlock")),
-        ];
-        let current = self.wizard.current();
-        let pages = steps
-            .into_iter()
-            .take(self.wizard.steps())
-            .enumerate()
-            .map(|(index, (id, label))| {
-                SwitcherPage::new(id, label).with_enabled(self.wizard.is_reached(index))
-            })
-            .collect();
-        enz_view_switcher(pages, current, |step| {
-            Message::Wizard(WizardEvent::GoTo(step))
-        })
-        .aria_label(enzui_core::localized!(
-            "enzui-wizard-step",
-            "current" => (current + 1).to_string(),
-            "total" => self.wizard.steps().to_string()
-        ))
-        .scrollable(true)
-        .tab_id_prefix("welcome-progress")
-        .into_element()
-    }
-
-    fn body(&self) -> Element<'_, Message> {
-        let spacing = self.themes.theme().spacing;
-        let current = self.wizard.current();
-        let page = column![
-            self.heading(),
-            match current {
-                DESKTOP => self.desktop_page(),
-                APPEARANCE => self.appearance_page(),
-                WINDOWS => self.windows_page(),
-                AI => self.ai_page(),
-                DISK_UNLOCK => self.disk_unlock.as_ref().map_or_else(
-                    || self.shortcuts_page(),
-                    |setup| setup.view(self.live()).map(Message::DiskUnlock),
-                ),
-                _ => self.shortcuts_page(),
-            }
-        ]
-        .spacing(24);
-        let scrolled = enz_scroll_view(
-            container(
-                container(page).width(Length::Fill.max(enzui_theme::text_scale::ui_px(720.0))),
-            )
-            .center_x(Length::Fill),
-        )
-        .height(Length::Fill)
-        .into_element();
-        let mut content = column![scrolled].spacing(spacing.space4);
-        if let Some(error) = &self.error {
-            let mut banner = enz_banner(error.clone()).tone(BannerTone::Danger);
-            if self.record_failed {
-                banner = banner
-                    .action_text(tr("welcome-close-anyway"))
-                    .on_action(Message::CloseAnyway);
-            }
-            content = content.push(banner);
-        }
-        let (label, event) = if self.wizard.is_last() {
-            (
-                enzui_core::localized!("enzui-wizard-finish"),
-                WizardEvent::Finish,
-            )
-        } else {
-            (
-                enzui_core::localized!("enzui-wizard-next"),
-                WizardEvent::Next,
-            )
-        };
-        let footer = row![
-            enz_button(
-                enzui_core::localized!("enzui-wizard-cancel"),
-                Message::Wizard(WizardEvent::Cancel),
-            )
-            .kind(ButtonKind::Quiet)
-            .id("welcome-cancel".into()),
-            Space::new().width(Length::Fill),
-            enz_button(
-                enzui_core::localized!("enzui-wizard-back"),
-                Message::Wizard(WizardEvent::Back),
-            )
-            .kind(ButtonKind::Secondary)
-            .id("welcome-back".into())
-            .enabled(self.wizard.can_go_back()),
-            enz_button(label, Message::Wizard(event))
-                .kind(ButtonKind::Accent)
-                .id("welcome-forward".into())
-                .enabled(
-                    self.live()
-                        && self.scale.is_none()
-                        && !self.adding
-                        && !(self.wizard.is_last() && self.ai && self.plan_loading)
-                        && !(self.wizard.is_last()
-                            && self
-                                .disk_unlock
-                                .as_ref()
-                                .is_some_and(|setup| !setup.ready()))
-                ),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let wizard = column![
-            fade_on_change(current, content.height(Length::Fill)),
-            footer,
-        ]
-        .spacing(16);
-        container(container(wizard).width(Length::Fill.max(enzui_theme::text_scale::ui_px(880.0))))
-            .center_x(Length::Fill)
-            .padding(spacing.space6)
-            .height(Length::Fill)
-            .into()
-    }
-
-    fn heading(&self) -> Element<'_, Message> {
-        let (title, subtitle) = match self.wizard.current() {
-            DESKTOP => ("welcome-title", "welcome-subtitle"),
-            APPEARANCE => ("welcome-appearance-title", "welcome-appearance-subtitle"),
-            WINDOWS => ("welcome-windows-title", "welcome-windows-subtitle"),
-            AI => ("welcome-ai-title", "welcome-ai-subtitle"),
-            DISK_UNLOCK if self.disk_unlock.is_some() => {
-                ("welcome-tpm-title", "welcome-tpm-subtitle")
-            }
-            _ => ("welcome-shortcuts-title", "welcome-shortcuts-subtitle"),
-        };
-        row![
-            enzimos_shell::brand::mark(40.0).into_element(),
-            column![
-                enz_text(tr(title)).size(TextSize::Title2).into_element(),
-                enz_text(tr(subtitle))
-                    .tone(TextTone::Muted)
-                    .wrap(true)
-                    .into_element(),
-            ]
-            .spacing(4),
-        ]
-        .spacing(16)
-        .align_y(Alignment::Center)
-        .into()
-    }
-
-    fn section<'a>(
-        &self,
-        title: &'static str,
-        content: impl Into<Element<'a, Message>>,
-    ) -> Element<'a, Message> {
-        column![
-            enz_text(tr(title)).size(TextSize::Headline).into_element(),
-            content.into(),
-        ]
-        .spacing(10)
-        .into()
     }
 
     fn card<'a>(
@@ -916,6 +1026,15 @@ impl Welcome {
             .border_width(1.0)
             .width(Length::Fill)
             .enabled(self.live())
+            .into_element()
+    }
+
+    /// Side by side cards of one height, whatever their captions need.
+    fn level<'a, const N: usize>(cards: [Element<'a, Message>; N]) -> Element<'a, Message> {
+        enzui_widgets::grid::enz_grid(N, cards.into())
+            .gap(12.0)
+            .stretch_cells(true)
+            .stretch_rows(true)
             .into_element()
     }
 
@@ -973,204 +1092,6 @@ impl Welcome {
         row(buttons).spacing(8).wrap().into()
     }
 
-    fn desktop_page(&self) -> Element<'_, Message> {
-        let palette = self.themes.theme().palette.clone();
-        let current = self.settings.shell_style;
-        let settings = &self.settings;
-        let styles = responsive(move |size| -> Element<'_, Message> {
-            let cards = [ShellStyle::Frame, ShellStyle::Islands].map(|style| {
-                let description = match style {
-                    ShellStyle::Frame => tr("shell-a-continuous-edge-with-joined-panels"),
-                    ShellStyle::Islands => tr("shell-floating-pills-separate-or-connected"),
-                };
-                self.card(
-                    format!("welcome-style-{}", style.key()),
-                    style.label().to_owned(),
-                    style == current,
-                    column![
-                        Self::picture(
-                            scene::desktop(settings, &palette, style, false, false),
-                            150.0,
-                        ),
-                        Self::caption(style.label(), description),
-                    ]
-                    .spacing(8)
-                    .into(),
-                    Message::Change(Change::ShellStyle(style)),
-                )
-            });
-            if size.width >= 480.0 {
-                row(cards).spacing(12).into()
-            } else {
-                column(cards).spacing(12).into()
-            }
-        });
-        let dock_shown = self.dock.is_some_and(|dock| dock.shown);
-        let dock = enz_preferences_row(tr("welcome-show-dock"))
-            .switch(dock_shown, Message::ShowDock)
-            .enabled(
-                self.live()
-                    && self.dock.is_some()
-                    && !self.dock_writing
-                    && (dock_shown || runtime_available()),
-            )
-            .id_prefix("welcome-dock")
-            .into_element();
-        let mut body = column![
-            self.scale_setting(),
-            self.section("welcome-layout", styles),
-            dock,
-        ]
-        .spacing(24);
-        if current == ShellStyle::Islands {
-            body = body.push(
-                enz_preferences_row(tr("welcome-connected-islands"))
-                    .subtitle(tr("welcome-connected-islands-description"))
-                    .icon("link")
-                    .switch(self.settings.islands.joined_bar, |joined| {
-                        Message::Change(Change::IslandsJoinedBar(joined))
-                    })
-                    .enabled(self.live())
-                    .id_prefix("welcome-joined-bar")
-                    .into_element(),
-            );
-        }
-        let bar_position = tr("welcome-bar-position");
-        let bar_switcher = enz_view_switcher(
-            vec![
-                SwitcherPage::new("top", BarEdge::Top.label()),
-                SwitcherPage::new("bottom", BarEdge::Bottom.label()),
-            ],
-            usize::from(self.settings.bar == BarEdge::Bottom),
-            |index| Message::Change(Change::Bar(BarEdge::ALL[index])),
-        )
-        .aria_label(bar_position)
-        .tab_id_prefix("welcome-bar")
-        .enabled(self.live());
-        body.push(
-            enz_preferences_row(bar_position)
-                .control(bar_switcher)
-                .enabled(self.live())
-                .into_element(),
-        )
-        .into()
-    }
-
-    fn appearance_page(&self) -> Element<'_, Message> {
-        let choices = self.current_choices();
-        let dark = self.mode() == EnzThemeMode::Dark;
-        let modes = [false, true].map(|is_dark| {
-            let mode = if is_dark {
-                EnzThemeMode::Dark
-            } else {
-                EnzThemeMode::Light
-            };
-            let label = tr(if is_dark {
-                "welcome-dark"
-            } else {
-                "welcome-light"
-            });
-            self.card(
-                format!("welcome-mode-{}", if is_dark { "dark" } else { "light" }),
-                label.to_owned(),
-                dark == is_dark,
-                column![
-                    Self::picture(theme_preview::card(choices, mode, mode), 120.0),
-                    enz_text(label)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                ]
-                .spacing(8)
-                .align_x(Alignment::Center)
-                .into(),
-                Message::Dark(is_dark),
-            )
-        });
-        let mut swatches = row![].spacing(10).align_y(Alignment::Center);
-        for (name, hex) in PRESETS {
-            let color = theme_palette::rgb(hex);
-            let seed = if hex == 0x0a84ff {
-                Seed::Default
-            } else {
-                Seed::Color(color)
-            };
-            let selected = choices.scheme.seed == seed
-                || (hex == 0x0a84ff && choices.scheme.seed == Seed::Color(color));
-            swatches = swatches.push(
-                enz_color_swatch(
-                    color,
-                    Message::Choose(Choices {
-                        scheme: Scheme {
-                            seed,
-                            ..choices.scheme
-                        },
-                        ..choices
-                    }),
-                )
-                .size(30.0)
-                .radius(15.0)
-                .selected(selected)
-                .aria_label(name)
-                .id_prefix(format!("welcome-accent-{}", name.to_lowercase()))
-                .enabled(self.live())
-                .into_element(),
-            );
-        }
-        let mode = self.mode();
-        let styles = Style::ALL.map(|style| {
-            let scheme = Scheme {
-                style,
-                ..choices.scheme
-            };
-            self.card(
-                format!("welcome-tone-{}", style.id_str()),
-                tr!("shell-style-2", "arg0" => style.label().to_owned()),
-                choices.scheme.style == style,
-                column![
-                    Self::picture(
-                        theme_preview::tile(scheme, mode, choices.corners.rungs()[3]),
-                        theme_preview::TILE_HEIGHT * 0.75,
-                    ),
-                    enz_text(style.label())
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                ]
-                .spacing(6)
-                .align_x(Alignment::Center)
-                .into(),
-                Message::Choose(Choices { scheme, ..choices }),
-            )
-        });
-        let style_description = match choices.scheme.style {
-            Style::Neutral => {
-                tr("shell-quiet-grey-surfaces-the-colour-marks-buttons-selection-and-focus")
-            }
-            Style::Tinted => tr("shell-surfaces-and-lines-take-a-soft-wash-of-the-colour"),
-            Style::Vibrant => tr("shell-rich-colourful-surfaces-and-a-saturated-accent"),
-            Style::Contrast => {
-                tr("shell-deeper-surfaces-brighter-text-and-stronger-lines-in-the-colour")
-            }
-        };
-        column![
-            self.section("welcome-mode", row(modes).spacing(12)),
-            self.section("welcome-accent", swatches.wrap()),
-            self.section(
-                "welcome-tone",
-                column![
-                    row(styles).spacing(8),
-                    enz_text(style_description)
-                        .tone(TextTone::Muted)
-                        .wrap(true)
-                        .into_element(),
-                ]
-                .spacing(8),
-            ),
-            self.section("welcome-text-size", self.text_size_setting()),
-        ]
-        .spacing(24)
-        .into()
-    }
-
     fn text_size_setting(&self) -> Element<'_, Message> {
         let selected = TextStep::nearest(self.settings.metrics.text);
         let index = TextStep::ALL
@@ -1212,45 +1133,6 @@ impl Welcome {
         .id_prefix("welcome-text")
         .enabled(self.live());
         column![samples, slider].spacing(4).into()
-    }
-
-    fn scale_setting(&self) -> Element<'_, Message> {
-        let primary = self
-            .displays
-            .as_ref()
-            .filter(|displays| displays.supported)
-            .and_then(|displays| displays.outputs.iter().find(|output| output.enabled))
-            .and_then(|output| Some((output.current_mode()?, output.scale)));
-        let Some((mode, current)) = primary else {
-            return self.section(
-                "welcome-scale",
-                enz_text(tr("welcome-scale-unavailable"))
-                    .tone(TextTone::Muted)
-                    .wrap(true)
-                    .into_element(),
-            );
-        };
-        let options = SCALES
-            .into_iter()
-            .filter(|&scale| {
-                (scale - current).abs() < 1e-6 || (scale >= 1.0 && supports_scale(mode, scale))
-            })
-            .map(|scale| (scale, format!("{:.0}%", scale * 100.0)));
-        let chosen = SCALES
-            .into_iter()
-            .find(|scale| (scale - current).abs() < 1e-6);
-        let choices = self.segments(
-            "welcome-scale",
-            options,
-            chosen,
-            Message::Scale,
-            self.scale.is_none(),
-        );
-        let mut body = column![choices].spacing(10);
-        if let Some(pending) = &self.scale {
-            body = body.push(self.scale_confirmation(pending));
-        }
-        self.section("welcome-scale", body)
     }
 
     /// A compact Keep/Revert strip under the scale choices while a new scale awaits confirmation.
@@ -1303,111 +1185,74 @@ impl Welcome {
         (!chord.is_empty()).then_some(chord)
     }
 
-    fn windows_page(&self) -> Element<'_, Message> {
-        let current = self.settings.tiling.unwrap_or(false);
-        let palette = &self.themes.theme().palette;
-        let settings = &self.settings;
-        let cards = responsive(move |size| -> Element<'_, Message> {
-            let cards = [true, false].map(|tiled| {
-                let (id, title, detail) = if tiled {
-                    ("tiled", tr("welcome-tiled"), tr("welcome-tiled-detail"))
-                } else {
-                    (
-                        "floating",
-                        tr("welcome-floating"),
-                        tr("welcome-floating-detail"),
-                    )
-                };
-                self.card(
-                    format!("welcome-windows-{id}"),
-                    format!("{title}. {detail}"),
-                    tiled == current,
-                    column![
-                        Self::picture(
-                            scene::desktop(settings, palette, settings.shell_style, tiled, false),
-                            126.0,
-                        ),
-                        Self::caption(title, detail),
-                    ]
-                    .spacing(8)
-                    .into(),
-                    Message::Change(Change::Tiling(tiled)),
-                )
-            });
-            if size.width >= enzui_theme::text_scale::ui_px(448.0) {
-                row(cards).spacing(12).into()
-            } else {
-                column(cards).spacing(12).into()
-            }
-        });
-        let help = self.shortcut("desktop-layout").map_or_else(
-            || tr("welcome-windows-change").to_owned(),
-            |chord| tr!("welcome-windows-change-key", "shortcut" => self.key_labels.badge(chord)),
-        );
-        column![
-            cards,
-            enz_text(help)
-                .tone(TextTone::Muted)
-                .wrap(true)
-                .into_element(),
-        ]
-        .spacing(18)
-        .into()
-    }
-
-    fn shortcuts_page(&self) -> Element<'_, Message> {
-        let bindings = shortcut_map::important(&self.settings.compositor);
-        let rows = column(bindings.into_iter().map(|binding| {
-            let caps = self.key_labels.caps(&binding.chord);
-            let badge = caps.join(" + ");
-            let keys = row(caps
-                .into_iter()
-                .map(|key| enz_key_badge(key).into_element()))
-            .spacing(4)
-            .wrap();
-            row![
-                enz_text(binding.name)
-                    .wrap(true)
-                    .full_width()
-                    .into_element(),
-                SemanticsContainer::leaf(keys, Semantics::new(Role::Label).label(badge)),
-            ]
-            .spacing(16)
-            .align_y(Alignment::Center)
-            .padding([4, 0])
-            .into()
-        }))
-        .spacing(4);
-        let note = self.shortcut("shortcuts").map_or_else(
-            || tr("welcome-shortcuts-settings").to_owned(),
-            |chord| tr!("welcome-shortcuts-overlay", "shortcut" => self.key_labels.badge(chord)),
-        );
-        column![
-            rows,
-            enz_text(note)
-                .tone(TextTone::Muted)
-                .wrap(true)
-                .into_element(),
-        ]
-        .spacing(18)
-        .into()
-    }
-
-    fn ai_page(&self) -> Element<'_, Message> {
-        let enable = enz_preferences_row(tr("welcome-ai-enable"))
-            .subtitle(tr("welcome-ai-enable-description"))
-            .icon("ai.assistant")
-            .switch(self.ai, Message::AiEnabled)
-            .enabled(!self.finishing)
-            .id_prefix("welcome-ai")
-            .into_element();
-        let mut content = column![enable].spacing(24);
-        if self.ai {
-            content = content.push(self.downloads());
+    fn keyboard_picker(&self) -> Element<'_, Message> {
+        let localize = enzimos_shell::osk_letters::layout_name_translator();
+        let mut current = self.settings.compositor.layouts();
+        if current.is_empty() {
+            current.extend(self.system_layouts.iter().map(String::as_str));
         }
-        content
-            .push(self.section("welcome-provider", self.provider_setting()))
-            .into()
+        let mut names = current
+            .iter()
+            .map(|code| {
+                self.keyboards
+                    .iter()
+                    .find(|(id, _)| id == code)
+                    .map_or_else(|| code.to_string(), |(_, label)| localize(label).to_owned())
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if current.len() > 1 {
+            let switch = enzimos_shell::desktop_preferences::LayoutSwitch::from_value(
+                self.settings.compositor.layout_switch.into(),
+            );
+            use std::fmt::Write as _;
+            write!(names, "  ({})", switch.label()).expect("write layout shortcut");
+        }
+        let Some(query) = &self.keyboard_search else {
+            return enz_preferences_row(tr("shell-layouts"))
+                .icon("keyboard")
+                .action(names, Message::KeyboardSearch(Some(String::new())))
+                .into_element();
+        };
+        let needle = query.trim().to_lowercase();
+        let choices = self
+            .keyboards
+            .iter()
+            .filter(|(code, label)| {
+                enzimos_shell::system_settings::layout_matches(
+                    code,
+                    label,
+                    localize(label),
+                    &needle,
+                )
+            })
+            .map(|(code, label)| {
+                enz_button(
+                    localize(label).to_owned(),
+                    Message::KeyboardSelected(code.clone()),
+                )
+                .kind(ButtonKind::Plain)
+                .id(format!("welcome-layout-{code}").into())
+                .into_element()
+            });
+        column![
+            row![
+                enzui_widgets::search_field::enz_search_field(query, |q| Message::KeyboardSearch(
+                    Some(q)
+                ))
+                .placeholder(tr("shell-search-by-language-or-country"))
+                .into_element(),
+                enz_button(tr("shell-cancel"), Message::KeyboardSearch(None))
+                    .kind(ButtonKind::Plain)
+                    .into_element()
+            ]
+            .spacing(8),
+            enz_scroll_view(column(choices))
+                .height(Length::Fixed(220.0))
+                .into_element()
+        ]
+        .spacing(8)
+        .into()
     }
 
     fn provider_setting(&self) -> Element<'_, Message> {
@@ -1445,96 +1290,26 @@ impl Welcome {
         )
         .icon("plus")
         .enabled(!self.adding && !self.finishing && !self.key.0.trim().is_empty())
-        .id("welcome-provider-add".into())
         .into_element();
-        let mut body = column![
-            enz_text(tr("welcome-provider-description"))
-                .tone(TextTone::Muted)
-                .wrap(true)
-                .into_element(),
+        column![
             presets,
             row![container(key).width(Length::Fill), add]
                 .spacing(8)
                 .align_y(Alignment::End),
         ]
-        .spacing(10);
-        for name in &self.added {
-            let label = PROVIDERS
-                .iter()
-                .find(|(id, _)| id == name)
-                .map_or(name.as_str(), |(_, label)| label);
-            body = body.push(
-                row![
-                    enzui_widgets::enz_icon("check").size(14.0).into_element(),
-                    enz_text(tr!("welcome-provider-added", "name" => label.to_owned()))
-                        .into_element(),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
-        }
-        body.into()
+        .spacing(10)
+        .into()
     }
+}
 
-    /// What enabling AI downloads: one row per group of features, its total
-    /// and where to change the choice later.
-    fn downloads(&self) -> Element<'_, Message> {
-        let note = |key: &'static str| {
-            enz_text(tr(key))
-                .tone(TextTone::Muted)
-                .wrap(true)
-                .into_element()
-        };
-        let plan = match &self.plan {
-            None => return self.section("welcome-downloads-title", note("welcome-models-reading")),
-            Some(None) => {
-                return self.section(
-                    "welcome-downloads-title",
-                    column![
-                        note("welcome-models-unavailable"),
-                        enz_button(tr("shell-retry"), Message::AiEnabled(true))
-                            .enabled(!self.plan_loading)
-                            .into_element(),
-                    ]
-                    .spacing(8),
-                );
-            }
-            Some(Some(plan)) if plan.items.is_empty() => {
-                return self.section("welcome-downloads-title", note("welcome-downloads-none"));
-            }
-            Some(Some(plan)) => plan,
-        };
-        let mut rows = column![].spacing(2);
-        for group in download_groups(plan) {
-            rows = rows.push(
-                enz_preferences_row(tr(group.title))
-                    .subtitle(group.models)
-                    .subtitle_wrap(true)
-                    .icon(group.icon)
-                    .control(
-                        enz_text(ai_recommended::size(group.bytes))
-                            .tone(TextTone::Muted)
-                            .into_element(),
-                    )
-                    .into_element(),
-            );
-        }
-        let mb = plan.bytes().div_ceil(1_000_000);
-        let total = tr!("welcome-downloads-total",
-            "size" => ai_recommended::size(plan.bytes()),
-            "minutes" => mb.saturating_mul(8).div_ceil(25 * 60).max(1).to_string());
-        self.section(
-            "welcome-downloads-title",
-            column![
-                rows,
-                enz_text(total)
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .wrap(true)
-                    .into_element(),
-                note("welcome-downloads-note"),
-            ]
-            .spacing(10),
-        )
+/// Lets the Assistant answer with `account`, unless the person chose another AI.
+fn use_account(account: &str) {
+    use enzimos_shell::agent_harness;
+    let config = agent_harness::load().ok().flatten().unwrap_or_default();
+    if agent_harness::summary(&config).provider == "local"
+        && let Err(error) = agent_harness::use_provider(account)
+    {
+        eprintln!("enzimos-welcome: the Assistant keeps its AI: {error}");
     }
 }
 
@@ -1547,9 +1322,9 @@ struct DownloadGroup {
 }
 
 /// Chat, then speech, then every smaller service model in one row.
-fn download_groups(plan: &Plan) -> Vec<DownloadGroup> {
+fn download_groups(items: &[&ai_recommended::Item]) -> Vec<DownloadGroup> {
     let mut groups: Vec<DownloadGroup> = Vec::new();
-    for item in &plan.items {
+    for item in items {
         let (title, icon) = match item.service {
             ServiceId::Chat | ServiceId::Writing => ("welcome-downloads-chat", "ai.assistant"),
             ServiceId::Transcription => ("welcome-downloads-voice", "mic"),
@@ -1580,6 +1355,66 @@ fn download_groups(plan: &Plan) -> Vec<DownloadGroup> {
         group.models.push_str(&name);
     }
     groups
+}
+
+/// Screenshot state: a start page or tour card, AI on with sample downloads,
+/// the Dock at its default and Disk unlock with its PIN fields.
+#[cfg(feature = "welcome-capture")]
+fn capture_fixture(mut app: Welcome) -> Welcome {
+    use enzimos_shell::ai_recommended::{Item, Source};
+    let number = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+    };
+    let set = |name: &str| std::env::var_os(name).is_some();
+    app.capture_fixture = true;
+    let mut setup = disk_unlock::Setup::new();
+    setup.show_pin();
+    app.disk_unlock = Some(setup);
+    app.ai = !set("WELCOME_CAPTURE_NO_AI");
+    app.set_steps();
+    for _ in 0..number("WELCOME_CAPTURE_PAGE").unwrap_or(0) {
+        app.wizard.advance();
+    }
+    app.tutorial = number("WELCOME_CAPTURE_TOUR");
+    app.provider_open = set("WELCOME_CAPTURE_PROVIDER");
+    app.accounts.claude = set("WELCOME_CAPTURE_CLAUDE").then_some(0);
+    app.offline = set("WELCOME_CAPTURE_OFFLINE");
+    app.dictation = set("WELCOME_CAPTURE_DICTATION");
+    app.ai_choice = Some(app.ai);
+    let item = |id: &str, title: &str, mb: u64, service| Item {
+        id: id.into(),
+        title: title.into(),
+        bytes: mb * 1_000_000,
+        source: Source::Catalog,
+        service,
+    };
+    app.plan = Some(Some(Plan {
+        items: vec![
+            item("lfm3-vl-2b", "LFM3 VL 2B", 1_640, ServiceId::Chat),
+            item(
+                "whisper-small",
+                "Whisper Small",
+                488,
+                ServiceId::Transcription,
+            ),
+            item("ocr", "Text recognition", 96, ServiceId::Ocr),
+            item("labels", "Photo labels", 154, ServiceId::Labels),
+            item(
+                "background",
+                "Background removal",
+                176,
+                ServiceId::BackgroundRemoval,
+            ),
+        ],
+        retry_welcome: false,
+    }));
+    app.dock = Some(DockSetting {
+        digest: [0; 32],
+        shown: std::env::var("WELCOME_CAPTURE_DOCK").as_deref() != Ok("off"),
+    });
+    app
 }
 
 fn read_plan() -> Task<Message> {

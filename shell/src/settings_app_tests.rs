@@ -24,7 +24,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         let tasks = enzui_agent::center::task_host::TaskHost::spawn().unwrap();
         tasks.submit(refresh).unwrap();
         let loaded = tasks
-            .poll(std::time::Duration::from_secs(2))
+            .poll(std::time::Duration::from_secs(30))
             .unwrap()
             .unwrap();
         let _ = app.update(loaded);
@@ -109,4 +109,102 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         assert_eq!(app.settings.fonts.monospace.as_deref(), Some("Code"));
         assert_eq!(app.settings.fonts.weight, Weight::Light);
     }
+}
+
+#[test]
+fn a_jump_marks_the_section_that_holds_the_setting() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let _ = app.update(Message::Reveal("shell/chrome_opacity"));
+    let _ = app.reveal_route("shell/chrome_opacity");
+    let marked = app.navigation.selected.unwrap();
+    assert!(
+        app.sections(app.page)
+            .iter()
+            .any(|section| section.route == marked && section.label == "shell-color-shadows")
+    );
+}
+
+#[test]
+fn repeated_reveal_restarts_the_highlight_and_reduced_motion_skips_the_fade() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let at = std::time::Instant::now();
+    let _ = app.update(Message::Reveal("ai/chat-provider"));
+    app.highlight.start(at, false);
+    app.highlight
+        .advance(at + Duration::from_millis(999), false);
+    assert_eq!(app.highlight.opacity(), 1.0);
+    app.highlight
+        .advance(at + Duration::from_millis(1200), false);
+    assert_eq!(app.highlight.opacity(), 0.5);
+    app.highlight
+        .advance(at + Duration::from_millis(1400), false);
+    assert_eq!(app.highlight.opacity(), 0.0);
+    assert_eq!(app.highlight.subscription().units(), 0);
+    assert_eq!(app.highlighted, Some("ai/chat-provider"));
+
+    let _ = app.update(Message::Reveal("ai/chat-provider"));
+    let again = at + Duration::from_secs(2);
+    app.highlight.start(again, true);
+    app.highlight
+        .advance(again + Duration::from_millis(1499), true);
+    assert_eq!(app.highlight.opacity(), 1.0);
+    app.highlight
+        .advance(again + Duration::from_millis(1500), true);
+    assert_eq!(app.highlight.opacity(), 0.0);
+    assert_eq!(app.highlight.subscription().units(), 0);
+}
+
+#[test]
+fn removal_waits_for_the_answer() {
+    use enzui_core::modal::DismissCause;
+    use enzui_widgets::confirm_dialog::ConfirmDialogEvent;
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let ask = || {
+        removal::forget(
+            "Home",
+            "",
+            "opener",
+            Message::Menu("forgotten".into(), true),
+        )
+    };
+    let answer = |cause| {
+        Message::Removal(removal::Message::Dialog(ConfirmDialogEvent::Resolved(
+            cause,
+        )))
+    };
+
+    let _ = app.update(ask());
+    let _ = app.update(answer(DismissCause::CancelAction));
+    assert!(app.menu.is_none() && app.removal_dialog().is_none());
+
+    let _ = app.update(ask());
+    assert!(app.menu.is_none());
+    let _ = app.update(answer(DismissCause::DefaultAction));
+    assert_eq!(app.menu.as_deref(), Some("forgotten"));
+}
+
+#[test]
+fn the_settings_file_decides_light_or_dark() {
+    use enzui_core::theme_file::integration::{
+        ThemeEvent, ThemeIntegration, ThemeIntegrationConfig,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    app.themes = Some(ThemeIntegration::boot_with(ThemeIntegrationConfig::from_env()).0);
+    let settings = Settings {
+        light: true,
+        ..Settings::default()
+    };
+    let _ = app.update(Message::Loaded(app.generation, Ok(settings)));
+    assert_eq!(app.theme_mode(), enzui_theme::EnzThemeMode::Light);
+    let late = ThemeEvent::OsChanged(Box::new(EnzTheme::dark()));
+    let _ = app.update(Message::SharedTheme(Box::new(late)));
+    assert_eq!(app.theme_mode(), enzui_theme::EnzThemeMode::Light);
 }

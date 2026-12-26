@@ -272,8 +272,10 @@ impl Shell {
         if let Some(input) = self.surface_inputs.get(&id) {
             input.finish_hidden();
         }
-        let reflow =
-            self.control_details.is_some() || self.control_details_open || self.accessibility_menu;
+        let reflow = self.control_details.is_some()
+            || self.control_details_open
+            || self.accessibility_menu
+            || self.power_menu;
         self.accessibility_menu = false;
         self.confirm = None;
         self.power_menu = false;
@@ -281,6 +283,7 @@ impl Shell {
         self.control_details = None;
         self.control_details_open = false;
         self.control_menu = None;
+        self.tray.close();
         let compositor = self.compositor.clone();
         let park = Task::perform(
             async move { compositor.park_control_center().await },
@@ -295,6 +298,9 @@ impl Shell {
     }
 
     pub(crate) fn close_controls(&mut self) -> Task<Message> {
+        if self.reconcile.is_empty() {
+            self.cancel_system_read();
+        }
         self.control_requested = false;
         self.control_frames = 0;
         if self.control_center.is_none() && !self.control_opening {
@@ -339,6 +345,9 @@ impl Shell {
         if self.control_center.is_none() && !self.control_opening {
             return Task::none();
         }
+        if self.reconcile.is_empty() {
+            self.cancel_system_read();
+        }
         self.control_requested = false;
         self.control_frames = 0;
         self.control_visible = false;
@@ -353,6 +362,7 @@ impl Shell {
         self.control_details = None;
         self.control_details_open = false;
         self.control_menu = None;
+        self.tray.close();
         self.control_reflow_pending = false;
         self.control_placing = false;
         self.control_center
@@ -360,36 +370,67 @@ impl Shell {
             .map_or_else(Task::none, |id| self.finish_panel_close(id))
     }
 
+    pub(crate) fn cancel_system_read(&mut self) {
+        self.system_generation = self.system_generation.wrapping_add(1);
+        if let Some(read) = self.system_read.take() {
+            read.abort();
+        }
+        self.system_busy = false;
+    }
+
     pub(crate) fn refresh_system(&mut self, action: Option<Action>) -> Task<Message> {
+        if let Some(request) = &action {
+            self.reconcile
+                .retain(|a| std::mem::discriminant(a) != std::mem::discriminant(request));
+            self.reconcile.push(request.clone());
+        }
+        self.cancel_system_read();
         self.system_busy = true;
-        self.system_action_busy = action.is_some();
         let controls = self.controls.clone();
-        // NetworkManager's signals keep the network current; an action reads
-        // it at once, for the control that changed it.
-        let network = !self.network_watched || action.is_some();
-        let audio = !self.audio_watched || action.is_some();
-        Task::perform(
+        let (generation, a, n) = (
+            self.system_generation,
+            self.audio_generation,
+            self.network_generation,
+        );
+        let network = !self.network_watched || !self.reconcile.is_empty();
+        let audio = !self.audio_watched || !self.reconcile.is_empty();
+        let (task, handle) = Task::perform(
             async move {
-                let result = if let Some(action) = &action {
-                    controls.apply(action).await
-                } else {
-                    Ok(())
-                };
-                let snapshot = controls.snapshot_with(network, audio).await;
-                (action, result, snapshot)
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(8),
+                    controls.snapshot_with(network, audio),
+                )
+                .await
+                .ok()
             },
-            |(action, result, snapshot)| Message::SystemRefreshed(action, result, snapshot),
+            move |snapshot| Message::SystemRefreshed(generation, a, n, action, snapshot),
         )
+        .abortable();
+        self.system_read = Some(handle);
+        task
     }
 
     pub(crate) fn enqueue_system(&mut self, action: Action) -> Task<Message> {
         self.notice = None;
-        if self.system_busy {
-            self.system_queue.push(action);
-            Task::none()
-        } else {
-            self.refresh_system(Some(action))
+        let Some(action) = self.system_queue.start(action) else {
+            return Task::none();
+        };
+        let controls = self.controls.clone();
+        if action == Action::Lock {
+            return Task::perform(
+                async move { controls.apply(&Action::Lock).await },
+                Message::LockFinished,
+            );
         }
+        let request = action.clone();
+        Task::perform(
+            async move {
+                tokio::time::timeout(std::time::Duration::from_secs(30), controls.apply(&request))
+                    .await
+                    .unwrap_or_else(|_| Err(tr("shell-the-service-did-not-answer").into()))
+            },
+            move |result| Message::ActionFinished(action, result),
+        )
     }
 
     pub(crate) fn enqueue(&mut self, request: Request) -> Task<Message> {

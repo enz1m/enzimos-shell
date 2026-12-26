@@ -39,16 +39,21 @@ pub(super) enum Message {
     // Backdrop measurement or adaptive-ink animation wake.
     GlassBackdrop(bool),
     Media(shell_media::MediaMessage),
+    Live(crate::shell_activity::LiveMessage),
     LightBarTick,
-    LightBarPeak(u64, u8),
+    LightBarPower(shell_light_bar::power::Event),
+    LightBarPeak(u64, (u8, [u8; 3])),
     LightBarRetry,
     LightBarDone(
+        u64,
         enzimos_shell::googlebook_light_bar::Command,
         Result<enzimos_shell::googlebook_light_bar::Outcome, String>,
     ),
     Switcher(shell_switcher::SwitcherMessage),
     Spread(window_spread::SpreadMessage),
     Emoji(shell_emoji::EmojiMessage),
+    ClipboardPanel(crate::clipboard_panel::Message),
+    ClipboardPicker(crate::clipboard_panel::picker::Message),
     Writing(shell_writing::WritingMessage),
     Capture(shell_capture::CaptureMessage),
     Osk(shell_osk::OskMessage),
@@ -70,7 +75,9 @@ pub(super) enum Message {
     PrivatePreviewPrepared(Result<iced::Rectangle, String>),
     PrivatePreviewCheckFullscreen,
     PrivatePreviewFullscreen(bool),
+    PrivatePreviewPressed(iced::window::Id),
     RecordingTick,
+    DiskChecked(std::time::Instant, bool),
     RecordOutput(Result<String, String>),
     StopRecording,
     RecordingSaved(enzimos_shell::recording::Ending),
@@ -110,6 +117,7 @@ pub(super) enum Message {
         u64,
         u64,
         Result<Vec<enzimos_shell::previews::Preview>, String>,
+        Vec<iced::widget::image::Allocation>,
     ),
     /// The windows settled since previews were last wanted (see
     /// `start_previews`); carries the wait it ends.
@@ -135,6 +143,7 @@ pub(super) enum Message {
     TilingFollowDefault,
     ControlMenuOpen(enzimos_shell::settings::QuickAction, iced::Point),
     ControlMenu(enzui_widgets::context_menu_host::ContextMenuEvent),
+    Tray(crate::shell_tray::TrayMessage),
     QuickSetting(SettingChange),
     SwitchLayout(Option<usize>),
     LayoutSwitched(Result<(), String>),
@@ -145,13 +154,14 @@ pub(super) enum Message {
     ShowLauncher,
     HideLauncher,
     Search(String),
-    Launch(&'static str),
+    Launch(enzimos_shell::search::AppTarget),
     SettingsPage(&'static str),
     SettingsPlugin(String),
     PanelActionReady(u64, Box<Message>),
     Launched(u64, Option<window::Id>, Result<(), String>),
     ToggleTheme,
     ToggleControls,
+    TogglePowerMenu,
     WarmControls,
     ControlsWarmed(window::Id),
     ControlsFrame(window::Id),
@@ -160,7 +170,7 @@ pub(super) enum Message {
     ControlsPrepared(u64, Result<ControlGeometry, String>),
     ControlsReflowed(u64, Result<ControlGeometry, String>),
     ControlsAnchor(u64, Option<iced::Rectangle>),
-    SettingsShortcutReady(Result<(), String>),
+    SettingsShortcutReady(Result<bool, String>),
     SettingsLaunched(u64, Result<(), String>),
     DragMaximizeReady(Result<(), String>),
     TitleBarThemeApplied(Result<(), String>),
@@ -171,8 +181,10 @@ pub(super) enum Message {
     SystemAction(Action),
     Idle(enzimos_shell::idle::Config, enzimos_shell::idle::Notice),
     IdleInhibited(Result<bool, String>),
+    StayAwake(bool),
     PowerPolicy(String),
-    SystemRefreshed(Option<Action>, Result<(), String>, SystemSnapshot),
+    ActionFinished(Action, Result<(), String>),
+    SystemRefreshed(u64, u64, u64, Option<Action>, Option<SystemSnapshot>),
     Volume(f32),
     /// An app's playback level from its slider in the sound details.
     AppVolume(String, f32),
@@ -191,6 +203,7 @@ pub(super) enum Message {
     Mirrored(bool, Result<(), String>),
     ParentalFilter(Option<enzimos_shell::parental::AppFilter>),
     ScreenTimeRecorded(Result<(), String>),
+    LockFinished(Result<(), String>),
     FocusReturned(Result<(), String>),
     OverviewBackdrop(Result<(), String>),
     CrashNotified(Result<(), String>),
@@ -204,7 +217,10 @@ pub(super) enum Message {
     ToggleDictation,
     SettingsLoaded(u64, Result<Settings, String>),
     SettingsSaved(Result<Settings, String>),
+    CheckHdr,
+    HdrChecked(bool),
     DesktopPreferencesApplied(
+        enzimos_shell::desktop_preferences::HdrSafety,
         enzimos_shell::desktop_preferences::CompositorPreferences,
         Result<(), String>,
     ),
@@ -249,6 +265,8 @@ pub(super) enum Request {
 
 #[derive(Default)]
 pub(super) struct SetupErrors {
+    pub(super) settings: Option<String>,
+    pub(super) lock: Option<String>,
     pub(super) bar: Option<String>,
     pub(super) preferences: Option<String>,
     pub(super) shortcut: Option<String>,
@@ -262,9 +280,12 @@ pub(super) struct ControlBodyKey {
 }
 impl SetupErrors {
     pub(super) fn message(&self) -> Option<&str> {
-        self.bar
+        self.lock
             .as_deref()
+            .or(self.bar.as_deref())
             .or(self.preferences.as_deref())
+            .or(self.settings.as_deref())
             .or(self.shortcut.as_deref())
+            .or(self.sidebar.as_deref())
     }
 }

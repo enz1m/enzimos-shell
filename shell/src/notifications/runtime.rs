@@ -228,6 +228,7 @@ async fn persist(
                 if !authority.load(Ordering::Acquire) {
                     return Ok(());
                 }
+                store.save_notifications_later(&snapshot)?;
                 store.observe_notification_applications(&snapshot, &authority)?;
                 store.save_notification_history_for(&snapshot, now, &authority)?;
                 Ok::<_, String>(())
@@ -256,11 +257,19 @@ async fn run_service(config: Config, mut output: Sink) -> Result<(), String> {
         tokio::task::spawn_blocking(move || initial_store.read_notification_state(wall_ms()))
             .await
             .map_err(|_| tr("shell-notification-preferences-reader-stopped"))??;
+    let later_store = store.clone();
+    let later = tokio::task::spawn_blocking(move || later_store.read_notifications_later())
+        .await
+        .map_err(|_| tr("shell-notification-preferences-reader-stopped"))?;
     let (history, history_error) = match initial.history {
         Ok(history) => (history, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    if let Some(error) = history_error {
+    let (later, later_error) = match later {
+        Ok(later) => (later, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    if let Some(error) = history_error.or(later_error) {
         output
             .send(Event {
                 run: config.run,
@@ -284,6 +293,7 @@ async fn run_service(config: Config, mut output: Sink) -> Result<(), String> {
             root: config.root,
             policy: initial.settings.notifications.policy.clone(),
             history,
+            later,
         },
         input,
         snapshots,

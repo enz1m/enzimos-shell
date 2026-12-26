@@ -8,6 +8,7 @@ use raster::{
 use std::{
     collections::BTreeMap,
     io::{BufReader, Read},
+    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
@@ -22,7 +23,9 @@ use tokio::process::Command;
 pub struct Preview {
     pub desktop: u32,
     pub image: Handle,
+    pub background: Handle,
     pub unavailable: usize,
+    pub missing: Vec<u64>,
 }
 #[derive(Clone, Debug, PartialEq)]
 struct Candidate {
@@ -102,14 +105,50 @@ fn candidate(value: &serde_json::Value, monitor: i64) -> Option<Candidate> {
         size,
     })
 }
-fn cache_root() -> Result<PathBuf, String> {
-    std::env::var_os("XDG_CACHE_HOME")
+/// Where captures are written until they are read: in memory, for this user only.
+fn capture_root() -> Result<PathBuf, String> {
+    let root = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("enzimos-shell-previews"))
+        .ok_or_else(|| tr("shell-no-preview-cache-directory-is-configured"))?;
+    match std::fs::DirBuilder::new().mode(0o700).create(&root) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(tr("shell-cannot-create-preview-cache").into());
+        }
+        _ => {}
+    }
+    root.symlink_metadata()
+        .ok()
+        .filter(|metadata| metadata.is_dir() && metadata.mode() & 0o777 == 0o700)
+        .ok_or_else(|| tr("shell-cannot-create-preview-cache"))?;
+    Ok(root)
+}
+
+/// Removes captures that an earlier Shell left behind, also from the cache folder that older
+/// versions used. Call it before the first capture.
+pub fn remove_leftovers() {
+    let old = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
         .filter(|p| p.is_absolute())
-        .map(|p| p.join("enzimos-shell/previews"))
-        .ok_or_else(|| tr("shell-no-preview-cache-directory-is-configured").into())
+        .map(|p| p.join("enzimos-shell/previews"));
+    for root in capture_root().ok().into_iter().chain(old) {
+        if !root.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if ["window-", "capture-"]
+                .iter()
+                .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+        let _ = std::fs::remove_dir(&root);
+    }
 }
 fn read_image(path: &Path) -> Result<RgbaImage, String> {
     let metadata = path
@@ -173,10 +212,12 @@ fn snapshot_helper(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.join(".build/window-snapshot/window-snapshot"))
 }
 
-/// One window's picture, scaled to fit `width` × `height` pixels.
+/// One window's picture, scaled to fit `width` × `height` pixels, with the title bar the
+/// compositor draws for it when `title_bar` is set.
 pub async fn capture_window(
     root: PathBuf,
     address: String,
+    title_bar: bool,
     width: u32,
     height: u32,
 ) -> Result<Handle, String> {
@@ -189,11 +230,9 @@ pub async fn capture_window(
     if !valid || !(1..=8192).contains(&width) || !(1..=8192).contains(&height) {
         return Err(tr("shell-invalid-window-picture-request").into());
     }
-    let cache = cache_root()?;
-    std::fs::create_dir_all(&cache).map_err(|_| tr("shell-cannot-create-preview-cache"))?;
     let temporary = tempfile::Builder::new()
         .prefix("window-")
-        .tempdir_in(cache)
+        .tempdir_in(capture_root()?)
         .map_err(|_| tr("shell-cannot-create-private-preview-directory"))?;
     let path = temporary.path().join("window.png");
     let helper = snapshot_helper(&root);
@@ -211,6 +250,7 @@ pub async fn capture_window(
             ])
             .env(SNAPSHOT_FIT, format!("{width}x{height}"))
             .env("ENZUI_SNAPSHOT_RGBA", "1")
+            .envs(title_bar.then_some(("ENZUI_SNAPSHOT_TITLE_BAR", "1")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -404,7 +444,7 @@ pub async fn capture(
         return Err(tr("shell-preview-cancelled").into());
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let output = compositor.focused_output().await?;
+    let output = compositor.workspace_output().await?;
     let monitor = output["id"]
         .as_i64()
         .ok_or_else(|| tr("shell-missing-preview-monitor"))?;
@@ -434,11 +474,9 @@ pub async fn capture(
     ];
     let thumb_width = 320_u32;
     let thumb_height = (320.0 * height / width).round().clamp(64.0, 640.0) as u32;
-    let cache = cache_root()?;
-    std::fs::create_dir_all(&cache).map_err(|_| tr("shell-cannot-create-preview-cache"))?;
     let temporary = tempfile::Builder::new()
         .prefix("capture-")
-        .tempdir_in(cache)
+        .tempdir_in(capture_root()?)
         .map_err(|_| tr("shell-cannot-create-private-preview-directory"))?;
     let backdrop_root = root.clone();
     let backdrop_directory = temporary.path().to_owned();
@@ -453,10 +491,10 @@ pub async fn capture(
     })
     .await
     .map_err(|_| tr("shell-preview-renderer-stopped"))??;
-    let mut canvases: BTreeMap<u32, (RgbaImage, usize)> = desktops
+    let mut canvases: BTreeMap<u32, (RgbaImage, Vec<u64>)> = desktops
         .entries
         .iter()
-        .map(|d| (d.id, (background.clone(), 0)))
+        .map(|d| (d.id, (background.clone(), Vec::new())))
         .collect();
     let mut unavailable: BTreeMap<u32, usize> = desktops
         .entries
@@ -469,12 +507,18 @@ pub async fn capture(
         if cancelled.load(Ordering::Relaxed) {
             return Err(tr("shell-preview-cancelled").into());
         }
-        let Some(window) = candidate(value, monitor).filter(|w| canvases.contains_key(&w.desktop))
-        else {
+        let Some(window) = candidate(value, monitor) else {
             continue;
         };
+        let Some((canvas, missing)) = canvases.get_mut(&window.desktop) else {
+            continue;
+        };
+        let stable_id = value["stableId"]
+            .as_str()
+            .and_then(|id| u64::from_str_radix(id, 16).ok());
+        missing.extend(stable_id);
         if attempts >= 24 || std::time::Instant::now() >= deadline {
-            break;
+            continue;
         }
         attempts += 1;
         let path = temporary.path().join(format!("window-{index}.png"));
@@ -542,18 +586,21 @@ pub async fn capture(
         let Ok(image) = decoded else { continue };
         let x = ((window.at[0] - origin[0]) / width * f64::from(thumb_width)).round() as i64;
         let y = ((window.at[1] - origin[1]) / height * f64::from(thumb_height)).round() as i64;
-        if let Some((canvas, count)) = canvases.get_mut(&window.desktop) {
-            overlay(canvas, &image, x, y);
-            *count += 1;
+        overlay(canvas, &image, x, y);
+        if stable_id.is_some() {
+            missing.pop();
         }
         if let Some(count) = unavailable.get_mut(&window.desktop) {
             *count = count.saturating_sub(1);
         }
     }
+    let background = Handle::from_rgba(thumb_width, thumb_height, background.into_raw());
     Ok(canvases
         .into_iter()
-        .map(|(desktop, (image, _))| Preview {
+        .map(|(desktop, (image, missing))| Preview {
             desktop,
+            missing,
+            background: background.clone(),
             image: Handle::from_rgba(image.width(), image.height(), image.into_raw()),
             unavailable: unavailable[&desktop],
         })

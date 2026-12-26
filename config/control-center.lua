@@ -1,4 +1,4 @@
-if enzui_control_dismiss_version ~= 8 then
+if enzui_control_dismiss_version ~= 9 then
     for _,binding in ipairs(enzui_control_center_dismiss or {}) do binding:remove() end
     local function inside(window,point)
         local at,size=window.at,window.size
@@ -10,7 +10,16 @@ if enzui_control_dismiss_version ~= 8 then
         end
         return true
     end
+    local function dismiss_picker()
+        local point = hl.get_cursor_pos()
+        for _, window in ipairs(hl.get_windows()) do
+            if window.mapped and window.class == "dev.enzim.ClipboardPicker" and not inside(window,point) then
+                hl.dispatch(hl.dsp.window.close({window=window}))
+            end
+        end
+    end
     local function dismiss_outside()
+        dismiss_picker()
         local point = hl.get_cursor_pos()
         local windows = hl.get_windows()
         local spread = {}
@@ -32,8 +41,36 @@ if enzui_control_dismiss_version ~= 8 then
     enzui_control_center_dismiss = {
         hl.bind("mouse:272", dismiss_outside, { non_consuming = true, ignore_mods = true }),
         hl.bind("mouse:273", dismiss_outside, { non_consuming = true, ignore_mods = true }),
+        hl.bind("mouse:274", dismiss_picker, { non_consuming = true, ignore_mods = true }),
     }
-    enzui_control_dismiss_version = 8
+    enzui_control_dismiss_version = 9
+end
+
+-- A key typed into the clipboard list at the pointer goes to the window that asked for it.
+-- Moving the focus before the key is delivered keeps the typed order.
+function enzui_clipboard_typing(address,pid)
+    if enzui_clipboard_keys then enzui_clipboard_keys:remove() end
+    -- Escape, Return, the modifier and lock keys, Print, Up and Down stay with the list.
+    local stay={}
+    for _,code in ipairs({9,36,37,50,62,64,66,77,78,104,105,107,108,111,116}) do stay[code]=true end
+    local shown=false
+    enzui_clipboard_keys=hl.on("input.keyboard.key",function(code,_,state)
+        local active=hl.get_active_window()
+        if not active or active.class~="dev.enzim.ClipboardPicker" then
+            if shown and enzui_clipboard_keys then enzui_clipboard_keys:remove();enzui_clipboard_keys=nil end
+            return
+        end
+        shown=true
+        if state~=1 or code>119 or stay[code] then return end
+        for _,window in ipairs(hl.get_windows()) do
+            if window.mapped and window.address==address and window.pid==pid then
+                local warps=hl.get_config("cursor.no_warps")
+                hl.config({cursor={no_warps=true}})
+                hl.dispatch(hl.dsp.focus({window=window}))
+                hl.config({cursor={no_warps=warps}})
+            end
+        end
+    end)
 end
 
 function enzui_control_center_cache(owner,visible)

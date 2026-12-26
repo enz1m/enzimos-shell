@@ -20,6 +20,7 @@ pub enum Command {
     SwitchCancel,
     SwitchState,
     EmojiPicker,
+    Clipboard,
     WritingTools,
     Assistant,
     Overview,
@@ -29,6 +30,7 @@ pub enum Command {
     Search,
     Launcher,
     Controls,
+    Settings,
     DesktopLayout,
     Dock,
     FocusDock,
@@ -42,6 +44,7 @@ pub enum Command {
     ScreenshotScreen,
     ScreenshotWindow,
     Lock,
+    PowerMenu,
     /// A left press anywhere (a non-consuming compositor bind); the click
     /// itself still reaches whatever is under the pointer.
     PointerPress,
@@ -50,6 +53,10 @@ pub enum Command {
     OutputRescaling,
     /// Settings has applied that change, or failed to.
     OutputRescaled,
+    /// Settings turned on sharing with the login screen.
+    PublishLoginAppearance,
+    /// Settings closed before the service confirmed that sharing is off.
+    StopLoginSharing,
     /// Super was pressed and released alone on a floating desktop.
     Activities,
     /// Super was pressed and released alone on a tiling desktop, where the
@@ -60,7 +67,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 46] = [
+    const ALL: [(Self, &'static str); 51] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -78,6 +85,7 @@ impl Command {
         (Self::SwitchCancel, "switch-cancel"),
         (Self::SwitchState, "switch-state"),
         (Self::EmojiPicker, "emoji-picker"),
+        (Self::Clipboard, "clipboard"),
         (Self::WritingTools, "writing-tools"),
         (Self::Assistant, "assistant"),
         (Self::Overview, "overview"),
@@ -87,6 +95,7 @@ impl Command {
         (Self::Search, "search"),
         (Self::Launcher, "launcher"),
         (Self::Controls, "controls"),
+        (Self::Settings, "settings"),
         (Self::DesktopLayout, "desktop-layout"),
         (Self::Dock, "dock"),
         (Self::FocusDock, "focus-dock"),
@@ -100,9 +109,12 @@ impl Command {
         (Self::ScreenshotScreen, "screenshot-screen"),
         (Self::ScreenshotWindow, "screenshot-window"),
         (Self::Lock, "lock"),
+        (Self::PowerMenu, "power-menu"),
         (Self::PointerPress, "pointer-press"),
         (Self::OutputRescaling, "output-rescaling"),
         (Self::OutputRescaled, "output-rescaled"),
+        (Self::PublishLoginAppearance, "publish-login-appearance"),
+        (Self::StopLoginSharing, "stop-login-sharing"),
         (Self::Activities, "activities"),
         (Self::ActivitiesSearch, "activities-search"),
         (Self::ShowActivities, "show-activities"),
@@ -157,6 +169,10 @@ pub enum EdgeContact {
     Enter,
     Leave,
     Tap,
+    /// A window now lies over the Assistant's resting button.
+    Covered,
+    /// The desktop around the Assistant's button is free again.
+    Clear,
 }
 
 /// Input from the compositor's event socket.
@@ -166,8 +182,13 @@ pub enum Event {
     Command(Command),
     /// A sample from the overview swipe.
     OverviewSwipe(OverviewSwipe),
+    /// Active and adjacent workspace IDs and signed travel in ten-thousandths of an output.
+    SpreadPosition(i64, i64, i32),
     AssistantEdge(EdgeContact),
     DockEdge(EdgeContact),
+    /// A middle click asked for the selected text; the compositor waits for the answer to
+    /// this number.
+    MiddleClickPaste(u32),
 }
 
 impl Event {
@@ -184,6 +205,8 @@ impl Event {
                 "enter" => EdgeContact::Enter,
                 "leave" => EdgeContact::Leave,
                 "tap" => EdgeContact::Tap,
+                "covered" => EdgeContact::Covered,
+                "clear" => EdgeContact::Clear,
                 _ => return None,
             };
             return match edge {
@@ -191,6 +214,19 @@ impl Event {
                 "dock" => Some(Self::DockEdge(contact)),
                 _ => None,
             };
+        }
+        if let Some(click) = text.strip_prefix("middleclickpaste>>") {
+            return Some(Self::MiddleClickPaste(
+                click.split(',').next()?.parse().ok()?,
+            ));
+        }
+        if let Some(position) = text.strip_prefix("custom>>enzui-spread:") {
+            let mut fields = position.split(':');
+            let active: u32 = fields.next()?.parse().ok()?;
+            let other: u32 = fields.next()?.parse().ok()?;
+            let offset: i32 = fields.next()?.parse().ok()?;
+            return (active > 0 && fields.next().is_none() && offset.unsigned_abs() <= 15000)
+                .then_some(Self::SpreadPosition(active.into(), other.into(), offset));
         }
         let swipe = match text {
             "configreloaded>>" | "custom>>enzui-overview-swipe:cancel" => OverviewSwipe::Cancel,

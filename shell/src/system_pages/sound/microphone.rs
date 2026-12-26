@@ -91,8 +91,7 @@ impl Microphone {
 impl SettingsApp {
     pub(in crate::settings_app) fn sync_microphone(&mut self) -> Task<Parent> {
         let mic = &mut self.system.microphone;
-        mic.visible &=
-            self.page == Category::Sound && !self.closing && self.filter.trim().is_empty();
+        mic.visible &= self.page == Category::Sound && !self.closing;
         let route = (mic.visible && mic.focused && mic.tool.is_some())
             .then(|| selected_route(&self.system))
             .flatten();

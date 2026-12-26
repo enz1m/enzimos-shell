@@ -3,19 +3,24 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub const MAX_ELEMENTS: usize = 64;
-pub const BUILTINS: [&str; 6] = [
+pub const BUILTINS: [&str; 7] = [
     "builtin.applications",
     "builtin.desktops",
     "builtin.clock",
     "builtin.controls",
     "builtin.notifications",
     "builtin.assistant",
+    "builtin.clipboard",
 ];
 /// The retired dock item: still a valid identity and placement anchor so
 /// older layouts and plugins load, and removed by `without_legacy_dock`.
 pub const LEGACY_DOCK: &str = "builtin.dock";
 /// The bar's Assistant button.
 pub const ASSISTANT: &str = BUILTINS[5];
+/// The clipboard history's bar item.
+pub const CLIPBOARD: &str = BUILTINS[6];
+/// Its identity while the history was a plugin; stored layouts keep its place.
+const LEGACY_CLIPBOARD: &str = "plugin:clipboard/history";
 /// The settings key recording that a stored layout has had the Assistant item
 /// added once; layouts without it gain the item when read.
 pub const ASSISTANT_ADDED: &str = "bar_layout_assistant_added";
@@ -83,7 +88,10 @@ impl Default for BarLayout {
                     Item::new(BUILTINS[1], true).expect("built-in bar identifiers are valid"),
                 ],
                 vec![Item::new(BUILTINS[2], true).expect("built-in bar identifiers are valid")],
-                vec![Item::new(BUILTINS[3], true).expect("built-in bar identifiers are valid")],
+                vec![
+                    Item::new(CLIPBOARD, true).expect("built-in bar identifiers are valid"),
+                    Item::new(BUILTINS[3], true).expect("built-in bar identifiers are valid"),
+                ],
             ],
         }
     }
@@ -157,10 +165,11 @@ impl BarLayout {
             }
             for row in rows {
                 object_fields(row, &["id", "enabled"])?;
+                let id = row["id"]
+                    .as_str()
+                    .ok_or_else(|| tr("shell-missing-bar-element-identity"))?;
                 let item = Item::new(
-                    row["id"]
-                        .as_str()
-                        .ok_or_else(|| tr("shell-missing-bar-element-identity"))?,
+                    if id == LEGACY_CLIPBOARD { CLIPBOARD } else { id },
                     row["enabled"]
                         .as_bool()
                         .ok_or_else(|| tr("shell-missing-bar-element-visibility"))?,
@@ -193,14 +202,19 @@ impl BarLayout {
         item.enabled = enabled;
         Ok(changed)
     }
-    /// Layouts lacking a notification item gain one before Control Center; custom layouts
-    /// without it stay unchanged.
+    /// Layouts lacking a notification item gain one before the clipboard and Control Center;
+    /// custom layouts without Control Center stay unchanged.
     #[must_use]
     pub fn with_notifications(mut self) -> Self {
         if self.section_of(BUILTINS[4]).is_none()
             && let Some(section) = self.section_of(BUILTINS[3])
         {
-            let _ = self.add_default(BUILTINS[4], section, Some(BUILTINS[3]));
+            let anchor = if self.section_of(CLIPBOARD) == Some(section) {
+                CLIPBOARD
+            } else {
+                BUILTINS[3]
+            };
+            let _ = self.add_default(BUILTINS[4], section, Some(anchor));
         }
         self
     }

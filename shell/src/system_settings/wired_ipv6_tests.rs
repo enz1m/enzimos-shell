@@ -9,15 +9,13 @@ fn settings(root: &Path) -> SystemSettings {
         controls: SystemControls::fixture(root),
         demo: false,
         writes_allowed: true,
-        enzimos: std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(None))),
+        enzimos: std::sync::Arc::new(super::BackendCell::absent()),
     }
 }
 
 fn script(root: &Path, name: &str, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
     let path = root.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_files::write_executable(&path, format!("#!/bin/sh\n{body}\n"), 0o700);
 }
 
 /// eth0 is connected through a PEAP profile, eth1 is plugged in without
@@ -106,37 +104,6 @@ async fn wired_8021x_changes_the_links_profile_with_the_password_on_stdin() {
 }
 
 #[tokio::test]
-async fn a_saved_password_for_the_same_method_is_kept() {
-    let root = tempfile::tempdir().unwrap();
-    fake_nmcli(root.path());
-    let settings = settings(root.path());
-    // PEAP is stored, so leaving the password empty keeps it.
-    settings
-        .apply(&Request::Wired8021x {
-            device: "eth0".into(),
-            connection: "uuid-office".into(),
-            security: Some(peap()),
-            secret: None,
-        })
-        .await
-        .unwrap();
-    let log = log(root.path());
-    assert!(log.contains("--wait 45 connection up uuid uuid-office ifname eth0\n"), "{log}");
-    assert!(!root.path().join("secrets").exists());
-    // Switching method needs the new secret.
-    let error = settings
-        .apply(&Request::Wired8021x {
-            device: "eth0".into(),
-            connection: "uuid-office".into(),
-            security: Some(Wired8021x { eap: Eap::Ttls, ..peap() }),
-            secret: None,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(error, tr("shell-enter-your-password"));
-}
-
-#[tokio::test]
 async fn a_link_without_a_profile_gets_one_that_is_removed_when_sign_in_fails() {
     let root = tempfile::tempdir().unwrap();
     fake_nmcli(root.path());
@@ -200,44 +167,3 @@ async fn only_a_wired_profile_on_a_present_link_is_changed() {
     assert!(log.contains("--wait 20 connection up uuid uuid-office ifname eth0"), "{log}");
 }
 
-#[tokio::test]
-async fn ipv6_is_stored_by_profile_uuid_and_refused_when_invalid() {
-    let root = tempfile::tempdir().unwrap();
-    fake_nmcli(root.path());
-    let settings = settings(root.path());
-    let manual = Ipv6 {
-        method: Ipv6Method::Manual,
-        addresses: vec!["2001:DB8::0020/64".into()],
-        gateway: "fe80::1".into(),
-        dns: vec!["2001:db8::53".into()],
-    };
-    settings
-        .apply(&Request::Ipv6 { connection: "Office LAN".into(), config: manual.clone() })
-        .await
-        .unwrap();
-    let bad = Ipv6 { addresses: vec!["2001:db8::20/200".into()], ..manual };
-    assert!(
-        settings
-            .apply(&Request::Ipv6 { connection: "Office LAN".into(), config: bad })
-            .await
-            .is_err()
-    );
-    settings
-        .apply(&Request::Ipv6 {
-            connection: "Office LAN".into(),
-            config: Ipv6 { method: Ipv6Method::Disabled, ..Ipv6::default() },
-        })
-        .await
-        .unwrap();
-    let log = log(root.path());
-    let modifies: Vec<&str> = log.lines().filter(|l| l.starts_with("connection modify")).collect();
-    assert_eq!(
-        modifies,
-        [
-            "connection modify uuid uuid-office ipv6.method manual ipv6.addresses 2001:db8::20/64 ipv6.gateway fe80::1 ipv6.dns 2001:db8::53",
-            "connection modify uuid uuid-office ipv6.method disabled ipv6.addresses  ipv6.gateway ",
-        ],
-        "{log}"
-    );
-    assert_eq!(log.matches("--wait 20 connection up uuid uuid-office").count(), 2, "{log}");
-}

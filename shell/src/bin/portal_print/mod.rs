@@ -3,7 +3,7 @@ mod parent;
 use super::{Message, window};
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::desktop_portal::print_portal::{
-    DialogAnswer, DialogRequest, Duplex, Orientation, Pages,
+    DialogAnswer, DialogRequest, Duplex, Orientation, Pages, Route,
 };
 use enzimos_shell::i18n::tr;
 use enzui_widgets::{
@@ -43,6 +43,8 @@ pub(super) struct Dialog {
     reply: oneshot::Sender<DialogAnswer>,
     parent: Option<parent::Parent>,
     pub(super) gate: ArmGate,
+    /// Set while the window is measured, which needs room for the longest notes of any printer.
+    pub(super) measuring: bool,
 }
 
 impl Dialog {
@@ -52,6 +54,7 @@ impl Dialog {
             reply,
             parent: None,
             gate: ArmGate::default(),
+            measuring: false,
         }
     }
 
@@ -273,8 +276,19 @@ impl Dialog {
             copies
                 .error(enzimos_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()))
         };
+        let route = if self.measuring && printers.iter().any(|p| p.route() == Route::Network) {
+            Route::Network
+        } else {
+            printer.route()
+        };
+        let notes: &[&str] = match route {
+            _ if !self.request.private => &[],
+            Route::Cable => &["shell-print-private-queue"],
+            Route::Network => &["shell-print-private-network", "shell-print-private-queue"],
+            Route::File => &["shell-print-private-file"],
+        };
         let mut fields = column![
-            field(
+            column![field(
                 "shell-print-printer",
                 combo(
                     window,
@@ -283,7 +297,14 @@ impl Dialog {
                     Some(choice.printer_index),
                     Edit::Printer
                 )
-            ),
+            )]
+            .extend(notes.iter().map(|note| {
+                enz_text(tr(note))
+                    .size(TextSize::Footnote)
+                    .wrap(true)
+                    .into_element()
+            }))
+            .spacing(6),
             row![
                 field("shell-print-copies", copies.into_element()),
                 field(

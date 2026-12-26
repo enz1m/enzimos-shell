@@ -2,7 +2,7 @@ use super::{Message, Shell};
 use crate::{control_center, region, sidebar_view, theme_cache, workspace_view};
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::tr;
-use enzimos_shell::{catalog, desktop_frame, settings::BarEdge};
+use enzimos_shell::{desktop_frame, settings::BarEdge};
 use enzui_theme::{EnzTheme, SpaceToken};
 use enzui_widgets::{
     clickable::enz_clickable,
@@ -19,8 +19,19 @@ use std::time::Duration;
 
 impl Shell {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
+        let _watch = crate::shell_watchdog::enter("subscription");
         Subscription::batch([
+            enzimos_shell::tray::subscription()
+                .map(|event| Message::Tray(crate::shell_tray::TrayMessage::Event(event))),
             self.tick_subscription(),
+            crate::shell_clock::time_zone_subscription(),
+            if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
+                iced::time::every(Duration::from_secs(1)).map(|_| Message::CheckHdr)
+            } else if self.desired_settings.compositor.hdr_enabled.is_empty() {
+                Subscription::none()
+            } else {
+                iced::time::every(Duration::from_secs(5)).map(|_| Message::CheckHdr)
+            },
             self.overview_frame_subscription(),
             if self.shortcut_overlay.window.is_some() {
                 enzimos_shell::shortcut_map::key_labels_subscription().map(|keys| {
@@ -49,6 +60,8 @@ impl Shell {
             self.settings_tick_subscription(),
             enzimos_shell::backup_notices::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::backup_activity::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::ai_calibration_activity::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::live_update_activity::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::desktop_glass::luminance_changes().map(|()| Message::GlassBackdrop(false)),
             window::events().map(|(id, event)| Message::Window(id, event)),
             iced::event::listen_with_interest(
@@ -61,6 +74,13 @@ impl Shell {
                         }),
                         iced::event::Status::Ignored,
                     ) => Some(Message::Escape(id)),
+                    (
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
+                            ..
+                        }),
+                        _,
+                    ) => Some(crate::assistant::message(crate::assistant::Message::Tab(id))),
                     (
                         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                             key:
@@ -96,7 +116,12 @@ impl Shell {
                 },
             ),
             self.plugin_subscription(),
+            self.clipboard_panel_subscription(),
+            self.clipboard_picker_subscription(),
             self.notification_subscription(),
+            enzimos_shell::alarms::subscription().map(|notice| {
+                Message::Notification(crate::notification_panel::Message::Alarm(notice))
+            }),
             self.dictation_subscription(),
             crate::desktop_update::subscription(),
             self.assistant_subscription(),
@@ -136,12 +161,30 @@ impl Shell {
     }
 
     fn session_subscription(&self) -> Subscription<Message> {
+        self.session_subscription_for(
+            enzimos_shell::desktop_session::mode(),
+            enzimos_shell::desktop_session::remote(),
+        )
+    }
+
+    pub(crate) fn session_subscription_for(
+        &self,
+        mode: enzimos_shell::desktop_session::Mode,
+        remote: bool,
+    ) -> Subscription<Message> {
         let session = &self.desired_settings.session;
         let idle = enzimos_shell::idle::subscription(self.idle_config())
             .map(|(config, event)| Message::Idle(config, event));
+        let recording = if self.recording.is_some() {
+            iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
+        } else {
+            Subscription::none()
+        };
+        let phones = enzimos_shell::phone_link::views()
+            .map(|views| Message::Live(crate::shell_activity::LiveMessage::Phones(views)));
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
-        if enzimos_shell::desktop_session::mode().nested() || enzimos_shell::desktop_session::remote() {
+        if mode.nested() || remote {
             let idle = if std::env::var("ENZUI_PREVIEW_IDLE").as_deref() == Ok("1") {
                 idle
             } else {
@@ -153,40 +196,143 @@ impl Shell {
             } else {
                 Subscription::none()
             };
-            return Subscription::batch([idle, dock]);
+            let stay_awake =
+                if std::env::var("ENZUI_PREVIEW_STAY_AWAKE_INHIBIT").as_deref() == Ok("1") {
+                    enzimos_shell::stay_awake::subscription(self.stay_awake_active())
+                        .map(Message::PowerPolicy)
+                } else {
+                    Subscription::none()
+                };
+            let phones = if remote { Subscription::none() } else { phones };
+            return Subscription::batch([idle, dock, stay_awake, recording, phones]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
-        let drives = if enzimos_shell::desktop_session::mode()
-            == enzimos_shell::desktop_session::Mode::Installed
-        {
+        let drives = if mode == enzimos_shell::desktop_session::Mode::Installed {
             enzimos_shell::drives::subscription().map(Message::Drive)
         } else {
             Subscription::none()
         };
         Subscription::batch([
             idle,
-            if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
-            {
+            if mode == enzimos_shell::desktop_session::Mode::Installed {
                 enzimos_shell::idle_inhibit::subscription().map(Message::IdleInhibited)
             } else {
                 Subscription::none()
             },
             enzimos_shell::power_policy::subscription(session.lid).map(Message::PowerPolicy),
             enzimos_shell::power_policy::dock_subscription().map(Message::PowerPolicy),
+            enzimos_shell::stay_awake::subscription(self.stay_awake_active())
+                .map(Message::PowerPolicy),
             enzimos_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
             enzimos_shell::privacy::subscription().map(Message::Privacy),
-            if self.recording.is_some() {
-                iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
-            } else {
-                Subscription::none()
-            },
+            phones,
+            recording,
         ])
     }
 
+    pub(crate) fn init_stay_awake(
+        store: Option<&enzimos_shell::settings::Store>,
+        path: Option<&std::path::Path>,
+    ) -> (bool, bool, bool, Option<String>) {
+        match store.and_then(|store| store.load().ok()) {
+            Some(settings)
+                if settings.shows(enzimos_shell::settings::QuickAction::StayAwake) =>
+            {
+                let active = path.is_some_and(|p| {
+                    enzimos_shell::stay_awake::load_for_boot(
+                        p,
+                        enzimos_shell::stay_awake::boot_id().as_deref(),
+                    )
+                });
+                (active, false, false, None)
+            }
+            Some(_) => {
+                if let Some(p) = path
+                    && let Err(error) = enzimos_shell::stay_awake::save_for_boot(p, false, None)
+                {
+                    eprintln!("enzimos-shell: stay awake state: {error}");
+                    return (false, false, true, Some(error));
+                }
+                (false, false, false, None)
+            }
+            // Defer restoring any same-boot marker until settings confirm visibility.
+            None => (false, true, false, None),
+        }
+    }
+
+    pub(crate) fn stay_awake_active(&self) -> bool {
+        self.stay_awake
+            && self
+                .desired_settings
+                .shows(enzimos_shell::settings::QuickAction::StayAwake)
+    }
+
+    pub(crate) fn set_stay_awake(&mut self, enabled: bool) {
+        self.stay_awake = enabled;
+        if enabled {
+            self.stay_awake_deferred = false;
+            self.stay_awake_cleanup_pending = false;
+        }
+        if let Some(path) = self.stay_awake_path.as_deref() {
+            match enzimos_shell::stay_awake::save_for_boot(
+                path,
+                enabled,
+                enzimos_shell::stay_awake::boot_id().as_deref(),
+            ) {
+                Ok(()) => {
+                    if !enabled {
+                        self.stay_awake_cleanup_pending = false;
+                    }
+                }
+                Err(error) => {
+                    eprintln!("enzimos-shell: stay awake state: {error}");
+                    if !enabled {
+                        self.stay_awake_cleanup_pending = true;
+                        self.notice = Some(error);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn reconcile_stay_awake(&mut self) {
+        let visible = self
+            .desired_settings
+            .shows(enzimos_shell::settings::QuickAction::StayAwake);
+        if !visible {
+            self.stay_awake_deferred = false;
+            if self.stay_awake
+                || self.stay_awake_cleanup_pending
+                || self
+                    .stay_awake_path
+                    .as_deref()
+                    .is_some_and(std::path::Path::exists)
+            {
+                self.set_stay_awake(false);
+            }
+            return;
+        }
+        if self.stay_awake_cleanup_pending {
+            self.set_stay_awake(false);
+            if self.stay_awake_cleanup_pending {
+                return;
+            }
+        }
+        if self.stay_awake_deferred {
+            self.stay_awake_deferred = false;
+            self.stay_awake = self.stay_awake_path.as_deref().is_some_and(|p| {
+                enzimos_shell::stay_awake::load_for_boot(
+                    p,
+                    enzimos_shell::stay_awake::boot_id().as_deref(),
+                )
+            });
+        }
+    }
+
     pub(crate) fn idle_config(&self) -> enzimos_shell::idle::Config {
-        if !self.idle_inhibition_ready || self.idle_inhibited {
+        if !self.idle_inhibition_ready || self.idle_inhibited || self.stay_awake_active() {
             enzimos_shell::idle::Config::default()
         } else {
             enzimos_shell::idle::Config::from_preferences(
@@ -441,6 +587,7 @@ impl Shell {
     }
 
     pub(crate) fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let _watch = crate::shell_watchdog::enter("view");
         i18n::localizer().view(|| self.localized_view(id))
     }
     fn localized_view(&self, id: window::Id) -> Element<'_, Message> {
@@ -475,6 +622,9 @@ impl Shell {
             return view;
         }
         if let Some(view) = self.writing_view(id) {
+            return view;
+        }
+        if let Some(view) = self.clipboard_picker_view(id) {
             return view;
         }
         if let Some(view) = self.emoji_view(id) {
@@ -541,6 +691,8 @@ impl Shell {
                     &self.tokens().iced_theme(),
                     enzimos_shell::reveal::Reveal {
                         shape_input: false,
+                        open_input: false,
+                        column: None,
                         shape: enzimos_shell::reveal::Shape::Overview {
                             left: self.desktop_edges().0 as f32,
                             right: self.desktop_edges().1 as f32,
@@ -646,7 +798,9 @@ impl Shell {
                 .get(&id)
                 .or_else(|| self.surface_inputs.get(&id))
         };
-        input.filter(|input| input.has_glass())
+        // The Assistant button has no glass while it hides, but appears in it.
+        let coming = self.assistant.owns_trigger(id);
+        input.filter(|input| input.has_glass() || coming && input.glass_supported())
     }
 
     pub(crate) fn window_ink(&self, id: window::Id) -> Option<f32> {
@@ -665,10 +819,9 @@ impl Shell {
             id.and_then(|id| self.glass_style(id)),
             id.and_then(|id| self.glass_surface(id).map(|_| id)),
         ) {
-            (Some(style), Some(id)) => match self.window_ink(id) {
-                Some(ink) => tokens.on_material_ink(style, ink),
-                None => tokens.on_material(style),
-            },
+            (Some(style), Some(id)) => {
+                enzimos_shell::glass_ink::tokens(&tokens, style, self.window_ink(id))
+            }
             _ => tokens,
         }
     }
@@ -809,6 +962,7 @@ impl Shell {
                     || self.owns_switcher(id)
                     || self.emoji.owns(id)
                     || self.writing.owns(id)
+                    || self.clipboard.picker.owns(id)
                     || self.osk.owns(id) =>
             {
                 self.surface_globals.get_or_insert_with(|| input.globals());
@@ -876,23 +1030,11 @@ impl Shell {
         .into_element()
     }
 
-    fn recording_indicator(&self) -> Option<Element<'_, Message>> {
+    pub(crate) fn recording_indicator(&self) -> Option<Element<'_, Message>> {
         let recording = self.recording.as_ref()?;
         let elapsed = enzimos_shell::recording::elapsed_text(recording.started.elapsed());
-        let danger = self.tokens().palette.destructive;
-        let dot = container(iced::widget::space())
-            .width(10)
-            .height(10)
-            .style(move |_| container::Style {
-                background: Some(danger.into()),
-                border: iced::Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
         let content = row![
-            dot,
+            crate::shell_activity::recording_dot(self.tokens().palette.destructive),
             enz_text(elapsed.clone())
                 .size_px(f32::from(self.metrics.text))
                 .weight_rung(enzui_theme::WeightRung::Medium)
@@ -927,7 +1069,10 @@ impl Shell {
     // Recording and privacy indicators stay on the bar when a custom layout
     // leaves out the Control Center item.
     fn capture_status_shown(&self) -> bool {
-        !self.controls_placed() && (self.recording.is_some() || self.privacy.any())
+        !self.controls_placed()
+            && (self.privacy.any()
+                || self.recording.is_some()
+                    && !enzimos_shell::desktop_session::mode().managed())
     }
 
     fn capture_status(&self) -> Option<Element<'_, Message>> {
@@ -935,7 +1080,9 @@ impl Shell {
             return None;
         }
         let mut status = row![].spacing(8).align_y(iced::Alignment::Center);
-        if let Some(recording) = self.recording_indicator() {
+        if !enzimos_shell::desktop_session::mode().managed()
+            && let Some(recording) = self.recording_indicator()
+        {
             status = status.push(recording);
         }
         if let Some(dots) = control_center::privacy_dots(self) {
@@ -967,18 +1114,7 @@ impl Shell {
         let access = self
             .remote_sharing
             .filter(|_| self.desired_settings.sharing_indicator)?;
-        let danger = self.tokens().palette.destructive;
-        let dot = container(iced::widget::space())
-            .width(10)
-            .height(10)
-            .style(move |_| container::Style {
-                background: Some(danger.into()),
-                border: iced::Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+        let dot = crate::shell_activity::recording_dot(self.tokens().palette.destructive);
         let content = row![
             dot,
             enz_text(enzimos_shell::i18n::tr("shell-sharing"))
@@ -1028,7 +1164,7 @@ impl Shell {
                     .chain([item.id().to_owned()])
             })
             .chain(
-                self.has_visible_activity()
+                self.live_apart()
                     .then(|| "builtin.activity".to_owned()),
             )
             .chain(
@@ -1083,17 +1219,23 @@ impl Shell {
                 Some(self.notification_bell())
             }
             "builtin.notifications" => None,
+            "builtin.clipboard" => enzimos_shell::desktop_session::mode()
+                .managed()
+                .then(|| self.clipboard_bar_item(primary)),
             "builtin.assistant" => self.assistant_bar_button(),
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {
                 let mut corner = row![].spacing(8).align_y(iced::Alignment::Center);
-                if let Some(recording) = self.recording_indicator() {
+                // The clock shows it in a desktop with a panel for it.
+                if !enzimos_shell::desktop_session::mode().managed()
+                    && let Some(recording) = self.recording_indicator()
+                {
                     corner = corner.push(recording);
                 }
                 Some(corner.push(control_center::status_button(self)).into())
             }
             "builtin.clock" if enzimos_shell::desktop_session::mode().managed() => {
-                Some(self.notification_clock())
+                Some(self.live_clock())
             }
             "builtin.clock" => Some(
                 container(
@@ -1119,9 +1261,7 @@ impl Shell {
         self.desired_settings.assistant_enabled.then(|| {
             enzimos_shell::bar_item::trigger(
                 enz_clickable(
-                    enz_icon("ai.assistant")
-                        .size(f32::from(self.metrics.icon))
-                        .into_element(),
+                    self.assistant_star(f32::from(self.metrics.icon)),
                     crate::assistant::message(crate::assistant::Message::Toggle),
                 ),
                 self.metrics,
@@ -1157,8 +1297,9 @@ impl Shell {
         primary: bool,
     ) -> Option<Element<'_, Message>> {
         let middle = section == enzimos_shell::bar_layout::Section::Middle;
-        let activity = middle
-            .then(|| self.activity_item())
+        let end = section == enzimos_shell::bar_layout::Section::End;
+        let activity = end
+            .then(|| self.live_item())
             .flatten()
             .map(|view| ("builtin.activity", view));
         let sharing = middle
@@ -1169,23 +1310,26 @@ impl Shell {
             .then(|| self.capture_status())
             .flatten()
             .map(|view| ("builtin.capture-status", view));
-        let items: Vec<_> = self
-            .desired_settings
-            .layout
-            .items(section)
-            .iter()
-            .filter(|i| self.bar_item_shown(i.id(), i.enabled()))
-            .flat_map(|i| {
-                let menu = (i.id() == "builtin.controls"
-                    && self.desired_settings.accessibility_menu)
-                    .then(|| ("builtin.accessibility", self.accessibility_item()));
-                let keyboard = (i.id() == "builtin.controls" && self.desired_settings.osk_button)
-                    .then(|| ("builtin.osk", self.osk_item()));
-                menu.into_iter()
-                    .chain(keyboard)
-                    .chain(self.bar_item(i.id(), primary).map(|view| (i.id(), view)))
-            })
-            .chain(activity)
+        let items: Vec<_> = activity
+            .into_iter()
+            .chain(
+                self.desired_settings
+                    .layout
+                    .items(section)
+                    .iter()
+                    .filter(|i| self.bar_item_shown(i.id(), i.enabled()))
+                    .flat_map(|i| {
+                        let menu = (i.id() == "builtin.controls"
+                            && self.desired_settings.accessibility_menu)
+                            .then(|| ("builtin.accessibility", self.accessibility_item()));
+                        let keyboard = (i.id() == "builtin.controls"
+                            && self.desired_settings.osk_button)
+                            .then(|| ("builtin.osk", self.osk_item()));
+                        menu.into_iter()
+                            .chain(keyboard)
+                            .chain(self.bar_item(i.id(), primary).map(|view| (i.id(), view)))
+                    }),
+            )
             .chain(sharing)
             .chain(capture)
             .map(|(id, view)| {
@@ -1421,6 +1565,7 @@ impl Shell {
             enz_toolbar_icon("x", Message::HideLauncher)
                 .tokens(self.window_icon_tokens(self.launcher))
                 .aria_label(tr("shell-close-launcher"))
+                .tooltip("")
                 .id("close-launcher".into())
                 .into_element(),
         ]
@@ -1428,22 +1573,20 @@ impl Shell {
         let filtered: Vec<_> = self
             .launcher_apps
             .iter()
-            .filter(|app| catalog::matches(&app.app, &self.query))
+            .filter(|app| app.matches(&self.query))
             .collect();
         let mut search = enz_search_field(&self.query, Message::Search)
             .placeholder(tr("shell-search-apps"))
             .id("launcher-search")
             .width(Length::Fill);
         if let Some(app) = filtered.first() {
-            search = search.on_submit(Message::Launch(app.app.id));
+            search = search.on_submit(Message::Launch(app.target.clone()));
         }
         let cells: Vec<CellFn<'_, Message>> = filtered
             .into_iter()
             .map(|entry| {
-                let app = entry.app;
-                let installed = entry.installed;
                 let icon_path = entry.icon.as_deref();
-                let enabled = installed && !self.launching;
+                let enabled = !self.launching;
                 Box::new(move || {
                     let icon: Element<'_, Message> = match icon_path {
                         Some(path) => {
@@ -1452,16 +1595,20 @@ impl Shell {
                                 .into()
                         }
                         None => {
-                            let color = Color::from_rgb8(app.color[0], app.color[1], app.color[2]);
+                            let icon_name = if entry.fallback_icon.is_empty() {
+                                "grid-2x2"
+                            } else {
+                                entry.fallback_icon.as_str()
+                            };
                             container(
-                                enz_icon(app.icon)
+                                enz_icon(icon_name)
                                     .size(32.0)
-                                    .tint(Color::WHITE)
+                                    .tint(palette.text)
                                     .into_element(),
                             )
                             .center(64)
                             .style(move |_| container::Style {
-                                background: Some(color.into()),
+                                background: Some(palette.surface_elevated.into()),
                                 border: iced::Border {
                                     radius: 14.0.into(),
                                     ..Default::default()
@@ -1471,26 +1618,26 @@ impl Shell {
                             .into()
                         }
                     };
-                    let content = column![
+                    let mut content = column![
                         icon,
-                        enz_text(app.name)
+                        enz_text(entry.name.as_str())
                             .size_px(enzui_theme::text_scale::effective().apply_px(14.0))
                             .into_element(),
-                        enz_text(if installed {
-                            app.description
-                        } else {
-                            tr("shell-not-built")
-                        })
-                        .size_px(enzui_theme::text_scale::effective().apply_px(11.0))
-                        .muted_on(palette.surface)
-                        .into_element()
                     ]
-                    .spacing(8)
+                    .spacing(6)
                     .align_x(iced::Alignment::Center);
-                    enz_clickable(content, Message::Launch(app.id))
-                        .aria_label(tr!("shell-open-3", "arg0" => app.name.to_owned()))
-                        .description(app.description)
-                        .id(format!("app-{}", app.id).into())
+                    if !entry.description.is_empty() {
+                        content = content.push(
+                            enz_text(entry.description.as_str())
+                                .size_px(enzui_theme::text_scale::effective().apply_px(11.0))
+                                .muted_on(palette.surface)
+                                .into_element(),
+                        );
+                    }
+                    enz_clickable(content, Message::Launch(entry.target.clone()))
+                        .aria_label(tr!("shell-open-3", "arg0" => entry.name.clone()))
+                        .description(entry.description.as_str())
+                        .id(format!("app-{}", entry.id).into())
                         .enabled(enabled)
                         .width(Length::Fill)
                         .height(144)
@@ -1507,13 +1654,16 @@ impl Shell {
             body = body.push(enz_text(tr("shell-no-matching-applications")).into_element());
         } else {
             body = body.push(
-                enz_responsive_grid(cells)
-                    .columns_wide(3)
-                    .columns_medium(3)
-                    .columns_narrow(3)
-                    .columns_compact(2)
-                    .gap(SpaceToken::Md)
-                    .into_element(),
+                iced::widget::scrollable(
+                    enz_responsive_grid(cells)
+                        .columns_wide(3)
+                        .columns_medium(3)
+                        .columns_narrow(3)
+                        .columns_compact(2)
+                        .gap(SpaceToken::Md)
+                        .into_element(),
+                )
+                .height(Length::Fill),
             );
         }
         if let Some(error) = &self.error {

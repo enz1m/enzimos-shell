@@ -7,10 +7,13 @@ use enzimos_shell::tr;
 mod setup;
 mod share;
 use enzimos_shell::system_settings::backups::{
-    BackupPreset, BackupRetention, Cleanup, CleanupState, Place, Point, RestorePlan, Retention,
-    Snapshot, SnapshotKind, restore_id,
+    BackupPreset, BackupRetention, Cleanup, CleanupState, Place, Point, RestorePlan,
+    RestoreProgress, Restored, Retention, Snapshot, SnapshotKind, restore_id,
 };
-use enzimos_shell::system_settings::{Backed, LongJob, enzimos::Safety};
+use enzimos_shell::system_settings::{
+    Backed, LongJob,
+    enzimos::{Lists, Safety},
+};
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use enzui_widgets::toolbar_icon::enz_toolbar_icon;
@@ -32,22 +35,29 @@ pub(super) struct Backups {
     retention: Option<RetentionForm>,
     cleanup_details: bool,
     asking: bool,
-    // The outcome belongs to the snapshots card, not to restoring.
-    outcome_in_history: bool,
+    /// The card that says how it went.
+    outcome_on: &'static str,
     recovery_busy: bool,
     recovery_delivery: Option<enzimos_shell::system_settings::backup_recovery::Delivered>,
     recovery_notice: Option<String>,
     setup: setup::Setup,
     share: share::Share,
     running_checked: Option<std::time::Instant>,
+    /// The lists that open drives are being read.
+    pub(super) listing: bool,
+    /// The page was read again meanwhile, so the lists are too.
+    list_again: bool,
 }
 
 struct RestoreForm {
     point: String,
     path: String,
-    folder: bool,
     error: Option<String>,
     review: Option<RestorePlan>,
+    /// Approved or waiting for the approval.
+    running: bool,
+    progress: Option<RestoreProgress>,
+    stopping: bool,
     id: String,
 }
 
@@ -59,8 +69,8 @@ struct RetentionForm {
 
 #[derive(Clone, Debug)]
 enum Outcome {
-    Restored(String, bool),
-    Copied(bool),
+    Restored(Restored),
+    Copied,
     Snapshot(u64),
     Kept,
     Failed(String),
@@ -73,11 +83,13 @@ pub(in crate::settings_app) enum BackupsMessage {
     AllPoints(bool),
     OpenRestore(String),
     Path(String),
-    Folder(bool),
     CloseRestore,
     Restore,
     Planned(Result<RestorePlan, String>),
-    Restored(Result<String, String>),
+    RestoreProgress(RestoreProgress),
+    StopRestore,
+    RestoreStopSent,
+    Restored(Result<Restored, String>),
     SnapshotNow,
     SnapshotTaken(Result<u64, String>),
     EditRetention(Option<bool>),
@@ -87,9 +99,9 @@ pub(in crate::settings_app) enum BackupsMessage {
     CleanupDetails(bool),
     ApplyRetention,
     RetentionApplied(Result<(), String>),
-    Move(String, bool),
-    Moved(bool, Result<(), String>),
-    ShowHome,
+    CopyToShare(String),
+    CopiedToShare(Result<(), String>),
+    ShowFolder(std::path::PathBuf),
     OpenSystemRecovery,
     Dismiss,
     RecoveryDeliver(enzimos_shell::system_settings::backup_recovery::Delivery),
@@ -99,15 +111,13 @@ pub(in crate::settings_app) enum BackupsMessage {
     Setup(setup::SetupMessage),
     Share(share::ShareMessage),
     RunningChecked(Option<serde_json::Value>),
+    Listed(Lists),
+    ReadAgain,
 }
 
 /// Opens the network share set-up for a Files location.
 pub(in crate::settings_app) fn share_for(id: String) -> Parent {
     send(BackupsMessage::Share(share::ShareMessage::OpenFor(id)))
-}
-
-pub(super) fn share_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
-    send(BackupsMessage::Share(share::ShareMessage::Host(event)))
 }
 
 fn send(message: BackupsMessage) -> Parent {
@@ -199,6 +209,53 @@ impl SettingsApp {
         )
     }
 
+    /// Reads the lists that open drives. One read at a time: the backend
+    /// refuses a second one while the drive is attached.
+    pub(super) fn read_backup_lists(&mut self) -> Task<Parent> {
+        let Some((points, candidates)) = self
+            .safety_now()
+            .map(|safety| (safety.lists_points, safety.lists_candidates))
+            .filter(|(points, candidates)| *points || *candidates)
+        else {
+            return Task::none();
+        };
+        let state = &mut self.system.backups;
+        if state.listing {
+            state.list_again = true;
+            return Task::none();
+        }
+        state.listing = true;
+        state.list_again = false;
+        let backend = self.system.backend.clone();
+        Task::perform(
+            async move { backend.safety_lists(points, candidates).await },
+            |lists| send(BackupsMessage::Listed(lists)),
+        )
+    }
+
+    fn backups_listed(&mut self, lists: Lists) -> Task<Parent> {
+        let state = &mut self.system.backups;
+        state.listing = false;
+        let again = std::mem::take(&mut state.list_again);
+        if let Some(Reading::Safety(Backed::Ready(safety))) =
+            self.system.readings.get_mut(&Panel::Safety)
+        {
+            safety.set_lists(lists);
+        }
+        if self.system.in_flight.is_none()
+            && let Some((job, review)) = self.system.deferred_job.take()
+        {
+            return self.start_system_job(job, review);
+        }
+        let blocked = self.backup_read_blocked(true)
+            || self.system.jobs.values().any(super::JobState::is_active);
+        if again && !blocked {
+            self.read_backup_lists()
+        } else {
+            Task::none()
+        }
+    }
+
     pub(super) fn backups_message(&mut self, message: BackupsMessage) -> Task<Parent> {
         let message = match message {
             BackupsMessage::RunningChecked(status) => {
@@ -218,14 +275,24 @@ impl SettingsApp {
                     Task::none()
                 };
             }
+            BackupsMessage::Listed(lists) => return self.backups_listed(lists),
+            BackupsMessage::ReadAgain => {
+                if let Some(Reading::Safety(Backed::Ready(safety))) =
+                    self.system.readings.get_mut(&Panel::Safety)
+                {
+                    safety.points_error = None;
+                    return self.read_backup_lists();
+                }
+                self.system.readings.remove(&Panel::Safety);
+                return self.read_system(true);
+            }
             BackupsMessage::Setup(message) => return self.backup_setup_message(message),
             BackupsMessage::Share(message) => return self.backup_share_message(message),
             message => message,
         };
         let safety = matches!(
             message,
-            BackupsMessage::Restore
-                | BackupsMessage::RecoveryDeliver(_)
+            BackupsMessage::RecoveryDeliver(_)
                 | BackupsMessage::EditRetention(Some(_))
                 | BackupsMessage::ApplyRetention
         )
@@ -237,6 +304,8 @@ impl SettingsApp {
         match message {
             BackupsMessage::Setup(_)
             | BackupsMessage::Share(_)
+            | BackupsMessage::Listed(_)
+            | BackupsMessage::ReadAgain
             | BackupsMessage::RunningChecked(_) => unreachable!(),
             BackupsMessage::RecoveryDeliver(delivery) => {
                 if state.recovery_busy {
@@ -306,26 +375,21 @@ impl SettingsApp {
                 state.restore = Some(RestoreForm {
                     point,
                     path: String::new(),
-                    folder: false,
                     error: None,
                     review: None,
+                    running: false,
+                    progress: None,
+                    stopping: false,
                     id: restore_id(),
                 });
-                return Task::batch([
-                    iced::widget::operation::focus(iced::widget::Id::new("backup-restore-path")),
-                    Task::done(Parent::Reveal("backups/points")),
-                ]);
             }
             BackupsMessage::Path(text) => {
-                if let Some(form) = state.restore.as_mut() {
-                    form.path = text.chars().take(1024).collect();
+                // What is being looked up or restored stays what is shown.
+                if let Some(form) = state.restore.as_mut()
+                    && state.working.is_none()
+                {
+                    form.path = text.chars().take(4096).collect();
                     form.error = None;
-                    form.review = None;
-                }
-            }
-            BackupsMessage::Folder(on) => {
-                if let Some(form) = state.restore.as_mut() {
-                    form.folder = on;
                     form.review = None;
                 }
             }
@@ -347,32 +411,48 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.working = Some(form.point.clone());
-                // One approval for the whole restore where the backend offers
-                // it; folders still go through the three reviewed steps.
-                let single = !form.folder && offers("own-file-restore");
-                if single {
-                    if let Some(plan) = form.review.take() {
-                        return Task::perform(
-                            async move { backend.finish_own_restore(plan).await },
-                            |result| send(BackupsMessage::Restored(result)),
-                        );
-                    }
-                    let (point, path, id) =
-                        (form.point.clone(), form.path.clone(), form.id.clone());
-                    return Task::perform(
-                        async move { backend.plan_own_restore(&point, &path, &id).await },
-                        |result| send(BackupsMessage::Planned(result)),
-                    );
+                if let Some(plan) = form.review.clone() {
+                    use iced::futures::SinkExt;
+                    form.running = true;
+                    return Task::stream(iced::stream::channel(1, async move |mut output| {
+                        let mut progress = output.clone();
+                        let result = backend
+                            .finish_restore(plan, |now| {
+                                // A full channel only skips this one update.
+                                let _ = progress.try_send(BackupsMessage::RestoreProgress(now));
+                            })
+                            .await;
+                        let _ = output.send(BackupsMessage::Restored(result)).await;
+                    }))
+                    .map(send);
                 }
-                let (point, path, folder) = (form.point.clone(), form.path.clone(), form.folder);
+                let (point, path, id) = (form.point.clone(), form.path.clone(), form.id.clone());
                 return Task::perform(
-                    async move {
-                        backend
-                            .restore_from_backup(&point, &path, folder, &restore_id())
-                            .await
-                    },
-                    |result| send(BackupsMessage::Restored(result)),
+                    async move { backend.plan_restore(&point, &path, &id).await },
+                    |result| send(BackupsMessage::Planned(result)),
                 );
+            }
+            BackupsMessage::RestoreProgress(now) => {
+                if let Some(form) = state.restore.as_mut() {
+                    form.progress = Some(now);
+                }
+            }
+            BackupsMessage::StopRestore => {
+                if let Some(form) = state.restore.as_mut().filter(|form| !form.stopping)
+                    && let Some(plan) = form.review.clone()
+                {
+                    form.stopping = true;
+                    return Task::perform(async move { backend.stop_restore(plan).await }, |()| {
+                        send(BackupsMessage::RestoreStopSent)
+                    });
+                }
+            }
+            // A restore that goes on, because the request was lost, can be
+            // stopped again.
+            BackupsMessage::RestoreStopSent => {
+                if let Some(form) = state.restore.as_mut() {
+                    form.stopping = false;
+                }
             }
             BackupsMessage::Planned(result) => {
                 state.working = None;
@@ -385,31 +465,41 @@ impl SettingsApp {
             }
             BackupsMessage::Restored(result) => {
                 state.working = None;
-                state.outcome_in_history = false;
+                state.outcome_on = "backups/points";
                 match result {
-                    Ok(name) => {
-                        let folder = state.restore.take().is_some_and(|form| form.folder);
-                        state.outcome = Some(Outcome::Restored(name, folder));
+                    Ok(restored) => {
+                        state.restore = None;
+                        state.outcome = Some(Outcome::Restored(restored));
                     }
-                    Err(error) => state.outcome = Some(Outcome::Failed(error)),
+                    Err(error) => {
+                        // The name may be taken by now, so it is looked up again.
+                        if let Some(form) = state.restore.as_mut() {
+                            form.id = restore_id();
+                            form.review = None;
+                            form.running = false;
+                            form.progress = None;
+                            form.stopping = false;
+                        }
+                        state.outcome = Some(Outcome::Failed(error));
+                    }
                 }
             }
-            BackupsMessage::Move(point, to_share) => {
+            BackupsMessage::CopyToShare(point) => {
                 if state.working.is_some() {
                     return Task::none();
                 }
                 state.outcome = None;
                 state.working = Some(point.clone());
                 return Task::perform(
-                    async move { backend.move_point(&point, to_share).await },
-                    move |result| send(BackupsMessage::Moved(to_share, result)),
+                    async move { backend.copy_to_share(&point).await },
+                    |result| send(BackupsMessage::CopiedToShare(result)),
                 );
             }
-            BackupsMessage::Moved(to_share, result) => {
+            BackupsMessage::CopiedToShare(result) => {
                 state.working = None;
-                state.outcome_in_history = false;
+                state.outcome_on = "backups/points";
                 state.outcome = Some(match result {
-                    Ok(()) => Outcome::Copied(to_share),
+                    Ok(()) => Outcome::Copied,
                     Err(error) => Outcome::Failed(error),
                 });
                 return self.read_system(true);
@@ -427,12 +517,11 @@ impl SettingsApp {
                     );
                 }
             }
-            BackupsMessage::ShowHome => {
-                let home = std::env::var_os("HOME").unwrap_or_default();
+            BackupsMessage::ShowFolder(folder) => {
                 return Task::perform(
                     async move {
                         let _ = tokio::process::Command::new("xdg-open")
-                            .arg(home)
+                            .arg(folder)
                             .stdin(std::process::Stdio::null())
                             .stdout(std::process::Stdio::null())
                             .stderr(std::process::Stdio::null())
@@ -454,7 +543,7 @@ impl SettingsApp {
             }
             BackupsMessage::SnapshotTaken(result) => {
                 state.asking = false;
-                state.outcome_in_history = true;
+                state.outcome_on = "backups/history";
                 state.outcome = Some(match result {
                     Ok(number) => Outcome::Snapshot(number),
                     Err(error) => Outcome::Failed(error),
@@ -564,7 +653,10 @@ impl SettingsApp {
             }
             BackupsMessage::RetentionApplied(result) => {
                 state.asking = false;
-                state.outcome_in_history = true;
+                state.outcome_on = match &state.retention {
+                    Some(form) if form.backup.is_some() => "backups/schedule",
+                    _ => "backups/history",
+                };
                 match result {
                     Ok(()) => {
                         state.retention = None;

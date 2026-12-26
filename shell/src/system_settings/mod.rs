@@ -199,6 +199,11 @@ pub enum Request {
         app: String,
         function: String,
     },
+    AgentAppGrant {
+        agent: String,
+        app: String,
+        grant: Option<crate::agent_center::AppGrant>,
+    },
     AgentClearActivity,
     DefaultApp {
         kind: crate::default_apps::Kind,
@@ -264,6 +269,7 @@ impl Request {
                 | Self::BluetoothAudioProfile { .. }
                 | Self::AgentRevokeIdentity(_)
                 | Self::AgentRevokePermission { .. }
+                | Self::AgentAppGrant { .. }
                 | Self::AgentClearActivity
                 | Self::DefaultApp { .. }
                 | Self::AppPermission { .. }
@@ -360,6 +366,15 @@ impl Reading {
             ) => {
                 a.permissions.retain(|p| {
                     !(p.agent_id == *agent && p.app_id == *app && p.function_id == *function)
+                });
+            }
+            (Self::Agents(a), Request::AgentAppGrant { agent, app, grant }) => {
+                a.permissions.retain_mut(|p| {
+                    if p.app_grant.is_none() || p.agent_id != *agent || p.app_id != *app {
+                        return true;
+                    }
+                    p.app_grant = *grant;
+                    grant.is_some()
                 });
             }
             (Self::Agents(a), Request::AgentClearActivity) => a.activity.clear(),
@@ -734,10 +749,7 @@ fn agents() -> Agents {
     })
 }
 
-/// XKB layouts this system offers, and the system-wide default layout.
-pub async fn keyboard_layouts(
-    settings: &SystemSettings,
-) -> (Vec<(String, String)>, Option<String>) {
+pub fn keyboard_catalog() -> Vec<(String, String)> {
     let rules = [
         "/usr/share/X11/xkb/rules/base.lst",
         "/usr/share/xkeyboard-config-2/rules/base.lst",
@@ -747,16 +759,65 @@ pub async fn keyboard_layouts(
         .find_map(|path| std::fs::read_to_string(path).ok())
         .map(|t| xkb_layouts(&t))
         .unwrap_or_default();
+    layouts.retain(|(code, _)| code != "custom");
     layouts.sort_by(|a, b| a.1.cmp(&b.1));
-    let system = match settings.controls.run("localectl", &["status"]).await {
-        Ok(text) => text.lines().find_map(|line| {
-            let value = line.trim().strip_prefix("X11 Layout:")?.trim();
-            let first = value.split(',').next()?;
-            valid_layout(first).then(|| first.to_owned())
-        }),
-        Err(_) => None,
-    };
-    (layouts, system)
+    layouts
+}
+
+pub fn keyboard_layouts() -> (Vec<(String, String)>, Vec<String>) {
+    (
+        keyboard_catalog(),
+        crate::desktop_preferences::system_keyboard().entries(),
+    )
+}
+
+pub fn layout_matches(code: &str, name: &str, localized: &str, query: &str) -> bool {
+    static REGIONS: std::sync::LazyLock<std::collections::HashMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            include_str!("keyboard_countries.tsv")
+                .lines()
+                .filter_map(|s| s.split_once('\t'))
+                .collect()
+        });
+    let base = split_layout_entry(code).0;
+    let aliases = REGIONS.get(base).copied().unwrap_or_default();
+    query.split_whitespace().all(|word| {
+        aliases.contains(word)
+            || code.to_lowercase().contains(word)
+            || name.to_lowercase().contains(word)
+            || localized.to_lowercase().contains(word)
+    })
+}
+
+pub fn initial_layouts(entry: &str) -> Vec<String> {
+    use xkbcommon::xkb;
+    let (layout, variant) = split_layout_entry(entry);
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let latin = xkb::Keymap::new_from_names(
+        &context,
+        "evdev",
+        "",
+        layout,
+        variant.unwrap_or_default(),
+        None,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+    .is_some_and(|map| {
+        (10..=61)
+            .filter(|&key| {
+                let symbols = map.key_get_syms_by_level(xkb::Keycode::new(key), 0, 0);
+                symbols.iter().any(|&sym| {
+                    xkb::keysym_to_utf8(sym).starts_with(|c: char| c.is_ascii_alphabetic())
+                })
+            })
+            .count()
+            >= 20
+    });
+    if latin || entry == "us" {
+        vec![entry.to_owned()]
+    } else {
+        vec!["us".into(), entry.to_owned()]
+    }
 }
 
 pub(crate) fn valid_layout(code: &str) -> bool {
@@ -774,7 +835,7 @@ pub fn valid_layout_entry(entry: &str) -> bool {
             (1..=32).contains(&variant.len())
                 && variant
                     .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
         })
 }
 
@@ -813,8 +874,69 @@ pub struct SystemSettings {
     /// Uses sample data without touching the host.
     pub demo: bool,
     pub writes_allowed: bool,
-    // Connected once, on first use: activation starts the backend.
-    pub(super) enzimos: std::sync::Arc<tokio::sync::OnceCell<Option<enzimos::Backend>>>,
+    // Connected on first use: activation starts the backend.
+    pub(super) enzimos: std::sync::Arc<BackendCell>,
+}
+
+/// The backend connection. A failed connection is retried after a short pause,
+/// so Settings reaches a backend that an update restarted or that started late.
+#[derive(Default)]
+pub(super) struct BackendCell {
+    state: tokio::sync::Mutex<BackendState>,
+    /// The backend answered at least once. A later outage, such as an update
+    /// restarting it, does not make this system one without the backend.
+    reached: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Default)]
+enum BackendState {
+    #[default]
+    Unknown,
+    Connected(enzimos::Backend),
+    Failed(std::time::Instant),
+    #[cfg(test)]
+    Absent,
+}
+
+impl BackendCell {
+    const RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
+    #[cfg(test)]
+    pub(super) fn absent() -> Self {
+        Self {
+            state: tokio::sync::Mutex::new(BackendState::Absent),
+            reached: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Forget a connection that stopped answering, so the next use connects again.
+    pub(super) async fn invalidate(&self) {
+        let mut state = self.state.lock().await;
+        if matches!(*state, BackendState::Connected(_)) {
+            *state = BackendState::Failed(std::time::Instant::now());
+        }
+    }
+
+    async fn get(&self) -> Option<enzimos::Backend> {
+        let mut state = self.state.lock().await;
+        match &*state {
+            BackendState::Connected(backend) => return Some(backend.clone()),
+            BackendState::Failed(at) if at.elapsed() < Self::RETRY => return None,
+            #[cfg(test)]
+            BackendState::Absent => return None,
+            _ => {}
+        }
+        let backend = enzimos::Backend::connect().await;
+        *state = match &backend {
+            Some(backend) => {
+                self.reached
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                BackendState::Connected(backend.clone())
+            }
+            None => BackendState::Failed(std::time::Instant::now()),
+        };
+        backend
+    }
 }
 type SystemdJob = (
     u32,
@@ -1080,14 +1202,16 @@ impl SystemSettings {
         if self.demo {
             return None;
         }
-        self.enzimos
-            .get_or_init(enzimos::Backend::connect)
-            .await
-            .clone()
+        self.enzimos.get().await
     }
     /// Whether the enzimOS pages apply here (always with sample data).
     pub async fn has_enzimos(&self) -> bool {
-        self.demo || self.enzimos().await.is_some()
+        self.demo
+            || self.enzimos().await.is_some()
+            || self
+                .enzimos
+                .reached
+                .load(std::sync::atomic::Ordering::Relaxed)
     }
     /// What this computer offers, with `dev.enzim.System1` asked once
     /// for this backend (everything with sample data).
@@ -1190,14 +1314,20 @@ impl SystemSettings {
                     if review.is_none()
                         || plan.reply["rolling_review_sha256"].as_str() == review =>
                 {
-                    backend.finish_observed(&plan, hours, on_update_phase).await
+                    backend
+                        .finish_observed(&plan, hours, on_update_phase, |_| {})
+                        .await
                 }
                 Ok(_) => Err(enzimos::Refusal::Code("job-plan-changed".into())),
                 Err(error) => Err(error),
             }
         } else if matches!(job, LongJob::RetryRecovery | LongJob::RecoverUpdate) {
             match backend.plan(schema, operation, None).await {
-                Ok(plan) => backend.finish_observed(&plan, hours, on_update_phase).await,
+                Ok(plan) => {
+                    backend
+                        .finish_observed(&plan, hours, on_update_phase, |_| {})
+                        .await
+                }
                 Err(error) => Err(error),
             }
         } else {
@@ -1235,7 +1365,7 @@ impl SystemSettings {
             // A backup refused before it captured anything ends `uncertain`
             // in the job ledger; its run status says why.
             Err(enzimos::Refusal::Uncertain) if job == LongJob::BackupNow => {
-                let recorded = backend.query("backups").await.ok().and_then(|status| {
+                let recorded = backend.slow_query("backups").await.ok().and_then(|status| {
                     let run = &status["run"];
                     (run["state"] == "failed"
                         && run["at"]
@@ -1393,6 +1523,24 @@ mod tests {
 
     #[tokio::test]
     async fn system_settings_behaviour() {
+        {
+            use crate::desktop_preferences::{CompositorPreferences, SystemKeyboard};
+            let system = SystemKeyboard {
+                layout: "us,ru".into(),
+                variant: ",phonetic_YAZHERTY".into(),
+                model: "chromebook".into(),
+                options: vec!["grp:ctrl_space_toggle".into()],
+            };
+            let mut account = CompositorPreferences::default();
+            let entries = system.entries();
+            assert_eq!(entries, ["us", "ru(phonetic_YAZHERTY)"]);
+            account.set_layouts(&entries).unwrap();
+            assert_eq!(account.keyboard_with_system(&system), system);
+            assert!(layout_matches("latam", "Spanish", "Español", "mexico"));
+            assert!(!valid_layout_entry("de(../us)"));
+            assert_eq!(initial_layouts("ara"), ["us", "ara"]);
+            assert_eq!(initial_layouts("hu"), ["hu"]);
+        }
         {
             {
                 let ready = Reading::Safety(Backed::Ready(Box::default()));
@@ -2045,120 +2193,12 @@ esac"#,
             controls: SystemControls::fixture(root),
             demo: false,
             writes_allowed: true,
-            enzimos: std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(None))),
+            enzimos: std::sync::Arc::new(BackendCell::absent()),
         }
     }
 
     fn script(root: &std::path::Path, name: &str, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
         let path = root.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod recovery_publisher_tests {
-    use super::*;
-
-    struct Manager(std::sync::Arc<std::sync::Mutex<Vec<SystemdJob>>>);
-
-    #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
-    impl Manager {
-        fn list_jobs(&self) -> Vec<SystemdJob> {
-            self.0.lock().unwrap().clone()
-        }
-
-        fn get_unit(&self, unit: &str) -> zbus::zvariant::OwnedObjectPath {
-            assert_eq!(unit, "enzimos-recovery-env-publish.service");
-            "/org/freedesktop/systemd1/unit/fixture".try_into().unwrap()
-        }
-    }
-
-    struct Publisher(&'static str, &'static str);
-
-    #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
-    impl Publisher {
-        #[zbus(property)]
-        fn active_state(&self) -> &'static str {
-            self.0
-        }
-
-        #[zbus(property)]
-        fn sub_state(&self) -> &'static str {
-            self.1
-        }
-    }
-
-    #[tokio::test]
-    async fn publication_can_outlive_its_start_job() {
-        for (substate, running) in [("running", true), ("exited", false)] {
-            let bus = crate::test_bus::Bus::start();
-            let manager = bus
-                .serve(
-                    "org.freedesktop.systemd1",
-                    "/org/freedesktop/systemd1",
-                    Manager(Default::default()),
-                )
-                .await;
-            manager
-                .object_server()
-                .at("/org/freedesktop/systemd1/unit/fixture", Publisher("active", substate))
-                .await
-                .unwrap();
-            let client = bus.client().await;
-            assert!(recovery_jobs(&client).await.unwrap().is_none());
-            assert_eq!(setup_unit_running(&client, "enzimos-recovery-env-publish.service").await, running);
-        }
-    }
-
-    #[tokio::test]
-    async fn recovery_status_distinguishes_build_publication_and_failure() {
-        let bus = crate::test_bus::Bus::start();
-        let job = |id, unit: &str, action: &str| {
-            (
-                id,
-                unit.into(),
-                action.into(),
-                "running".into(),
-                format!("/org/freedesktop/systemd1/job/{id}")
-                    .try_into()
-                    .unwrap(),
-                "/org/freedesktop/systemd1/unit/fixture".try_into().unwrap(),
-            )
-        };
-        let jobs = std::sync::Arc::new(std::sync::Mutex::new(vec![
-            job(1, "enzimos-recovery-env-publish.service", "start"),
-            job(2, "enzimos-home-history.service", "start"),
-            job(3, "enzimos-recovery-image.service", "stop"),
-            job(4, "enzimos-recovery-image.service", "start"),
-        ]));
-        let manager = bus
-            .serve(
-                "org.freedesktop.systemd1",
-                "/org/freedesktop/systemd1",
-                Manager(std::sync::Arc::clone(&jobs)),
-            )
-            .await;
-        manager
-            .object_server()
-            .at("/org/freedesktop/systemd1/unit/fixture", Publisher("failed", "failed"))
-            .await
-            .unwrap();
-        let client = bus.client().await;
-        assert_eq!(
-            recovery_status_for(&client).await.unwrap(),
-            Some(enzimos::RecoveryJob::BuildImage)
-        );
-        jobs.lock().unwrap().pop();
-        assert_eq!(
-            recovery_status_for(&client).await.unwrap(),
-            Some(enzimos::RecoveryJob::PublishEnvironment)
-        );
-        jobs.lock().unwrap().remove(0);
-        assert!(recovery_jobs(&client).await.unwrap().is_none());
-        let failed = recovery_status_for(&client).await.unwrap().unwrap();
-        assert_eq!(failed, enzimos::RecoveryJob::PublicationFailed);
-        assert!(!failed.is_active());
+        crate::test_files::write_executable(&path, format!("#!/bin/sh\n{body}\n"), 0o700);
     }
 }

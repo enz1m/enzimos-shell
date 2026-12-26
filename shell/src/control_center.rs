@@ -1524,7 +1524,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                 .align_y(iced::Alignment::Center),
             );
         }
-        let blocked = !locks.is_empty() && matches!(action, Action::PowerOff | Action::Restart);
+        let blocked = !locks.is_empty();
         if let Some((pending, at)) = &shell.confirm_deadline
             && pending == action
             && !blocked
@@ -1549,7 +1549,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         let (label, go) = match action {
             Action::PowerOff if blocked => (tr("shell-power-off-anyway"), Action::PowerOffAnyway),
             Action::Restart if blocked => (tr("shell-restart-anyway"), Action::RestartAnyway),
-            Action::LogOut if !locks.is_empty() => (tr("shell-log-out-anyway"), Action::LogOut),
+            Action::LogOut if blocked => (tr("shell-log-out-anyway"), Action::LogOut),
             other => (tr("shell-confirm"), other.clone()),
         };
         body = body.push(

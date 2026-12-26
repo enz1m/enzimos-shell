@@ -1,6 +1,10 @@
 //! logind shutdown inhibitors displayed before power-action confirmation.
 
 use enzimos_shell::i18n::tr;
+
+/// What an app's portal request blocks. logind has no lock of this name.
+const PORTAL_LOGOUT: &str = "logout";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 
 pub struct Inhibitor {
@@ -19,8 +23,9 @@ impl Inhibitor {
     }
 }
 
-/// The relevant locks for an action: shutdown locks for power off and
-/// restart; for logging out, this account's own block locks.
+/// The relevant locks for an action: shutdown locks and what this account's
+/// apps asked to finish for power off and restart; for logging out, this
+/// account's own block locks.
 #[must_use]
 pub fn relevant(all: &[Inhibitor], logout: bool) -> Vec<Inhibitor> {
     let uid = rustix::process::getuid().as_raw();
@@ -30,7 +35,7 @@ pub fn relevant(all: &[Inhibitor], logout: bool) -> Vec<Inhibitor> {
             if logout {
                 lock.uid == uid && !lock.what.split(':').all(|what| what == "idle")
             } else {
-                lock.blocks_shutdown()
+                lock.blocks_shutdown() || lock.what == PORTAL_LOGOUT
             }
         })
         .cloned()
@@ -50,7 +55,7 @@ pub async fn list() -> Result<Vec<Inhibitor>, String> {
     locks.extend(portal.into_iter().map(|(who, why)| Inhibitor {
         who: who.chars().filter(|c| !c.is_control()).take(80).collect(),
         why: why.chars().filter(|c| !c.is_control()).take(80).collect(),
-        what: "logout".into(),
+        what: PORTAL_LOGOUT.into(),
         mode: "block".into(),
         uid: rustix::process::getuid().as_raw(),
     }));
@@ -90,4 +95,23 @@ async fn list_now() -> Result<Vec<Inhibitor>, String> {
             uid,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_that_blocks_logging_out_also_blocks_restarting() {
+        let lock = |what: &str| Inhibitor {
+            who: String::new(),
+            why: "Copying files".into(),
+            what: what.into(),
+            mode: "block".into(),
+            uid: rustix::process::getuid().as_raw(),
+        };
+        let all = [lock(PORTAL_LOGOUT), lock("sleep")];
+        assert_eq!(relevant(&all, false), [lock(PORTAL_LOGOUT)]);
+        assert_eq!(relevant(&all, true), all);
+    }
 }

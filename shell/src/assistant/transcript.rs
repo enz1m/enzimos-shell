@@ -82,13 +82,35 @@ pub(crate) enum Body {
         error: bool,
     },
     Meta {
-        text: String,
+        status: Option<ReplyStatus>,
         reply: String,
     },
     /// What the model offers to do next. Only a click sends one.
     Next {
         prompts: Vec<(String, String)>,
     },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ReplyStatus {
+    Cancelled,
+    Stopped(f32),
+    Completed { seconds: f32, tokens: u64 },
+}
+
+impl ReplyStatus {
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Cancelled => tr("shell-cancelled").into(),
+            Self::Stopped(seconds) => {
+                tr!("shell-stopped-after-s", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}")))
+            }
+            Self::Completed { seconds, tokens } if *tokens > 0 => {
+                tr!("shell-s-tokens", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}")), "arg1" => compact(*tokens))
+            }
+            Self::Completed { seconds, .. } => format!("{seconds:.1} s"),
+        }
+    }
 }
 
 /// A picture in an answer. Its size is known before its pixels, so the row
@@ -1007,7 +1029,7 @@ impl Transcript {
                         self.push(
                             "meta",
                             Body::Meta {
-                                text: String::new(),
+                                status: None,
                                 reply: readable(&text),
                             },
                         );
@@ -1332,10 +1354,10 @@ impl Transcript {
             "turn.completed" if event["status"] != "failed" => {
                 let seconds = event["duration_ms"].as_u64().unwrap_or(0) as f32 / 1000.0;
                 let tokens = event["usage"]["output_tokens"].as_u64().unwrap_or(0);
-                self.finish(Some(match event["status"].as_str() {
-                    Some("cancelled") => tr!("shell-stopped-after-s", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}"))),
-                    _ if tokens > 0 => tr!("shell-s-tokens", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}")), "arg1" => compact(tokens)),
-                    _ => format!("{seconds:.1} s"),
+                self.finish(Some(if event["status"] == "cancelled" {
+                    ReplyStatus::Stopped(seconds)
+                } else {
+                    ReplyStatus::Completed { seconds, tokens }
                 }));
             }
             _ => {}
@@ -1376,7 +1398,7 @@ impl Transcript {
         }
         self.push("tools", Body::Tools { calls: vec![call] });
     }
-    pub(crate) fn finish(&mut self, meta: Option<String>) {
+    pub(crate) fn finish(&mut self, status: Option<ReplyStatus>) {
         if self.live.is_none() {
             return;
         }
@@ -1400,9 +1422,9 @@ impl Transcript {
             }
         }
         self.live = None;
-        if let Some(text) = meta.filter(|text| !text.is_empty()) {
+        if status.is_some() {
             let reply = readable(&std::mem::take(&mut self.said));
-            self.push("meta", Body::Meta { text, reply });
+            self.push("meta", Body::Meta { status, reply });
         }
     }
     pub(crate) fn interrupt(&mut self) {

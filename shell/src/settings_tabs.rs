@@ -102,7 +102,7 @@ pub(super) fn tabs(page: Category) -> &'static [Tab] {
 }
 
 /// The tab of `page` that holds `route`, by its first section.
-fn tab_of(page: Category, route: &str) -> Option<&'static str> {
+pub(super) fn tab_of(page: Category, route: &str) -> Option<&'static str> {
     let (group, setting) = route.split_once('/')?;
     let top = match (page, group, setting) {
         (Category::Appearance, "wallpaper", _)

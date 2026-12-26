@@ -2347,7 +2347,7 @@ impl Shell {
             radius: self.dock_popup_radius(),
             gap: spacing.sm(),
             padding_x: spacing.space5,
-            ..enzui_widgets::tooltip::TooltipTokens::from_palette(&palette)
+            ..enzui_widgets::tooltip::TooltipTokens::from_palette(&self.tokens().palette)
         };
         let pinned = self.dock.pinned;
         let desktop_ids = self

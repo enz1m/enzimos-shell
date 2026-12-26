@@ -5,6 +5,7 @@
 //! Settings is closed.
 use crate::i18n::tr;
 use enzui_activity::{Job, Outcome, Publisher, Status, Visibility};
+use iced::futures::SinkExt;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -65,12 +66,25 @@ pub fn outcome(status: &Value, since: i64) -> Outcome {
     }
 }
 
+/// Whether the newest run ended well, so an earlier failure no longer matters.
+fn recovered(status: &Value) -> bool {
+    Running::from_status(status).is_none() && status["run"]["state"] == "ok"
+}
+
 struct Tracker {
     publisher: Option<Publisher>,
     job: Option<(Job, Running)>,
+    /// A run failed and none has succeeded since.
+    failed: bool,
 }
 
 impl Tracker {
+    fn finish(&mut self, job: &Job, status: &Value, since: i64) {
+        let outcome = outcome(status, since);
+        self.failed |= outcome == Outcome::Failed;
+        let _ = job.finish(outcome);
+    }
+
     fn apply(&mut self, status: &Value) {
         match (Running::from_status(status), self.job.take()) {
             (Some(running), Some((job, shown))) if shown.since == running.since => {
@@ -81,7 +95,7 @@ impl Tracker {
             }
             (Some(running), previous) => {
                 if let Some((job, shown)) = previous {
-                    let _ = job.finish(outcome(status, shown.since));
+                    self.finish(&job, status, shown.since);
                 }
                 if self.publisher.is_none() {
                     self.publisher = Publisher::new("dev.enzim.Settings").ok();
@@ -97,34 +111,47 @@ impl Tracker {
                 });
             }
             (None, Some((job, shown))) => {
-                let _ = job.finish(outcome(status, shown.since));
+                self.finish(&job, status, shown.since);
             }
             (None, None) => {}
         }
     }
 }
 
-/// Follows the backup status for the whole session; it never yields.
+/// Follows the backup status for the whole session. It yields when a backup
+/// succeeds after a failed one.
 pub fn subscription() -> iced::Subscription<()> {
-    iced::Subscription::run(|| iced::futures::stream::once(follow()))
+    iced::Subscription::run(|| iced::stream::channel(1, follow))
 }
 
-async fn follow() {
+async fn follow(mut output: iced::futures::channel::mpsc::Sender<()>) {
     let mut tracker = Tracker {
         publisher: None,
         job: None,
+        failed: false,
     };
+    let mut unasked = Duration::ZERO;
     loop {
         // Check for a backup unit before querying System1 to let the service exit while idle.
-        // Query once more to collect the tracked run's outcome.
-        if tracker.job.is_none() && backup_unit_active().await == Some(false) {
+        // Query once more to collect the tracked run's outcome. A short run can start and
+        // end between two looks, so a shown failure is checked again now and then.
+        if tracker.job.is_none()
+            && !(tracker.failed && unasked >= UNAVAILABLE)
+            && backup_unit_active().await == Some(false)
+        {
             tokio::time::sleep(IDLE).await;
+            unasked += IDLE;
             continue;
         }
+        unasked = Duration::ZERO;
         let wait = match crate::system_settings::enzimos::Backend::connect().await {
             Some(backend) => match backend.query("backups").await {
                 Ok(status) => {
                     tracker.apply(&status);
+                    if tracker.failed && recovered(&status) {
+                        tracker.failed = false;
+                        let _ = output.send(()).await;
+                    }
                     if tracker.job.is_some() { RUNNING } else { IDLE }
                 }
                 Err(_) => UNAVAILABLE,
@@ -172,4 +199,22 @@ async fn backup_unit_active() -> Option<bool> {
         .deserialize()
         .ok()?;
     Some(!units.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_failure_is_settled_only_by_a_finished_good_run() {
+        let failed = json!({"run":{"state":"failed","at":20}});
+        assert_eq!(outcome(&failed, 10), Outcome::Failed);
+        assert!(!recovered(&failed));
+        assert!(!recovered(&json!({"run":{"state":"waiting-for-drive","at":30}})));
+        assert!(!recovered(
+            &json!({"run":{"state":"ok","at":5},"running":{"since":40}})
+        ));
+        assert!(recovered(&json!({"run":{"state":"ok","at":40}})));
+    }
 }

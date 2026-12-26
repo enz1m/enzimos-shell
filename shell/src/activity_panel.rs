@@ -231,13 +231,13 @@ impl Tray {
         }
     }
 
-    /// Only the Shell publishes system updates. Other Settings failures,
-    /// including backups, still need their own dismissal.
-    pub fn update_advanced(&mut self, snapshot: Option<&Snapshot>) {
+    /// Drops failures a later success settled. `symbol` tells system updates and
+    /// backups apart; only the Shell publishes those for Settings.
+    pub fn settled(&mut self, symbol: &str, snapshot: Option<&Snapshot>) {
         let failed = |job: &Job| {
             job.peer_pid == std::process::id()
                 && job.app_id == "dev.enzim.Settings"
-                && job.work.symbol.as_deref() == Some("refresh-cw")
+                && job.work.symbol.as_deref() == Some(symbol)
                 && job.outcome == Some(Outcome::Failed)
         };
         self.kept.retain(|job| !failed(job));
@@ -422,7 +422,7 @@ mod tests {
         update.id = "1:c".into();
         let current = snapshot("g1", vec![update]);
         tray.sync(Some(&previous), &current);
-        tray.update_advanced(Some(&current));
+        tray.settled("refresh-cw", Some(&current));
         assert_eq!(tray.rows(&[&current.jobs[0]]).len(), 1);
         tray.sync(Some(&current), &snapshot("g1", vec![]));
         assert_eq!(tray.rows(&[])[0].job.id, "g1/1:b");

@@ -1,5 +1,3 @@
-//! Pop-ups that grow out of the bar under the bell, all in one panel.
-
 use super::{
     model::{Message, Pane},
     rows::{MORE, PAD, ROW_GAP},
@@ -19,10 +17,6 @@ const ROWS: usize = 3;
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(400);
 
 impl Shell {
-    pub(super) fn pops_from_bell(&self) -> bool {
-        self.desired_settings.notifications.position == Position::BarEnd
-    }
-
     /// The messages the panel shows: ringing alarms, then the newest. Under
     /// the pointer nothing moves; newcomers are only counted.
     pub(super) fn popup_entries(&self) -> Vec<Arc<Notification>> {
@@ -109,6 +103,96 @@ impl Shell {
             .min(800.0)
     }
 
+    fn popup_needs_action(&self) -> bool {
+        self.notification.snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot.active.iter().any(|entry| {
+                (entry.is_ringing() || entry.draft.on_call)
+                    && entry.unread
+                    && entry.toast.visible(std::time::Instant::now())
+            })
+        })
+    }
+
+    fn popup_covered(&self, popup: &ControlGeometry) -> bool {
+        if self.popup_needs_action() {
+            return false;
+        }
+        let Some(bounds) = popup.panel_bounds() else {
+            return false;
+        };
+        let overlaps = |panel: &ControlGeometry| {
+            panel.output == popup.output
+                && panel
+                    .panel_bounds()
+                    .is_some_and(|rect| rect.intersects(&bounds))
+        };
+        (self.control_requested || self.control_visible || self.control_closing)
+            && self.control_geometry.as_ref().is_some_and(overlaps)
+            || self
+                .plugin
+                .pane
+                .as_ref()
+                .is_some_and(|pane| overlaps(&pane.geometry))
+            || self
+                .notification
+                .center
+                .as_ref()
+                .is_some_and(|pane| overlaps(&pane.geometry))
+            || self.launcher_geometry.as_ref().is_some_and(overlaps)
+            || self.overview_prepared.as_ref().is_some_and(overlaps)
+            || self
+                .assistant_popup_bounds()
+                .is_some_and(|(output, panel, transient)| {
+                    transient && output == popup.output && panel.intersects(&bounds)
+                })
+    }
+
+    pub(crate) fn sync_popup_coverage(&mut self) -> Task<ShellMessage> {
+        // A ringing alert must keep its controls accessible even when a
+        // short-lived panel occupies the corner.
+        let urgent = self.popup_needs_action();
+        let transient = (self.control_requested || self.control_visible || self.control_closing)
+            .then_some(self.control_geometry.as_ref())
+            .flatten()
+            .or_else(|| self.plugin.pane.as_ref().map(|pane| &pane.geometry))
+            .or_else(|| self.notification.center.as_ref().map(|pane| &pane.geometry));
+        let obstacle = transient
+            .filter(|_| urgent)
+            .and_then(|panel| Some((panel.output.as_str(), panel.panel_bounds()?)))
+            .or_else(|| {
+                self.assistant_popup_bounds()
+                    .and_then(|(output, panel, transient)| {
+                        (urgent || !transient).then_some((output, panel))
+                    })
+            });
+        if self
+            .notification
+            .popup_obstacle
+            .as_ref()
+            .map(|(output, panel)| (output.as_str(), *panel))
+            != obstacle
+        {
+            self.notification.popup_obstacle =
+                obstacle.map(|(output, panel)| (output.to_owned(), panel));
+            if self.notification.toast.is_some() || self.notification.toast_opening {
+                self.notification.toast_dirty = true;
+                return self.refresh_popup();
+            }
+        }
+        if let Some(pane) = &self.notification.toast {
+            if self.popup_covered(&pane.geometry) {
+                self.notification.covered_popup = Some(pane.geometry.clone());
+                return self.close_popup();
+            }
+        } else if let Some(geometry) = &self.notification.covered_popup
+            && !self.popup_covered(geometry)
+        {
+            self.notification.covered_popup = None;
+            return self.notification_refresh_toasts();
+        }
+        Task::none()
+    }
+
     pub(super) fn close_popup(&mut self) -> Task<ShellMessage> {
         self.notification.toast_serial = self.notification.toast_serial.wrapping_add(1);
         self.notification.toast_opening = false;
@@ -120,6 +204,12 @@ impl Shell {
     pub(super) fn refresh_popup(&mut self) -> Task<ShellMessage> {
         if self.notification.blocks_toasts() || self.notification.toasts_paused {
             return self.close_popup();
+        }
+        if self.notification.covered_popup.is_some()
+            && !self.notification.toast_dirty
+            && !self.popup_needs_action()
+        {
+            return Task::none();
         }
         let shown = self.popup_entries();
         let state = &mut self.notification;
@@ -169,6 +259,9 @@ impl Shell {
         state.popup_requested = wanted;
         state.toast_serial = state.toast_serial.wrapping_add(1);
         let serial = state.toast_serial;
+        if self.desired_settings.notifications.position != Position::UnderBell {
+            return self.popup_anchored(serial, None);
+        }
         let panel = self.panel;
         let bell = move || enzimos_shell::widget_bounds::bounds(panel, "notifications-trigger");
         let anchored = move |anchor| message(Message::PopupAnchor(serial, anchor));
@@ -187,7 +280,7 @@ impl Shell {
     pub(super) fn popup_anchored(
         &mut self,
         serial: u64,
-        anchor: iced::Rectangle,
+        anchor: Option<iced::Rectangle>,
     ) -> Task<ShellMessage> {
         if serial != self.notification.toast_serial || !self.notification.toast_opening {
             return Task::none();
@@ -198,15 +291,23 @@ impl Shell {
             left,
             right,
             metrics: self.metrics,
-            anchor: Some(anchor),
-            body: iced::Size::new(
-                self.notification_width(),
-                self.notification.popup_requested,
-            ),
+            anchor,
+            body: iced::Size::new(self.notification_width(), self.notification.popup_requested),
         };
         let compositor = self.compositor.clone();
+        let position = self.desired_settings.notifications.position;
+        let obstacle = self.notification.popup_obstacle.clone();
+        let output = self
+            .notification
+            .toast
+            .as_ref()
+            .map(|pane| pane.geometry.output.clone());
         Task::perform(
-            async move { compositor.prepare_notification_popup(placement).await },
+            async move {
+                compositor
+                    .prepare_notification_popup(placement, position, output.as_deref(), obstacle)
+                    .await
+            },
             move |result| message(Message::PopupPrepared(serial, result)),
         )
     }
@@ -227,6 +328,11 @@ impl Shell {
                 return Task::none();
             }
         };
+        if self.popup_covered(&geometry) {
+            self.notification.covered_popup = Some(geometry);
+            return self.close_popup();
+        }
+        self.notification.covered_popup = None;
         let size = self.popover_window(&geometry);
         let task = if let Some(pane) = self.notification.toast.as_mut() {
             let same = (pane.geometry.height - geometry.height).abs() < 0.5
@@ -316,18 +422,22 @@ impl Shell {
         if rest > 0 {
             rows.push(("more".into(), self.popup_more(rest, &palette)));
         }
+        let edge = self.desired_settings.notifications.position.edge(self.bar);
         let content = container(keyed_column(rows).spacing(ROW_GAP).width(Length::Fill))
-            .padding(self.notification_padding(&pane.geometry))
+            .padding(self.notification_padding(&pane.geometry, edge))
             .width(Length::Fill)
             .height(Length::Fill);
         crate::region::popup(
             content.into(),
-            self.popup(
-                pane.window,
-                pane.visible,
-                pane.geometry.attachment,
-                message(Message::Hidden(pane.window)),
-            ),
+            crate::region::Popup {
+                bottom: edge == enzimos_shell::settings::BarEdge::Bottom,
+                ..self.popup(
+                    pane.window,
+                    pane.visible,
+                    pane.geometry.attachment,
+                    message(Message::Hidden(pane.window)),
+                )
+            },
         )
     }
 }

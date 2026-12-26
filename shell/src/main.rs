@@ -173,7 +173,8 @@ struct Shell {
     system_queue: ActionQueue,
     control_center: Option<window::Id>,
     shortcut_overlay: shortcut_overlay::State,
-    control_output: Option<String>,
+    control_geometry: Option<ControlGeometry>,
+    control_closing: bool,
     control_opening: bool,
     control_requested: bool,
     control_warming: bool,
@@ -498,7 +499,8 @@ impl Shell {
             system_queue: ActionQueue::default(),
             control_center: None,
             shortcut_overlay: Default::default(),
-            control_output: None,
+            control_geometry: None,
+            control_closing: false,
             control_opening: false,
             control_requested: false,
             control_warming: false,
@@ -737,6 +739,7 @@ impl Shell {
             self.dock_sync(),
             self.dock_publish(),
             self.private_preview_sync(),
+            self.sync_popup_coverage(),
         ]);
         self.dock_sync_reveal();
         self.update_frame();

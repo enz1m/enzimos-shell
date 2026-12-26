@@ -352,6 +352,7 @@ impl Compositor {
                 let width = (width / scale).round() as f32;
                 if (320.0..=16384.0).contains(&width) {
                     bars.push(ControlGeometry {
+                        panel_origin: None,
                         width,
                         height: f32::from(metrics.bar),
                         output: name.into(),
@@ -450,6 +451,7 @@ impl Compositor {
         }
         super::core::record_reflow(&output);
         Ok(ControlGeometry {
+            panel_origin: None,
             width: width as f32,
             height: f32::from(metrics.bar),
             output: name.into(),

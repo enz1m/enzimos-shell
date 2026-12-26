@@ -1,5 +1,6 @@
 use super::css;
 use enzimos_shell::{
+    bar_layout::Section,
     notifications::preferences::Position,
     settings::{AssistantEntry, BarEdge, Settings, SidebarEdge},
     shell_style::ShellStyle,
@@ -278,71 +279,55 @@ fn windows(area: Rect, settings: &Settings, tiled: bool) -> [Rect; 2] {
     }
 }
 
-/// The panel under the bell and the rows in it.
-fn bell_panel(settings: &Settings, style: ShellStyle) -> (Rect, Vec<Rect>) {
+fn notification_panel(settings: &Settings, style: ShellStyle, area: Rect) -> (Rect, Vec<Rect>) {
     const ROW: f32 = 26.0;
     let p = &settings.notifications;
+    let section = match p.position {
+        Position::TopLeft | Position::BottomLeft => Section::Start,
+        Position::TopRight | Position::BottomRight => Section::End,
+        Position::UnderBell => settings
+            .layout
+            .section_of("builtin.notifications")
+            .unwrap_or(Section::End),
+    };
+    let bottom = p.position.is_bottom(settings.bar);
+    let near = p.position.edge(settings.bar) == settings.bar;
     let (edge, side) = match style {
         ShellStyle::Frame => (
-            f32::from(settings.metrics.bar),
-            f32::from(settings.metrics.frame),
+            if bottom {
+                HEIGHT - area[1] - area[3]
+            } else {
+                area[1]
+            },
+            if section == Section::Start {
+                area[0]
+            } else {
+                WIDTH - area[0] - area[2]
+            },
         ),
         ShellStyle::Islands => (
-            f32::from(settings.islands.height) + f32::from(settings.islands.edge_gap) + 4.0,
-            f32::from(settings.islands.edge_gap),
+            f32::from(settings.islands.edge_gap)
+                + if near {
+                    f32::from(settings.islands.height) + 8.0
+                } else {
+                    0.0
+                },
+            f32::from(settings.islands.side_gap),
         ),
     };
     let width = f32::from(p.width) * WIDTH / 1440.0;
     let count = p.maximum_toasts.clamp(1, 3);
     let height = f32::from(count) * ROW + 8.0;
-    let x = WIDTH - side - width;
-    let y = if settings.bar == BarEdge::Bottom {
-        HEIGHT - edge - height
-    } else {
-        edge
+    let x = match section {
+        Section::Start => side,
+        Section::Middle => (WIDTH - width) / 2.0,
+        Section::End => WIDTH - side - width,
     };
+    let y = if bottom { HEIGHT - edge - height } else { edge };
     let rows = (0..count)
         .map(|i| [x, y + 4.0 + f32::from(i) * ROW, width, ROW])
         .collect();
     ([x, y, width, height], rows)
-}
-
-fn toasts(settings: &Settings, style: ShellStyle) -> Vec<Rect> {
-    let p = &settings.notifications;
-    let bottom = p.position.is_bottom(settings.bar);
-    let left = matches!(p.position, Position::TopLeft | Position::BottomLeft);
-    let near_bar = bottom == (settings.bar == BarEdge::Bottom);
-    let edge = 12.0
-        + if near_bar {
-            match style {
-                ShellStyle::Frame => {
-                    f32::from(settings.metrics.bar) + f32::from(settings.metrics.frame)
-                }
-                ShellStyle::Islands => {
-                    f32::from(settings.islands.height) + f32::from(settings.islands.edge_gap)
-                }
-            }
-        } else {
-            0.0
-        };
-    let width = f32::from(p.width) * WIDTH / 1440.0;
-    let count = p.maximum_toasts.clamp(1, 5);
-    let height = 44.0_f32.min((HEIGHT - edge - 12.0) / f32::from(count) - 6.0);
-    (0..count)
-        .map(|i| {
-            let step = f32::from(i) * (height + 6.0);
-            [
-                if left { 12.0 } else { WIDTH - 12.0 - width },
-                if bottom {
-                    HEIGHT - edge - height - step
-                } else {
-                    edge + step
-                },
-                width,
-                height,
-            ]
-        })
-        .collect()
 }
 
 fn star(scene: &mut Scene<'_>, cx: f32, cy: f32, r: f32) {
@@ -633,20 +618,12 @@ fn draw<'a>(
         }
     }
     if notifications {
-        let joined = settings.notifications.position == Position::BarEnd;
-        let rows = if joined {
-            let (panel, rows) = bell_panel(settings, style);
+        let (panel, rows) = notification_panel(settings, style, area);
+        if style == ShellStyle::Islands {
             scene.shadow(panel, 8.0, 0.22);
-            scene.rect(panel, 8.0, palette.surface, None);
-            rows
-        } else {
-            toasts(settings, style)
-        };
+        }
+        scene.rect(panel, 8.0, palette.surface, None);
         for bounds in rows {
-            if !joined {
-                scene.shadow(bounds, 8.0, 0.22);
-                scene.rect(bounds, 8.0, palette.surface, None);
-            }
             let [x, y, width, height] = bounds;
             let icon = (height * 0.36).clamp(8.0, 14.0);
             scene.rect(
@@ -662,15 +639,13 @@ fn draw<'a>(
                 4.0,
                 palette.text,
             );
-            if joined || height > 26.0 {
-                scene.line(
-                    x + 14.0 + icon,
-                    y + 8.0 + icon + 5.0,
-                    width * 0.62,
-                    3.5,
-                    palette.text_muted,
-                );
-            }
+            scene.line(
+                x + 14.0 + icon,
+                y + 8.0 + icon + 5.0,
+                width * 0.62,
+                3.5,
+                palette.text_muted,
+            );
         }
     }
     scene

@@ -266,6 +266,7 @@ impl Shell {
     }
 
     pub(crate) fn park_controls(&mut self) -> Task<Message> {
+        self.control_closing = false;
         let Some(id) = self.control_center else {
             return Task::none();
         };
@@ -306,6 +307,7 @@ impl Shell {
         if self.control_center.is_none() && !self.control_opening {
             return Task::none();
         }
+        self.control_closing |= self.control_visible;
         self.control_visible = false;
         self.control_connections.clear_forms();
         if self.control_started {
@@ -353,7 +355,8 @@ impl Shell {
         self.control_visible = false;
         self.control_started = false;
         self.control_warming = false;
-        self.control_output = None;
+        self.control_geometry = None;
+        self.control_closing = false;
         self.notice = None;
         self.control_opening = false;
         self.confirm = None;

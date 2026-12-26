@@ -55,8 +55,12 @@ pub(super) enum Line<'a> {
 
 impl Shell {
     /// The panel's padding, less the room its rows keep for their hover fill.
-    pub(super) fn notification_padding(&self, geometry: &ControlGeometry) -> iced::Padding {
-        let mut padding = center_padding(geometry, self.bar, f32::from(self.metrics.radius));
+    pub(super) fn notification_padding(
+        &self,
+        geometry: &ControlGeometry,
+        edge: enzimos_shell::settings::BarEdge,
+    ) -> iced::Padding {
+        let mut padding = center_padding(geometry, edge, f32::from(self.metrics.radius));
         padding.left -= PAD;
         padding.right -= PAD;
         padding.top -= PAD / 2.0;
@@ -580,7 +584,7 @@ impl Shell {
                 .height(Length::Fill)
                 .width(Length::Fill)
         ])
-        .padding(self.notification_padding(geometry))
+        .padding(self.notification_padding(geometry, self.bar))
         .width(Length::Fill)
         .height(Length::Fill)
         .into()

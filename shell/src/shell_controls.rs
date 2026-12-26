@@ -318,7 +318,7 @@ impl Shell {
         let old_size = self.control_size;
         self.control_size = iced::Size::new(geometry.width, geometry.height);
         self.control_attachment = geometry.attachment;
-        self.control_output = Some(geometry.output.clone());
+        self.control_geometry = Some(geometry.clone());
         if let Some(id) = self.control_center.filter(|_| {
             (old_size.width - geometry.width).abs() > 0.75
                 || (old_size.height - geometry.height).abs() > 0.75

@@ -3060,10 +3060,48 @@ impl Shell {
         Task::batch([cancel, self.finish_panel_close(pane.window), place])
     }
 
-    fn assistant_closes_on_blur(&self) -> bool {
+    pub(crate) fn assistant_popup_bounds(&self) -> Option<(&str, iced::Rectangle, bool)> {
+        use iced::alignment::Horizontal;
+        let pane = self.assistant.panel.as_ref()?;
+        let layout = &pane.layout;
+        let window = layout.window;
+        let margin = enzimos_shell::reveal::margins(layout.bottom, layout.attachment);
+        let width = self.assistant_body_width();
+        let height = if self.assistant_full() {
+            window.height
+        } else {
+            layout.body.height
+        };
+        let x = match layout.side {
+            Horizontal::Left => window.x + margin.left,
+            Horizontal::Right => window.x + window.width - margin.right - width,
+            Horizontal::Center => window.center_x() - width / 2.0,
+        };
+        let y = if layout.bottom {
+            window.y + window.height - margin.bottom - height
+        } else {
+            window.y + margin.top
+        };
+        Some((
+            &pane.output,
+            iced::Rectangle {
+                x,
+                y,
+                width,
+                height,
+            },
+            self.assistant_transient(),
+        ))
+    }
+
+    fn assistant_transient(&self) -> bool {
         self.desired_settings.assistant_close_on_blur
             && !self.desired_settings.assistant_pinned
             && !self.assistant_full()
+    }
+
+    fn assistant_closes_on_blur(&self) -> bool {
+        self.assistant_transient()
             && !self.assistant.attachment_loader.choosing()
             && self
                 .assistant

@@ -10,23 +10,23 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Position {
     #[default]
-    BarEnd,
-    TopLeft,
     TopRight,
-    BottomLeft,
+    TopLeft,
     BottomRight,
+    BottomLeft,
+    UnderBell,
 }
 impl Position {
     pub const ALL: [Self; 5] = [
-        Self::BarEnd,
-        Self::TopLeft,
         Self::TopRight,
-        Self::BottomLeft,
+        Self::TopLeft,
         Self::BottomRight,
+        Self::BottomLeft,
+        Self::UnderBell,
     ];
     pub fn key(self) -> &'static str {
         match self {
-            Self::BarEnd => "bar-end",
+            Self::UnderBell => "under-bell",
             Self::TopLeft => "top-left",
             Self::TopRight => "top-right",
             Self::BottomLeft => "bottom-left",
@@ -35,7 +35,7 @@ impl Position {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::BarEnd => tr("shell-follow-bar"),
+            Self::UnderBell => tr("shell-under-the-bell"),
             Self::TopLeft => tr("shell-top-left"),
             Self::TopRight => tr("shell-top-right"),
             Self::BottomLeft => tr("shell-bottom-left"),
@@ -43,10 +43,19 @@ impl Position {
         }
     }
 
+    pub fn edge(self, bar: crate::settings::BarEdge) -> crate::settings::BarEdge {
+        use crate::settings::BarEdge;
+        if self.is_bottom(bar) {
+            BarEdge::Bottom
+        } else {
+            BarEdge::Top
+        }
+    }
+
     /// Whether the toast stack is anchored at the bottom of the output.
     pub fn is_bottom(self, bar: crate::settings::BarEdge) -> bool {
         matches!(self, Self::BottomLeft | Self::BottomRight)
-            || self == Self::BarEnd && bar == crate::settings::BarEdge::Bottom
+            || self == Self::UnderBell && bar == crate::settings::BarEdge::Bottom
     }
 }
 /// How dense a notification card is. Every style is raised above windows;
@@ -137,7 +146,7 @@ impl Preferences {
     pub fn effective_policy(&self, game_mode_active: bool) -> Policy {
         let mut policy = self.policy.clone();
         policy.dnd |= self.silence_game_mode && game_mode_active;
-        policy.rows = self.position == Position::BarEnd;
+        policy.rows = true;
         policy
     }
 }
@@ -273,10 +282,13 @@ impl Preferences {
         preferences.images = boolean("images", true)?;
         preferences.bar_senders = boolean("bar_senders", false)?;
         if let Some(position) = value.get("position") {
-            preferences.position = Position::ALL
-                .into_iter()
-                .find(|position_| Some(position_.key()) == position.as_str())
-                .ok_or_else(|| tr("shell-invalid-notification-position"))?;
+            preferences.position = match position.as_str() {
+                Some("bar-end") => Position::TopRight,
+                key => Position::ALL
+                    .into_iter()
+                    .find(|position_| Some(position_.key()) == key)
+                    .ok_or_else(|| tr("shell-invalid-notification-position"))?,
+            };
         }
         if let Some(style) = value.get("style") {
             preferences.style = style
@@ -498,4 +510,13 @@ impl Preferences {
         }
         Ok(())
     }
+}
+
+#[test]
+fn legacy_bar_end_opens_in_the_top_right() {
+    let saved = json!({"position": "bar-end"});
+    assert_eq!(
+        Preferences::from_json(Some(&saved)).unwrap().position,
+        Position::TopRight
+    );
 }

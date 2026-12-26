@@ -1003,7 +1003,7 @@ impl Shell {
                         Ok(geometry) => {
                             self.control_size = iced::Size::new(geometry.width, geometry.height);
                             self.control_attachment = geometry.attachment;
-                            self.control_output = Some(geometry.output.clone());
+                            self.control_geometry = Some(geometry.clone());
                             let size = self.popover_window(&geometry);
                             let mut settings =
                                 window_settings("dev.enzim.ControlCenter", size.width, size.height);

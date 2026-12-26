@@ -73,27 +73,14 @@ impl SettingsApp {
         let p = &self.settings.notifications;
         let policy = &p.policy;
         let enabled = !self.closing;
-        let positions = [
-            (Position::BarEnd, tr("shell-follow-bar")),
-            (Position::TopLeft, tr("shell-top-left")),
-            (Position::TopRight, tr("shell-top-right")),
-            (Position::BottomLeft, tr("shell-bottom-left")),
-            (Position::BottomRight, tr("shell-bottom-right")),
-        ];
-        // The panel under the bell holds three rows; floating cards can be more.
-        let most: u8 = if p.position == Position::BarEnd { 3 } else { 5 };
         column![
             self.page_only(|| self.toast_placement_preview()),
             self.choice_setting(
                 "notifications/position",
-                positions
-                    .iter()
-                    .find(|(value, _)| *value == p.position)
-                    .expect("all notification positions have a display label")
-                    .1,
-                positions
+                p.position.label(),
+                Position::ALL
                     .into_iter()
-                    .map(|(value, label)| (label.into(), change(Change::Position(value))))
+                    .map(|value| (value.label().into(), change(Change::Position(value))))
                     .collect()
             ),
             self.page_only(|| self.notification_style_preview()),
@@ -115,9 +102,9 @@ impl SettingsApp {
             ),
             self.number_setting(
                 "notifications/count",
-                i32::from(p.maximum_toasts.min(most)),
+                i32::from(p.maximum_toasts.min(3)),
                 1,
-                most.into(),
+                3,
                 "",
                 |value| change(Change::MaximumToasts(value as u8))
             ),

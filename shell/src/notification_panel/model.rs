@@ -45,6 +45,8 @@ pub(crate) struct State {
     pub(super) arrivals: Arrivals,
     pub(super) center: Option<Pane>,
     pub(super) toast: Option<Pane>,
+    pub(super) covered_popup: Option<ControlGeometry>,
+    pub(super) popup_obstacle: Option<(String, iced::Rectangle)>,
     pub(super) center_serial: u64,
     pub(super) toast_serial: u64,
     pub(super) center_opening: bool,
@@ -54,7 +56,7 @@ pub(crate) struct State {
     // screen (and the picture taken from it) does not carry one.
     pub(crate) toasts_paused: bool,
     pub(super) toast_dirty: bool,
-    // Whether pop-ups share one panel under the bell instead of floating as cards.
+    // Whether pop-ups share one panel instead of floating as cards.
     pub(super) bell: bool,
     pub(super) popup_requested: f32,
     // Something changed while the panel was being placed.

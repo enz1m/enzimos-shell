@@ -586,7 +586,11 @@ impl Shell {
         }
     }
     pub(crate) fn notification_refresh_toasts(&mut self) -> Task<ShellMessage> {
-        let bell = self.pops_from_bell();
+        let bell = self
+            .notification
+            .effective_policy
+            .as_ref()
+            .is_none_or(|policy| policy.rows);
         if bell != self.notification.bell {
             let close = self.close_popup();
             self.notification.bell = bell;
@@ -1136,7 +1140,7 @@ impl Shell {
                     Task::none()
                 }
             }
-            Message::PopupAnchor(serial, anchor) => self.popup_anchored(serial, anchor),
+            Message::PopupAnchor(serial, anchor) => self.popup_anchored(serial, Some(anchor)),
             Message::PopupSettled(serial) => self.popup_settled(serial),
             Message::PopupPrepared(serial, result) => self.popup_prepared(serial, result),
             Message::Anchor(serial, anchor) => {

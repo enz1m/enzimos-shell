@@ -110,14 +110,14 @@ impl Shell {
         }
         let geometry = self
             .overview_prepared
-            .take()
+            .as_ref()
             .expect("the overview preparation completed before opening");
         self.overview_size = iced::Size::new(geometry.width, geometry.height);
         self.overview_attachment = geometry.attachment;
         self.overview_desktops = self.desktops.clone();
         self.overview_previews = self.previews.clone();
         let size = if self.metrics.islands.is_some() {
-            self.popover_window(&geometry)
+            self.popover_window(geometry)
         } else {
             iced::Size::new(geometry.width, geometry.height)
         };

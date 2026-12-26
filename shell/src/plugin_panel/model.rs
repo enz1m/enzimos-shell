@@ -58,7 +58,7 @@ pub(crate) struct Pane {
     pub(super) owner: Owner,
     pub(super) element: String,
     pub(super) content: Content,
-    pub(super) geometry: ControlGeometry,
+    pub(crate) geometry: ControlGeometry,
     pub(crate) visible: bool,
     pub(super) started: bool,
     pub(super) anchor: Option<iced::Rectangle>,

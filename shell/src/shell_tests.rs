@@ -160,6 +160,7 @@ fn shell_behaviour() {
             BarEdge::Bottom,
             Metrics::default(),
             Ok(ControlGeometry {
+                panel_origin: None,
                 width: 1440.0,
                 height: 36.0,
                 output: "TEST".into(),
@@ -225,6 +226,7 @@ fn shell_behaviour() {
             BarEdge::Top,
             metrics,
             Ok(ControlGeometry {
+                panel_origin: None,
                 width: 1440.0,
                 height: 50.0,
                 output: "TEST".into(),
@@ -246,6 +248,7 @@ fn shell_behaviour() {
                 BarEdge::Top,
                 metrics,
                 Ok(ControlGeometry {
+                    panel_origin: None,
                     width,
                     height: 50.0,
                     output: "TEST".into(),
@@ -293,6 +296,7 @@ fn shell_behaviour() {
                 metrics,
                 result
                     .map(|width| ControlGeometry {
+                        panel_origin: None,
                         width,
                         height: 50.0,
                         output: "TEST".into(),

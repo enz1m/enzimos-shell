@@ -1,14 +1,14 @@
 use super::{
     policy::{
-        attached_y, panel_anchor, control_geometry, even_height, launcher_rule_selection,
-        notification_toast_height, popup_layout, shadowed,
+        attached_y, control_geometry, even_height, launcher_rule_selection,
+        notification_toast_height, panel_anchor, popup_layout, shadowed,
     },
     types::{
         Compositor, ControlContent, ControlGeometry, MAX_TOAST_OVERSHOOT, PopupPlacement,
         ToastPlacement,
     },
 };
-use crate::search::WindowTarget;
+use crate::{notifications::preferences::Position, search::WindowTarget};
 use enzimos_shell::i18n::tr;
 
 const TOASTS: &str = "dev.enzim.NotificationToasts";
@@ -27,6 +27,12 @@ const PROMPTS: [&str; 12] = [
     "dev.enzim.SharePicker",
     "gcr-prompter",
 ];
+
+struct NotificationPlacement<'a> {
+    position: Position,
+    output: Option<&'a str>,
+    obstacle: Option<(String, iced::Rectangle)>,
+}
 
 fn popup_anchor(
     anchor: Option<iced::Rectangle>,
@@ -136,6 +142,7 @@ impl Compositor {
             }
         }
         let y = attached_y(&output, height, edge, metrics)?;
+        let panel_origin = Some(iced::Point::new(x, y as f32));
         let panel = (width, height);
         let (x, y, width, height) = if metrics.islands.is_some() {
             shadowed(
@@ -160,6 +167,7 @@ impl Compositor {
             return Err(tr("shell-desktop-overview-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin,
             width: panel.0,
             height: panel.1,
             output: name.into(),
@@ -231,9 +239,14 @@ impl Compositor {
             / scale)
             .round() as f32
             - f32::from(metrics.bar_band())
-            - f32::from(metrics.islands.map_or(metrics.frame, |style| style.edge_gap));
+            - f32::from(
+                metrics
+                    .islands
+                    .map_or(metrics.frame, |style| style.edge_gap),
+            );
         let height = super::policy::control_height(preferred, available);
         let y = attached_y(&output, height, edge, metrics)?;
+        let panel_origin = Some(iced::Point::new(x, y as f32));
         let panel = (width, height);
         let (x, y, width, height) = shadowed(
             x,
@@ -263,6 +276,7 @@ impl Compositor {
             return Err(tr("shell-control-center-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin,
             width: panel.0,
             height: panel.1,
             output: name.into(),
@@ -282,6 +296,7 @@ impl Compositor {
                     "desktop-island-launcher",
                     false,
                     false,
+                    None,
                 )
                 .await;
         }
@@ -322,6 +337,7 @@ impl Compositor {
             return Err(tr("shell-applications-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin: None,
             width,
             height,
             output: name.into(),
@@ -339,6 +355,7 @@ impl Compositor {
             "desktop-plugin-panel",
             true,
             false,
+            None,
         )
         .await
     }
@@ -354,14 +371,16 @@ impl Compositor {
             "desktop-notification-center",
             true,
             passive,
+            None,
         )
         .await
     }
-    /// Pop-ups in one panel that joins the bar under the bell and leaves the
-    /// keyboard where it is.
     pub async fn prepare_notification_popup(
         &self,
         placement: PopupPlacement,
+        position: Position,
+        output: Option<&str>,
+        obstacle: Option<(String, iced::Rectangle)>,
     ) -> Result<ControlGeometry, String> {
         self.prepare_popup(
             placement,
@@ -371,6 +390,11 @@ impl Compositor {
             // asks for itself.
             true,
             true,
+            Some(NotificationPlacement {
+                position,
+                output,
+                obstacle,
+            }),
         )
         .await
     }
@@ -395,6 +419,7 @@ impl Compositor {
         rule: &str,
         resize_existing: bool,
         passive: bool,
+        notification: Option<NotificationPlacement<'_>>,
     ) -> Result<ControlGeometry, String> {
         let PopupPlacement {
             bar,
@@ -413,10 +438,15 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-plugin-panel-geometry").into());
         }
-        let toasts = class == TOASTS;
+        let toasts = notification.is_some();
         let follow_focus = toasts || class == "dev.enzim.NotificationCenter" && !passive;
         let primary = self.desktop_output().await?;
-        let output = if follow_focus {
+        let output = if let Some(name) = notification.as_ref().and_then(|n| n.output) {
+            match self.named_desktop_output(name).await {
+                Ok(output) => output,
+                Err(_) => self.focused_output().await?,
+            }
+        } else if follow_focus {
             self.focused_output().await?
         } else {
             primary.clone()
@@ -430,14 +460,23 @@ impl Compositor {
             .ok_or_else(|| tr("shell-missing-output-scale"))?;
         let screen_width =
             (output["width"].as_f64().ok_or("Missing output width")? / scale).round() as f32;
+        let position = notification
+            .as_ref()
+            .map_or(Position::UnderBell, |n| n.position);
+        let edge = position.edge(bar);
+        let alignment = match position {
+            Position::TopLeft | Position::BottomLeft => 0.0,
+            Position::TopRight | Position::BottomRight => 1.0,
+            Position::UnderBell => 0.5,
+        };
         let anchor = popup_anchor(
             anchor,
             primary["name"] == output["name"],
             screen_width,
             f32::from(metrics.bar),
-            0.5,
+            alignment,
         );
-        let (x, width, attachment) = popup_layout(
+        let (mut x, mut width, mut attachment) = popup_layout(
             screen_width,
             metrics,
             body.width,
@@ -459,14 +498,65 @@ impl Compositor {
         } else {
             height
         };
-        let y = attached_y(&output, height, bar, metrics)?;
+        let y = if edge == bar {
+            attached_y(&output, height, edge, metrics)?
+        } else {
+            let inset = f64::from(
+                metrics
+                    .islands
+                    .map_or(metrics.frame, |style| style.edge_gap),
+            );
+            if edge == crate::settings::BarEdge::Top {
+                inset
+            } else {
+                output["height"].as_f64().ok_or("Missing output height")? / scale
+                    - inset
+                    - f64::from(height)
+            }
+        };
+        if let Some((output, obstacle)) = notification.and_then(|n| n.obstacle)
+            && output == name
+            && obstacle.intersects(&iced::Rectangle {
+                x,
+                y: y as f32,
+                width,
+                height,
+            })
+        {
+            let join = if metrics.islands.is_none() {
+                f32::from(metrics.radius)
+            } else {
+                0.0
+            };
+            let half = body.width / 2.0 + join;
+            let center = if obstacle.center_x() > screen_width / 2.0 {
+                obstacle.x - 8.0 - half
+            } else {
+                obstacle.x + obstacle.width + 8.0 + half
+            };
+            if (half..=screen_width - half).contains(&center) {
+                (x, width, attachment) = popup_layout(
+                    screen_width,
+                    metrics,
+                    body.width,
+                    left as f32,
+                    right as f32,
+                    iced::Rectangle {
+                        x: center - 0.5,
+                        width: 1.0,
+                        ..anchor
+                    },
+                )?;
+            }
+        }
+        let panel_origin = Some(iced::Point::new(x, y as f32));
         let panel = (width, height);
         let (x, y, width, height) = shadowed(
             x,
             y,
             width,
             height,
-            bar == crate::settings::BarEdge::Bottom,
+            edge == crate::settings::BarEdge::Bottom,
             attachment,
         );
         let size_lock = if resize_existing {
@@ -534,6 +624,7 @@ impl Compositor {
             return Err(tr("shell-plugin-panel-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin,
             width: panel.0,
             height: panel.1,
             output: name.into(),
@@ -628,6 +719,7 @@ impl Compositor {
             return Err(tr("shell-notification-toast-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin: None,
             width,
             height,
             output: name.into(),
@@ -784,6 +876,7 @@ impl Compositor {
             return Err(tr("shell-overlay-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin: None,
             width,
             height,
             output: name.into(),
@@ -1001,6 +1094,7 @@ impl Compositor {
             return Err(tr("shell-overlay-placement-was-rejected").into());
         }
         Ok(ControlGeometry {
+            panel_origin: None,
             width,
             height,
             output: name.into(),

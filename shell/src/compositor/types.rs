@@ -28,10 +28,21 @@ pub struct Keyboard {
 
 #[derive(Clone, Debug, Default)]
 pub struct ControlGeometry {
+    /// Output-local panel origin before shadow margins, when placed by the Shell.
+    pub panel_origin: Option<iced::Point>,
     pub width: f32,
     pub height: f32,
     pub output: String,
     pub attachment: crate::reveal::Attachment,
+}
+
+impl ControlGeometry {
+    pub fn panel_bounds(&self) -> Option<iced::Rectangle> {
+        Some(iced::Rectangle::new(
+            self.panel_origin?,
+            iced::Size::new(self.width, self.height),
+        ))
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -94,6 +94,7 @@ pub fn code_message(code: &str) -> &'static str {
         "disk-tpm-enrollment-incomplete" => tr("shell-disk-unlock-tpm-enrollment-incomplete"),
         "disk-tpm-removal-incomplete" => tr("shell-disk-unlock-tpm-removal-incomplete"),
         "backup-destination-busy" => tr("shell-the-backup-drive-is-busy-try-again-shortly"),
+        "backup-destination-occupied" => tr("shell-backup-place-occupied"),
         "backup-destination-not-configured" => tr("shell-backups-need-a-drive"),
         "backup-attempt-needs-restart" => tr("shell-backup-needs-restart"),
         "backup-attempt-capacity" => tr("shell-backup-attempts-full"),
@@ -1375,6 +1376,10 @@ impl Safety {
                 (Some(failed), Some(succeeded)) => failed > succeeded,
                 _ => true,
             }
+    }
+    /// The last backup is complete, but a program still holds its drive.
+    pub fn drive_still_in_use(&self) -> bool {
+        self.run_state == "ok" && self.run_code.as_deref() == Some("backup-destination-busy")
     }
     /// Backups go only to the network share.
     pub fn share_only(&self) -> bool {

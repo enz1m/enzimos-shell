@@ -137,6 +137,11 @@ impl SettingsApp {
                 None,
             )
         };
+        let subtitle = if !running && safety.drive_still_in_use() {
+            format!("{subtitle}\n{}", tr("shell-backup-drive-still-in-use"))
+        } else {
+            subtitle
+        };
         let mut status = crate::settings_app::settings_row(title)
             .subtitle_wrap(true)
             .subtitle(subtitle)

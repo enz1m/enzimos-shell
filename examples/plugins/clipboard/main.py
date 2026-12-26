@@ -179,6 +179,7 @@ class Clipboard:
             key = self.pending.pop(message['id'], None)
             if key is not None:
                 if message['result']['ok'] and key in self.entries:
+                    self.copy_error = None
                     self.entries.move_to_end(key, last=False)
                     self.current = key
                 elif not message['result']['ok']:

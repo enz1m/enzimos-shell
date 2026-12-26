@@ -244,6 +244,16 @@ class ClipboardTest(unittest.TestCase):
         self.assertIsNone(self.clipboard.copy_error)
         self.assertIsNone(self.clipboard.error)
 
+    def test_restoring_history_clears_a_rejected_copy_on_success(self):
+        self.entry(1)
+        self.clipboard.handle({'type': 'provider', 'data': {
+            'provider': 'clipboard', 'event': 'error', 'message': 'Rejected'}})
+        self.actions(f'{1:032x}')
+        self.assertEqual(self.clipboard.copy_error, 'Rejected')
+        self.clipboard.handle({'type': 'response', 'id': self.clipboard.request_id,
+                               'result': {'ok': True, 'error': ''}})
+        self.assertIsNone(self.clipboard.copy_error)
+
     def test_unavailable_and_revoked_entries_drop_stale_ui(self):
         self.entry(1)
         self.entry(2)

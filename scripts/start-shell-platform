@@ -386,6 +386,20 @@ def launch_shell(config, identity, restore_displays=True):
     return pid, ticks
 
 
+def shell_identity(config, pid, ticks):
+    identity = {"shell_pid": pid, "shell_start": ticks}
+    if config.get("installed") and config.get("shell_bin_dir"):
+        identity["shell_exe"] = None
+        try:
+            actual = os.stat(f"/proc/{pid}/exe")
+            expected = (Path(config["shell_bin_dir"]) / "enzimos-shell").stat()
+            if os.path.samestat(actual, expected) and live(pid, ticks):
+                identity["shell_exe"] = [actual.st_dev, actual.st_ino]
+        except OSError:
+            pass
+    return identity
+
+
 def compositor(config):
     runtime = Path(config["runtime"])
     pid = int(read_private(runtime / "hyprland.pid", 32))
@@ -405,7 +419,8 @@ def compositor(config):
         identity = peer(endpoint)
         if identity["pid"] != pid or identity["start"] != ticks:
             raise RuntimeError("Compositor socket does not belong to the selected process")
-    return {"pid": pid, "start": ticks, "instance": instance, "display": display}
+    return {"pid": pid, "start": ticks, "instance": instance, "display": display,
+            "compositor_exe": [actual.st_dev, actual.st_ino]}
 
 
 def control(config, identity, *arguments, query=None):
@@ -642,7 +657,7 @@ def prepare_desktop(config):
             publish(runtime / "output.json", {"output": output})
         else:
             break
-    ready = {**identity, "shell_pid": shell, "shell_start": ticks, "unit": config["unit"], "runtime": config["runtime"], "settings": config["settings"], "output": output, "xdg_runtime": config["xdg_runtime"],
+    ready = {**identity, **shell_identity(config, shell, ticks), "unit": config["unit"], "runtime": config["runtime"], "settings": config["settings"], "output": output, "xdg_runtime": config["xdg_runtime"],
              "cgroup": next((line[3:] for line in Path(f"/proc/{identity['pid']}/cgroup").read_text().splitlines() if line.startswith("0::")), "")}
     if config.get("remote_session"):
         ready.update({"remote_session": config["remote_session"], "render_node": config["render_node"]})
@@ -1134,7 +1149,7 @@ def supervise_installed(config, identity, lock=None, restarts=None, inherited_pi
         launch_shell(config, identity, restore_displays=not relocated)
         shell = int(read_private(runtime / "shell.pid", 32))
         ticks = int(read_private(runtime / "shell.pid.start", 32))
-        publish(runtime / "ready.json", {**ready, "shell_pid": shell, "shell_start": ticks})
+        publish(runtime / "ready.json", {**ready, **shell_identity(config, shell, ticks)})
     publish(runtime / "ended.json", {"reason": "compositor-exited"})
 
 

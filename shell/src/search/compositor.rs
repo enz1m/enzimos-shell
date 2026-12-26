@@ -968,7 +968,6 @@ impl Compositor {
 
     /// Runs one of an app's desktop-entry actions, such as opening a new window.
     pub async fn launch_desktop_action(&self, action: super::EntryAction) -> Result<(), String> {
-        drop(session::Target::from_environment()?.connect()?);
         let path = &action.path;
         action.identity.verify(path)?;
         if !crate::parental::entry_allowed(path) {
@@ -1005,7 +1004,12 @@ impl Compositor {
         target: Target,
         focus_existing: bool,
     ) -> Result<(), String> {
-        drop(session::Target::from_environment()?.connect()?);
+        if !matches!(
+            target,
+            Target::App(_) | Target::Settings(_) | Target::SettingsSection(_)
+        ) {
+            drop(session::Target::from_environment()?.connect()?);
+        }
         if let Target::App(app) = &target
             && let Some(open) = crate::phone_app::find(&app.desktop_id()).await
         {

@@ -3294,6 +3294,7 @@ shell-network-settings-are-unavailable = 网络设置不可用
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = 他们需要 NetworkManager，但该电脑上没有运行。
 shell-no-wi-fi-adapter = 无 Wi-Fi 适配器
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = 当连接 Wi-Fi 适配器时，无线网络会出现在此处。
+shell-preview-network-name = 家
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = 未找到网络
 shell-networks-in-range-will-be-listed-here = 此处将列出范围内的网络。

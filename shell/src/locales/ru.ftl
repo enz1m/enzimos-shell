@@ -3300,6 +3300,7 @@ shell-network-settings-are-unavailable = Настройки сети недос�
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = Им нужен NetworkManager, который не запущен на этом компьютере.
 shell-no-wi-fi-adapter = Нет адаптера Wi-Fi
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Беспроводные сети появляются здесь при подключении адаптера Wi-Fi.
+shell-preview-network-name = Дом
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = Сети не найдены
 shell-networks-in-range-will-be-listed-here = Здесь будут перечислены сети в радиусе действия.

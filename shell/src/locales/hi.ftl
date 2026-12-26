@@ -3296,6 +3296,7 @@ shell-network-settings-are-unavailable = नेटवर्क सेटिं�
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = उन्हें नेटवर्कमैनेजर की आवश्यकता है, जो इस कंप्यूटर पर नहीं चल रहा है।
 shell-no-wi-fi-adapter = कोई Wi-Fi एडाप्टर नहीं
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Wi-Fi एडाप्टर कनेक्ट होने पर वायरलेस नेटवर्क यहां दिखाई देते हैं।
+shell-preview-network-name = घर
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = कोई नेटवर्क नहीं मिला
 shell-networks-in-range-will-be-listed-here = रेंज में नेटवर्क यहां सूचीबद्ध किए जाएंगे।

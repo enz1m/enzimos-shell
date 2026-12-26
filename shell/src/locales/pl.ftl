@@ -3291,6 +3291,7 @@ shell-network-settings-are-unavailable = Ustawienia sieci są niedostępne
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = Wymagają programu NetworkManager, który nie działa na tym komputerze.
 shell-no-wi-fi-adapter = Brak adaptera Wi-Fi
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Sieci bezprzewodowe pojawią się tutaj po podłączeniu adaptera Wi-Fi.
+shell-preview-network-name = Dom
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = Nie znaleziono sieci
 shell-networks-in-range-will-be-listed-here = Tutaj pojawią się sieci w zasięgu.

@@ -3294,6 +3294,7 @@ shell-network-settings-are-unavailable = Pengaturan jaringan tidak tersedia
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = Mereka memerlukan NetworkManager, yang tidak berjalan di komputer ini.
 shell-no-wi-fi-adapter = Tidak ada adaptor Wi-Fi
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Jaringan nirkabel muncul di sini ketika adaptor Wi-Fi terhubung.
+shell-preview-network-name = Rumah
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = Tidak ada jaringan yang ditemukan
 shell-networks-in-range-will-be-listed-here = Jaringan dalam jangkauan akan dicantumkan di sini.

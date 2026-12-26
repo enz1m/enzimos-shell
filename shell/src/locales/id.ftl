@@ -7548,3 +7548,7 @@ shell-restore-source-stopped = Cadangan berhenti merespons. Periksa drive atau j
 shell-restore-source-unreadable = Cadangan tidak dapat dibaca. Periksa drive atau jaringan dan coba lagi. Tidak ada yang ditambahkan ke folder rumah Anda.
 shell-restore-failed = Pemulihan terputus. Tidak ada yang ditambahkan ke folder rumah Anda. Coba lagi.
 shell-backup-copy-failed = Penyalinan ke { $server } gagal. Cadangan ini hanya ada di { $drive }.
+
+shell-backups-earlier = Cadangan lama dari { $computer }
+shell-backups-on-server = Di server
+shell-backups-earlier-password = Kata sandi cadangan komputer ini tidak dapat membuka cadangan ini.

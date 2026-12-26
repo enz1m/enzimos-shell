@@ -7518,3 +7518,7 @@ shell-restore-source-stopped = Il backup non risponde più. Controlla l’unità
 shell-restore-source-unreadable = Non è stato possibile leggere il backup. Controlla l’unità o la rete e riprova. Niente è stato aggiunto alla cartella home.
 shell-restore-failed = Il ripristino si è interrotto. Niente è stato aggiunto alla cartella home. Riprova.
 shell-backup-copy-failed = La copia su { $server } non è riuscita. Questo backup si trova solo su { $drive }.
+
+shell-backups-earlier = Backup precedente di { $computer }
+shell-backups-on-server = Sul server
+shell-backups-earlier-password = La password di backup di questo computer non apre questo backup.

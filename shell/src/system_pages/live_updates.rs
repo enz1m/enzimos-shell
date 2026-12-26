@@ -1,9 +1,10 @@
 use super::*;
+use enzimos_shell::backup_activity::Running;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::enzimos::PendingInstall;
 use enzimos_shell::system_settings::live_updates::{
     Activation, Check, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review,
-    Stage, Switching, failure_message, restart_detail,
+    Stage, Switching, failure_message, restart_detail, service_busy,
 };
 use enzimos_shell::system_settings::{SetupWork, update_blocker};
 use enzimos_shell::tr;
@@ -40,10 +41,31 @@ pub(super) struct LiveUpdates {
     download_metered: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::settings_app) enum Waiting {
     Setup(SetupWork),
+    /// The backup, and when the service last refused because of it.
+    Backup(Running, std::time::Instant),
     Service,
+}
+
+/// The backup status only explains a refusal. The service is asked again after
+/// this time even while that status says a backup is running.
+const ASK_DURING_BACKUP: std::time::Duration = std::time::Duration::from_secs(600);
+
+impl Waiting {
+    /// Every refused check leaves a plan with the service, and a backup can take hours.
+    fn delay(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(match self {
+            Self::Setup(_) => 2,
+            Self::Service => 10,
+            Self::Backup(..) => 15,
+        })
+    }
+}
+
+fn waiting_backup(backup: Running) -> Waiting {
+    Waiting::Backup(backup, std::time::Instant::now())
 }
 
 /// A provider reading and when this login session started.
@@ -312,6 +334,10 @@ impl SettingsApp {
             }
             LiveMessage::Check => {
                 let allow_metered = metered_updates || state.download_metered;
+                let refused = match &state.waiting {
+                    Some(Waiting::Backup(_, refused)) => Some(*refused),
+                    _ => None,
+                };
                 state.checking = true;
                 state.check_error = None;
                 state.outcome = None;
@@ -323,8 +349,21 @@ impl SettingsApp {
                         {
                             return LiveMessage::Waiting(Waiting::Setup(work));
                         }
+                        if let Some(refused) = refused
+                            && refused.elapsed() < ASK_DURING_BACKUP
+                            && let Some(backup) = backend.running_backup().await
+                        {
+                            return LiveMessage::Waiting(Waiting::Backup(backup, refused));
+                        }
                         let result = match backend.check_once(provider, allow_metered).await {
-                            Ok(Check::Busy) => return LiveMessage::Waiting(Waiting::Service),
+                            Ok(Check::Busy) => {
+                                return LiveMessage::Waiting(
+                                    backend
+                                        .running_backup()
+                                        .await
+                                        .map_or(Waiting::Service, waiting_backup),
+                                );
+                            }
                             Ok(Check::Finished) => Ok(()),
                             Err(error) => Err(error),
                         };
@@ -341,11 +380,13 @@ impl SettingsApp {
                 )
             }
             LiveMessage::Waiting(work) => {
+                let delay = work.delay();
                 state.waiting = Some(work);
-                Task::perform(
-                    tokio::time::sleep(std::time::Duration::from_secs(2)),
-                    |()| wrap(LiveMessage::RetryCheck),
-                )
+                state.install = None;
+                state.checking = true;
+                Task::perform(tokio::time::sleep(delay), |()| {
+                    wrap(LiveMessage::RetryCheck)
+                })
             }
             LiveMessage::RetryCheck => {
                 state.checking = false;
@@ -385,7 +426,15 @@ impl SettingsApp {
                                 &mut pending,
                             )
                             .await;
-                        let _ = events.send(LiveMessage::Installed(result, pending)).await;
+                        let ended = match &result {
+                            Err(message) if service_busy(message) => backend
+                                .running_backup()
+                                .await
+                                .map(|backup| LiveMessage::Waiting(waiting_backup(backup))),
+                            _ => None,
+                        };
+                        let ended = ended.unwrap_or(LiveMessage::Installed(result, pending));
+                        let _ = events.send(ended).await;
                     }),
                     wrap,
                 );
@@ -693,7 +742,17 @@ impl SettingsApp {
                     tr("shell-live-keep-working").into(),
                     None,
                 )
-            } else if let Some(Waiting::Setup(work)) = state.waiting {
+            } else if let Some(Waiting::Backup(backup, _)) = &state.waiting {
+                (
+                    tr("shell-check-waiting-backup").into(),
+                    format!(
+                        "{} {}",
+                        backup.status().detail,
+                        tr("shell-check-after-backup")
+                    ),
+                    None,
+                )
+            } else if let Some(Waiting::Setup(work)) = &state.waiting {
                 let key = match work {
                     SetupWork::RecoveryImage => "shell-recovery-image-is-being-prepared",
                     SetupWork::RecoveryEnvironment => {

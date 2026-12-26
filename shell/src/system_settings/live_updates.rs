@@ -655,6 +655,15 @@ pub fn failure_message(raw: &str) -> &'static str {
     tr(failure_key(raw).unwrap_or("shell-live-failed-generic"))
 }
 
+/// Whether an install ended with `message` because the service was busy.
+pub fn service_busy(message: &str) -> bool {
+    [
+        enzimos::code_message("service-busy"),
+        failure_message("service-busy"),
+    ]
+    .contains(&message)
+}
+
 fn failure_key(raw: &str) -> Option<&'static str> {
     let raw = raw.to_ascii_lowercase();
     let has = |phrases: &[&str]| phrases.iter().any(|phrase| raw.contains(phrase));
@@ -863,6 +872,12 @@ impl SystemSettings {
             Check::Finished => Ok(()),
             Check::Busy => Err(enzimos::code_message("service-busy").into()),
         }
+    }
+
+    /// The backup the service reports as running, to explain why it is busy.
+    pub async fn running_backup(&self) -> Option<crate::backup_activity::Running> {
+        let status = self.enzimos().await?.query("backups").await.ok()?;
+        crate::backup_activity::Running::from_status(&status)
     }
 
     pub async fn check_once(

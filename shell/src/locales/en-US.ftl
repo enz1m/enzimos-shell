@@ -7063,6 +7063,7 @@ shell-driver-installed-restart = { $name } is ready. Restart to start using it.
 shell-drivers-did-not-answer = Drivers couldn't be checked
 shell-drivers-none = No additional drivers needed
 shell-drivers-none-detail = This computer's hardware works with the drivers already installed.
+shell-drivers-unsupported = You can’t install additional drivers on this computer.
 shell-drivers-unavailable = Drivers can't be changed right now
 shell-drivers-unavailable-detail = Finish switching to live updates, or leave the restore point preview, and try again.
 shell-driver-error-update-required = Update enzimOS before installing this driver.

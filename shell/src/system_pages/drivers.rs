@@ -460,6 +460,18 @@ impl SettingsApp {
     pub(super) fn drivers_card<'a>(&'a self) -> Element<'a, Parent> {
         let route = hw::SETTINGS_ROUTE;
         let state = &self.system.drivers;
+        if matches!(&state.status, Some(Ok(status)) if !status.available)
+            && enzimos_shell::platform::shows(None, "googlebook")
+        {
+            let row = self.info_row(
+                "cpu",
+                tr("shell-additional-drivers"),
+                tr("shell-drivers-unsupported"),
+            );
+            return self
+                .section_card_for(route, self.mark_setting(route, row))
+                .into_element();
+        }
         let mut rows = column![].spacing(2);
         // The rows are marked as a whole below; a second mark with the same
         // id makes a section link ambiguous, so it would not scroll.

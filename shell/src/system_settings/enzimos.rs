@@ -1200,6 +1200,9 @@ pub struct Safety {
     pub run_since: Option<i64>,
     pub last_success: Option<i64>,
     pub run_code: Option<String>,
+    /// Separate volumes skipped by the last completed backup.
+    pub folders_left_out: Vec<String>,
+    pub more_left_out: bool,
     /// The last copy to the share or server failed.
     pub copy_failed: bool,
     /// A backup running now, whoever started it.
@@ -1337,6 +1340,15 @@ impl Safety {
                 .unwrap_or_default()
                 .to_owned(),
             run_since: backups.pointer("/run/since").and_then(Value::as_i64),
+            folders_left_out: backups
+                .pointer("/run/folders_left_out")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            more_left_out: backups.pointer("/run/more_left_out") == Some(&Value::Bool(true)),
             last_success: backups.pointer("/run/last_success").and_then(Value::as_i64),
             running: crate::backup_activity::Running::from_status(backups),
             primary: backups
@@ -1444,6 +1456,27 @@ pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
 
 #[cfg(test)]
 mod update_failure_tests {}
+
+#[cfg(test)]
+mod backup_scope_tests {
+    use super::*;
+
+    #[test]
+    fn folders_left_out_of_the_last_backup_are_listed() {
+        let run = |run: Value| {
+            let safety = Safety::from_json(&Value::Null, &serde_json::json!({ "run": run }));
+            (safety.folders_left_out, safety.more_left_out)
+        };
+        assert_eq!(
+            run(serde_json::json!({"folders_left_out": ["/home/user/Videos"], "more_left_out": true})),
+            (vec!["/home/user/Videos".to_owned()], true)
+        );
+        assert_eq!(
+            run(serde_json::json!({"folders_left_out": null, "more_left_out": null})),
+            (Vec::new(), false)
+        );
+    }
+}
 
 #[cfg(test)]
 mod live_update_tests;

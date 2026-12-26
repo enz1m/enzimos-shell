@@ -816,9 +816,22 @@ impl SettingsApp {
             );
         };
         let page = enzimos_shell::settings_catalog::Category::Backups;
+        let mut overview = column![self.backups_overview(safety)].spacing(2);
+        if !safety.folders_left_out.is_empty() || safety.more_left_out {
+            let mut paths = safety.folders_left_out.join("\n");
+            if safety.more_left_out {
+                paths.push('\n');
+                paths.push_str(tr("shell-backup-more-left-out"));
+            }
+            overview = overview.push(self.info_row(
+                "circle-alert",
+                tr("shell-backup-folders-left-out"),
+                paths,
+            ));
+        }
         let body = body
             .push(
-                self.section_card_for("backups/overview", self.backups_overview(safety))
+                self.section_card_for("backups/overview", overview)
                     .into_element(),
             )
             .push(self.tab_bar(page));

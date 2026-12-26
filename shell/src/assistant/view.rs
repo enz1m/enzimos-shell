@@ -205,6 +205,10 @@ impl Shell {
         // An open menu can reach past the body, so the whole window listens.
         let shaped = !state.menu_open();
         let panel = region::popup_in_slot(panel.into(), popup, column, shaped);
+        let measured = move |size: Size| message(Message::PanelHeight(id, size.height));
+        let panel = iced::widget::sensor(panel)
+            .on_show(measured)
+            .on_resize(measured);
         let mut morph = Morph::new(
             panel,
             Size::new(width + shadows.width, height),

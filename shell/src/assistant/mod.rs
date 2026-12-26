@@ -111,6 +111,7 @@ pub(crate) enum Message {
     Speak,
     Pick(String),
     Previewed(String, Result<(String, String), String>),
+    PanelHeight(window::Id, f32),
     Hidden(window::Id),
     BlurTarget(u64, Option<String>),
     Close,
@@ -246,6 +247,7 @@ pub(crate) struct Pane {
     pub window: window::Id,
     pub output: String,
     pub layout: PanelLayout,
+    drawn_height: Option<f32>,
     pub spot: Spot,
     /// The compositor holds the window at its place.
     pub placed: bool,
@@ -1713,6 +1715,7 @@ impl Shell {
                             window: id,
                             output,
                             layout,
+                            drawn_height: None,
                             spot: self.assistant_spot(),
                             placed: false,
                             visible: false,
@@ -1732,6 +1735,12 @@ impl Shell {
                         ])
                     }
                 }
+            }
+            Message::PanelHeight(id, height) => {
+                if let Some(pane) = self.assistant.panel.as_mut().filter(|p| p.window == id) {
+                    pane.drawn_height = Some(height);
+                }
+                Task::none()
             }
             Message::Hidden(id) => {
                 if self
@@ -3069,6 +3078,8 @@ impl Shell {
         let width = self.assistant_body_width();
         let height = if self.assistant_full() {
             window.height
+        } else if self.assistant.quick || self.assistant_in_bar() {
+            (pane.drawn_height? - margin.top - margin.bottom).max(0.0)
         } else {
             layout.body.height
         };

@@ -75,17 +75,40 @@ local function dock_travel(w,minimize)
     local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
     if scene and scene.dock_travel then scene.dock_travel(w.address,minimize,dock_icon(w)) end
 end
-function enzui_dock_returned(w) dock_travel(w,false) end
+local function parked(w)
+    return w.workspace and w.workspace.addressable_name=="special:enzui-dock-minimized"
+end
+-- The Lua table is recreated on reload. Window tags live as long as the window.
+local function home_tag(w)
+    for _,tag in ipairs(w.tags or {}) do
+        local id=tag:match("^enzui%-dock%-home%-(%d+)$")
+        if id then return tag,tonumber(id) end
+    end
+end
+local function clear_home(w)
+    local tag=home_tag(w)
+    if tag then hl.dispatch(hl.dsp.window.tag({window=w,tag="-"..tag})) end
+end
+function enzui_dock_returned(w)
+    clear_home(w)
+    dock_travel(w,false)
+end
 -- Brings back what was minimized together with a window, dialogs above their parents.
 function enzui_dock_restore_family(w)
     local restored=false
     for _,o in ipairs(enzui_dock_family(w)) do
-        local workspace=enzui_dock_minimized and enzui_dock_minimized[o.stable_id]
-        if workspace then
-            enzui_dock_minimized[o.stable_id]=nil
+        if parked(o) then
+            local _,home=home_tag(o)
+            local workspace=(enzui_dock_minimized and enzui_dock_minimized[o.stable_id]) or home
+            if not workspace then
+                local active=hl.get_active_workspace()
+                workspace=active and active.id
+            end
+            assert(workspace and workspace>0,"No desktop for minimized window")
             local moved=hl.dispatch(hl.dsp.window.move({window=o,workspace=workspace,follow=false}))
-            assert(moved and moved.ok,"Window could not restore")
-            dock_travel(o,false)
+            assert(moved and moved.ok and not parked(o),"Window could not restore")
+            if enzui_dock_minimized then enzui_dock_minimized[o.stable_id]=nil end
+            enzui_dock_returned(o)
             restored=true
         end
         if restored then hl.dispatch(hl.dsp.window.alter_zorder({window=o,mode="top"})) end
@@ -101,7 +124,7 @@ function enzui_dock_action(address,pid,stable,action)
         if action=="close" then return hl.dispatch(hl.dsp.window.close({window=w})) end
         if action=="minimize" then
             -- A dialog may have gone with its parent.
-            if enzui_dock_minimized[stable] and w.workspace and w.workspace.addressable_name=="special:enzui-dock-minimized" then return {ok=true} end
+            if parked(w) then return {ok=true} end
             assert(w.workspace and type(w.workspace.id)=="number" and w.workspace.id>0,"Window is already hidden")
             local family=enzui_dock_family(w)
             for _,o in ipairs(family) do
@@ -110,7 +133,10 @@ function enzui_dock_action(address,pid,stable,action)
             for i=#family,1,-1 do
                 local o=family[i]
                 if o.workspace and type(o.workspace.id)=="number" and o.workspace.id>0 then
-                    enzui_dock_minimized[o.stable_id]=o.workspace.id
+                    clear_home(o)
+                    local home=o.workspace.id
+                    hl.dispatch(hl.dsp.window.tag({window=o,tag="+enzui-dock-home-"..home}))
+                    enzui_dock_minimized[o.stable_id]=home
                     dock_travel(o,true)
                     local moved=hl.dispatch(hl.dsp.window.move({window=o,workspace="special:enzui-dock-minimized",follow=false}))
                     assert(moved and moved.ok,"Window could not minimize")
@@ -140,6 +166,7 @@ function enzui_dock_action(address,pid,stable,action)
                 if id and id>=0 and id<last then w=o;last=id end
             end
         end
+        assert(w.workspace and not parked(w),"Window is still minimized")
         local focused=hl.dispatch(hl.dsp.focus({window=w}))
         assert(focused and focused.ok,"Window focus rejected")
         return hl.dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))

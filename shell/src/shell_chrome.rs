@@ -798,7 +798,8 @@ impl Shell {
                     .map(|trigger| trigger.window);
                 let assistant = trigger.map_or_else(Task::none, |id| self.assistant_mapped(id));
                 let picker = self.sync_clipboard_picker(true);
-                Task::batch([self.titlebar_theme(), assistant, picker])
+                let notifications = self.notification_geometry_changed();
+                Task::batch([self.titlebar_theme(), assistant, picker, notifications])
             }
             Message::TitleBarThemeApplied(result) => {
                 if let Err(error) = result {

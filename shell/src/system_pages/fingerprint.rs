@@ -1,8 +1,12 @@
 use super::*;
-use enzimos_shell::fingerprint::{self as reader, FINGERS, Overview, Progress, Retry, finger_label};
+use enzimos_shell::fingerprint::{
+    self as reader, FINGERS, Overview, Progress, Retry, finger_label,
+};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_core::form::SecretText;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+use enzui_widgets::text_field::enz_text_field;
 use iced::Length;
 use iced::widget::{column, row};
 
@@ -31,6 +35,9 @@ pub(super) struct Fingerprint {
     signing_in: bool,
     unlock: bool,
     sign_in: bool,
+    approval: reader::Approval,
+    password: Option<SecretText>,
+    saving_approval: bool,
     keyring: reader::KeyringStatus,
     saving_keyring: bool,
     error: Option<String>,
@@ -39,7 +46,18 @@ pub(super) struct Fingerprint {
 
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum FingerprintMessage {
-    Read(u64, Result<Overview, String>, bool, reader::KeyringStatus),
+    Read(
+        u64,
+        Result<Overview, String>,
+        bool,
+        reader::KeyringStatus,
+        reader::Approval,
+    ),
+    Approval(bool),
+    Password(SecretText),
+    SaveApproval,
+    CancelApproval,
+    ApprovalSaved(bool, reader::Approval),
     Choose(String),
     Enroll,
     CancelEnrollment,
@@ -59,9 +77,20 @@ fn wrap(message: FingerprintMessage) -> Parent {
 }
 
 impl SettingsApp {
+    pub(in crate::settings_app) fn forget_approval_password(&mut self) {
+        let state = &mut self.system.fingerprint;
+        state.password = None;
+        state.added = None;
+        if state.approval == reader::Approval::Ask {
+            state.approval = reader::Approval::Disabled;
+        }
+    }
+
     pub(in crate::settings_app) fn fingerprint_password_changed(&mut self) {
         let state = &mut self.system.fingerprint;
         state.sign_in = false;
+        state.approval = reader::Approval::Disabled;
+        state.password = None;
         state.keyring = reader::KeyringStatus::default();
         state.checked_at = None;
         state.epoch = state.epoch.wrapping_add(1);
@@ -74,6 +103,7 @@ impl SettingsApp {
             if state.overview.is_none() {
                 state.overview = Some(Ok(enzimos_shell::fingerprint::demo()));
                 state.unlock = true;
+                state.approval = reader::Approval::Disabled;
                 state.keyring.supported = true;
             }
             return Task::none();
@@ -81,6 +111,7 @@ impl SettingsApp {
         if state.loading
             || state.enrolling.is_some()
             || state.deleting
+            || state.saving_approval
             || state.signing_in
             || (!force
                 && state
@@ -96,16 +127,30 @@ impl SettingsApp {
         state.loading = true;
         state.checked_at = Some(std::time::Instant::now());
         state.unlock = reader::unlock_enabled();
+        let added = state.added.is_some() && self.system.backend.writes_allowed;
+        let asking = state.approval == reader::Approval::Ask;
         Task::perform(
-            async {
-                tokio::join!(
+            async move {
+                let (result, sign_in, keyring, mut approval) = tokio::join!(
                     reader::read(),
                     reader::startup_enabled(),
-                    reader::keyring_status()
-                )
+                    reader::keyring_status(),
+                    reader::approval()
+                );
+                let enrolled = matches!(&result, Ok(info) if !info.enrolled.is_empty());
+                if approval == reader::Approval::Ask {
+                    if !added || !enrolled || !reader::claim_offer().await {
+                        approval = reader::Approval::Disabled;
+                    }
+                } else if asking && enrolled && approval == reader::Approval::Disabled {
+                    approval = reader::Approval::Ask;
+                }
+                (result, sign_in, keyring, approval)
             },
-            move |(result, sign_in, keyring)| {
-                wrap(FingerprintMessage::Read(epoch, result, sign_in, keyring))
+            move |(result, sign_in, keyring, approval)| {
+                wrap(FingerprintMessage::Read(
+                    epoch, result, sign_in, keyring, approval,
+                ))
             },
         )
     }
@@ -118,6 +163,9 @@ impl SettingsApp {
                 message,
                 FingerprintMessage::Enroll
                     | FingerprintMessage::Delete(_)
+                    | FingerprintMessage::Approval(_)
+                    | FingerprintMessage::Password(_)
+                    | FingerprintMessage::SaveApproval
                     | FingerprintMessage::Unlock(_)
                     | FingerprintMessage::SignIn(_)
                     | FingerprintMessage::Keyring(_)
@@ -128,11 +176,12 @@ impl SettingsApp {
         }
         let state = &mut self.system.fingerprint;
         match message {
-            FingerprintMessage::Read(epoch, result, sign_in, keyring) => {
+            FingerprintMessage::Read(epoch, result, sign_in, keyring, approval) => {
                 if epoch == state.epoch {
                     state.loading = false;
                     state.sign_in = sign_in;
                     state.keyring = keyring;
+                    state.approval = approval;
                     if !matches!(&result, Ok(overview) if overview.reader.is_some())
                         && let Some(error) = state.error.take()
                     {
@@ -299,6 +348,56 @@ impl SettingsApp {
                 };
                 Task::none()
             }
+            FingerprintMessage::Password(password) => {
+                if state.password.is_some() {
+                    state.password = Some(password);
+                }
+                Task::none()
+            }
+            FingerprintMessage::CancelApproval => {
+                state.password = None;
+                Task::none()
+            }
+            FingerprintMessage::Approval(true) if !demo => {
+                state.error = None;
+                state.approval = reader::Approval::Disabled;
+                state.password = Some(SecretText::new(String::new()));
+                iced::widget::operation::focus("fingerprint-approval-password")
+            }
+            FingerprintMessage::Approval(_) | FingerprintMessage::SaveApproval => {
+                let enable = !matches!(message, FingerprintMessage::Approval(false));
+                if demo {
+                    state.approval = if enable {
+                        reader::Approval::Enabled
+                    } else {
+                        reader::Approval::Disabled
+                    };
+                    return Task::none();
+                }
+                if state.saving_approval
+                    || (enable && state.password.as_ref().is_none_or(SecretText::is_empty))
+                {
+                    return Task::none();
+                }
+                let password = state.password.take().filter(|_| enable);
+                state.saving_approval = true;
+                state.error = None;
+                Task::perform(
+                    async move {
+                        let saved = reader::set_approval(password).await;
+                        (saved, reader::approval().await)
+                    },
+                    |(saved, value)| wrap(FingerprintMessage::ApprovalSaved(saved, value)),
+                )
+            }
+            FingerprintMessage::ApprovalSaved(saved, value) => {
+                state.saving_approval = false;
+                state.approval = value;
+                if !saved {
+                    state.error = Some(tr("shell-fingerprint-preference-failed").into());
+                }
+                Task::none()
+            }
             FingerprintMessage::SignIn(enabled) if !state.signing_in => {
                 state.error = None;
                 if demo {
@@ -357,6 +456,19 @@ impl SettingsApp {
         }
     }
 
+    fn approval_switch(&self, writable: bool) -> Element<'_, Parent> {
+        crate::settings_app::settings_row(tr("shell-fingerprint-use-approval"))
+            .subtitle(tr("shell-fingerprint-approval-detail"))
+            .icon("shield-check")
+            .id("fingerprint-use-approval".into())
+            .switch(
+                self.system.fingerprint.approval == reader::Approval::Enabled,
+                |on| wrap(FingerprintMessage::Approval(on)),
+            )
+            .enabled(writable)
+            .into_element()
+    }
+
     fn keyring_preference(&self, writable: bool) -> Element<'_, Parent> {
         let keyring = &self.system.fingerprint.keyring;
         let detail = if keyring.backend == "tpm2-nv" {
@@ -390,13 +502,23 @@ impl SettingsApp {
             .and_then(|overview| overview.as_ref().ok())
             .and_then(|overview| overview.reader.as_ref().map(|name| (overview, name)));
         let Some((overview, name)) = reader else {
-            return state.keyring.enabled.then(|| {
-                self.keyring_preference(!state.saving_keyring && self.system.backend.writes_allowed)
-            });
+            let writable = self.system.backend.writes_allowed
+                && !state.saving_approval
+                && !state.saving_keyring;
+            let mut rows = column![];
+            if state.approval == reader::Approval::Enabled {
+                rows = rows.push(self.approval_switch(writable));
+            }
+            if state.keyring.enabled {
+                rows = rows.push(self.keyring_preference(writable));
+            }
+            return (state.approval == reader::Approval::Enabled || state.keyring.enabled)
+                .then(|| rows.into());
         };
         let busy = state.loading
             || state.enrolling.is_some()
             || state.deleting
+            || state.saving_approval
             || state.signing_in
             || state.saving_keyring;
         let writable = self.system.backend.writes_allowed && !busy;
@@ -525,6 +647,70 @@ impl SettingsApp {
                         )
                         .into_element(),
                 );
+        }
+        if state.approval != reader::Approval::Unavailable
+            && (!overview.enrolled.is_empty() || state.approval == reader::Approval::Enabled)
+        {
+            if let Some(password) = &state.password {
+                rows = rows
+                    .push(
+                        enz_text_field(
+                            tr("shell-fingerprint-confirm-password"),
+                            tr("shell-password"),
+                            password.expose_secret(),
+                            |text| wrap(FingerprintMessage::Password(SecretText::new(text))),
+                        )
+                        .id("fingerprint-approval-password".into())
+                        .secure(true)
+                        .on_submit(wrap(FingerprintMessage::SaveApproval))
+                        .into_element(),
+                    )
+                    .push(
+                        row![
+                            enz_button(
+                                tr("shell-cancel"),
+                                wrap(FingerprintMessage::CancelApproval)
+                            )
+                            .kind(ButtonKind::Secondary)
+                            .into_element(),
+                            enz_button(tr("shell-turn-on"), wrap(FingerprintMessage::SaveApproval))
+                                .kind(ButtonKind::Accent)
+                                .enabled(writable && !password.is_empty())
+                                .into_element(),
+                        ]
+                        .spacing(8),
+                    );
+            } else if state.approval == reader::Approval::Ask {
+                rows = rows.push(
+                    crate::settings_app::settings_row(tr("shell-fingerprint-ask-approval"))
+                        .subtitle(tr("shell-fingerprint-approval-detail"))
+                        .icon("shield-check")
+                        .control(
+                            row![
+                                enz_button(
+                                    tr("shell-not-now"),
+                                    wrap(FingerprintMessage::Approval(false))
+                                )
+                                .kind(ButtonKind::Secondary)
+                                .size(ButtonSize::Sm)
+                                .enabled(writable)
+                                .into_element(),
+                                enz_button(
+                                    tr("shell-fingerprint-use-sign-in-action"),
+                                    wrap(FingerprintMessage::Approval(true))
+                                )
+                                .kind(ButtonKind::Accent)
+                                .size(ButtonSize::Sm)
+                                .enabled(writable)
+                                .into_element(),
+                            ]
+                            .spacing(8),
+                        )
+                        .into_element(),
+                );
+            } else {
+                rows = rows.push(self.approval_switch(writable));
+            }
         }
         if state.keyring.enabled
             || (state.sign_in && state.keyring.supported && !overview.enrolled.is_empty())

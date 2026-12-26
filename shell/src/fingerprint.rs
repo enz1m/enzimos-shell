@@ -53,7 +53,13 @@ pub(crate) fn policy_byte(verb: u8, data: &[u8]) -> Option<u8> {
         }
         let mut stream = UnixStream::from(socket);
         stream.set_nonblocking(false).ok()?;
-        let limit = Some(Duration::from_millis(500));
+        let limit = Some(Duration::from_millis(
+            if matches!(verb, b'Y' | b'Q' | b'D') {
+                5500
+            } else {
+                500
+            },
+        ));
         stream.set_read_timeout(limit).ok()?;
         stream.set_write_timeout(limit).ok()?;
         stream.write_all(&[verb]).ok()?;
@@ -72,6 +78,54 @@ pub(crate) fn policy_request(verb: u8, data: &[u8]) -> PasswordPolicy {
         Some(b'2') => PasswordPolicy::LockedOut,
         _ => PasswordPolicy::NeedsPassword,
     }
+}
+
+/// The account's answer about administrator prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Approval {
+    #[default]
+    Unavailable,
+    Ask,
+    Enabled,
+    Disabled,
+}
+
+pub(crate) fn approval_supported() -> bool {
+    std::fs::read_to_string("/etc/pam.d/polkit-1").is_ok_and(|policy| {
+        policy
+            .lines()
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            .is_some_and(|line| line.ends_with("/pam_enzimos_admin.so gate"))
+    }) && Path::new("/usr/lib/enzimos-desktop/pam_enzimos_admin.so").is_file()
+}
+
+/// Read the root-owned decision, including a previous refusal.
+pub async fn approval() -> Approval {
+    tokio::task::spawn_blocking(|| {
+        if !approval_supported() {
+            return Approval::Unavailable;
+        }
+        match policy_byte(b'Q', b"") {
+            Some(b'0') => Approval::Ask,
+            Some(b'1') => Approval::Enabled,
+            Some(b'2') => Approval::Disabled,
+            _ => Approval::Unavailable,
+        }
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Only a successful password check can enable fingerprint approval.
+pub async fn set_approval(password: Option<enzui_core::form::SecretText>) -> bool {
+    tokio::task::spawn_blocking(move || match password {
+        Some(text) => policy_byte(b'Y', text.expose_secret().as_bytes()),
+        None => policy_byte(b'N', b""),
+    })
+    .await
+    .ok()
+    .flatten()
+        == Some(b'1')
 }
 
 /// Whether the installed desktop can change greeter fingerprint policy.
@@ -596,4 +650,136 @@ pub fn demo() -> Overview {
         enrolled: vec!["right-index-finger".into()],
         swipe: false,
     }
+}
+
+/// What a pam_fprintd message says, read from its untranslated text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scan {
+    /// The reader is waiting for a finger.
+    Prompt,
+    Retry,
+    NoMatch,
+    TimedOut,
+}
+
+/// Map the C-locale messages from pam_fprintd to localized instructions.
+pub fn guidance(message: &str) -> (Scan, String) {
+    let swipe = message.contains("wip");
+    let retry = |retry: Retry| (Scan::Retry, retry.hint(swipe).to_owned());
+    match message {
+        "Failed to match fingerprint" => (Scan::NoMatch, tr("shell-fingerprint-try-again").into()),
+        "Verification timed out" => (
+            Scan::TimedOut,
+            tr("shell-fingerprint-timed-out-sign-in").into(),
+        ),
+        "Place your finger on the reader again" | "Swipe your finger again" => {
+            retry(Retry::Unclear)
+        }
+        "Swipe was too short, try again" => retry(Retry::TooShort),
+        "Swipe was too fast, try again" | "Finger scan was too fast, try again" => {
+            retry(Retry::TooFast)
+        }
+        m if m.starts_with("Your finger was not centered") => retry(Retry::NotCentered),
+        m if m.starts_with("Remove your finger") => retry(Retry::Lift),
+        _ => (
+            Scan::Prompt,
+            tr(if swipe {
+                "shell-fingerprint-lock-swipe"
+            } else {
+                "shell-fingerprint-lock-touch"
+            })
+            .into(),
+        ),
+    }
+}
+
+pub async fn claim_offer() -> bool {
+    tokio::task::spawn_blocking(|| policy_byte(b'D', b""))
+        .await
+        .ok()
+        .flatten()
+        == Some(b'1')
+}
+
+pub const OFFER_ARGUMENT: &str = "--offer-fingerprint-approval";
+
+pub(crate) async fn offer_approval() {
+    // The protected authentication process cannot be inspected by the
+    // notification server. Let Settings own the offer and its actions.
+    if approval().await == Approval::Ask && has_enrolled().await {
+        let _ = tokio::process::Command::new(crate::welcome::settings_program())
+            .env_remove(crate::native_helper::CHILD_ROLE)
+            .arg(OFFER_ARGUMENT)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .await;
+    }
+}
+
+pub async fn post_approval_offer() -> zbus::Result<()> {
+    use crate::i18n::service_label as label;
+    use crate::notifications::server::{PATH, SERVICE};
+    let bus = zbus::Connection::session().await?;
+    let proxy = zbus::Proxy::new(&bus, SERVICE, PATH, SERVICE).await?;
+    let mut signals = proxy.receive_all_signals().await?;
+    if !claim_offer().await {
+        return Ok(());
+    }
+    let id: u32 = proxy
+        .call(
+            "Notify",
+            &(
+                label("shell-settings"),
+                0u32,
+                "fingerprint-pattern",
+                label("shell-users-and-family"),
+                label("shell-fingerprint-ask-approval"),
+                vec![
+                    "enable",
+                    label("shell-fingerprint-use-sign-in-action"),
+                    "dismiss",
+                    label("shell-not-now"),
+                ],
+                std::collections::HashMap::from([
+                    ("category", zbus::zvariant::Value::from("device")),
+                    ("resident", zbus::zvariant::Value::from(true)),
+                ]),
+                -1i32,
+            ),
+        )
+        .await?;
+    while let Some(signal) = signals.next().await {
+        match signal
+            .header()
+            .member()
+            .map(zbus::names::MemberName::as_str)
+        {
+            Some("ActionInvoked") => {
+                if let Ok((posted, key)) = signal.body().deserialize::<(u32, String)>()
+                    && posted == id
+                {
+                    let _: zbus::Result<()> = proxy.call("CloseNotification", &(id,)).await;
+                    if key == "enable" || key == "default" {
+                        let _ = tokio::process::Command::new(crate::welcome::settings_program())
+                            .env_remove(crate::native_helper::CHILD_ROLE)
+                            .env("ENZUI_SETTINGS_PAGE", "users/fingerprint")
+                            .stdin(std::process::Stdio::null())
+                            .status()
+                            .await;
+                    }
+                    break;
+                }
+            }
+            Some("NotificationClosed")
+                if signal
+                    .body()
+                    .deserialize::<(u32, u32)>()
+                    .is_ok_and(|(posted, _)| posted == id) =>
+            {
+                break;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }

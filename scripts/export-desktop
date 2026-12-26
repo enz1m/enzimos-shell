@@ -278,7 +278,7 @@ def main():
         problems.append("the exporting checkout has uncommitted changes")
     framework_state = receipt_state(ROOT / "vendor/enzui")
     shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json",
-                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzimos_fingerprint_policy.so", "pam_enzimos_keyring_unlock.so", "enzimos-fingerprint-state", "enzimos-face-camera"]},
+                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzimos_admin.so", "pam_enzimos_fingerprint_policy.so", "pam_enzimos_keyring_unlock.so", "enzimos-fingerprint-state", "enzimos-face-camera"]},
                                  {"source.revision": revision, "framework.revision": lock["framework"]["revision"],
                                   "sources_lock_sha256": sha256(ROOT / "sources.lock.json")}, problems)
     compositor_pins = compositor_source(compositor, compositor / "hyprland-current-build" / compositor_name,
@@ -406,7 +406,7 @@ def main():
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
-    for name in ("pam_enzimos_fingerprint_policy.so", "pam_enzimos_keyring_unlock.so", "enzimos-fingerprint-state",
+    for name in ("pam_enzimos_admin.so", "pam_enzimos_fingerprint_policy.so", "pam_enzimos_keyring_unlock.so", "enzimos-fingerprint-state",
                  "enzimos-face-camera"):
         copy(bin_dir / name, lib / name, 0o755)
         track(lib / name, "greeter")

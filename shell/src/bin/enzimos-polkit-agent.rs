@@ -51,6 +51,8 @@ struct Dialog {
     password: SecretText,
     notice: Option<(String, bool)>,
     checking: bool,
+    fingerprint: Option<String>,
+    requested: bool,
     gate: ArmGate,
 }
 
@@ -58,6 +60,26 @@ struct App {
     current: Option<Dialog>,
     waiting: VecDeque<AuthRequest>,
     theme: EnzTheme,
+}
+
+impl Dialog {
+    fn offer_scan(&mut self) {
+        if self.request.supports_scan
+            && self.gate.armed()
+            && !self.requested
+            && !self.checking
+            && matches!(self.prompt, Some((_, true)))
+            && self.uid == rustix::process::getuid().as_raw()
+            && !self.request.action.starts_with("net.reactivated.fprint.")
+            && !self.request.action.starts_with("dev.enzim.Fingerprint")
+            && !self.request.action.starts_with("org.freedesktop.accounts.")
+        {
+            self.requested = true;
+            send(Command::Scan {
+                id: self.request.id,
+            });
+        }
+    }
 }
 
 impl App {
@@ -84,6 +106,8 @@ impl App {
             password: SecretText::new(String::new()),
             notice: None,
             checking: false,
+            fingerprint: None,
+            requested: false,
             gate: ArmGate::default(),
         };
         dialog.height = system_dialog::height(self.measured(&dialog), 300.0);
@@ -141,7 +165,17 @@ impl App {
                     return ArmGate::wake(Message::Armed);
                 }
             }
-            Message::Armed => {}
+            Message::Armed => {
+                if let Some(dialog) = self.current.as_mut() {
+                    dialog.offer_scan();
+                }
+            }
+            Message::Agent(Event::Fingerprint { id, hint }) => {
+                if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
+                    dialog.fingerprint = hint;
+                    return self.refit();
+                }
+            }
             Message::Appearance => {
                 if self.current.is_some() {
                     let (theme, themed) = system_dialog::theme();
@@ -162,6 +196,7 @@ impl App {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
                     dialog.prompt = Some((text, secret));
                     dialog.checking = false;
+                    dialog.offer_scan();
                     return iced::widget::operation::focus(PASSWORD).chain(self.refit());
                 }
             }
@@ -232,6 +267,8 @@ impl App {
                     let at = people.iter().position(|p| p.uid == dialog.uid).unwrap_or(0);
                     dialog.uid = people[(at + 1) % people.len()].uid;
                     dialog.prompt = None;
+                    dialog.requested = false;
+                    dialog.fingerprint = None;
                     dialog.password = SecretText::new(String::new());
                     dialog.notice = None;
                     send(Command::Identity {
@@ -303,6 +340,13 @@ impl App {
         let mut who = row![avatar, names.width(Length::Fill)]
             .spacing(10)
             .align_y(Alignment::Center);
+        if dialog.fingerprint.is_some() {
+            who = who.push(
+                enzui_widgets::icon::enz_icon("fingerprint-pattern")
+                    .size(22.0)
+                    .into_element(),
+            );
+        }
         if dialog.request.identities.len() > 1 {
             who = who.push(
                 enz_button(tr("shell-switch"), Message::NextIdentity)
@@ -325,7 +369,12 @@ impl App {
             }
             None => (enzimos_shell::i18n::current().text("shell-password"), true),
         };
-        let input = enz_text_field("", "", dialog.password.expose_secret(), |text| {
+        let placeholder = if dialog.fingerprint.is_some() {
+            tr("shell-password")
+        } else {
+            ""
+        };
+        let input = enz_text_field("", placeholder, dialog.password.expose_secret(), |text| {
             Message::Password(SecretText::new(text))
         })
         .secure(secret)
@@ -335,7 +384,7 @@ impl App {
         let note = match &dialog.notice {
             Some((notice, true)) => Note::Error(notice),
             Some((notice, false)) => Note::Info(notice),
-            None => Note::None,
+            None => dialog.fingerprint.as_deref().map_or(Note::None, Note::Info),
         };
         let ready = dialog.prompt.is_some() && !dialog.checking && !dialog.password.is_empty();
         system_dialog::body(
@@ -479,6 +528,7 @@ mod tests {
             message: String::new(),
             identities: Vec::new(),
             preferred: 0,
+            supports_scan: true,
         });
         let dialog = app.current.as_mut().unwrap();
         dialog.prompt = Some(("Password:".into(), true));

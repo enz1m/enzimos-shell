@@ -32,10 +32,12 @@ pub(super) struct Servers {
 }
 
 impl Servers {
-    /// The other place this computer backs up to, seen from the server that
-    /// knows it as `device`.
-    fn elsewhere(&self, device: &str) -> Option<String> {
-        let place = self.destination.as_ref().filter(|d| !d.is_device(device))?;
+    /// A device number alone does not identify a pairing across servers.
+    fn elsewhere(&self, id: &str, device: &str) -> Option<String> {
+        let place = self
+            .destination
+            .as_ref()
+            .filter(|d| !d.is_device(device) || d.server_id != id)?;
         if !place.to_server() {
             return Some(format!("{}/{}", place.server, place.share));
         }
@@ -43,7 +45,7 @@ impl Servers {
         Some(
             paired
                 .into_iter()
-                .find(|s| place.is_device(&s.device_id))
+                .find(|s| place.is_device(&s.device_id) && place.server_id == s.id)
                 .map_or_else(|| place.host.clone(), |s| s.name.clone()),
         )
     }
@@ -130,9 +132,7 @@ async fn read_servers(backend: SystemSettings) -> Result<Paired, Failure> {
     Ok((servers, destination))
 }
 
-/// Turns system backups to the server `id` on or off, with an administrator's
-/// approval. When they can't be turned on, the server's feature goes off again.
-/// Another destination is kept unless `replace` names it.
+/// Undo only a feature change made by this request if setup fails.
 async fn set_backups(
     backend: SystemSettings,
     id: String,
@@ -143,10 +143,11 @@ async fn set_backups(
     let Some(server) = servers.into_iter().find(|s| s.id == id) else {
         return Ok(());
     };
+    let was_enabled = server_link::has(&server.features, "backups");
     let mut features = server.features;
     features.retain(|f| f != "backups");
     if !on {
-        remove_destination(&backend, &server.device_id).await?;
+        remove_destination(&backend, &id, &server.device_id).await?;
         return server_link::set_features(id, features)
             .await
             .map_err(|e| e.message());
@@ -185,12 +186,14 @@ async fn set_backups(
     let Err(reason) = setup.await else {
         return Ok(());
     };
-    let _ = server_link::set_features(id, features).await;
+    if !was_enabled {
+        let _ = server_link::set_features(id.clone(), features).await;
+    }
     if let Some(place) = replace
         && backend
             .backup_remote()
             .await
-            .is_some_and(|d| !d.is_device(&server.device_id))
+            .is_some_and(|d| !d.is_device(&server.device_id) || d.server_id != id)
     {
         let kept = enzimos_shell::tr!("shell-servers-backups-kept", "place" => place.as_str());
         return Err(format!("{reason} {kept}"));
@@ -198,13 +201,16 @@ async fn set_backups(
     Err(reason)
 }
 
-/// Stops system backups to the server that knows this computer as `device`,
-/// also under its earlier name. Another destination stays.
-async fn remove_destination(backend: &SystemSettings, device: &str) -> Result<(), String> {
+/// Leave an unverified destination in place until the pairing matches.
+async fn remove_destination(
+    backend: &SystemSettings,
+    id: &str,
+    device: &str,
+) -> Result<(), String> {
     if backend
         .backup_remote()
         .await
-        .is_some_and(|d| d.is_device(device))
+        .is_some_and(|d| d.is_device(device) && d.server_id == id)
     {
         backend.remote_share_remove().await?;
     }
@@ -214,8 +220,10 @@ async fn remove_destination(backend: &SystemSettings, device: &str) -> Result<()
 /// Forgets the server, then stops system backups to it: its certificate no
 /// longer works.
 async fn forget_server(backend: SystemSettings, id: String, device: String) -> Result<(), String> {
-    server_link::forget(id).await.map_err(|e| e.message())?;
-    remove_destination(&backend, &device).await
+    server_link::forget(id.clone())
+        .await
+        .map_err(|e| e.message())?;
+    remove_destination(&backend, &id, &device).await
 }
 
 fn message(message: ServersMessage) -> Parent {
@@ -518,7 +526,7 @@ impl SettingsApp {
                     .into_iter()
                     .find(|s| s.id == id)
                     .map_or("", |s| s.device_id.as_str());
-                let place = state.elsewhere(device);
+                let place = state.elsewhere(&id, device);
                 return self.servers_set_backups(id, true, place);
             }
             M::SetFeature(id, feature, on) => {
@@ -713,7 +721,7 @@ impl SettingsApp {
             .map(|s| s.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        let elsewhere = self.system.servers.elsewhere(&server.device_id);
+        let elsewhere = self.system.servers.elsewhere(&server.id, &server.device_id);
         let feature_row =
             |feature: &'static str, icon: &'static str, title: String, subtitle: String| {
                 let on = if feature == "backups" {
@@ -975,7 +983,7 @@ impl SettingsApp {
                     );
                 // Pairing never ends backups to another place; the server's
                 // own switch asks about that later.
-                let elsewhere = self.system.servers.elsewhere("");
+                let elsewhere = self.system.servers.elsewhere("", "");
                 for feature in server_link::FEATURES {
                     let kept = elsewhere.as_ref().filter(|_| feature == "backups");
                     let detail = kept.map_or_else(

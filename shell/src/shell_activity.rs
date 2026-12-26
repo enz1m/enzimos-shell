@@ -50,6 +50,7 @@ impl Activity {
 #[derive(Clone, Debug)]
 pub(crate) enum ActivityMessage {
     Service(Event),
+    UpdateAdvanced,
     Focus,
     Windows(u64, Result<Windows, String>),
     RevealCheck(u64),
@@ -227,6 +228,12 @@ impl Shell {
                     self.activity.tray.forget(request, &id);
                 }
                 Task::none()
+            }
+            ActivityMessage::UpdateAdvanced => {
+                self.activity
+                    .tray
+                    .update_advanced(self.activity.snapshot.as_ref());
+                self.sync_activity_panel()
             }
             ActivityMessage::Dismiss(id) => {
                 self.activity.tray.dismiss(&id);

@@ -231,6 +231,25 @@ impl Tray {
         }
     }
 
+    /// Only the Shell publishes system updates. Other Settings failures,
+    /// including backups, still need their own dismissal.
+    pub fn update_advanced(&mut self, snapshot: Option<&Snapshot>) {
+        let failed = |job: &Job| {
+            job.peer_pid == std::process::id()
+                && job.app_id == "dev.enzim.Settings"
+                && job.work.symbol.as_deref() == Some("refresh-cw")
+                && job.outcome == Some(Outcome::Failed)
+        };
+        self.kept.retain(|job| !failed(job));
+        if let Some(snapshot) = snapshot {
+            for job in &snapshot.jobs {
+                if failed(job) {
+                    self.dismiss(&job.id);
+                }
+            }
+        }
+    }
+
     /// Dismisses every finished row among `visible` and the kept failures.
     pub fn clear(&mut self, visible: &[&Job]) {
         let finished: Vec<String> = self
@@ -387,6 +406,26 @@ mod tests {
             jobs,
             received: Instant::now(),
         }
+    }
+
+    #[test]
+    fn update_retry_clears_live_and_retained_update_failures_only() {
+        let mut tray = Tray::default();
+        let mut update = job("1:a", Some(Outcome::Failed));
+        update.peer_pid = std::process::id();
+        update.work.symbol = Some("refresh-cw".into());
+        let mut other = update.clone();
+        other.work.symbol = Some("archive".into());
+        other.id = "1:b".into();
+        let previous = snapshot("g1", vec![update.clone(), other]);
+        tray.sync(None, &previous);
+        update.id = "1:c".into();
+        let current = snapshot("g1", vec![update]);
+        tray.sync(Some(&previous), &current);
+        tray.update_advanced(Some(&current));
+        assert_eq!(tray.rows(&[&current.jobs[0]]).len(), 1);
+        tray.sync(Some(&current), &snapshot("g1", vec![]));
+        assert_eq!(tray.rows(&[])[0].job.id, "g1/1:b");
     }
 
     #[test]

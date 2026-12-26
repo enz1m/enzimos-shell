@@ -634,6 +634,9 @@ impl Shell {
         if let Some(view) = self.emoji_view(id) {
             return view;
         }
+        if let Some(view) = self.remove_app_view(id) {
+            return view;
+        }
         if let Some(view) = self.capture_view(id) {
             return view;
         }

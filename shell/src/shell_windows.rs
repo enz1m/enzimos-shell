@@ -52,8 +52,12 @@ impl Shell {
             Message::Escape(id) if self.clipboard.picker.owns(id) => self.close_clipboard_picker(),
             Message::Opened(id) if self.clipboard.picker.owns(id) => self.bind_transient_glass(id),
             Message::Window(id, event) if self.emoji.owns(id) => self.emoji_window(&event),
+            Message::Window(id, event) if self.remove_app.owns(id) => {
+                self.remove_app_window_event(&event)
+            }
             Message::Window(id, event) if self.osk.owns(id) => self.osk_window(&event),
             Message::Escape(id) if self.emoji.owns(id) => self.close_emoji_picker(),
+            Message::Escape(id) if self.remove_app.owns(id) => self.close_remove_app_dialog(),
             Message::Window(id, window::Event::Closed)
                 if self.secondary_bars.values().any(|bar| bar.id == id) =>
             {

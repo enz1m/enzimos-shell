@@ -124,6 +124,8 @@ pub struct Item {
     pub source: Option<Arc<str>>,
     /// The desktop entry's actions, in the entry's order.
     pub actions: Vec<EntryAction>,
+    /// Whether this item is a native app, Flatpak app, or Browser web app.
+    pub app_kind: crate::web_apps::AppKind,
     /// When a file was last changed, in seconds, if that was read.
     pub changed: Option<i64>,
     normalized: Arc<String>,
@@ -159,6 +161,7 @@ impl Item {
             target,
             source: None,
             actions: Vec::new(),
+            app_kind: crate::web_apps::AppKind::Native,
             changed: None,
         }
     }

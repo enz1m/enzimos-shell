@@ -389,8 +389,8 @@ impl Service {
             )
             .await;
         };
-        let mut origin = match Origin::enzui_portal(&self.identity, sender, BUS_NAME, &app_id).await
-        {
+        let mut origin =
+            match Origin::enzui_portal(&self.identity, sender, BUS_NAME, &app_id, &id).await {
             Ok(origin) => origin,
             Err(error) => return failure(&self.connection, message, "AccessDenied", &error).await,
         };

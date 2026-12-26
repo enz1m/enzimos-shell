@@ -169,6 +169,11 @@ hl.window_rule({
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
+hl.window_rule({
+    name = "desktop-remove-app", match = { class = "^dev[.]enzim[.]RemoveApp$" },
+    float = true, center = true, pin = true, border_size = 0, rounding = 16,
+    decorate = false, stay_focused = true, dim_around = true,
+})
 
 -- The recorder's controls: pinned above everything, and captures show what lies beneath them.
 hl.window_rule({

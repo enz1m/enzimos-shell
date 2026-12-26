@@ -177,7 +177,7 @@ impl Shell {
         self.search.apps_busy = false;
         self.search_scan_apps(false)
     }
-    pub(super) fn search_scan_apps(&mut self, refresh: bool) -> Task<ShellMessage> {
+    pub(crate) fn search_scan_apps(&mut self, refresh: bool) -> Task<ShellMessage> {
         if !self.search.preferences.shows(Category::Apps)
             || self.search.apps_busy
             || (self.search.apps_ready && !refresh)

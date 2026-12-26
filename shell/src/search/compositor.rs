@@ -112,7 +112,7 @@ pub struct SwitcherSnapshot {
     pub entries: Vec<SwitchEntry>,
 }
 
-pub(crate) fn target(value: &serde_json::Value) -> Option<WindowTarget> {
+pub fn target(value: &serde_json::Value) -> Option<WindowTarget> {
     let address = value["address"].as_str()?;
     if address.len() < 3
         || address.len() > 20

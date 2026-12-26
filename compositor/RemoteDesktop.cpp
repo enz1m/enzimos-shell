@@ -216,13 +216,13 @@ static bool shellAppId(std::string_view id) {
             std::ranges::all_of(id.substr(stem.size()), [](char c) { return c >= '0' && c <= '9'; }))
             return true;
     }
-    static constexpr std::array<std::string_view, 42> NAMES = {
+    static constexpr std::array<std::string_view, 43> NAMES = {
         "AgentConsent",  "AssistantPanel",    "AssistantTrigger", "Authentication",     "Capture",        "ClipboardPreview",
         "ControlCenter", "Desktop",           "DevTools",         "Dictation",          "DictationPermission",
         "Dock",          "DriveUnlock",       "EmojiPicker",      "FileChooser",        "GlassSample",    "Keyboard",
         "KeyringPrompt", "Launcher",          "NetworkSecrets",   "NotificationCenter", "NotificationToasts",
         "Osd",           "Pinentry",          "PluginPanel",      "PortalAccess",       "PortalDialog",   "PortalPrint",
-        "QuickSearch",   "RemotePlaceholder", "Settings",         "SharePicker",        "Shortcuts",      "Sidebar",
+        "QuickSearch",   "RemoveApp", "RemotePlaceholder", "Settings",         "SharePicker",        "Shortcuts",      "Sidebar",
         "SidebarBacking", "SidebarPane",      "Switcher",         "Welcome",            "WindowSpread",   "WorkspaceOverview",
         "WritingTools",  "ClipboardPicker",
     };

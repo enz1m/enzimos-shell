@@ -31,6 +31,7 @@ mod shell_controls;
 mod shell_diagnostics;
 mod shell_dictation;
 mod shell_emoji;
+mod shell_remove_app;
 mod shell_light_bar;
 mod shell_media;
 mod shell_messages;
@@ -108,6 +109,7 @@ struct Shell {
     activities_following: bool,
     activities_swipe: Option<activities::Swipe>,
     emoji: shell_emoji::EmojiPicker,
+    remove_app: shell_remove_app::State,
     clipboard: clipboard_panel::State,
     writing: shell_writing::WritingTools,
     capture: shell_capture::Capture,
@@ -433,6 +435,7 @@ impl Shell {
             activities_following: false,
             activities_swipe: None,
             emoji: Default::default(),
+            remove_app: Default::default(),
             clipboard: Default::default(),
             writing: Default::default(),
             capture: Default::default(),
@@ -940,6 +943,7 @@ impl Shell {
             Message::Spread(message) => self.spread_message(message),
             Message::Writing(message) => self.writing_message(message),
             Message::Emoji(message) => self.emoji_message(message),
+            Message::RemoveApp(message) => self.remove_app_message(message),
             Message::ClipboardPanel(message) => self.clipboard_panel_message(message),
             Message::ClipboardPicker(message) => self.clipboard_picker_message(message),
             Message::Capture(message) => self.capture_message(message),

@@ -295,16 +295,21 @@ impl Shell {
                 .avatar_size(size)
                 .into_element();
         }
-        match &item.image {
+        let palette = &self.window_tokens(self.search.window).palette;
+        let base: Element<'a, ShellMessage> = match &item.image {
             Some(path) => enzimos_shell::app_icons::icon(path, size).into_element(size),
             None => container(
                 enz_icon(&item.icon)
                     .size(size * 0.64)
-                    .tint(self.tokens().palette.text_muted)
+                    .tint(palette.text_muted)
                     .into_element(),
             )
             .center(size)
             .into(),
+        };
+        match item.app_kind.web_app() {
+            Some(info) => enzimos_shell::app_icons::web_app_badged(base, info.badge.as_deref(), size, palette),
+            None => base,
         }
     }
 

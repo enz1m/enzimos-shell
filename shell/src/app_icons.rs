@@ -136,6 +136,60 @@ fn send(job: Job) {
     }
 }
 
+/// Renders `base` at `size` with a small corner badge of `owner`'s icon at the bottom right.
+pub fn web_app_badged<'a, M: 'a>(
+    base: iced::Element<'a, M>,
+    badge: Option<&Path>,
+    size: f32,
+    palette: &enzui_theme::Palette,
+) -> iced::Element<'a, M> {
+    use iced::{
+        Alignment, Border, Color, Element, Shadow, Vector,
+        widget::{container, stack},
+    };
+
+    let badge_outer = (size * 0.44).clamp(13.0, 22.0).round();
+    let badge_icon = (badge_outer - 4.0).max(9.0);
+    let badge_glyph: Element<'a, M> = match badge {
+        Some(path) => icon(path, badge_icon).into_element(badge_icon),
+        None => enzui_widgets::icon::enz_icon("globe")
+            .size(badge_icon)
+            .tint(palette.accent)
+            .into_element(),
+    };
+    let bg = palette.surface;
+    let border_color = palette.border;
+    let shadow_color = Color {
+        a: 0.30,
+        ..palette.shadow
+    };
+    let badge = container(badge_glyph)
+        .center(badge_outer)
+        .style(move |_| container::Style {
+            background: Some(bg.into()),
+            border: Border {
+                radius: (badge_outer / 2.0).into(),
+                width: 1.0,
+                color: border_color,
+            },
+            shadow: Shadow {
+                color: shadow_color,
+                blur_radius: 2.0,
+                offset: Vector::new(0.0, 1.0),
+            },
+            ..Default::default()
+        });
+    let positioned_badge = container(badge)
+        .width(size)
+        .height(size)
+        .align_x(Alignment::End)
+        .align_y(Alignment::End);
+    stack![container(base).center(size), positioned_badge]
+        .width(size)
+        .height(size)
+        .into()
+}
+
 /// The icon file at `path`, to be drawn at `size` logical pixels.
 ///
 /// Never waits: a picture that is not in memory yet is read in the background, and the file

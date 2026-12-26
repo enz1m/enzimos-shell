@@ -475,6 +475,22 @@ impl Shell {
                     Key::Named(Named::ArrowUp) => self.search_message(Message::Navigate(-1)),
                     Key::Named(Named::PageDown) => self.search_message(Message::Navigate(PAGE)),
                     Key::Named(Named::PageUp) => self.search_message(Message::Navigate(-PAGE)),
+                    Key::Named(Named::ContextMenu) if !repeat => {
+                        if let Some(item) = self.search.model.selected_item().cloned() {
+                            let id = super::results::result_id(&item);
+                            self.dock_search_open_menu_for(item, id)
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    Key::Named(Named::F10) if !repeat && modifiers.shift() => {
+                        if let Some(item) = self.search.model.selected_item().cloned() {
+                            let id = super::results::result_id(&item);
+                            self.dock_search_open_menu_for(item, id)
+                        } else {
+                            Task::none()
+                        }
+                    }
                     Key::Named(Named::Enter) if !repeat && self.search.alias.is_some() => {
                         self.search_message(Message::AliasSave)
                     }

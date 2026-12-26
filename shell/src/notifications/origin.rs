@@ -223,6 +223,7 @@ impl Origin {
         sender: &str,
         name: &str,
         app_id: &str,
+        notification_id: &str,
     ) -> Result<Self, String> {
         let bus = zbus::fdo::DBusProxy::new(connection).await.map_err(error)?;
         let owner = bus
@@ -235,6 +236,7 @@ impl Origin {
         let (pid, uid) = credentials(connection, sender).await?;
         let sender = sender.to_owned();
         let app_id = app_id.to_owned();
+        let notification_id = notification_id.to_owned();
         tokio::task::spawn_blocking(move || {
             let proc = format!("/proc/{pid}/exe");
             let start = session::start(pid).map_err(error)?;
@@ -247,23 +249,37 @@ impl Origin {
             {
                 return Err(error("portal identity"));
             }
-            let label = crate::default_apps::name(&app_id)
-                .map(|name| safe_label(&name))
+            let web_app = crate::web_apps::lookup_notification_web_app(&app_id, &notification_id);
+            let effective_id = web_app
+                .as_ref()
+                .map_or(app_id.as_str(), |info| info.launcher_id.as_str());
+            let label = web_app
+                .as_ref()
+                .map(|info| safe_label(&info.name))
                 .filter(|label| !label.is_empty())
+                .or_else(|| {
+                    crate::default_apps::name(effective_id)
+                        .map(|name| safe_label(&name))
+                        .filter(|label| !label.is_empty())
+                })
                 .unwrap_or_else(|| {
-                    if app_id.is_empty() {
+                    if effective_id.is_empty() {
                         tr("shell-application").into()
                     } else {
-                        safe_label(&app_id)
+                        safe_label(effective_id)
                     }
                 });
+            let app_icon = web_app
+                .as_ref()
+                .and_then(|info| info.icon.clone())
+                .or_else(|| crate::icon_theme::lookup(effective_id, 48));
             Ok(Self {
                 sender,
-                principal: executable_principal(Path::new(&format!("portal:{app_id}"))),
+                principal: executable_principal(Path::new(&format!("portal:{effective_id}"))),
                 label,
                 icon: "package".into(),
-                app_icon: crate::icon_theme::lookup(&app_id, 48),
-                desktop: None,
+                app_icon,
+                desktop: web_app.map(|info| info.desktop_path),
                 pid,
                 start,
                 device: meta.dev(),

@@ -119,7 +119,20 @@ fn desktop_entry(
     }
     let text = std::str::from_utf8(&bytes).ok()?;
     let fields = desktop_fields(text, "[Desktop Entry]");
-    let flatpak = fields.contains_key("X-Flatpak");
+    let portal_apps_dir = crate::web_apps::portal_applications_dir();
+    let mut app_kind = crate::web_apps::classify_desktop_entry(
+        path,
+        id,
+        text,
+        &fields,
+        "",
+        None,
+        portal_apps_dir.as_deref(),
+    );
+    // Keep the catalogue edition stable for overrides. Only a verified export
+    // receives the Flatpak removal action through app_kind.
+    let flatpak = fields.contains_key("X-Flatpak")
+        && !matches!(app_kind, crate::web_apps::AppKind::WebApp(_));
     let (catalogue, search) = if let EntryPurpose::Catalogue { seen, search } = purpose {
         // A hidden entry masks later entries of its own edition.
         let editions = seen.entry(id.to_owned()).or_default();
@@ -194,6 +207,11 @@ fn desktop_entry(
         .map(PathBuf::from)
         .filter(|program| program.is_absolute());
     let actions = desktop_actions(text, fields.get("Actions").copied(), path, &identity);
+    if let crate::web_apps::AppKind::WebApp(info) = &mut app_kind {
+        info.name.clone_from(&title);
+        info.icon.clone_from(&image);
+        info.badge = crate::app_icons::for_app(&info.owner, 32, 32);
+    }
     let mut item = Item::new(
         if flatpak {
             format!("app:flatpak/{id}")
@@ -216,6 +234,7 @@ fn desktop_entry(
     }
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
     item.actions = actions;
+    item.app_kind = app_kind;
     if fields.get("DBusActivatable") == Some(&"true")
         || fields
             .get("Exec")

@@ -617,6 +617,8 @@ pub struct Group {
     pub windows: Vec<Window>,
     /// The app's desktop-entry actions, offered in its menu.
     pub actions: Vec<crate::search::EntryAction>,
+    /// Owning app ID when this group is a Browser web app.
+    pub web_app_badge: Option<Option<std::path::PathBuf>>,
 }
 /// The app's only window on any desktop, not counting its dialogs.
 pub fn sole_window<'a>(group: &Group, windows: &'a [Window]) -> Option<&'a Window> {
@@ -743,6 +745,12 @@ pub fn groups(
             builtin: None,
             windows: own,
             actions: app.map(|app| app.item.actions.clone()).unwrap_or_default(),
+            web_app_badge: app.and_then(|app| {
+                app.item
+                    .app_kind
+                    .web_app()
+                    .map(|info| info.badge.clone())
+            }),
         });
     }
     let builtins = preferences
@@ -784,6 +792,7 @@ pub fn groups(
             builtin: Some(builtin),
             windows: Vec::new(),
             actions: Vec::new(),
+            web_app_badge: None,
         });
     }
     result

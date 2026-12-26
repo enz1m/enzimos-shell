@@ -547,6 +547,18 @@ impl Shell {
         // The button for all apps is above the first row.
         let first = usize::from(layout.more && last > 0);
         let next = match (key, at) {
+            (Named::ContextMenu, Some(_)) if !repeat => {
+                let spot = self.search.launcher.at?;
+                let item = self.search.launcher.item(spot)?.clone();
+                let id = super::launcher_view::spot_id(spot, Some(&item));
+                return Some(self.dock_search_open_menu_for(item, id));
+            }
+            (Named::F10, Some(_)) if !repeat && modifiers.shift() => {
+                let spot = self.search.launcher.at?;
+                let item = self.search.launcher.item(spot)?.clone();
+                let id = super::launcher_view::spot_id(spot, Some(&item));
+                return Some(self.dock_search_open_menu_for(item, id));
+            }
             (Named::Enter, Some(_)) if !repeat => {
                 if self.search.launcher.at == Some(Spot::Everything) {
                     return Some(self.launcher_event(Event::Everything(true)));

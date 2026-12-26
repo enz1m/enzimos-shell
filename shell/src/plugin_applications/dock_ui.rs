@@ -485,12 +485,20 @@ fn group_icon<'a>(
     let glyph = if matches!(group.builtin, Some(Builtin::Action(Action::Applications))) {
         enzimos_shell::brand::mark(size).into_element()
     } else if let Some(image) = &group.image {
-        enzimos_shell::app_icons::icon(image, size).into_element(size)
+        let base = enzimos_shell::app_icons::icon(image, size).into_element(size);
+        match group.web_app_badge.as_ref() {
+            Some(owner) => enzimos_shell::app_icons::web_app_badged(base, owner.as_deref(), size, palette),
+            None => base,
+        }
     } else {
-        enzui_widgets::icon::enz_icon(&group.icon)
+        let base = enzui_widgets::icon::enz_icon(&group.icon)
             .size(size)
             .tint(palette.text)
-            .into_element()
+            .into_element();
+        match group.web_app_badge.as_ref() {
+            Some(owner) => enzimos_shell::app_icons::web_app_badged(base, owner.as_deref(), size, palette),
+            None => base,
+        }
     };
     if !backing {
         return glyph;
@@ -3049,11 +3057,46 @@ impl Shell {
         } else {
             &self.dock.closed
         };
+        let item_for_hold = item.clone();
+        let id_for_hold = id.clone();
+        let action: Element<'a, Message> = enzimos_shell::secondary_press::secondary_press(
+            action,
+            Some(move |point: iced::Point| {
+                message(Event::Search(
+                    Box::new(item_for_hold.clone()),
+                    id_for_hold.clone(),
+                    ContextMenuEvent::Invoked(
+                        enzui_core::context_menu::InvocationKind::Pointer(
+                            enzui_core::context_menu::Point::new(point.x, point.y),
+                        ),
+                    ),
+                ))
+            }),
+        )
+        .reduced_motion(self.tokens().motion.reduced_motion)
+        .into();
         let item = item.clone();
         enz_context_menu_host(action, &self.dock.search_model, state, move |event| {
             message(Event::Search(Box::new(item.clone()), id.clone(), event))
         })
         .into()
+    }
+
+    pub(crate) fn dock_search_open_menu_for(
+        &mut self,
+        item: enzimos_shell::search::Item,
+        id: iced::advanced::widget::Id,
+    ) -> Task<Message> {
+        let Some(window) = self.search.window else { return Task::none() };
+        enzimos_shell::widget_bounds::bounds(window, id.clone()).then(move |bounds| {
+            let Some(rect) = bounds else { return Task::none() };
+            Task::done(message(Event::Search(
+                Box::new(item.clone()), id.clone(),
+                ContextMenuEvent::Invoked(enzui_core::context_menu::InvocationKind::Keyboard(
+                    enzui_core::context_menu::Rect::new(rect.x, rect.y, rect.width, rect.height),
+                )),
+            )))
+        })
     }
     fn dock_can_offer_opt_in(&self) -> bool {
         !self.dock.search_saving
@@ -3185,6 +3228,10 @@ impl Shell {
                     tr("shell-dock-settings"),
                 ));
             }
+            if item.app_kind.is_removable() {
+                rows.push(MenuEntryModel::separator("before-remove"));
+                rows.push(MenuEntryModel::command("remove", "Remove…").icon("trash-2"));
+            }
             self.dock.search_model = MenuModel::new(rows);
             self.dock.search_state.open_with_restore(
                 invocation,
@@ -3253,6 +3300,11 @@ impl Shell {
                         let task = self.dock_launch_action(action, false);
                         Task::batch([task, self.close_search()])
                     })
+            }
+            Some("remove") if item.app_kind.is_removable() => {
+                let close = self.close_search();
+                let open = self.open_remove_app_dialog(item);
+                Task::batch([close, open])
             }
             Some("settings") if self.dock_active() => self.dock_plugin_settings(),
             Some("settings") => Task::done(Message::SettingsPage("section/dock/enabled")),

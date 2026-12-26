@@ -30,6 +30,7 @@ impl Message {
             Self::Switcher(..) => "Switcher",
             Self::Spread(..) => "Spread",
             Self::Emoji(..) => "Emoji",
+            Self::RemoveApp(..) => "RemoveApp",
             Self::ClipboardPanel(..) => "ClipboardPanel",
             Self::ClipboardPicker(..) => "ClipboardPicker",
             Self::Writing(..) => "Writing",

@@ -24,13 +24,21 @@ fn scaled(px: f32) -> f32 {
     enzui_theme::text_scale::effective().apply_px(px)
 }
 
-fn picture(item: &Item, size: f32, muted: iced::Color) -> Element<'_, ShellMessage> {
-    match &item.image {
+fn picture<'a>(
+    item: &'a Item,
+    size: f32,
+    palette: &enzui_theme::Palette,
+) -> Element<'a, ShellMessage> {
+    let base: Element<'a, ShellMessage> = match &item.image {
         Some(path) => enzimos_shell::app_icons::icon(path, size).into_element(size),
         None => enz_icon(&item.icon)
             .size(size * 0.62)
-            .tint(muted)
+            .tint(palette.text_muted)
             .into_element(),
+    };
+    match item.app_kind.web_app() {
+        Some(info) => enzimos_shell::app_icons::web_app_badged(base, info.badge.as_deref(), size, palette),
+        None => base,
     }
 }
 
@@ -174,7 +182,7 @@ impl Shell {
     fn launcher_tile<'a>(&'a self, item: &'a Item) -> Element<'a, ShellMessage> {
         let palette = self.window_tokens(self.search.window).palette;
         column![
-            container(picture(item, launcher::ICON, palette.text_muted))
+            container(picture(item, launcher::ICON, &palette))
                 .center_x(Length::Fill)
                 .center_y(launcher::ICON + 4.0),
             container(
@@ -302,7 +310,7 @@ impl Shell {
                 };
                 let index = line * 2 + column;
                 let content = row![
-                    container(picture(item, 28.0, palette.text_muted)).center_x(30),
+                    container(picture(item, 28.0, &palette)).center_x(30),
                     column![
                         enz_text(&item.title)
                             .size_px(scaled(13.0))
@@ -344,7 +352,7 @@ impl Shell {
         let folders = &self.search.launcher.places.folders[..layout.places];
         let places = row(folders.iter().enumerate().map(|(index, item)| {
             let content = column![
-                container(picture(item, 26.0, palette.text_muted)).center_x(Length::Fill),
+                container(picture(item, 26.0, &palette)).center_x(Length::Fill),
                 enz_text(&item.title)
                     .size_px(scaled(12.0))
                     .single_line_elided()

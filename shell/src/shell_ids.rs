@@ -34,6 +34,7 @@ const NAMES: &[&str] = &[
     "PortalDialog",
     "PortalPrint",
     "QuickSearch",
+    "RemoveApp",
     "RemotePlaceholder",
     "Settings",
     "SharePicker",

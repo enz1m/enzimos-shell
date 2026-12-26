@@ -76,7 +76,7 @@ pub(crate) struct State {
     pub feedback: Option<String>,
     pub(super) pending_preference: Option<Change>,
     pub(super) pending_desktop: Option<SettingChange>,
-    pub(super) apps: Inventory,
+    pub(crate) apps: Inventory,
     pub(super) apps_ready: bool,
     pub(super) apps_busy: bool,
     pub(super) apps_generation: u64,

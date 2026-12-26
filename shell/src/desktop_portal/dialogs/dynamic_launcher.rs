@@ -7,6 +7,11 @@ use zbus::zvariant::{ObjectPath, OwnedValue, Structure, Value};
 const APPLICATION: u32 = 1;
 const WEB_APP: u32 = 2;
 const MAX_ICON_BYTES: usize = 4 * 1024 * 1024;
+const BROWSER_APP_ID: &str = "dev.enzim.Browser";
+
+fn install_token_response(app_id: &str) -> u32 {
+    if app_id == BROWSER_APP_ID { 0 } else { 2 }
+}
 
 pub(super) struct DynamicLauncher(Dialogs);
 
@@ -171,8 +176,8 @@ impl DynamicLauncher {
         }
     }
 
-    fn request_install_token(&self, _app_id: &str, _options: Options) -> u32 {
-        2
+    fn request_install_token(&self, app_id: &str, _options: Options) -> u32 {
+        install_token_response(app_id)
     }
 }
 
@@ -206,5 +211,13 @@ mod tests {
         assert!(preview(&svg(64)).is_some());
         assert!(preview(&svg(4097)).is_none());
         assert!(preview(&icon(b"truncated icon".to_vec())).is_none());
+    }
+
+    #[test]
+    fn install_token_allows_only_verified_browser() {
+        assert_eq!(install_token_response("dev.enzim.Browser"), 0);
+        assert_eq!(install_token_response("dev.enzim.Browser.WebApp.w0123456789abcdef"), 2);
+        assert_eq!(install_token_response("org.example.Other"), 2);
+        assert_eq!(install_token_response(""), 2);
     }
 }

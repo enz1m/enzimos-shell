@@ -55,19 +55,16 @@ fn connected_drives() -> Vec<String> {
     names.sort();
     names
 }
-/// Sizes of internal system disks (backing `/` or `/boot`) and virtual block devices,
-/// plus sizes of partitioned external whole disks whose partitions are listed separately.
+/// Device numbers of the disks behind the running system and of virtual block devices,
+/// plus those of partitioned external disks, whose partitions are listed separately.
 struct LocalDiskHints {
-    hidden_sizes: std::collections::BTreeSet<u64>,
-    partitioned_whole_sizes: std::collections::BTreeSet<u64>,
+    hidden: std::collections::BTreeSet<String>,
+    partitioned: std::collections::BTreeSet<String>,
 }
-fn block_bytes(name: &str) -> Option<u64> {
-    std::fs::read_to_string(format!("/sys/class/block/{name}/size"))
-        .ok()?
-        .trim()
-        .parse::<u64>()
+fn device_number(name: &str) -> Option<String> {
+    std::fs::read_to_string(format!("/sys/class/block/{name}/dev"))
         .ok()
-        .map(|sectors| sectors.saturating_mul(512))
+        .map(|number| number.trim().to_owned())
 }
 fn parent_disk(name: &str) -> Option<String> {
     let link = std::fs::read_link(format!("/sys/class/block/{name}")).ok()?;
@@ -114,58 +111,52 @@ fn local_disk_hints() -> LocalDiskHints {
             }
         }
     }
-    let mut hidden_sizes = BTreeSet::new();
-    let mut partitioned_whole_sizes = BTreeSet::new();
+    let mut hidden = BTreeSet::new();
+    let mut partitioned = BTreeSet::new();
     if let Ok(entries) = std::fs::read_dir("/sys/class/block") {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(number) = device_number(&name) else {
+                continue;
+            };
             let virtual_dev = name.starts_with("loop")
                 || name.starts_with("zram")
                 || name.starts_with("ram")
                 || name.starts_with("nbd")
                 || name.starts_with("dm-");
+            let parent = parent_disk(&name);
             let is_system = system_disks.contains(&name)
-                || parent_disk(&name).is_some_and(|p| system_disks.contains(&p));
-            if let Some(bytes) = block_bytes(&name) {
-                if virtual_dev || is_system || bytes == 0 {
-                    hidden_sizes.insert(bytes);
-                } else if parent_disk(&name).is_none() {
-                    let has_parts = std::fs::read_dir(format!("/sys/class/block/{name}"))
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .any(|child| child.path().join("partition").exists());
-                    if has_parts {
-                        partitioned_whole_sizes.insert(bytes);
-                    }
-                }
+                || parent.as_ref().is_some_and(|p| system_disks.contains(p));
+            if virtual_dev || is_system {
+                hidden.insert(number);
+            } else if parent.is_none()
+                && std::fs::read_dir(entry.path())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|child| child.path().join("partition").exists())
+            {
+                partitioned.insert(number);
             }
         }
     }
     LocalDiskHints {
-        hidden_sizes,
-        partitioned_whole_sizes,
+        hidden,
+        partitioned,
     }
 }
 fn hide_unusable_candidate(candidate: &backup_setup::Candidate, hints: &LocalDiskHints) -> bool {
-    if matches!(
-        candidate.reason.as_str(),
-        "unsupported-device-type" | "identity-or-independence-unavailable"
-    ) {
+    // Device types other than disks and partitions are layers over a listed drive or
+    // optical drives; a disk without a size is an empty card reader.
+    if candidate.reason == "unsupported-device-type" || candidate.bytes == Some(0) {
         return true;
     }
-    if let Some(bytes) = candidate.bytes {
-        if hints.hidden_sizes.contains(&bytes) {
-            return true;
-        }
-        if candidate.label.is_empty()
-            && candidate.reason == "existing-btrfs-required"
-            && hints.partitioned_whole_sizes.contains(&bytes)
-        {
-            return true;
-        }
-    }
-    false
+    candidate.device.as_ref().is_some_and(|device| {
+        hints.hidden.contains(device)
+            || (candidate.label.is_empty()
+                && candidate.reason == "existing-btrfs-required"
+                && hints.partitioned.contains(device))
+    })
 }
 fn candidate_display_name(candidate: &backup_setup::Candidate) -> String {
     match (candidate.model.trim(), candidate.label.trim()) {
@@ -881,35 +872,29 @@ mod tests {
     #[test]
     fn internal_and_virtual_disks_are_hidden_while_unusable_external_drives_stay_visible() {
         let hints = LocalDiskHints {
-            hidden_sizes: [512_000_000_000, 536_870_912].into_iter().collect(),
-            partitioned_whole_sizes: [32_000_000_000].into_iter().collect(),
+            hidden: ["259:0".into()].into(),
+            partitioned: ["8:0".into()].into(),
         };
-        let make = |model: &str, label: &str, bytes: u64, reason: &str| backup_setup::Candidate {
-            model: model.into(),
+        let make = |label: &str, device: &str, reason: &str| backup_setup::Candidate {
+            model: String::new(),
             label: label.into(),
-            bytes: Some(bytes),
+            bytes: Some(1_000_204_886_016),
+            device: Some(device.into()),
             token: None,
             reason: reason.into(),
         };
-        assert!(hide_unusable_candidate(
-            &make(
-                "Internal SSD",
-                "",
-                512_000_000_000,
-                "existing-btrfs-required"
-            ),
-            &hints
-        ));
-        assert!(hide_unusable_candidate(
-            &make("", "", 500_000_000_000, "unsupported-device-type"),
-            &hints
-        ));
-        assert!(hide_unusable_candidate(
-            &make("USB Stick", "", 32_000_000_000, "existing-btrfs-required"),
-            &hints
-        ));
-        let usb_part = make("", "MY_USB", 31_998_000_000, "existing-btrfs-required");
-        assert!(!hide_unusable_candidate(&usb_part, &hints));
+        let hidden = |candidate| hide_unusable_candidate(&candidate, &hints);
+        assert!(hidden(make("", "259:0", "existing-btrfs-required")));
+        assert!(hidden(make("", "8:0", "existing-btrfs-required")));
+        assert!(hidden(make("", "254:0", "unsupported-device-type")));
+        assert!(!hidden(make("", "8:16", "existing-btrfs-required")));
+        assert!(!hidden(make(
+            "",
+            "8:16",
+            "identity-or-independence-unavailable"
+        )));
+        let usb_part = make("MY_USB", "8:1", "existing-btrfs-required");
         assert_eq!(candidate_display_name(&usb_part), "MY_USB");
+        assert!(!hidden(usb_part));
     }
 }

@@ -858,6 +858,9 @@ pub fn turn_error(code: &str) -> Option<String> {
     if let Some(text) = crate::agent_accounts::error(code) {
         return Some(text);
     }
+    if let Some(reason) = code.strip_prefix("provider-refused:") {
+        return Some(tr!("shell-assistant-provider-refused", "reason" => reason));
+    }
     let key = match code {
         "gateway-unavailable" => "shell-assistant-gateway-unavailable",
         "local-models-unavailable" => "shell-assistant-local-models-unavailable",
@@ -866,6 +869,9 @@ pub fn turn_error(code: &str) -> Option<String> {
         "local-model-out-of-memory" => "shell-assistant-local-model-out-of-memory",
         "provider-timeout" => "shell-assistant-provider-timeout",
         "online-provider-timeout" => "shell-assistant-online-provider-timeout",
+        "provider-not-approved" => "shell-assistant-provider-not-approved",
+        "provider-unavailable" => "shell-assistant-provider-unavailable",
+        "provider-context-limit" => "shell-assistant-provider-context-limit",
         "request-unavailable" => "shell-assistant-request-unavailable",
         "invalid-attachments" => "shell-assistant-invalid-attachments",
         "screenshot-access-off" => "shell-assistant-screenshot-access-off",
@@ -892,6 +898,8 @@ pub fn turn_error_settings(text: &str) -> Option<&'static str> {
         "shell-assistant-local-model-missing",
         "shell-assistant-local-model-out-of-memory",
         "shell-assistant-provider-timeout",
+        "shell-assistant-provider-not-approved",
+        "shell-assistant-provider-unavailable",
     ]
     .into_iter()
     .any(|key| tr(key) == text)

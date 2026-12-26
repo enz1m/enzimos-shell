@@ -863,23 +863,13 @@ async fn mapped_apps(connection: &zbus::Connection) -> Option<Vec<String>> {
     )
 }
 
-async fn app_has_mapped_window(connection: &zbus::Connection, app_id: &str) -> bool {
+// A failed query or an incomplete first snapshot cannot justify telling
+// someone that the app has no windows. Only a known absence can.
+async fn known_windowless(connection: &zbus::Connection, app_id: &str) -> bool {
     valid_app_id(app_id)
         && mapped_apps(connection)
             .await
-            .is_some_and(|apps| apps.iter().any(|app| app == app_id))
-}
-
-// The shell's window feed as app id -> state (1 running); apps it does not
-// list have no window, which the frontend counts as background.
-async fn app_states(connection: &zbus::Connection) -> HashMap<String, OwnedValue> {
-    let mut states = HashMap::new();
-    if let Some(apps) = mapped_apps(connection).await {
-        for app in apps {
-            states.insert(app, OwnedValue::from(1u32));
-        }
-    }
-    states
+            .is_some_and(|apps| !apps.iter().any(|app| app == app_id))
 }
 
 struct Background {
@@ -907,7 +897,7 @@ async fn icon_gone(
     while valid_app_id(app_id) && crate::tray::shows_icon_of(connection, app_id).await {
         shown = true;
         next(changes).await;
-        if app_has_mapped_window(connection, app_id).await {
+        if !known_windowless(connection, app_id).await {
             break;
         }
         if !crate::tray::shows_icon_of(connection, app_id).await {
@@ -946,7 +936,7 @@ async fn settles(connection: &zbus::Connection, app_id: &str) -> bool {
     let running = !has_quit(app_id);
     for _ in 0..8 {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        if (running && has_quit(app_id)) || app_has_mapped_window(connection, app_id).await {
+        if (running && has_quit(app_id)) || !known_windowless(connection, app_id).await {
             return true;
         }
     }
@@ -987,8 +977,14 @@ impl Background {
     async fn get_app_state(
         &self,
         #[zbus(connection)] connection: &zbus::Connection,
-    ) -> HashMap<String, OwnedValue> {
-        app_states(connection).await
+    ) -> zbus::fdo::Result<HashMap<String, OwnedValue>> {
+        let apps = mapped_apps(connection)
+            .await
+            .ok_or_else(|| zbus::fdo::Error::Failed("Window list unavailable".into()))?;
+        Ok(apps
+            .into_iter()
+            .map(|app| (app, OwnedValue::from(1u32)))
+            .collect())
     }
 
     // Background response codes: 1 allows, 0 closes the app, and 2 allows only this request.
@@ -1007,7 +1003,7 @@ impl Background {
         // Snapshot the change counter before querying so an intervening window map is not missed.
         let mut changes = self.changes.clone();
         changes.borrow_and_update();
-        if app_has_mapped_window(connection, app_id).await {
+        if !known_windowless(connection, app_id).await {
             return (
                 0,
                 HashMap::from([("result".to_owned(), OwnedValue::from(2u32))]),
@@ -1067,7 +1063,7 @@ impl Background {
                 () = cancel.notified() => break 2,
                 shown = icon_gone(connection, app_id, &mut changes) => shown,
             };
-            if had_icon && (has_quit(app_id) || app_has_mapped_window(connection, app_id).await) {
+            if (had_icon && has_quit(app_id)) || !known_windowless(connection, app_id).await {
                 break 2;
             }
             let (reply, mut answer) = oneshot::channel();
@@ -1081,13 +1077,13 @@ impl Background {
                     choice = &mut answer => break Some(background_result(choice)),
                     () = cancel.notified() => break Some(background_result(answer.try_recv())),
                     () = next(&mut changes) => {
-                        let mapped = app_has_mapped_window(connection, app_id).await;
-                        if mapped || crate::tray::shows_icon_of(connection, app_id).await {
+                        let dismiss = !known_windowless(connection, app_id).await;
+                        if dismiss || crate::tray::shows_icon_of(connection, app_id).await {
                             break match answer.try_recv() {
                                 Ok(answer) => Some(u32::from(answer.granted)),
                                 Err(_) => {
                                     let _ = chooser.events.send(Event::Close(id));
-                                    mapped.then_some(2)
+                                    dismiss.then_some(2)
                                 }
                             };
                         }
@@ -1952,10 +1948,28 @@ mod tests {
             "/org/freedesktop/portal/desktop/notify/background3",
             "dev.enzim.Calendar",
         );
+        let reply = tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .expect("unknown inventory timeout")
+            .expect("unknown inventory join");
+        assert_eq!(notify_result(&reply), 2);
+        assert!(events_rx.try_recv().is_err());
+
+        {
+            let mut state = feed_state.lock().unwrap();
+            state.generation = 6;
+            state.known = true;
+            state.apps.clear();
+        }
+        let pending = call_notify(
+            client.clone(),
+            "/org/freedesktop/portal/desktop/notify/background_allow",
+            "dev.enzim.Calendar",
+        );
         match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
             .await
-            .expect("unknown inventory event timeout")
-            .expect("unknown inventory event")
+            .expect("allow event timeout")
+            .expect("allow event")
         {
             Event::Access(_, reply) => reply.send(true.into()).expect("send allow"),
             other => panic!("unexpected event: {other:?}"),
@@ -1966,12 +1980,6 @@ mod tests {
             .expect("allow join");
         assert_eq!(notify_result(&reply), 1);
 
-        {
-            let mut state = feed_state.lock().unwrap();
-            state.generation = 6;
-            state.known = true;
-            state.apps.clear();
-        }
         let pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background4",

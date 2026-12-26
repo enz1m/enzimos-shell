@@ -546,6 +546,13 @@ impl Overview {
         installed(&pending.result(&self.receipt)?)
     }
 
+    /// The running preview, when it is the version saved before the interrupted update.
+    pub fn way_back(&self) -> Option<&Point> {
+        self.points
+            .iter()
+            .find(|point| self.preview && point.interrupted && point.state == PointState::Current)
+    }
+
     /// Whether a restart is needed to activate the pending changes.
     pub fn restart_required(&self) -> bool {
         matches!(self.activation, Some(Activation::Restart(_)))

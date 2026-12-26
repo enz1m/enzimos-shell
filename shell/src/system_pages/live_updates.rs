@@ -60,6 +60,8 @@ pub(in crate::settings_app) enum LiveMessage {
     Try(String),
     Keep(Option<String>),
     KeepConfirmed(String),
+    /// Leave an interrupted update: keep this version and restart into it.
+    GoBack(String),
     Confirm(String),
     Repair,
     Adopt,
@@ -209,6 +211,7 @@ impl SettingsApp {
                 | LiveMessage::Install(_)
                 | LiveMessage::Try(_)
                 | LiveMessage::KeepConfirmed(_)
+                | LiveMessage::GoBack(_)
                 | LiveMessage::Confirm(_)
                 | LiveMessage::Repair
                 | LiveMessage::Adopt
@@ -450,6 +453,27 @@ impl SettingsApp {
                     },
                     |result| wrap(LiveMessage::Done(result)),
                 )
+            }
+            LiveMessage::GoBack(id) => {
+                state.working = Some(id.clone());
+                state.notice = None;
+                Task::future(async move { backend.live_keep(&id).await }).then(|result| {
+                    let restart = matches!(result, Ok(true));
+                    let notice = result.map(|once| {
+                        tr(if once {
+                            "shell-live-keep-selected"
+                        } else {
+                            "shell-live-keep-manual"
+                        })
+                        .to_owned()
+                    });
+                    let done = Task::done(wrap(LiveMessage::Done(notice)));
+                    if restart {
+                        done.chain(Task::done(Parent::System(Message::Reboot)))
+                    } else {
+                        done
+                    }
+                })
             }
             LiveMessage::Confirm(id) => {
                 state.working = Some(id.clone());
@@ -695,31 +719,24 @@ impl SettingsApp {
                     tr("shell-runtime-recovery").into(),
                     None,
                 )
-            } else if overview.interrupted
-                && (overview.preview || overview.restored.as_ref().is_some_and(|r| r.awaiting_keep))
-            {
+            } else if let Some(point) = overview.way_back() {
                 (
                     tr("shell-live-interrupted-title").into(),
                     tr("shell-live-interrupted-preview-detail").into(),
-                    None,
-                )
-            } else if overview.interrupted {
-                let saved = overview
-                    .points
-                    .iter()
-                    .find(|point| point.interrupted)
-                    .and_then(|point| when_text(point.when, clock));
-                (
-                    tr("shell-live-interrupted-title").into(),
-                    match saved {
-                        Some(date) => tr!("shell-live-interrupted-detail", "date" => date),
-                        None => tr("shell-live-interrupted-detail-undated").into(),
-                    },
                     Some(primary(
-                        tr("shell-live-repair"),
-                        wrap(LiveMessage::Repair),
+                        tr("shell-live-interrupted-go-back"),
+                        wrap(LiveMessage::GoBack(point.id.clone())),
                         writes,
                     )),
+                )
+            } else if overview.interrupted
+                && !overview.preview
+                && overview.review == Review::NotChecked
+            {
+                (
+                    tr("shell-live-interrupted-title").into(),
+                    tr("shell-live-interrupted-detail").into(),
+                    None,
                 )
             } else if let Some(repair) = overview.repair {
                 (
@@ -1448,7 +1465,8 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        if overview.preview {
+        // An interrupted update has its own way back.
+        if overview.preview && overview.way_back().is_none() {
             let preview_point = overview
                 .points
                 .iter()

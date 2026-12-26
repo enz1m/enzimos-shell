@@ -41,47 +41,7 @@ pub(crate) enum Report {
     LockedOut,
 }
 
-/// What a pam_fprintd message says, read from its untranslated text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Scan {
-    /// The reader is waiting for a finger.
-    Prompt,
-    Retry,
-    NoMatch,
-    TimedOut,
-}
-
-// pam_fprintd translates with the calling process's locale, which neither the
-// lock nor greetd sets, so its C-locale messages are mapped to localized text.
-pub(crate) fn guidance(message: &str) -> (Scan, String) {
-    let swipe = message.contains("wip");
-    let retry = |retry: policy::Retry| (Scan::Retry, retry.hint(swipe).to_owned());
-    match message {
-        "Failed to match fingerprint" => (Scan::NoMatch, tr("shell-fingerprint-try-again").into()),
-        "Verification timed out" => (
-            Scan::TimedOut,
-            tr("shell-fingerprint-timed-out-sign-in").into(),
-        ),
-        "Place your finger on the reader again" | "Swipe your finger again" => {
-            retry(policy::Retry::Unclear)
-        }
-        "Swipe was too short, try again" => retry(policy::Retry::TooShort),
-        "Swipe was too fast, try again" | "Finger scan was too fast, try again" => {
-            retry(policy::Retry::TooFast)
-        }
-        m if m.starts_with("Your finger was not centered") => retry(policy::Retry::NotCentered),
-        m if m.starts_with("Remove your finger") => retry(policy::Retry::Lift),
-        _ => (
-            Scan::Prompt,
-            tr(if swipe {
-                "shell-fingerprint-lock-swipe"
-            } else {
-                "shell-fingerprint-lock-touch"
-            })
-            .into(),
-        ),
-    }
-}
+pub(crate) use policy::{Scan, guidance};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Keyring {

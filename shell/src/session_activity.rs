@@ -150,6 +150,7 @@ pub(crate) async fn local_account(connection: &Connection, require_active: bool)
 
 /// Follows the resolved session until it changes; `Ok(false)` when none resolves.
 async fn follow(
+    stop_on_change: bool,
     connection: &Connection,
     hint: Option<&str>,
     uid: u32,
@@ -236,6 +237,11 @@ async fn follow(
         {
             continue;
         }
+        // A lock followed by an immediate unlock must still cancel an in-flight scan.
+        if stop_on_change {
+            let _ = output.send(State::Unknown).await;
+            return Ok(true);
+        }
         let now = read(&proxy).await;
         if now != last {
             last = now;
@@ -253,6 +259,14 @@ pub fn subscription() -> iced::Subscription<State> {
 
 /// Observe the current local login; loss of logind publishes `Unknown`.
 pub fn stream() -> impl iced::futures::Stream<Item = State> {
+    activity(false)
+}
+
+pub(crate) fn scan_activity() -> impl iced::futures::Stream<Item = State> {
+    activity(true)
+}
+
+fn activity(stop_on_change: bool) -> impl iced::futures::Stream<Item = State> {
     let hint = hint();
     changes(iced::stream::channel(
         4,
@@ -261,6 +275,7 @@ pub fn stream() -> impl iced::futures::Stream<Item = State> {
             loop {
                 let resolved = match Connection::system().await {
                     Ok(connection) => follow(
+                        stop_on_change,
                         &connection,
                         hint.as_deref(),
                         rustix::process::geteuid().as_raw(),

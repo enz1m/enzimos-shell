@@ -35,11 +35,18 @@ pub struct AuthRequest {
     pub identities: Vec<Identity>,
     /// The identity asked first: the session's user when allowed.
     pub preferred: u32,
+    /// Older services reject an unknown reply opcode during a rolling update.
+    #[serde(default)]
+    pub supports_scan: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Begin(AuthRequest),
+    Fingerprint {
+        id: u64,
+        hint: Option<String>,
+    },
     Retry {
         id: u64,
     },
@@ -65,6 +72,9 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    Scan {
+        id: u64,
+    },
     Answer {
         id: u64,
         text: SecretText,
@@ -86,15 +96,17 @@ impl Prompt for Event {
     fn route(&self) -> Route {
         match self {
             Self::Begin(request) => Route::Start(request.id),
-            Self::Retry { id } | Self::Prompt { id, .. } | Self::Notice { id, .. } => {
-                Route::Update(*id)
-            }
+            Self::Fingerprint { id, .. }
+            | Self::Retry { id }
+            | Self::Prompt { id, .. }
+            | Self::Notice { id, .. } => Route::Update(*id),
             Self::Done { id } => Route::End(*id),
             Self::Unavailable(_) => Route::Unavailable,
         }
     }
     fn command(id: u64, reply: Reply) -> Command {
         match reply {
+            Reply::Scan => Command::Scan { id },
             Reply::Answer(text) => Command::Answer { id, text },
             Reply::Identity(uid) => Command::Identity { id, uid },
             _ => Command::Cancel { id },
@@ -102,6 +114,7 @@ impl Prompt for Event {
     }
     fn reply(command: Command) -> Reply {
         match command {
+            Command::Scan { .. } => Reply::Scan,
             Command::Answer { text, .. } => Reply::Answer(text),
             Command::Identity { uid, .. } => Reply::Identity(uid),
             Command::Cancel { .. } => Reply::Cancel,
@@ -271,12 +284,137 @@ async fn machine<T>(
             () = &mut timeout => return Err(unavailable()),
             command = commands.recv() => match command {
                 Some(Command::Identity { uid, .. }) => return Err(Outcome::Switch(uid)),
-                Some(Command::Answer { .. }) => continue,
+                Some(Command::Answer { .. } | Command::Scan { .. }) => continue,
                 _ => return Err(Outcome::Cancelled),
             },
             result = &mut work => return Ok(result),
         }
     }
+}
+
+// The backend exports a session object before enabling remote input. Treat
+// even a pending session as shared, without starting an absent backend.
+async fn private_desktop(bus: &zbus::Connection) -> zbus::Result<bool> {
+    const NAME: &str = "org.freedesktop.impl.portal.desktop.enzuiremote";
+    let uid = rustix::process::geteuid().as_raw();
+    for path in [
+        format!("/run/enzimos-remote/sharing/{uid}/grant.json"),
+        format!("/run/enzimos-compositor-grants/enzimos-desktop-sharing@{uid}.grant"),
+    ] {
+        if std::fs::exists(path).unwrap_or(true) {
+            return Ok(false);
+        }
+    }
+    let dbus = zbus::fdo::DBusProxy::new(bus).await?;
+    if !dbus.name_has_owner(NAME.try_into()?).await? {
+        return Ok(true);
+    }
+    let proxy = zbus::fdo::IntrospectableProxy::builder(bus)
+        .destination(NAME)?
+        .path("/org/freedesktop/portal/desktop")?
+        .build()
+        .await?;
+    let xml = proxy.introspect().await?;
+    Ok(!xml.contains("<node name=\"session\"") && !xml.contains("<node name='session'"))
+}
+
+async fn guarded_scan(
+    user: &str,
+    cookie: &str,
+    id: u64,
+    events: &mpsc::UnboundedSender<Event>,
+) -> Option<BufReader<tokio::net::UnixStream>> {
+    use crate::session_activity::{self, State};
+    use iced::futures::StreamExt;
+    let mut activity = Box::pin(session_activity::scan_activity());
+    let bus = zbus::Connection::session().await.ok()?;
+    if activity.next().await != Some(State::Active) || !private_desktop(&bus).await.ok()? {
+        return None;
+    }
+    let watch = async {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if !private_desktop(&bus).await.unwrap_or(false) {
+                break;
+            }
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = activity.next() => None,
+        () = watch => None,
+        reader = async {
+            let reader = scan(user, cookie, id, events).await.ok()?;
+            private_desktop(&bus).await.ok()?.then_some(reader)
+        } => reader,
+    }
+}
+
+async fn scan(
+    user: &str,
+    cookie: &str,
+    id: u64,
+    events: &mpsc::UnboundedSender<Event>,
+) -> std::io::Result<BufReader<tokio::net::UnixStream>> {
+    use crate::fingerprint::{Approval, Scan, approval, guidance};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DISABLED: AtomicBool = AtomicBool::new(false);
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use tokio::io::AsyncReadExt;
+
+    if DISABLED.load(Ordering::Relaxed) || approval().await != Approval::Enabled {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let socket = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )?;
+    let tag = format!("enzimos-fingerprint-{}-{id}", std::process::id());
+    net::bind(&socket, &SocketAddrUnix::new_abstract_name(tag.as_bytes())?)?;
+    net::connect(&socket, &SocketAddrUnix::new(HELPER_SOCKET)?)?;
+    if !net::sockopt::socket_peercred(&socket)?.uid.is_root() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let mut stream = tokio::net::UnixStream::from_std(socket.into())?;
+    stream
+        .write_all(format!("{user}\n{cookie}\n").as_bytes())
+        .await?;
+    let mut reader = BufReader::new(stream);
+    let mut hello = String::new();
+    (&mut reader).take(MAX_LINE).read_line(&mut hello).await?;
+    if hello.trim_end() != "PAM_TEXT_INFO enzimos-fingerprint-gate" {
+        DISABLED.store(true, Ordering::Relaxed);
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    for _ in 0..32 {
+        let mut line = String::new();
+        (&mut reader).take(MAX_LINE).read_line(&mut line).await?;
+        if !line.ends_with('\n') {
+            break;
+        }
+        let line = line.trim_end();
+        if line == "PAM_PROMPT_ECHO_ON enzimos-confirm-fingerprint" {
+            return Ok(reader);
+        } else if let Some(text) = line
+            .strip_prefix("PAM_TEXT_INFO ")
+            .or_else(|| line.strip_prefix("PAM_ERROR_MSG "))
+        {
+            let _ = events.send(Event::Fingerprint {
+                id,
+                hint: Some(match guidance(text) {
+                    (Scan::Prompt, _) if !text.contains("wip") => {
+                        tr("shell-fingerprint-approval-touch").into()
+                    }
+                    (_, hint) => hint,
+                }),
+            });
+        } else {
+            break;
+        }
+    }
+    Err(std::io::ErrorKind::PermissionDenied.into())
 }
 
 async fn converse(
@@ -286,12 +424,78 @@ async fn converse(
     events: &mpsc::UnboundedSender<Event>,
     commands: &mut mpsc::UnboundedReceiver<Command>,
 ) -> Outcome {
+    // Dropping a pending pam_unix prompt can record a failure in pam_faillock.
+    // Start the password transaction only when it has a password to check.
+    let submitted = if crate::fingerprint::approval_supported() {
+        if events
+            .send(Event::Prompt {
+                id,
+                text: String::new(),
+                secret: true,
+            })
+            .is_err()
+        {
+            return Outcome::Cancelled;
+        }
+        let mut scanning = false;
+        let mut started = false;
+        let attempt = async {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(22),
+                guarded_scan(user, cookie, id, events),
+            )
+            .await
+        };
+        tokio::pin!(attempt);
+        loop {
+            tokio::select! {
+                biased;
+                command = commands.recv() => match command {
+                    Some(Command::Answer { text, .. }) => {
+                        if scanning {
+                            let _ = events.send(Event::Fingerprint { id, hint: None });
+                        }
+                        break Some(text);
+                    }
+                    Some(Command::Identity { uid, .. }) => return Outcome::Switch(uid),
+                    Some(Command::Scan { .. }) => {
+                        if !started {
+                            started = true;
+                            scanning = true;
+                        }
+                    }
+                    _ => return Outcome::Cancelled,
+                },
+                result = &mut attempt, if scanning => {
+                    if let Ok(Some(mut reader)) = result {
+                        // Once released, this helper alone owns the cookie.
+                        let finish = async {
+                            use tokio::io::AsyncReadExt;
+                            reader.get_mut().write_all(b"continue\n").await?;
+                            let mut line = String::new();
+                            reader.take(MAX_LINE).read_line(&mut line).await?;
+                            Ok::<_, std::io::Error>(line == "SUCCESS\n")
+                        };
+                        return if matches!(tokio::time::timeout(MACHINE, finish).await, Ok(Ok(true))) {
+                            Outcome::Success
+                        } else {
+                            unavailable()
+                        };
+                    }
+                    scanning = false;
+                    let _ = events.send(Event::Fingerprint { id, hint: None });
+                }
+            }
+        }
+    } else {
+        None
+    };
     let (read, write, _child) = match machine(helper(user, cookie), commands).await {
         Ok(Ok(parts)) => parts,
         Ok(Err(error)) => return Outcome::Broken(error),
         Err(outcome) => return outcome,
     };
-    exchange(read, write, id, events, commands).await
+    exchange(read, write, id, events, commands, submitted).await
 }
 
 async fn exchange(
@@ -300,6 +504,7 @@ async fn exchange(
     id: u64,
     events: &mpsc::UnboundedSender<Event>,
     commands: &mut mpsc::UnboundedReceiver<Command>,
+    mut submitted: Option<SecretText>,
 ) -> Outcome {
     use tokio::io::AsyncReadExt;
     let mut reader = BufReader::new(read);
@@ -321,22 +526,35 @@ async fn exchange(
             (false, None)
         };
         if let Some(text) = question {
-            let question = (text.trim().chars().take(200).collect::<String>(), secret);
-            if events
-                .send(Event::Prompt {
-                    id,
-                    text: question.0,
-                    secret,
-                })
-                .is_err()
+            let answer = if let Some(password) = submitted.take()
+                && secret
+                && text
+                    .trim()
+                    .trim_end_matches(':')
+                    .eq_ignore_ascii_case("password")
             {
-                return Outcome::Cancelled;
-            }
-            // Human think time is independent of the protocol deadlines.
-            let answer = match commands.recv().await {
-                Some(Command::Answer { text, .. }) => text,
-                Some(Command::Identity { uid, .. }) => return Outcome::Switch(uid),
-                _ => return Outcome::Cancelled,
+                password
+            } else {
+                let question = (text.trim().chars().take(200).collect::<String>(), secret);
+                if events
+                    .send(Event::Prompt {
+                        id,
+                        text: question.0,
+                        secret,
+                    })
+                    .is_err()
+                {
+                    return Outcome::Cancelled;
+                }
+                // Human think time is independent of the protocol deadlines.
+                loop {
+                    match commands.recv().await {
+                        Some(Command::Answer { text, .. }) => break text,
+                        Some(Command::Identity { uid, .. }) => return Outcome::Switch(uid),
+                        Some(Command::Scan { .. }) => continue,
+                        _ => return Outcome::Cancelled,
+                    }
+                }
             };
             // The helper reads one line per answer.
             let line = SecretText::new(
@@ -450,6 +668,7 @@ impl Agent {
             message: message.chars().take(400).collect(),
             identities: people.clone(),
             preferred: uid,
+            supports_scan: true,
         }));
         let mut failures = 0;
         let mut delay = false;
@@ -502,6 +721,9 @@ impl Agent {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
         let _ = self.events.send(Event::Done { id });
+        if result.is_ok() && uid == own && !action_id.starts_with("net.reactivated.fprint.") {
+            tokio::spawn(crate::fingerprint::offer_approval());
+        }
         result
     }
     async fn cancel_authentication(
@@ -654,7 +876,7 @@ async fn serve(
             command = commands.recv() => {
                 let Some(command) = command else { break };
                 let id = match &command {
-                    Command::Answer { id, .. }
+                    Command::Scan { id } | Command::Answer { id, .. }
                     | Command::Identity { id, .. }
                     | Command::Cancel { id } => *id,
                 };
@@ -783,7 +1005,7 @@ mod tests {
         let (tx, mut commands) = mpsc::unbounded_channel();
         for bytes in [b"".as_slice(), b"FAILURE\n", b"SUCCESS", &vec![b'a'; 8193]] {
             assert!(matches!(
-                exchange(bytes, tokio::io::sink(), 1, &events, &mut commands).await,
+                exchange(bytes, tokio::io::sink(), 1, &events, &mut commands, None).await,
                 Outcome::Broken(_)
             ));
         }
@@ -794,7 +1016,8 @@ mod tests {
                 tokio::io::sink(),
                 1,
                 &events,
-                &mut commands
+                &mut commands,
+                None
             )
             .await,
             Outcome::Cancelled
@@ -806,6 +1029,7 @@ mod tests {
             1,
             &events,
             &mut commands,
+            None,
         );
         let input = async {
             assert!(matches!(shown.recv().await, Some(Event::Prompt { .. })));

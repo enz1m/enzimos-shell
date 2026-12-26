@@ -6,6 +6,21 @@ mod settings_app;
 fn main() -> std::process::ExitCode {
     i18n::initialize();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments == [enzimos_shell::fingerprint::OFFER_ARGUMENT] {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return std::process::ExitCode::FAILURE;
+        };
+        return match runtime.block_on(enzimos_shell::fingerprint::post_approval_offer()) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Could not post fingerprint preference: {error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     if arguments
         .first()
         .is_some_and(|arg| arg == enzimos_shell::controller_vibration::WORKER_ARGUMENT)

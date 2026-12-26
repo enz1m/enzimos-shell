@@ -129,6 +129,7 @@ fn msg(value: Message) -> Parent {
 }
 impl SettingsApp {
     pub(super) fn users_leave(&mut self) {
+        self.forget_approval_password();
         self.users.unlocked = false;
         self.users.new = None;
         self.users.password = None;

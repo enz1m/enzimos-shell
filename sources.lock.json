@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "566e811c4cbebb1520ca4c6ca1b1eef7193e2b97",
+    "revision": "65859cc1d2e8f0695d2fe72ae913f1bc14234fdd",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -15,7 +15,7 @@
   },
   "aquamarine": {
     "url": "https://github.com/enz1m/enzim-aquamarine.git",
-    "revision": "b764cddb0846aaa9ca9452a732c4822738e62dda",
+    "revision": "b62a417348f14812cd43720bd9c80202ee5bbfb3",
     "destination": "vendor/aquamarine",
     "variants": {
       "headless-render-node": "e0eaba6cde8d1ae7c74a50677b629fa401128990"
@@ -41,7 +41,7 @@
   },
   "remote_desktop_portal": {
     "url": "https://github.com/enz1m/enzim-xdg-desktop-portal-hyprland.git",
-    "revision": "725c229cd55468e3956f6bd55c0a6faa522a3007",
+    "revision": "324aa8a5f9e9bbfeed9c12660c9b7b7a4196b60e",
     "upstream_revision": "0e832b50ecc49d4bae01a29845c1b3fafc5c5c99",
     "destination": "vendor/xdg-desktop-portal-hyprland"
   },

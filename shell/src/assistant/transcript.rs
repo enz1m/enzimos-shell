@@ -50,11 +50,6 @@ pub(crate) enum Body {
         picture: Picture,
     },
     Card(Rc<Card>),
-    Thought {
-        text: String,
-        millis: u64,
-        live: bool,
-    },
     /// Consecutive tool calls, drawn as one collapsible line. `Row::open`
     /// expands the group; each call opens its own details.
     Tools {
@@ -637,13 +632,6 @@ fn estimate(row: &Row) -> f32 {
         }
         Body::Image { picture, .. } => picture.shown().map_or(40.0, |size| size.height + 30.0),
         Body::Card(card) => card.estimate(),
-        Body::Thought { text, .. } => {
-            if row.open {
-                44.0 + 17.0 * wrapped_lines(text, 58) as f32
-            } else {
-                30.0
-            }
-        }
         Body::Tools { calls } => {
             let failures: f32 = calls
                 .iter()
@@ -694,7 +682,7 @@ struct Live {
     // The reply's rows begin here; earlier rows of the turn are settled.
     start: usize,
     message: u64,
-    thinking: Option<(usize, Instant)>,
+    thinking: bool,
 }
 
 #[derive(Clone, Default)]
@@ -1013,14 +1001,7 @@ impl Transcript {
                         );
                     }
                 }
-                Item::Reasoning { text, millis } => self.push(
-                    "thought",
-                    Body::Thought {
-                        text,
-                        millis,
-                        live: false,
-                    },
-                ),
+                Item::Reasoning { .. } => {}
                 Item::Tool {
                     tool,
                     title,
@@ -1059,13 +1040,13 @@ impl Transcript {
             streamed_message: false,
             start: self.rows.len(),
             message: self.next,
-            thinking: None,
+            thinking: false,
         });
     }
     pub(crate) fn activity(&self) -> &'static str {
         let Some(live) = &self.live else { return "" };
-        if live.thinking.is_some() {
-            return "Thinking";
+        if live.thinking {
+            return tr("shell-thinking");
         }
         match self.rows.last().map(|row| &row.body) {
             Some(Body::Tools { calls })
@@ -1118,48 +1099,9 @@ impl Transcript {
     pub(crate) fn apply(&mut self, event: &Value) {
         let text = |key: &str| event[key].as_str().unwrap_or("").to_owned();
         match event["type"].as_str().unwrap_or("") {
-            "reasoning.delta" => {
-                let thinking = self.live.as_ref().and_then(|live| live.thinking);
-                match thinking {
-                    Some((index, _)) => {
-                        if let Some(Row {
-                            body: Body::Thought { text: current, .. },
-                            ..
-                        }) = self.rows.get_mut(index)
-                        {
-                            current.push_str(&text("text"));
-                        }
-                    }
-                    None => {
-                        self.restart_reply();
-                        self.push(
-                            "thought",
-                            Body::Thought {
-                                text: text("text"),
-                                millis: 0,
-                                live: true,
-                            },
-                        );
-                        let index = self.rows.len() - 1;
-                        if let Some(live) = self.live.as_mut() {
-                            live.thinking = Some((index, Instant::now()));
-                            live.start = self.rows.len();
-                        }
-                    }
-                }
-            }
-            "reasoning.completed" => {
-                if let Some((index, started)) =
-                    self.live.as_mut().and_then(|live| live.thinking.take())
-                    && let Some(Row {
-                        body: Body::Thought { millis, live, .. },
-                        ..
-                    }) = self.rows.get_mut(index)
-                {
-                    *millis = event["duration_ms"]
-                        .as_u64()
-                        .unwrap_or_else(|| started.elapsed().as_millis() as u64);
-                    *live = false;
+            "reasoning.delta" | "reasoning.completed" => {
+                if let Some(live) = self.live.as_mut() {
+                    live.thinking = event["type"] == "reasoning.delta";
                 }
             }
             "message.delta" => {
@@ -1167,6 +1109,7 @@ impl Transcript {
                     return;
                 };
                 let delta = event["text"].as_str().unwrap_or_default();
+                live.thinking = false;
                 live.streamed_message |= !delta.is_empty();
                 let mut reply = std::mem::take(&mut live.reply);
                 reply.push_str(delta);
@@ -1383,7 +1326,6 @@ impl Transcript {
         self.settle_reply();
         for row in &mut self.rows {
             match &mut row.body {
-                Body::Thought { live, .. } => *live = false,
                 Body::Tools { calls } => {
                     for call in calls {
                         if call.status == ToolStatus::Running {
@@ -1664,6 +1606,19 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn reasoning_never_adds_transcript_rows() {
+        let mut chat = Transcript::default();
+        chat.begin("Question", vec![]);
+        chat.apply(&json!({"type": "reasoning.delta", "text": "Private"}));
+        chat.apply(&json!({"type": "reasoning.completed"}));
+        assert_eq!(chat.rows.len(), 1);
+        chat.apply(&json!({"type": "message.delta", "text": "Answer"}));
+        assert_eq!(chat.ending().1, "Answer");
+        chat.load(&[json!({"kind": "reasoning", "text": "Private"})], Sizes::new());
+        assert!(chat.rows.is_empty());
     }
 
     #[test]

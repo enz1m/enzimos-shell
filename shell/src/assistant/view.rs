@@ -1822,68 +1822,6 @@ fn assistant_row<'a>(
         Body::Card(card) => {
             super::card::view(card, &key, palette, |open| message(Message::OpenCard(open)))
         }
-        Body::Thought { text, millis, live } => {
-            let label = if *live {
-                tr("shell-thinking").to_owned()
-            } else {
-                tr!("shell-thought-for", "arg0" => seconds(*millis))
-            };
-            let heading = enz_pressable(
-                row![
-                    enz_icon("brain")
-                        .size(ui_px(14.0))
-                        .tint(muted)
-                        .into_element(),
-                    enz_text(label)
-                        .size_px(ui_px(SMALL))
-                        .color(muted)
-                        .into_element(),
-                    disclosure(row.open, muted),
-                    space().width(Length::Fill)
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-                message(Message::Toggled(key.clone())),
-            )
-            .id(format!("assistant-expand-{key}").into())
-            .style(PressableStyle::Plain)
-            .into_element();
-            let mut column = column![container(heading).align_left(Length::Fill)].spacing(4);
-            if row.open {
-                column = column.push(
-                    container(
-                        enz_text(text.clone())
-                            .size_px(ui_px(SMALL))
-                            .color(muted)
-                            .wrap(true)
-                            .into_element(),
-                    )
-                    .padding(Padding {
-                        top: 6.0,
-                        right: 10.0,
-                        bottom: 6.0,
-                        left: 10.0,
-                    })
-                    .width(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(inset.into()),
-                        border: iced::Border {
-                            radius: 8.0.into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    }),
-                );
-            }
-            container(column)
-                .padding(Padding {
-                    top: 1.0,
-                    bottom: 3.0,
-                    ..Padding::ZERO
-                })
-                .into()
-        }
         Body::Tools { calls } => tool_group(&key, calls, row.open, palette, running),
         Body::Approval {
             tool,

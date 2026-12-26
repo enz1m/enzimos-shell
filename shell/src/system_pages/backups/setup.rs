@@ -420,10 +420,15 @@ impl SettingsApp {
             "backup-setup-open".into(),
         );
         let opener = crate::settings_app::settings_row(tr("shell-backup-drive"))
-            .subtitle(if safety.remote_configured {
-                tr("shell-backup-drive-optional")
+            .subtitle(if safety.local_configured {
+                safety
+                    .destination_label
+                    .clone()
+                    .unwrap_or_else(|| tr("shell-a-backup-drive").to_owned())
+            } else if safety.remote_configured {
+                tr("shell-backup-drive-optional").to_owned()
             } else {
-                tr("shell-none-yet")
+                tr("shell-none-yet").to_owned()
             })
             .subtitle_wrap(true)
             .icon("hard-drive")

@@ -886,7 +886,10 @@ impl SettingsApp {
         let mut backups = column![].spacing(2);
         let setup_offered = (safety.setup_available || self.system.backups.setup.job_present())
             && self.system.backups.setup.shown(safety.local_configured);
-        if safety.local_configured {
+        if setup_offered {
+            backups = backups
+                .push(self.mark_setting("backups/destination", self.backup_setup_view(safety)));
+        } else if safety.local_configured {
             backups = backups.push(
                 self.mark_setting(
                     "backups/destination",
@@ -900,9 +903,6 @@ impl SettingsApp {
                     ),
                 ),
             );
-        } else if setup_offered {
-            backups = backups
-                .push(self.mark_setting("backups/destination", self.backup_setup_view(safety)));
         } else {
             backups = backups.push(self.mark_setting(
                 "backups/destination",
@@ -916,9 +916,6 @@ impl SettingsApp {
                     },
                 ),
             ));
-        }
-        if safety.local_configured && setup_offered {
-            backups = backups.push(self.backup_setup_view(safety));
         }
         backups = backups.push(self.backup_share_rows(safety));
         if !setup_offered && !safety.destination() {

@@ -3288,6 +3288,7 @@ shell-network-settings-are-unavailable = Netwerkinstellingen zijn niet beschikba
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = Ze vereisen NetworkManager, dat niet draait op deze computer.
 shell-no-wi-fi-adapter = Geen Wi-Fi-adapter
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Draadloze netwerken verschijnen hier wanneer een Wi-Fi-adapter is aangesloten.
+shell-preview-network-name = Thuis
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = Geen netwerken gevonden
 shell-networks-in-range-will-be-listed-here = Netwerken binnen bereik worden hier weergegeven.

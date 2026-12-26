@@ -3288,6 +3288,7 @@ shell-network-settings-are-unavailable = A hálózati beállítások nem érhet�
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = A NetworkManager szükséges hozzájuk, amely nem fut ezen a számítógépen.
 shell-no-wi-fi-adapter = Nincs Wi-Fi-adapter
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = A vezeték nélküli hálózatok akkor jelennek meg itt, ha Wi-Fi-adapter van csatlakoztatva.
+shell-preview-network-name = Otthon
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = Nem található hálózat
 shell-networks-in-range-will-be-listed-here = A hatótávolságon belüli hálózatok itt jelennek meg.

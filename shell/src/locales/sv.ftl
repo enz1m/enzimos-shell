@@ -3288,6 +3288,7 @@ shell-network-settings-are-unavailable = Nätverksinställningar är inte tillg�
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = De kräver NetworkManager, som inte körs på den här datorn.
 shell-no-wi-fi-adapter = Ingen Wi-Fi-adapter
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Trådlösa nätverk visas här när en Wi-Fi-adapter är ansluten.
+shell-preview-network-name = Hem
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = Inga nätverk hittades
 shell-networks-in-range-will-be-listed-here = Nätverk inom räckhåll listas här.

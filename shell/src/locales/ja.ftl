@@ -3299,6 +3299,7 @@ shell-network-settings-are-unavailable = ネットワーク設定が利用でき
 shell-they-need-networkmanager-which-is-not-running-on-this-computer = NetworkManager が必要ですが、このコンピュータでは実行されていません。
 shell-no-wi-fi-adapter = Wi-Fi アダプターがありません
 shell-wireless-networks-appear-here-when-a-wi-fi-adapter-is-connected = Wi-Fi アダプターが接続されている場合、ワイヤレス ネットワークがここに表示されます。
+shell-preview-network-name = 自宅
 shell-wi-fi = Wi-Fi
 shell-no-networks-found = ネットワークが見つかりません
 shell-networks-in-range-will-be-listed-here = 範囲内のネットワークがここにリストされます。

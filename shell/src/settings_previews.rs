@@ -191,8 +191,8 @@ impl SettingsApp {
         };
         let rows = enz_card(
             column![
-                row("wifi", "Wi-Fi", enzimos_shell::i18n::tr("place-home")),
-                row("bluetooth", "Bluetooth", enzimos_shell::i18n::tr("shell-on"))
+                row("wifi", tr("shell-wi-fi"), tr("shell-preview-network-name")),
+                row("bluetooth", tr("shell-bluetooth"), tr("shell-on"))
             ]
             .spacing(2),
         )

@@ -634,7 +634,23 @@ fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
             std::env::var("ENZUI_SETTINGS_PAGE").ok().as_deref(),
             std::env::var("ENZUI_SETTINGS_PLUGIN").ok().as_deref(),
         );
-        match enzui_agent_app::claim_desktop(enzimos_shell::settings_agent::APP_ID, intent) {
+        let id = enzimos_shell::settings_agent::APP_ID;
+        // A restart can already be inside the activation unit. Asking the bus
+        // to start that same unit would wait for us to claim its name.
+        let claim = if std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--reopen-settings")
+        {
+            use enzui_agent_app::{ApplicationService, ApplicationStart};
+            ApplicationService::connect_or_forward(id, Some(&intent), None).map(|start| match start
+            {
+                ApplicationStart::Owner(owned) => DesktopClaim::Owner(owned),
+                ApplicationStart::Reused => DesktopClaim::Forwarded,
+            })
+        } else {
+            enzui_agent_app::claim_desktop(id, intent)
+        };
+        match claim {
             Ok(DesktopClaim::Owner(owned)) => service = Some(owned),
             Ok(DesktopClaim::Forwarded) => return std::process::ExitCode::SUCCESS,
             Ok(DesktopClaim::Independent) => {}

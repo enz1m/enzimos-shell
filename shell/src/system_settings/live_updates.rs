@@ -616,8 +616,8 @@ fn replaced(link: Option<&std::path::Path>) -> bool {
 }
 
 /// Start the installed version of this program in place of the running one,
-/// with the same arguments. Returns only when that fails.
-pub fn restart_self() -> std::io::Error {
+/// reopening a visible page or keeping a windowless worker in its original mode.
+pub fn restart_self(page: Option<&str>) -> std::io::Error {
     use std::os::unix::process::CommandExt;
     let Ok(link) = std::fs::read_link("/proc/self/exe") else {
         return std::io::Error::other("running executable unknown");
@@ -626,9 +626,16 @@ pub fn restart_self() -> std::io::Error {
         .to_str()
         .map(|path| path.trim_end_matches(" (deleted)").to_owned())
         .unwrap_or_default();
-    std::process::Command::new(path)
-        .args(std::env::args_os().skip(1))
-        .exec()
+    let mut command = std::process::Command::new(path);
+    if let Some(page) = page {
+        command
+            .arg("--reopen-settings")
+            .env("ENZUI_SETTINGS_PAGE", page)
+            .env_remove("ENZUI_SETTINGS_PLUGIN");
+    } else {
+        command.args(std::env::args_os().skip(1));
+    }
+    command.exec()
 }
 
 /// What a failed install means and what to do, from its backend diagnostic.

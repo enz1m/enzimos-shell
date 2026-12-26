@@ -1140,7 +1140,9 @@ impl SettingsApp {
                 }
             }
             Message::RestartSettings => {
-                let error = enzimos_shell::system_settings::live_updates::restart_self();
+                let error = enzimos_shell::system_settings::live_updates::restart_self(Some(
+                    self.page.page(),
+                ));
                 eprintln!("enzimos-settings: restart into the updated version failed: {error}");
             }
             Message::RevokeApp(app_id) => {

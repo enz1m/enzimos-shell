@@ -549,7 +549,9 @@ impl SettingsApp {
                 self.live_read(true)
             }
             LiveMessage::RestartSettings => {
-                let error = enzimos_shell::system_settings::live_updates::restart_self();
+                let error = enzimos_shell::system_settings::live_updates::restart_self(Some(
+                    self.page.page(),
+                ));
                 state.notice = Some(Err(error.to_string()));
                 Task::none()
             }

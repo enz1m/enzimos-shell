@@ -872,7 +872,7 @@ impl SettingsApp {
                     && !self.busy
                     && enzimos_shell::system_settings::live_updates::executable_replaced()
                 {
-                    let error = enzimos_shell::system_settings::live_updates::restart_self();
+                    let error = enzimos_shell::system_settings::live_updates::restart_self(None);
                     eprintln!("enzimos-settings: restart into the updated version failed: {error}");
                 }
                 self.tick()

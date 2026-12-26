@@ -43,11 +43,7 @@ fn connected_drives() -> Vec<String> {
             let seq = std::fs::read_to_string(path.join("diskseq"))
                 .or_else(|_| std::fs::read_to_string(path.join("../diskseq")))
                 .unwrap_or_default();
-            format!(
-                "{}:{}",
-                entry.file_name().to_string_lossy(),
-                seq.trim()
-            )
+            format!("{}:{}", entry.file_name().to_string_lossy(), seq.trim())
         })
         .chain(
             mounts
@@ -138,9 +134,7 @@ fn local_disk_hints() -> LocalDiskHints {
                         .into_iter()
                         .flatten()
                         .flatten()
-                        .any(|child| {
-                            child.path().join("partition").exists()
-                        });
+                        .any(|child| child.path().join("partition").exists());
                     if has_parts {
                         partitioned_whole_sizes.insert(bytes);
                     }
@@ -222,6 +216,13 @@ impl Setup {
             if let Some((connected, list_again)) = pending {
                 self.connected = connected;
                 self.list_again = list_again;
+            }
+            // The system can report an ejected drive as mounted for a moment longer.
+            if self.open && self.job.is_none() {
+                let hints = local_disk_hints();
+                self.list_again |= rows.iter().any(|row| {
+                    row.reason == "already-mounted" && !hide_unusable_candidate(row, &hints)
+                });
             }
             if self.job.is_none()
                 && !self.busy
@@ -542,16 +543,25 @@ impl SettingsApp {
             "backup-setup-open".into(),
         );
         let opener = crate::settings_app::settings_row(tr("shell-backup-drive"))
-            .subtitle(if safety.local_configured {
-                safety
-                    .destination_label
-                    .clone()
-                    .unwrap_or_else(|| tr("shell-a-backup-drive").to_owned())
-            } else if safety.remote_configured {
-                tr("shell-backup-drive-optional").to_owned()
-            } else {
-                tr("shell-none-yet").to_owned()
-            })
+            .subtitle(
+                if !safety.local_configured
+                    && setup
+                        .status
+                        .as_ref()
+                        .is_some_and(|s| s.state == "completed")
+                {
+                    tr("shell-backup-drive-ready").to_owned()
+                } else if safety.local_configured {
+                    safety
+                        .destination_label
+                        .clone()
+                        .unwrap_or_else(|| tr("shell-a-backup-drive").to_owned())
+                } else if safety.remote_configured {
+                    tr("shell-backup-drive-optional").to_owned()
+                } else {
+                    tr("shell-none-yet").to_owned()
+                },
+            )
             .subtitle_wrap(true)
             .icon("hard-drive")
             .id_prefix("backup-setup");
@@ -659,10 +669,9 @@ impl SettingsApp {
                 .as_ref()
                 .and_then(|s| s.token.as_ref())
                 .is_some_and(|token| {
-                    safety
-                        .candidates
-                        .as_ref()
-                        .is_some_and(|rows| rows.iter().any(|row| row.token.as_ref() == Some(token)))
+                    safety.candidates.as_ref().is_some_and(|rows| {
+                        rows.iter().any(|row| row.token.as_ref() == Some(token))
+                    })
                 });
             next = step(
                 tr("shell-review-drive"),
@@ -672,15 +681,17 @@ impl SettingsApp {
             );
         }
         if let Some(status) = &setup.status {
-            body = body.push(self.caption(match setup.mode {
-                Some(Mode::Initialize) => {
-                    tr("shell-reviewed-operation-create-a-new-repository-on-the-selected-drive")
-                }
-                Some(Mode::Adopt) => tr(
-                    "shell-reviewed-operation-enroll-the-existing-repository-on-the-selected-drive",
-                ),
-                None => tr("shell-reviewed-operation-is-unavailable"),
-            }));
+            if status.accepts_input() {
+                body = body.push(self.caption(match setup.mode {
+                    Some(Mode::Initialize) => {
+                        tr("shell-reviewed-operation-create-a-new-repository-on-the-selected-drive")
+                    }
+                    Some(Mode::Adopt) => tr(
+                        "shell-reviewed-operation-enroll-the-existing-repository-on-the-selected-drive",
+                    ),
+                    None => tr("shell-reviewed-operation-is-unavailable"),
+                }));
+            }
             body = body.push(self.caption(status.label()));
             if status.accepts_input() && setup.error.is_none() {
                 // Reserve field-caption height so errors do not move action buttons.
@@ -797,23 +808,25 @@ impl SettingsApp {
                 "backup-setup-check".into(),
             ));
         }
-        RowForm::new(opener, body)
-            .lead(tr(
+        let mut form = RowForm::new(opener, body);
+        if setup.job.is_none() {
+            form = form.lead(tr(
                 "shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files",
-            ))
-            .buttons(
-                enz_button(
-                    if setup.job.is_some() {
-                        tr("shell-hide-setup")
-                    } else {
-                        tr("shell-cancel")
-                    },
-                    send(SetupMessage::Close),
-                )
-                .id("backup-setup-hide".into()),
-                next,
+            ));
+        }
+        form.buttons(
+            enz_button(
+                if setup.job.is_some() {
+                    tr("shell-hide-setup")
+                } else {
+                    tr("shell-cancel")
+                },
+                send(SetupMessage::Close),
             )
-            .view(self)
+            .id("backup-setup-hide".into()),
+            next,
+        )
+        .view(self)
     }
 }
 
@@ -854,7 +867,10 @@ mod tests {
             })));
             assert!(!app.system.backups.listing);
             let _ = app.backup_setup_tick();
-            assert!(app.system.backups.listing, "a failed read retries on the next tick");
+            assert!(
+                app.system.backups.listing,
+                "a failed read retries on the next tick"
+            );
             let _ = app.system_message(listed());
             let _ = app.backup_setup_tick();
             assert!(!app.system.backups.listing, "nothing came or went");
@@ -876,7 +892,12 @@ mod tests {
             reason: reason.into(),
         };
         assert!(hide_unusable_candidate(
-            &make("Internal SSD", "", 512_000_000_000, "existing-btrfs-required"),
+            &make(
+                "Internal SSD",
+                "",
+                512_000_000_000,
+                "existing-btrfs-required"
+            ),
             &hints
         ));
         assert!(hide_unusable_candidate(

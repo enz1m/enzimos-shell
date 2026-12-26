@@ -7135,10 +7135,10 @@ shell-live-metered-detail = Koneksi Anda diukur
 shell-live-download = Unduh
 
 shell-rounded-screen-corners = Sudut layar membulat
-shell-screen-corner-description = Kelilingi sudut layar. Aplikasi layar penuh dan tangkapan layar tidak terpengaruh.
+shell-screen-corner-description = Kelilingi sudut layar. Tangkapan layar tidak terpengaruh.
 shell-corners-internal = Layar bawaan
 shell-corners-external = Tampilan eksternal
-shell-welcome-screen-corners = Kelilingi sudut layar internal. Aplikasi layar penuh dan tangkapan layar tidak terpengaruh.
+shell-welcome-screen-corners = Kelilingi sudut layar internal. Tangkapan layar tidak terpengaruh.
 shell-settings-open-timeout = Pengaturan membutuhkan waktu terlalu lama untuk dibuka.
 shell-drives-unavailable-now = Drive tidak tersedia saat ini.
 shell-runtime-damaged = Beberapa file sistem rusak

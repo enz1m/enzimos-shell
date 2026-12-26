@@ -7135,10 +7135,10 @@ shell-live-metered-detail = 接続は従量制です
 shell-live-download = ダウンロード
 
 shell-rounded-screen-corners = 画面の角が丸くなっている
-shell-screen-corner-description = 画面の角を丸くします。全画面表示のアプリとスクリーンショットは影響を受けません。
+shell-screen-corner-description = 画面の角を丸くします。スクリーンショットは影響を受けません。
 shell-corners-internal = 内蔵ディスプレイ
 shell-corners-external = 外部ディスプレイ
-shell-welcome-screen-corners = 内蔵スクリーンの角を丸く加工します。全画面表示のアプリとスクリーンショットは影響を受けません。
+shell-welcome-screen-corners = 内蔵スクリーンの角を丸く加工します。スクリーンショットは影響を受けません。
 shell-settings-open-timeout = 設定を開くのに時間がかかりすぎました。
 shell-drives-unavailable-now = 現在ドライブは利用できません。
 shell-runtime-damaged = 一部のシステムファイルが破損しています

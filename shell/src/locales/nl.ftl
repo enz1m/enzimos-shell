@@ -7084,10 +7084,10 @@ shell-live-metered-detail = Uw verbinding heeft een datalimiet
 shell-live-download = Downloaden
 
 shell-rounded-screen-corners = Afgeronde schermhoeken
-shell-screen-corner-description = Rond de schermhoeken af. Apps op volledig scherm en schermafbeeldingen blijven ongewijzigd.
+shell-screen-corner-description = Rond de schermhoeken af. Schermafbeeldingen blijven ongewijzigd.
 shell-corners-internal = Ingebouwd beeldscherm
 shell-corners-external = Externe schermen
-shell-welcome-screen-corners = Rond de hoeken van het ingebouwde scherm af. Apps op volledig scherm en schermafbeeldingen blijven ongewijzigd.
+shell-welcome-screen-corners = Rond de hoeken van het ingebouwde scherm af. Schermafbeeldingen blijven ongewijzigd.
 shell-runtime-damaged = Sommige systeembestanden zijn beschadigd
 shell-runtime-desktop = Het bureaublad moet worden hersteld.
 shell-runtime-services = Systeemdiensten moeten worden hersteld.

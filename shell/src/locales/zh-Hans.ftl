@@ -7135,10 +7135,10 @@ shell-live-metered-detail = 您的连接已按流量计费
 shell-live-download = 下载
 
 shell-rounded-screen-corners = 圆润的屏幕角
-shell-screen-corner-description = 将屏幕的角弄圆。全屏应用程序和屏幕截图不受影响。
+shell-screen-corner-description = 将屏幕的角弄圆。屏幕截图不受影响。
 shell-corners-internal = 内置显示器
 shell-corners-external = 外接显示器
-shell-welcome-screen-corners = 将内置屏幕的角弄圆。全屏应用程序和屏幕截图不受影响。
+shell-welcome-screen-corners = 将内置屏幕的角弄圆。屏幕截图不受影响。
 shell-settings-open-timeout = 设置打开时间太长。
 shell-drives-unavailable-now = 驱动器现在不可用。
 shell-runtime-damaged = 部分系统文件损坏

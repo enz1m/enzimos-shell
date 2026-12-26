@@ -7084,10 +7084,10 @@ shell-live-metered-detail = Votre connexion est limitée
 shell-live-download = Télécharger
 
 shell-rounded-screen-corners = Coins arrondis de l’écran
-shell-screen-corner-description = Arrondir les coins de l’écran. Les applications en plein écran et les captures restent inchangées.
+shell-screen-corner-description = Arrondir les coins de l’écran. Les captures restent inchangées.
 shell-corners-internal = Écran intégré
 shell-corners-external = Écrans externes
-shell-welcome-screen-corners = Arrondir les coins de l’écran intégré. Les applications en plein écran et les captures restent inchangées.
+shell-welcome-screen-corners = Arrondir les coins de l’écran intégré. Les captures restent inchangées.
 shell-runtime-damaged = Certains fichiers système sont endommagés
 shell-runtime-desktop = Le bureau doit être réparé.
 shell-runtime-services = Les services système doivent être réparés.

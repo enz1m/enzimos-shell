@@ -7137,10 +7137,10 @@ shell-live-metered-detail = আপনার সংযোগ পরিমাপ �
 shell-live-download = ডাউনলোড করুন
 
 shell-rounded-screen-corners = গোলাকার পর্দা কোণ
-shell-screen-corner-description = পর্দার কোণে গোল করুন। ফুলস্ক্রিন অ্যাপ এবং স্ক্রিনশট প্রভাবিত হয় না।
+shell-screen-corner-description = পর্দার কোণে গোল করুন। স্ক্রিনশট প্রভাবিত হয় না।
 shell-corners-internal = বিল্ট-ইন ডিসপ্লে
 shell-corners-external = বাহ্যিক প্রদর্শন
-shell-welcome-screen-corners = অন্তর্নির্মিত পর্দার কোণে বৃত্তাকার. ফুলস্ক্রিন অ্যাপ এবং স্ক্রিনশট প্রভাবিত হয় না।
+shell-welcome-screen-corners = অন্তর্নির্মিত পর্দার কোণে বৃত্তাকার. স্ক্রিনশট প্রভাবিত হয় না।
 shell-settings-open-timeout = সেটিংস খুলতে খুব বেশি সময় নিয়েছে৷
 shell-drives-unavailable-now = ড্রাইভ এই মুহূর্তে অনুপলব্ধ.
 shell-runtime-damaged = কিছু সিস্টেম ফাইল ক্ষতিগ্রস্ত হয়

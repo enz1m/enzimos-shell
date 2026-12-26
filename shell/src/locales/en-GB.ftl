@@ -394,10 +394,10 @@ shell-mesh-search-terms = tailscale netbird headscale vpn mesh private network t
 shell-mesh-key-expired = Key expired
 
 shell-rounded-screen-corners = Rounded screen corners
-shell-screen-corner-description = Round the screen’s corners. Fullscreen apps and screenshots aren’t affected.
+shell-screen-corner-description = Round the screen’s corners. Screenshots aren’t affected.
 shell-corners-internal = Built-in screen
 shell-corners-external = External displays
-shell-welcome-screen-corners = Round the corners of the built-in screen. Fullscreen apps and screenshots aren’t affected.
+shell-welcome-screen-corners = Round the corners of the built-in screen. Screenshots aren’t affected.
 shell-ai-calibration-activity = Optimising AI for this device
 ai-speed-test = Processing speed test
 ai-speed-test-detail = Measure CPU, GPU, and NPU to pick the fastest option for Auto.

@@ -7084,10 +7084,10 @@ shell-live-metered-detail = Ihre Verbindung ist getaktet
 shell-live-download = Herunterladen
 
 shell-rounded-screen-corners = Abgerundete Bildschirmecken
-shell-screen-corner-description = Bildschirmecken abrunden. Vollbild-Apps und Bildschirmfotos bleiben unverändert.
+shell-screen-corner-description = Bildschirmecken abrunden. Bildschirmfotos bleiben unverändert.
 shell-corners-internal = Integrierter Bildschirm
 shell-corners-external = Externe Bildschirme
-shell-welcome-screen-corners = Die Ecken des integrierten Bildschirms abrunden. Vollbild-Apps und Bildschirmfotos bleiben unverändert.
+shell-welcome-screen-corners = Die Ecken des integrierten Bildschirms abrunden. Bildschirmfotos bleiben unverändert.
 shell-settings-open-timeout = Das Öffnen der Einstellungen hat zu lange gedauert.
 shell-drives-unavailable-now = Laufwerke sind momentan nicht verfügbar.
 shell-runtime-damaged = Einige Systemdateien sind beschädigt

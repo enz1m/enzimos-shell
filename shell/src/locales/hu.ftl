@@ -7084,10 +7084,10 @@ shell-live-metered-detail = A kapcsolat forgalomkorlátos
 shell-live-download = Letöltés
 
 shell-rounded-screen-corners = Lekerekített képernyősarkok
-shell-screen-corner-description = A képernyő sarkainak lekerekítése. A teljes képernyős alkalmazásokat és a képernyőképeket nem érinti.
+shell-screen-corner-description = A képernyő sarkainak lekerekítése. A képernyőképeket nem érinti.
 shell-corners-internal = Beépített kijelző
 shell-corners-external = Külső kijelzők
-shell-welcome-screen-corners = A beépített kijelző sarkainak lekerekítése. A teljes képernyős alkalmazásokat és a képernyőképeket nem érinti.
+shell-welcome-screen-corners = A beépített kijelző sarkainak lekerekítése. A képernyőképeket nem érinti.
 shell-runtime-damaged = Néhány rendszerfájl sérült
 shell-runtime-desktop = Az asztali környezet javításra szorul.
 shell-runtime-services = A rendszerszolgáltatások javításra szorulnak.

@@ -7141,10 +7141,10 @@ shell-live-metered-detail = Ваше соединение лимитирован
 shell-live-download = Скачать
 
 shell-rounded-screen-corners = Закругленные углы экрана
-shell-screen-corner-description = Закруглите углы экрана. Полноэкранные приложения и снимки экрана не затронуты.
+shell-screen-corner-description = Закруглите углы экрана. Снимки экрана не затронуты.
 shell-corners-internal = Встроенный экран
 shell-corners-external = Внешние дисплеи
-shell-welcome-screen-corners = Закруглите углы встроенного экрана. Полноэкранные приложения и снимки экрана не затронуты.
+shell-welcome-screen-corners = Закруглите углы встроенного экрана. Снимки экрана не затронуты.
 shell-settings-open-timeout = Настройки открывались слишком долго.
 shell-drives-unavailable-now = Диски сейчас недоступны.
 shell-runtime-damaged = Некоторые системные файлы повреждены

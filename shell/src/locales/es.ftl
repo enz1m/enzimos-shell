@@ -7083,10 +7083,10 @@ shell-live-metered-detail = Tu conexión es de uso medido
 shell-live-download = Descargar
 
 shell-rounded-screen-corners = Esquinas redondeadas de la pantalla
-shell-screen-corner-description = Redondea las esquinas de la pantalla. No afecta a las aplicaciones a pantalla completa ni a las capturas.
+shell-screen-corner-description = Redondea las esquinas de la pantalla. No afecta a las capturas.
 shell-corners-internal = Pantalla integrada
 shell-corners-external = Pantallas externas
-shell-welcome-screen-corners = Redondea las esquinas de la pantalla integrada. No afecta a las aplicaciones a pantalla completa ni a las capturas.
+shell-welcome-screen-corners = Redondea las esquinas de la pantalla integrada. No afecta a las capturas.
 shell-runtime-damaged = Algunos archivos del sistema están dañados
 shell-runtime-desktop = Hay que reparar el escritorio.
 shell-runtime-services = Hay que reparar los servicios del sistema.

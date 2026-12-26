@@ -7137,10 +7137,10 @@ shell-live-metered-detail = आपका कनेक्शन मीटरय�
 shell-live-download = डाउनलोड करें
 
 shell-rounded-screen-corners = गोल स्क्रीन कोने
-shell-screen-corner-description = स्क्रीन के कोनों को गोल करें. फ़ुलस्क्रीन ऐप्स और स्क्रीनशॉट प्रभावित नहीं होंगे.
+shell-screen-corner-description = स्क्रीन के कोनों को गोल करें. स्क्रीनशॉट प्रभावित नहीं होंगे.
 shell-corners-internal = बिल्ट-इन डिस्प्ले
 shell-corners-external = बाहरी प्रदर्शन
-shell-welcome-screen-corners = अंतर्निर्मित स्क्रीन के कोनों को गोल करें. फ़ुलस्क्रीन ऐप्स और स्क्रीनशॉट प्रभावित नहीं होंगे.
+shell-welcome-screen-corners = अंतर्निर्मित स्क्रीन के कोनों को गोल करें. स्क्रीनशॉट प्रभावित नहीं होंगे.
 shell-settings-open-timeout = सेटिंग्स खुलने में बहुत अधिक समय लगा.
 shell-drives-unavailable-now = ड्राइव अभी उपलब्ध नहीं है.
 shell-runtime-damaged = कुछ सिस्टम फ़ाइलें क्षतिग्रस्त हैं

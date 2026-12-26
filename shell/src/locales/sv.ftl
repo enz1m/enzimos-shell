@@ -7084,10 +7084,10 @@ shell-live-metered-detail = Din anslutning är begränsad
 shell-live-download = Hämta
 
 shell-rounded-screen-corners = Rundade skärmhörn
-shell-screen-corner-description = Runda av skärmens hörn. Helskärmsappar och skärmbilder påverkas inte.
+shell-screen-corner-description = Runda av skärmens hörn. Skärmbilder påverkas inte.
 shell-corners-internal = Inbyggd skärm
 shell-corners-external = Externa skärmar
-shell-welcome-screen-corners = Runda av hörnen på den inbyggda skärmen. Helskärmsappar och skärmbilder påverkas inte.
+shell-welcome-screen-corners = Runda av hörnen på den inbyggda skärmen. Skärmbilder påverkas inte.
 shell-runtime-damaged = Vissa systemfiler är skadade
 shell-runtime-desktop = Skrivbordet behöver repareras.
 shell-runtime-services = Systemtjänster behöver repareras.

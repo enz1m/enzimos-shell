@@ -7084,10 +7084,10 @@ shell-live-metered-detail = La tua connessione è a consumo
 shell-live-download = Scarica
 
 shell-rounded-screen-corners = Angoli dello schermo arrotondati
-shell-screen-corner-description = Arrotonda gli angoli dello schermo. Le app a schermo intero e le schermate restano invariate.
+shell-screen-corner-description = Arrotonda gli angoli dello schermo. Le schermate restano invariate.
 shell-corners-internal = Schermo integrato
 shell-corners-external = Schermi esterni
-shell-welcome-screen-corners = Arrotonda gli angoli dello schermo integrato. Le app a schermo intero e le schermate restano invariate.
+shell-welcome-screen-corners = Arrotonda gli angoli dello schermo integrato. Le schermate restano invariate.
 shell-runtime-damaged = Alcuni file di sistema sono danneggiati
 shell-runtime-desktop = Il desktop richiede una riparazione.
 shell-runtime-services = I servizi di sistema richiedono una riparazione.

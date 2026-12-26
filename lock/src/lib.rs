@@ -683,15 +683,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let (mut gpu_wake, gpu_done) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
         .map(|(read, write)| (Some(read), Some(write)))
         .unwrap_or_default();
-    if !software {
+    let gpu_thread = (!software).then(|| {
         std::thread::spawn(move || {
             let _ = gpu_sender.send(
                 std::panic::catch_unwind(Gpu::new)
                     .unwrap_or_else(|_| Err(tr("shell-graphics-initialization-panicked").into())),
             );
             drop(gpu_done);
-        });
-    }
+        })
+    });
 
     // Session-lock xray fades over the live desktop instead of a captured frame.
     let managed = mode == Mode::Lock && std::env::var("ENZUI_MANAGED_LOCK").as_deref() == Ok("1");
@@ -760,6 +760,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
     )?;
     if state.finished {
         say("rejected");
+        // Let graphics initialization finish before process teardown unloads the driver.
+        if let Some(thread) = gpu_thread {
+            let _ = thread.join();
+        }
         return Ok(());
     }
 

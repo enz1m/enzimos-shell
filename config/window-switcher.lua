@@ -31,7 +31,7 @@ local function on_listed_desktop(window, workspace, workspace_id, output)
     end
     if not window.monitor or window.monitor.name ~= output then return false end
     if minimized(window) then
-        local saved = enzui_dock_minimized and enzui_dock_minimized[window.stable_id]
+        local saved = enzui_dock_home and enzui_dock_home(window)
         return saved == nil or saved == workspace_id or tostring(saved) == workspace
     end
     return window.workspace and window.workspace.addressable_name == workspace
@@ -61,7 +61,7 @@ end
 -- The number of the desktop that holds the window, for a window that is not on the one in use.
 local function other_desktop(window, state, orders)
     local id = window.workspace.id
-    if minimized(window) then id = enzui_dock_minimized and enzui_dock_minimized[window.stable_id] end
+    if minimized(window) then id = enzui_dock_home and enzui_dock_home(window) end
     if not id or id == state.workspace_id or not enzui_desktop_state then return 0 end
     local output = window.monitor.name
     if not orders[output] then
@@ -184,7 +184,7 @@ function enzui_switcher_commit()
         hl.config({cursor={no_warps=true}})
         local ok, result = pcall(function()
             if minimized(entry.window) then
-                local target_ws = (enzui_dock_minimized and enzui_dock_minimized[entry.stable_id])
+                local target_ws = (enzui_dock_home and enzui_dock_home(entry.window))
                     or state.workspace_id or state.workspace
                 if enzui_dock_minimized then enzui_dock_minimized[entry.stable_id] = nil end
                 local moved = hl.dispatch(hl.dsp.window.move({window=entry.window, workspace=target_ws, follow=false}))

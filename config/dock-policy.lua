@@ -85,6 +85,11 @@ local function home_tag(w)
         if id then return tag,tonumber(id) end
     end
 end
+-- The desktop a minimized window came from.
+function enzui_dock_home(w)
+    local _,home=home_tag(w)
+    return enzui_dock_minimized and enzui_dock_minimized[w.stable_id] or home
+end
 local function clear_home(w)
     local tag=home_tag(w)
     if tag then hl.dispatch(hl.dsp.window.tag({window=w,tag="-"..tag})) end
@@ -98,8 +103,7 @@ function enzui_dock_restore_family(w)
     local restored=false
     for _,o in ipairs(enzui_dock_family(w)) do
         if parked(o) then
-            local _,home=home_tag(o)
-            local workspace=(enzui_dock_minimized and enzui_dock_minimized[o.stable_id]) or home
+            local workspace=enzui_dock_home(o)
             if not workspace then
                 local active=hl.get_active_workspace()
                 workspace=active and active.id

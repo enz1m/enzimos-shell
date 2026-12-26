@@ -17,13 +17,19 @@ function hl.timer(callback,options)local t={callback=callback,enabled=true,timeo
 function hl.on(name,callback)local b={name=name,callback=callback,live=true};function b:remove()self.live=false end;handlers[name]=b;return b end
 local function live(timeout)local found;for _,t in ipairs(timers)do if t.enabled and t.timeout==timeout then found=t end end;return found end
 for _,kind in ipairs({"move","resize","alter_zorder","close"})do hl.dsp.window[kind]=function(a)a.kind=kind;return a end end
+function hl.dsp.window.tag(a)a.kind="tag";return a end
 function hl.dsp.focus(a)a.kind="focus";return a end
 function hl.dsp.event(value)return {kind="event",value=value}end
 function hl.dispatch(action)
  table.insert(dispatched,action)
  if action.kind=="move" then
-  if action.workspace then action.window.workspace={id=type(action.workspace)=="number" and action.workspace or -9}
+  if action.workspace then action.window.workspace={id=type(action.workspace)=="number" and action.workspace or -9,addressable_name=tostring(action.workspace)}
   else action.window.at={x=action.x,y=action.y}end
+ elseif action.kind=="tag"then
+  local add,name=action.tag:match("^([+-])(.*)$");local kept={}
+  for _,t in ipairs(action.window.tags or {})do if t~=name then table.insert(kept,t)end end
+  if add=="+"then table.insert(kept,name)end
+  action.window.tags=kept
  elseif action.kind=="resize"then
   local w=action.window
   w.at={x=w.at.x+(w.size.x-action.x)/2,y=w.at.y+(w.size.y-action.y)/2}

@@ -19,6 +19,8 @@ hl = {
         return {ok=true}
     end,
 }
+dofile(arg[0]:match("^(.*)/").."/../config/dock-policy.lua")
+enzui_dock_restore_family, enzui_dock_returned = nil, nil
 dofile(arg[0]:match("^(.*)/").."/../config/window-switcher.lua")
 local function window(id, rank, class)
     return {stable_id=id,pid=100+rank,focus_history_id=rank,mapped=true,hidden=false,accepts_input=true,
@@ -129,6 +131,14 @@ assert(#enzui_switcher.entries == 2 and enzui_switcher.entries[2].window == min_
 enzui_switcher_commit()
 assert(moved_to == 1 and raised == min_here and focused == min_here)
 assert(enzui_dock_minimized.min1 == nil and enzui_dock_minimized.min2 == 2)
+-- A reload loses the table; the window's own tag still names its desktop.
+enzui_dock_minimized = nil
+min_other.tags = {"enzui-dock-home-1"}
+min_here.workspace, min_here.tags = {addressable_name = "special:enzui-dock-minimized"}, {"enzui-dock-home-2"}
+focused = a; enzui_switcher_step(1, false)
+assert(#enzui_switcher.entries == 2 and enzui_switcher.entries[2].window == min_other)
+enzui_switcher_cancel()
+min_other.tags = {}; enzui_dock_minimized = {min2 = 2}
 -- With the setting on, the windows of every desktop are listed, most recent first, and numbered.
 enzui_switcher_all_desktops = true
 enzui_desktop_state = function(name) return {order=name=="QA" and {1, 5} or {3}} end

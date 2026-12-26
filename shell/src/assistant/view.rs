@@ -2165,11 +2165,11 @@ fn assistant_row<'a>(
                 })
                 .into()
         }
-        Body::Meta { text, reply } => {
+        Body::Meta { status, reply } => {
             let mut line = row![].spacing(4).align_y(Alignment::Center);
-            if !text.is_empty() {
+            if let Some(status) = status {
                 line = line.push(
-                    enz_text(text.clone())
+                    enz_text(status.label())
                         .size_px(ui_px(TINY))
                         .color(muted)
                         .into_element(),

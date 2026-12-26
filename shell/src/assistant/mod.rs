@@ -2082,7 +2082,7 @@ impl Shell {
                             Ok(status) if status == "cancelled" => {
                                 self.assistant
                                     .transcript
-                                    .finish(Some(tr("shell-cancelled").into()));
+                                    .finish(Some(transcript::ReplyStatus::Cancelled));
                             }
                             Ok(status) if status == "failed" => self
                                 .assistant

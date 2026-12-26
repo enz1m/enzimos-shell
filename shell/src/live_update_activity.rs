@@ -119,12 +119,15 @@ impl Tracker {
     }
 }
 
-/// Follows live update status for the whole session; it never yields.
+/// Notify the tray when a retry supersedes a failure, even if the whole
+/// retry completed between two reads of the service.
 pub fn subscription() -> iced::Subscription<()> {
-    iced::Subscription::run(|| iced::futures::stream::once(follow()))
+    iced::Subscription::run(|| iced::stream::channel(1, follow))
 }
 
-async fn follow() {
+async fn follow(mut events: iced::futures::channel::mpsc::Sender<()>) {
+    use iced::futures::SinkExt as _;
+    let mut failed = false;
     let mut tracker = Tracker {
         publisher: None,
         job: None,
@@ -133,11 +136,25 @@ async fn follow() {
         let wait = match crate::system_settings::enzimos::Backend::connect().await {
             Some(backend) => match backend.query("live-updates").await {
                 Ok(status) => {
+                    let was_running = tracker.job.is_some();
                     tracker.apply(&status);
+                    if failed
+                        && (Running::from_status(&status).is_some()
+                            || outcome(&status) == Some(Outcome::Succeeded)
+                            || crate::system_settings::live_updates::Overview::managed(&status)
+                                .is_some_and(|view| view.restart_required()))
+                    {
+                        let _ = events.send(()).await;
+                        failed = false;
+                    } else if was_running && outcome(&status) == Some(Outcome::Failed) {
+                        failed = true;
+                    }
                     if tracker.job.is_some() { RUNNING } else { IDLE }
                 }
+                Err(_) if tracker.job.is_some() || failed => IDLE,
                 Err(_) => UNAVAILABLE,
             },
+            None if tracker.job.is_some() || failed => IDLE,
             None => UNAVAILABLE,
         };
         tokio::time::sleep(wait).await;

@@ -297,6 +297,7 @@ def run():
     stopping = False
     current = None
     backdrop = None
+    backdrop_scene = None
     requested = None
     unreadable = False
     parsed = None
@@ -306,7 +307,7 @@ def run():
     ended_logs = set()
     # Use per-renderer control sockets to avoid collisions during replacement.
     sockets = {}
-    shown_scene, shown_output = {}, {}
+    shown_output = {}
     shown_idle = {}
     serial = [0]
     failures = 0
@@ -330,7 +331,6 @@ def run():
         child.stdout.close()
         logs.pop(child.pid, None)
         ended_logs.discard(child.pid)
-        shown_scene.pop(child.pid, None)
         shown_output.pop(child.pid, None)
         shown_idle.pop(child.pid, None)
         live_socket = sockets.pop(child.pid, None)
@@ -371,22 +371,17 @@ def run():
             status_write_failed = False
             last_status = value
 
-    def start(value, output, reuse_live=True, resolve=True):
-        if resolve:
-            value = shown(value, config)
+    def start(value, output, reuse_live=True, poster=None):
         identity_now = platform.compositor(config)
         live = value["kind"] == "live"
         if live and reuse_live and current is not None and current.poll() is None and shown_output.get(current.pid) == output:
-            # Reuse a live renderer for scene crossfades and motion-only changes.
+            # A new scene needs a new renderer above its poster. Motion changes do not.
             try:
-                same = shown_scene.get(current.pid) == value["scene"]
                 # The idle timeout is fixed when a renderer starts.
                 if shown_idle.get(current.pid) != (value["pause_idle"],value["hide_clock"],value["hide_date"],value.get("language", "auto")):
                     raise ValueError("idle pause changed")
-                if same or live_request(sockets[current.pid], "load " + str(LIVE_SCENES / value["scene"])).get("ok") is True:
-                    shown_scene[current.pid] = value["scene"]
-                    if live_request(sockets[current.pid], "smooth " + motion(value, config)).get("ok") is True:
-                        return current
+                if live_request(sockets[current.pid], "smooth " + motion(value, config)).get("ok") is True:
+                    return current
             except (OSError, ValueError):
                 pass
         images = []
@@ -396,7 +391,9 @@ def run():
             live_socket = runtime / f"enzwall-{serial[0]}.sock"
             args = live_arguments(value, config, identity_now, output, live_socket)
         try:
-            if not live:
+            if poster is not None:
+                args = arguments(value, poster, Path(config["shell_bin_dir"]) / "enzimos-wallpaper")
+            elif not live:
                 args = static_arguments(value, Path(config["shell_bin_dir"]) / "enzimos-wallpaper",
                                         settings, runtime / "wallpaper-images", animate, images)
             locale_env = dict(os.environ)
@@ -411,7 +408,6 @@ def run():
         snapshots[candidate.pid] = images
         if live:
             sockets[candidate.pid] = live_socket
-            shown_scene[candidate.pid] = value["scene"]
             shown_output[candidate.pid] = output
             shown_idle[candidate.pid] = (value["pause_idle"],value["hide_clock"],value["hide_date"],value.get("language", "auto"))
         logs[candidate.pid] = bytearray()
@@ -524,36 +520,42 @@ def run():
                         failures = min(failures + 1, 5)
                     requested = wanted
                     last_start = now
-                    wanted_live = shown(wanted, config)["kind"] == "live"
+                    resolved = shown(wanted, config)
+                    wanted_live = resolved["kind"] == "live"
                     try:
-                        replaced_backdrop = False
-                        if wanted_live and (current is None or current.pid in sockets or current.poll() is not None):
-                            if backdrop is None or backdrop.poll() is not None:
-                                retire(backdrop)
-                                backdrop = start(preferences({}), output, resolve=False)
-                                replaced_backdrop = True
-                        candidate = start(wanted, output, reuse_live=not replaced_backdrop)
-                        previous, current = current, candidate
-                        if previous is not candidate:
-                            if wanted_live and previous is not None and previous.pid not in sockets and previous.poll() is None:
-                                retire(backdrop)
-                                backdrop = previous
-                            else:
-                                retire(previous)
+                        replace_backdrop = wanted_live and (
+                            backdrop is None or backdrop.poll() is not None or backdrop_scene != resolved["scene"])
+                        if replace_backdrop:
+                            # This surface is also the wallpaper on secondary outputs.
+                            scene = LIVE_SCENES / resolved["scene"]
+                            poster = scene / "poster.png"
+                            if not poster.is_file():  # Uninstalled development tree.
+                                poster = scene / "preview.png"
+                            previous = backdrop
+                            backdrop = start(preferences({}), output, poster=poster)
+                            backdrop_scene = resolved["scene"]
+                            retire(previous)
+                        candidate = start(resolved, output, reuse_live=not replace_backdrop)
+                        if current is not candidate:
+                            retire(current)
+                        current = candidate
                         if not wanted_live:
                             retire(backdrop)
                             backdrop = None
                         status(wanted, None)
                     except Exception as error:
-                        if current is None:
-                            current, backdrop = (backdrop, None) if backdrop is not None else (start(preferences({}), output, resolve=False), None)
+                        if wanted_live and backdrop is not None and backdrop.poll() is None and backdrop_scene == resolved["scene"]:
+                            retire(current)
+                            current, backdrop = backdrop, None
+                        elif current is None:
+                            current = start(preferences({}), output)
                         status(wanted, str(error))
                 elif failed(current):
                     status(wanted, "Wallpaper rendering failed; choose the image again or retry")
             except (OSError, ValueError, RuntimeError):
                 if current is None:
                     try:
-                        current = start(preferences({}), platform.desktop_output(config), resolve=False)
+                        current = start(preferences({}), platform.desktop_output(config))
                     except Exception:
                         pass
                 unreadable = True

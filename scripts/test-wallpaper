@@ -325,8 +325,10 @@ class WallpaperTests(unittest.TestCase):
         for directory in (runtime, profile, binaries, scenes / "scene"):
             directory.mkdir(mode=0o700, parents=True)
         (scenes / "scene/scene.toml").touch()
+        poster = scenes / "scene/poster.png"
+        poster.touch()
         started = self.root / "started"
-        for name, output in (("enzimos-wallpaper", "backdrop"), ("enzwall", "$4")):
+        for name, output in (("enzimos-wallpaper", "$3"), ("enzwall", "$4")):
             renderer = binaries / name
             renderer.write_text(f'#!/bin/sh\nprintf "%s %s\\n" "$$" "{output}" >> "{started}"\necho ready\nexec sleep 30\n')
             renderer.chmod(0o700)
@@ -345,7 +347,7 @@ class WallpaperTests(unittest.TestCase):
         def layers(*_):
             return json.dumps({
                 output: {"levels": {"0": [{"pid": int(pid), "w": 1, "h": 1} for pid, target in renderers()
-                                          if target in (output, "backdrop")]}}
+                                          if target in (output, str(poster))]}}
                 for output in ("LEFT", "RIGHT")
             })
 
@@ -376,7 +378,7 @@ class WallpaperTests(unittest.TestCase):
             signal.set_wakeup_fd(-1)
             signal.signal(signal.SIGTERM, handlers[0])
             signal.signal(signal.SIGINT, handlers[1])
-        self.assertEqual([output for _, output in renderers()], ["backdrop", "LEFT", "RIGHT"])
+        self.assertEqual([output for _, output in renderers()], [str(poster), "LEFT", "RIGHT"])
         for pid, _ in renderers():
             self.assertFalse(Path(f"/proc/{pid}").exists())
 

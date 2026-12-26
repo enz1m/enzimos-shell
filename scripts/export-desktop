@@ -166,6 +166,17 @@ def copy_tree(source, target, pattern="*"):
             copy(path, target / relative, 0o755 if os.access(path, os.X_OK) else 0o644)
 
 
+def scene_posters(renderer, scenes):
+    # The gallery previews contain a sample time and date. The desktop must
+    # never show those, even when the live renderer cannot start.
+    for scene in sorted(scenes.glob("*/scene.toml")):
+        poster = scene.with_name("poster.png")
+        subprocess.run([renderer, "snapshot", scene.parent, poster, "--size", "1280x720",
+                        "--time", "0", "--hide-clock", "--hide-date"],
+                       env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"}, check=True)
+        poster.chmod(0o644)
+
+
 def relocate_runpath(path, runpath):
     """Point a build-tree RUNPATH at the exported private libraries.
 
@@ -297,6 +308,7 @@ def main():
     copy_tree(ROOT / "assets", share / "assets")
     if (ROOT / "enzwall/scenes").is_dir():
         copy_tree(ROOT / "enzwall/scenes", share / "enzwall/scenes")
+        scene_posters(bin_dir / "enzwall", share / "enzwall/scenes")
     copy(ROOT / "config/greetd/hyprland-greeter.lua", share / "greeter/hyprland.lua", 0o644)
     copy(ROOT / "sources.lock.json", share / "sources.lock.json", 0o644)
     installed = {"compositor": str(prefix / "lib/enzimos-desktop/compositor"), "bin": str(prefix / "lib/enzimos-desktop/bin"), "apps": str(prefix / "lib/enzimos-desktop/apps")}

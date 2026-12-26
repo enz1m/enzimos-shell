@@ -100,6 +100,41 @@ fn managed_layout(runtime: &Path, xdg: &Path) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         && xdg == root.join(format!("e{}", nonce.get(..8).unwrap_or_default()))
 }
+const COMPOSITOR: &str =
+    "/usr/lib/enzimos-desktop/compositor/hyprland-current-build/enzimos-hyprland";
+const SHELL: &str = "/usr/lib/enzimos-desktop/bin/enzimos-shell";
+
+// A private receipt alone cannot establish that this was the installed binary.
+fn unlinked_executable(pid: u32, installed: &str) -> Option<fs::Metadata> {
+    use std::os::fd::AsRawFd;
+    let running = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH)
+        .open(format!("/proc/{pid}/exe"))
+        .ok()?;
+    let actual = running.metadata().ok()?;
+    let link = fs::read_link(format!("/proc/self/fd/{}", running.as_raw_fd())).ok()?;
+    (actual.nlink() == 0
+        && actual.uid() == 0
+        && actual.mode() & 0o022 == 0
+        && link == Path::new(&format!("{installed} (deleted)")))
+    .then_some(actual)
+}
+
+pub(crate) fn replaced_shell(pid: u32) -> Option<()> {
+    let target = Target::from_environment().ok()?;
+    let ready = target.ready()?;
+    let unit = ready["unit"].as_str()?;
+    membership(pid, unit).ok()?;
+    let actual = unlinked_executable(pid, SHELL)?;
+    (target.matches_config(&ready, ready["display"].as_str()?)
+        && ready["shell_pid"] == pid
+        && ready["shell_start"] == start(pid).ok()?
+        && ready["shell_exe"][0] == actual.dev()
+        && ready["shell_exe"][1] == actual.ino())
+    .then_some(())
+}
+
 impl Target {
     pub(crate) fn runtime(&self) -> &Path {
         &self.runtime
@@ -152,6 +187,20 @@ impl Target {
             && config["xdg_runtime"].as_str() == self.xdg.to_str()
             && display == self.display
     }
+    fn ready(&self) -> Option<Value> {
+        serde_json::from_slice(&private_bytes(&self.runtime.join("ready.json"), 32768).ok()?).ok()
+    }
+    fn matches_launch(&self, unit: &str, pid: u32, ticks: u64, exe: &fs::Metadata) -> bool {
+        let Some(ready) = self.ready() else {
+            return false;
+        };
+        self.matches_config(&ready, ready["display"].as_str().unwrap_or_default())
+            && ready["unit"] == unit
+            && ready["pid"] == pid
+            && ready["start"] == ticks
+            && ready["compositor_exe"][0] == exe.dev()
+            && ready["compositor_exe"][1] == exe.ino()
+    }
     pub fn connect(&self) -> Result<UnixStream, String> {
         self.connect_checked(true)
     }
@@ -198,10 +247,17 @@ impl Target {
         if !build.is_absolute() {
             return Err(failure("build"));
         }
-        let expected = fs::metadata(build.join("hyprland-current-build/enzimos-hyprland"))
-            .map_err(failure)?;
+        let executable = build.join("hyprland-current-build/enzimos-hyprland");
         let actual = fs::metadata(format!("/proc/{pid}/exe")).map_err(failure)?;
-        if (expected.dev(), expected.ino()) != (actual.dev(), actual.ino()) {
+        let current = fs::metadata(&executable)
+            .is_ok_and(|expected| (expected.dev(), expected.ino()) == (actual.dev(), actual.ino()));
+        let replaced = || {
+            config["installed"] == true
+                && executable == Path::new(COMPOSITOR)
+                && unlinked_executable(pid, COMPOSITOR)
+                    .is_some_and(|exe| self.matches_launch(unit, pid, ticks, &exe))
+        };
+        if !current && !replaced() {
             return Err(failure("executable"));
         }
         let socket = socket_with(
@@ -248,6 +304,37 @@ impl Target {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    #[test]
+    fn replacement_keeps_only_the_executable_verified_for_this_login() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = root.path().join("enzui-shell-platform/fixture");
+        fs::create_dir_all(&runtime).unwrap();
+        let target = Target {
+            runtime: runtime.clone(),
+            xdg: root.path().into(),
+            display: "wayland-0".into(),
+        };
+        let bin = root.path().join("compositor");
+        fs::write(&bin, "first").unwrap();
+        let running = fs::File::open(&bin).unwrap();
+        let original = running.metadata().unwrap();
+        let ready = serde_json::json!({
+            "runtime": runtime, "xdg_runtime": root.path(), "display": target.display,
+            "pid": 42, "start": 123, "unit": "login",
+            "compositor_exe": [original.dev(), original.ino()],
+        });
+        let receipt = runtime.join("ready.json");
+        fs::write(&receipt, ready.to_string()).unwrap();
+        fs::set_permissions(receipt, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::remove_file(&bin).unwrap();
+        fs::write(&bin, "next").unwrap();
+        let old = running.metadata().unwrap();
+        assert!(target.matches_launch("login", 42, 123, &old));
+        assert!(!target.matches_launch("login", 42, 123, &bin.metadata().unwrap()));
+        assert!(!target.matches_launch("login", 42, 124, &old));
+        assert!(!target.matches_launch("other", 42, 123, &old));
+    }
+
     #[test]
     fn session_behaviour() {
         // Private runtime namespace is bound to the selected session nonce.

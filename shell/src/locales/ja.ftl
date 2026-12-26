@@ -6617,6 +6617,7 @@ shell-volume-for-app = { $arg0 } のボリューム
 shell-live-section = システムアップデート
 shell-live-host-description = このコンピュータの Pacman リポジトリを使用します。このインストールでは復元ポイントは利用できません。
 shell-live-last-checked = 最後に成功したチェック { $date }
+shell-check-waiting-service = 準備中です。まもなく再確認します…
 shell-check-after-setup = セットアップが完了すると、更新は自動的にチェックされます。
 shell-live-last-updated = 最終更新日 { $date }
 shell-live-install-title = アップデートのインストール

@@ -7189,6 +7189,7 @@ shell-agent-account-stopped-with = { $agent } se detuvo de forma inesperada: { $
 shell-agent-account-outdated = Esta versión de { $agent } es demasiado antigua para el Asistente. Actualízala en Ajustes → IA e inténtalo de nuevo.
 shell-agent-account-outdated-here = Esta versión de { $agent } es demasiado antigua para el Asistente.
 shell-agent-account-update = Actualizar
+shell-check-waiting-service = Preparando. Se volverá a buscar en breve…
 shell-check-after-setup = Se buscarán actualizaciones automáticamente al terminar la configuración.
 shell-settings-open-timeout = Ajustes tardó demasiado en abrirse.
 shell-drives-unavailable-now = Unidades no está disponible en este momento.

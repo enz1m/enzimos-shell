@@ -7190,6 +7190,7 @@ shell-agent-account-stopped-with = { $agent } is onverwacht gestopt: { $message 
 shell-agent-account-outdated = Deze versie van { $agent } is te oud voor de Assistent. Werk die bij in Instellingen → AI en probeer het dan opnieuw.
 shell-agent-account-outdated-here = Deze versie van { $agent } is te oud voor de Assistent.
 shell-agent-account-update = Bijwerken
+shell-check-waiting-service = Bezig met voorbereiden. We controleren zo opnieuw…
 shell-check-after-setup = Na het instellen wordt automatisch naar updates gezocht.
 shell-settings-open-timeout = Het openen van Instellingen duurde te lang.
 shell-drives-unavailable-now = Stations is momenteel niet beschikbaar.

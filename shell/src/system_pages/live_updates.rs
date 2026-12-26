@@ -2,8 +2,8 @@ use super::*;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::enzimos::PendingInstall;
 use enzimos_shell::system_settings::live_updates::{
-    Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
-    Switching, failure_message, restart_detail,
+    Activation, Check, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review,
+    Stage, Switching, failure_message, restart_detail,
 };
 use enzimos_shell::system_settings::{SetupWork, update_blocker};
 use enzimos_shell::tr;
@@ -18,7 +18,7 @@ pub(super) struct LiveUpdates {
     loading: bool,
     epoch: u64,
     checking: bool,
-    waiting: Option<SetupWork>,
+    waiting: Option<Waiting>,
     successful: Option<i64>,
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
@@ -40,6 +40,12 @@ pub(super) struct LiveUpdates {
     download_metered: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(in crate::settings_app) enum Waiting {
+    Setup(SetupWork),
+    Service,
+}
+
 /// A provider reading and when this login session started.
 type LiveRead = (Option<Result<Overview, String>>, Option<i64>);
 
@@ -50,7 +56,7 @@ pub(in crate::settings_app) enum LiveMessage {
     /// Check again and download the update on a metered connection.
     DownloadMetered,
     Checked(Result<(), String>),
-    Waiting(SetupWork),
+    Waiting(Waiting),
     RetryCheck,
     Install(String),
     Phase(UpdateJobPhase),
@@ -240,7 +246,7 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.loading = false;
-                if (state.install.is_some() || state.outcome.is_some())
+                if (state.checking || state.install.is_some() || state.outcome.is_some())
                     && !matches!(&overview, Some(Ok(_)))
                 {
                     // The running update may replace its own service. Keep the last
@@ -315,15 +321,19 @@ impl SettingsApp {
                         if provider == Provider::Managed
                             && let Some(work) = update_blocker().await
                         {
-                            return LiveMessage::Waiting(work);
+                            return LiveMessage::Waiting(Waiting::Setup(work));
                         }
-                        let result = backend.live_check(provider, allow_metered).await;
+                        let result = match backend.check_once(provider, allow_metered).await {
+                            Ok(Check::Busy) => return LiveMessage::Waiting(Waiting::Service),
+                            Ok(Check::Finished) => Ok(()),
+                            Err(error) => Err(error),
+                        };
                         // Setup can take the package lock after the initial probe.
                         if result.is_err()
                             && provider == Provider::Managed
                             && let Some(work) = update_blocker().await
                         {
-                            return LiveMessage::Waiting(work);
+                            return LiveMessage::Waiting(Waiting::Setup(work));
                         }
                         LiveMessage::Checked(result)
                     },
@@ -339,10 +349,12 @@ impl SettingsApp {
             }
             LiveMessage::RetryCheck => {
                 state.checking = false;
-                if self.page != Category::Updates
-                    || !matches!(&state.overview, Some(Ok(Some(o))) if o.provider == Provider::Managed && !o.running && !o.preview && !o.restart_required())
+                if !writes
+                    || self.page != Category::Updates
+                    || !matches!(&state.overview, Some(Ok(Some(o))) if o.provider == Provider::Managed && !o.running && !o.preview && !o.recovery_required && !o.restart_required())
                 {
                     state.waiting = None;
+                    state.download_metered = false;
                     return Task::none();
                 }
                 self.live_message(LiveMessage::Check)
@@ -675,7 +687,13 @@ impl SettingsApp {
                         BadgeTone::Accent,
                     )),
                 )
-            } else if let Some(work) = state.waiting {
+            } else if let Some(Waiting::Service) = state.waiting {
+                (
+                    tr("shell-check-waiting-service").into(),
+                    tr("shell-live-keep-working").into(),
+                    None,
+                )
+            } else if let Some(Waiting::Setup(work)) = state.waiting {
                 let key = match work {
                     SetupWork::RecoveryImage => "shell-recovery-image-is-being-prepared",
                     SetupWork::RecoveryEnvironment => {
@@ -1650,6 +1668,22 @@ mod tests {
             "status":{"interrupted":false},"keep":3,"removable_points":0,"boot_free_bytes":400_000_000u64,
             "review":null,"points":[],"activation":null,"job":null,"restored":null,"repair":null}))
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn busy_update_check_retries_until_the_page_is_left() {
+        let (mut app, _dir) = app();
+        app.page = Category::Updates;
+        app.system.live.overview = Some(Ok(Some(unchecked())));
+        let _ = app.live_message(LiveMessage::DownloadMetered);
+        let _ = app.live_message(LiveMessage::Waiting(Waiting::Service));
+        let _ = app.live_message(LiveMessage::RetryCheck);
+        assert!(app.system.live.checking && app.system.live.download_metered);
+        assert!(app.system.live.check_error.is_none());
+        app.page = Category::Backups;
+        let _ = app.live_message(LiveMessage::RetryCheck);
+        assert!(!app.system.live.checking && !app.system.live.download_metered);
+        assert!(app.system.live.waiting.is_none());
     }
 
     fn labels(element: Element<'_, Parent>) -> Vec<String> {

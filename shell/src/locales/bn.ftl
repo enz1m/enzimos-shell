@@ -6619,6 +6619,7 @@ shell-volume-for-app = { $arg0 } এর জন্য ভলিউম
 shell-live-section = সিস্টেম আপডেট
 shell-live-host-description = এই কম্পিউটারের Pacman সংগ্রহস্থল ব্যবহার করে। এই ইনস্টলেশনে পুনরুদ্ধার পয়েন্ট উপলব্ধ নেই।
 shell-live-last-checked = শেষ সফল চেক { $date }
+shell-check-waiting-service = প্রস্তুতি চলছে। শীঘ্রই আবার পরীক্ষা করা হবে…
 shell-check-after-setup = সেটআপ শেষ হলে আপডেটগুলি স্বয়ংক্রিয়ভাবে চেক করা হবে।
 shell-live-last-updated = সর্বশেষ আপডেট করা হয়েছে { $date }
 shell-live-install-title = আপডেট ইনস্টল করা হচ্ছে

@@ -7192,6 +7192,7 @@ shell-agent-account-stopped-with = { $agent } wurde unerwartet beendet: { $messa
 shell-agent-account-outdated = Diese Version von { $agent } ist zu alt für den Assistenten. Aktualisieren Sie sie unter Einstellungen → KI und versuchen Sie es dann erneut.
 shell-agent-account-outdated-here = Diese Version von { $agent } ist zu alt für den Assistenten.
 shell-agent-account-update = Aktualisieren
+shell-check-waiting-service = Vorbereitung läuft. Die Suche wird gleich wiederholt…
 shell-check-after-setup = Nach der Einrichtung wird automatisch nach Updates gesucht.
 shell-stay-awake = Wach bleiben
 shell-screen-stays-on = Bildschirm bleibt an

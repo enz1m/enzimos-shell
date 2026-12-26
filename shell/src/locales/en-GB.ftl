@@ -418,3 +418,7 @@ shell-public-appearance-note = Everyone can see your clock and wallpaper, includ
 shell-public-appearance-unavailable = This choice can’t be read right now.
 shell-public-appearance-on-failed = Your wallpaper could not be shared with the login screen. Try again.
 shell-public-appearance-off-failed = Sharing could not be turned off, so your wallpaper may still be visible on the login screen. Try again.
+
+shell-backups-earlier = Older backup from { $computer }
+shell-backups-on-server = On the server
+shell-backups-earlier-password = This computer’s backup password can’t open this backup.

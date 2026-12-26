@@ -7518,3 +7518,7 @@ shell-restore-source-stopped = Die Sicherung antwortet nicht mehr. Prüfen Sie d
 shell-restore-source-unreadable = Die Sicherung konnte nicht gelesen werden. Prüfen Sie das Laufwerk oder das Netzwerk und versuchen Sie es erneut. Ihrem persönlichen Ordner wurde nichts hinzugefügt.
 shell-restore-failed = Die Wiederherstellung wurde unterbrochen. Ihrem persönlichen Ordner wurde nichts hinzugefügt. Versuchen Sie es erneut.
 shell-backup-copy-failed = Die Kopie auf { $server } ist fehlgeschlagen. Diese Sicherung gibt es nur auf: { $drive }.
+
+shell-backups-earlier = Ältere Sicherung von { $computer }
+shell-backups-on-server = Auf dem Server
+shell-backups-earlier-password = Das Backup-Passwort dieses Computers kann dieses Backup nicht öffnen.

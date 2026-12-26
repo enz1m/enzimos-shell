@@ -7518,3 +7518,7 @@ shell-restore-source-stopped = Säkerhetskopian slutade svara. Kontrollera enhet
 shell-restore-source-unreadable = Säkerhetskopian kunde inte läsas. Kontrollera enheten eller nätverket och försök igen. Ingenting lades till i din hemmapp.
 shell-restore-failed = Återställningen avbröts. Ingenting lades till i din hemmapp. Försök igen.
 shell-backup-copy-failed = Kopieringen till { $server } misslyckades. Den här säkerhetskopian finns bara på { $drive }.
+
+shell-backups-earlier = Äldre säkerhetskopia från { $computer }
+shell-backups-on-server = På servern
+shell-backups-earlier-password = Lösenordet för säkerhetskopiering på den här datorn kan inte öppna denna säkerhetskopia.

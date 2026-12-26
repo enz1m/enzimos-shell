@@ -7567,3 +7567,7 @@ shell-restore-source-stopped = बैकअप ने जवाब देना 
 shell-restore-source-unreadable = बैकअप पढ़ा नहीं जा सका। ड्राइव या नेटवर्क जाँचें और फिर से प्रयास करें। आपके होम फ़ोल्डर में कुछ भी नहीं जोड़ा गया।
 shell-restore-failed = पुनर्स्थापना बीच में रुक गई। आपके होम फ़ोल्डर में कुछ भी नहीं जोड़ा गया। फिर से प्रयास करें।
 shell-backup-copy-failed = { $server } पर कॉपी विफल रही। यह बैकअप केवल { $drive } पर है।
+
+shell-backups-earlier = { $computer } का पुराना बैकअप
+shell-backups-on-server = सर्वर पर
+shell-backups-earlier-password = इस कंप्यूटर के बैकअप पासवर्ड से यह बैकअप नहीं खुलता।

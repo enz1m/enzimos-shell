@@ -7548,3 +7548,7 @@ shell-restore-source-stopped = バックアップが応答しなくなりまし�
 shell-restore-source-unreadable = バックアップを読み取れませんでした。ドライブまたはネットワークを確認して、もう一度お試しください。ホームフォルダーには何も追加されていません。
 shell-restore-failed = 復元が中断されました。ホームフォルダーには何も追加されていません。もう一度お試しください。
 shell-backup-copy-failed = { $server } へのコピーに失敗しました。このバックアップは { $drive } にのみあります。
+
+shell-backups-earlier = { $computer } の以前のバックアップ
+shell-backups-on-server = サーバー上
+shell-backups-earlier-password = このコンピューターのバックアップパスワードでは、このバックアップを開けません。

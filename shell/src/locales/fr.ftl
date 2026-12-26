@@ -7518,3 +7518,7 @@ shell-restore-source-stopped = La sauvegarde ne répond plus. Vérifiez le disqu
 shell-restore-source-unreadable = La sauvegarde n’a pas pu être lue. Vérifiez le disque ou le réseau et réessayez. Rien n’a été ajouté à votre dossier personnel.
 shell-restore-failed = La restauration a été interrompue. Rien n’a été ajouté à votre dossier personnel. Réessayez.
 shell-backup-copy-failed = La copie vers { $server } a échoué. Cette sauvegarde se trouve uniquement sur { $drive }.
+
+shell-backups-earlier = Ancienne sauvegarde de { $computer }
+shell-backups-on-server = Sur le serveur
+shell-backups-earlier-password = Le mot de passe de sauvegarde de cet ordinateur ne permet pas d’ouvrir cette sauvegarde.

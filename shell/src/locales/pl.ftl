@@ -7603,3 +7603,7 @@ shell-restore-source-stopped = Kopia zapasowa przestała odpowiadać. Sprawdź d
 shell-restore-source-unreadable = Nie udało się odczytać kopii zapasowej. Sprawdź dysk lub sieć i spróbuj ponownie. Nic nie dodano do folderu domowego.
 shell-restore-failed = Przywracanie zostało przerwane. Nic nie dodano do folderu domowego. Spróbuj ponownie.
 shell-backup-copy-failed = Kopiowanie na { $server } nie powiodło się. Ta kopia zapasowa jest tylko na: { $drive }.
+
+shell-backups-earlier = Starsza kopia z { $computer }
+shell-backups-on-server = Na serwerze
+shell-backups-earlier-password = Hasło kopii zapasowej tego komputera nie pozwala otworzyć tej kopii.

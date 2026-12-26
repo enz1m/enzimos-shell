@@ -363,6 +363,7 @@ impl SystemSettings {
         point: &str,
         path: &str,
         id: &str,
+        earlier: Option<&str>,
     ) -> Result<RestorePlan, String> {
         if !self.writes_allowed {
             return Err(tr("shell-system-changes-are-off-in-this-preview").into());
@@ -383,12 +384,12 @@ impl SystemSettings {
             .enzimos()
             .await
             .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
+        let mut selection = json!({"id": id, "snapshot": point, "path": source});
+        if let Some(token) = earlier {
+            selection["source"] = json!(token);
+        }
         let planned = backend
-            .plan(
-                29,
-                "own-file-restore",
-                Some(json!({"id": id, "snapshot": point, "path": source})),
-            )
+            .plan(29, "own-file-restore", Some(selection))
             .await
             .map_err(|refusal| refusal.message())?;
         RestorePlan::reviewed(&home, &planned.reply["review"], Some(planned.clone()))

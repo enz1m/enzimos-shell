@@ -362,8 +362,12 @@ impl SettingsApp {
     ) -> Element<'a, Parent> {
         let state = &self.system.backups;
         let writes = self.system_writes();
-        let busy = state.working.is_some();
-        let mut subtitle = place_label(point.place).to_owned();
+        let busy = state.working.is_some() || state.opening;
+        let mut subtitle = if state.opened.is_some() && point.place == Place::Remote {
+            tr("shell-backups-on-server").to_owned()
+        } else {
+            place_label(point.place).to_owned()
+        };
         if let Some(size) = point.size {
             subtitle = format!("{subtitle} · {}", super::developer::size_text(size));
         }
@@ -1100,7 +1104,15 @@ impl SettingsApp {
 
     fn restore_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
         let now = chrono::Local::now();
-        let Some(points) = &safety.points else {
+        let state = &self.system.backups;
+        let empty = Vec::new();
+        let Some(points) = state
+            .opened
+            .as_ref()
+            .map(|(_, _, points)| points)
+            .or(safety.points.as_ref())
+            .or_else(|| (!state.earlier.is_empty()).then_some(&empty))
+        else {
             let row = if let Some(error) = &safety.points_error {
                 self.backups_unread_row(
                     "archive",
@@ -1122,8 +1134,23 @@ impl SettingsApp {
                 .description(tr("shell-choose-a-day-then-the-file"))
                 .into_element();
         };
-        let state = &self.system.backups;
         let mut rows = column![].spacing(2);
+        let available = state.working.is_none() && state.restore.is_none() && !state.opening;
+        let title = |source: &Earlier| tr!("shell-backups-earlier", "computer" => source.repository.device_name.as_str());
+        if let Some((source, _, _)) = &state.opened {
+            rows = rows.push(
+                crate::settings_app::settings_row(title(source))
+                    .icon("history")
+                    .control(
+                        enz_button(tr("shell-back"), send(BackupsMessage::LeaveEarlier))
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .enabled(available)
+                            .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
         if let Some(banner) = self.outcome_banner("backups/points") {
             rows = rows.push(iced::widget::container(banner).padding([6, 4]));
         }
@@ -1133,7 +1160,7 @@ impl SettingsApp {
             let row = self.info_row("archive", tr("shell-the-chosen-backup"), "");
             rows = rows.push(self.restore_form(row, form));
         }
-        if points.is_empty() {
+        if points.is_empty() && (state.earlier.is_empty() || state.opened.is_some()) {
             rows = rows.push(self.mark_setting(
                 "backups/points",
                 self.info_row(
@@ -1172,6 +1199,45 @@ impl SettingsApp {
                 "backups-all-points",
                 BackupsMessage::AllPoints(!state.all_points),
             ));
+        }
+        if state.opened.is_none() {
+            if safety.points.is_none()
+                && let Some(error) = &safety.points_error
+            {
+                rows = rows.push(self.backups_unread_row(
+                    "archive",
+                    tr("shell-backups-could-not-be-read"),
+                    error.clone(),
+                ));
+            }
+            for source in &state.earlier {
+                rows = rows.push(
+                    crate::settings_app::settings_row(title(source))
+                        .subtitle(super::developer::size_text(source.repository.used_bytes))
+                        .icon("history")
+                        .control(
+                            enz_button(
+                                tr("shell-open"),
+                                send(BackupsMessage::OpenEarlier(source.clone())),
+                            )
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .enabled(
+                                available
+                                    && self.system_writes()
+                                    && safety.offers("own-file-restore"),
+                            )
+                            .into_element(),
+                        )
+                        .into_element(),
+                );
+            }
+            if state.opening {
+                rows = rows.push(self.caption_row(tr("shell-working").to_owned()));
+            }
+            if let Some(error) = &state.earlier_error {
+                rows = rows.push(self.caption_row(error.clone()));
+            }
         }
         self.section_card_for("backups/points", rows)
             .title(tr("shell-files-and-folders"))

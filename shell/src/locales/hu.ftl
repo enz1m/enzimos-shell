@@ -7518,3 +7518,7 @@ shell-restore-source-stopped = A biztonsági mentés nem válaszol tovább. Elle
 shell-restore-source-unreadable = A biztonsági mentés nem olvasható. Ellenőrizze a meghajtót vagy a hálózatot, és próbálja újra. Semmi sem került a saját mappájába.
 shell-restore-failed = A visszaállítás megszakadt. Semmi sem került a saját mappájába. Próbálja újra.
 shell-backup-copy-failed = A másolás ide nem sikerült: { $server }. Ez a biztonsági mentés csak itt található: { $drive }.
+
+shell-backups-earlier = Korábbi mentés innen: { $computer }
+shell-backups-on-server = A kiszolgálón
+shell-backups-earlier-password = Ez a biztonsági mentés nem nyitható meg a számítógép biztonsági mentési jelszavával.

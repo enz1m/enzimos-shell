@@ -7548,3 +7548,7 @@ shell-restore-source-stopped = 备份停止响应。请检查驱动器或网络�
 shell-restore-source-unreadable = 无法读取备份。请检查驱动器或网络后重试。没有向您的主目录添加任何内容。
 shell-restore-failed = 恢复被中断。没有向您的主目录添加任何内容。请重试。
 shell-backup-copy-failed = 复制到 { $server } 失败。此备份仅保存在 { $drive } 上。
+
+shell-backups-earlier = 来自 { $computer } 的旧备份
+shell-backups-on-server = 在服务器上
+shell-backups-earlier-password = 无法使用这台电脑的备份密码打开此备份。

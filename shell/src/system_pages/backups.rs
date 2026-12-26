@@ -3,6 +3,7 @@ mod view;
 
 use super::*;
 use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::server_link;
 use enzimos_shell::tr;
 mod setup;
 mod share;
@@ -24,8 +25,39 @@ const SHORT_LIST: usize = 6;
 /// Snapshots shown before "Show all": the newest few say enough.
 const SHORT_SNAPSHOTS: usize = 4;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::settings_app) struct Earlier {
+    server: String,
+    device: String,
+    repository: server_link::Repository,
+}
+
+async fn available_earlier() -> Result<Vec<Earlier>, String> {
+    let mut result = Vec::new();
+    for server in server_link::list().await.map_err(|e| e.message())? {
+        if server.removed || !server.backups_ready || !server_link::has(&server.features, "backups")
+        {
+            continue;
+        }
+        for repository in server.backups {
+            if !repository.own && repository.used_bytes > 0 && repository.id != server.device_id {
+                result.push(Earlier {
+                    server: server.id.clone(),
+                    device: server.device_id.clone(),
+                    repository,
+                });
+            }
+        }
+    }
+    Ok(result)
+}
+
 #[derive(Default)]
 pub(super) struct Backups {
+    earlier: Vec<Earlier>,
+    opening: bool,
+    opened: Option<(Earlier, String, Vec<Point>)>,
+    earlier_error: Option<String>,
     system_tab: bool,
     all_snapshots: bool,
     all_points: bool,
@@ -81,6 +113,10 @@ pub(in crate::settings_app) enum BackupsMessage {
     SystemTab(bool),
     AllSnapshots(bool),
     AllPoints(bool),
+    Earlier(Vec<Earlier>),
+    OpenEarlier(Earlier),
+    OpenedEarlier(Earlier, Result<(String, Vec<Point>), String>),
+    LeaveEarlier,
     OpenRestore(String),
     Path(String),
     CloseRestore,
@@ -181,6 +217,7 @@ impl SettingsApp {
     pub(super) fn backup_read_blocked(&self, force: bool) -> bool {
         let state = &self.system.backups;
         state.working.is_some()
+            || state.opening
             || state.asking
             || state.recovery_busy
             || state.setup.read_blocked(force)
@@ -207,6 +244,18 @@ impl SettingsApp {
             },
             |status| send(BackupsMessage::RunningChecked(status)),
         )
+    }
+
+    pub(super) fn earlier_backups(&self) -> Task<Parent> {
+        if self.system.backend.demo
+            || !server_link::available()
+            || !self.safety_now().is_some_and(|s| s.local_configured)
+        {
+            return Task::none();
+        }
+        Task::perform(available_earlier(), |result| {
+            send(BackupsMessage::Earlier(result.unwrap_or_default()))
+        })
     }
 
     /// Reads the lists that open drives. One read at a time: the backend
@@ -370,6 +419,53 @@ impl SettingsApp {
             BackupsMessage::SystemTab(on) => state.system_tab = on,
             BackupsMessage::AllSnapshots(on) => state.all_snapshots = on,
             BackupsMessage::AllPoints(on) => state.all_points = on,
+            BackupsMessage::Earlier(rows) => state.earlier = rows,
+            BackupsMessage::OpenEarlier(source) => {
+                if state.opening || state.working.is_some() || state.restore.is_some() {
+                    return Task::none();
+                }
+                state.opening = true;
+                state.earlier_error = None;
+                state.outcome = None;
+                let selected = source.clone();
+                return Task::perform(
+                    async move {
+                        let missing = || tr("shell-that-recovery-point-is-not-known").to_owned();
+                        if !available_earlier().await?.iter().any(|row| {
+                            row.server == selected.server
+                                && row.device == selected.device
+                                && row.repository.id == selected.repository.id
+                        }) {
+                            return Err(missing());
+                        }
+                        let (mut share, identity) =
+                            server_link::system_backup_destination(selected.server)
+                                .await
+                                .map_err(|e| e.message())?;
+                        if share["repository"] != selected.device {
+                            return Err(missing());
+                        }
+                        share["repository"] = serde_json::Value::String(selected.repository.id);
+                        backend.older_backup_points(share, identity).await
+                    },
+                    move |result| send(BackupsMessage::OpenedEarlier(source.clone(), result)),
+                );
+            }
+            BackupsMessage::OpenedEarlier(source, result) => {
+                state.opening = false;
+                state.all_points = false;
+                match result {
+                    Ok((token, points)) => state.opened = Some((source, token, points)),
+                    Err(e) => state.earlier_error = Some(e),
+                }
+            }
+            BackupsMessage::LeaveEarlier => {
+                if state.working.is_none() && state.restore.is_none() {
+                    state.opened = None;
+                    state.all_points = false;
+                    state.outcome = None;
+                }
+            }
             BackupsMessage::OpenRestore(point) => {
                 state.outcome = None;
                 state.restore = Some(RestoreForm {
@@ -426,9 +522,14 @@ impl SettingsApp {
                     }))
                     .map(send);
                 }
+                let earlier = state.opened.as_ref().map(|(_, token, _)| token.clone());
                 let (point, path, id) = (form.point.clone(), form.path.clone(), form.id.clone());
                 return Task::perform(
-                    async move { backend.plan_restore(&point, &path, &id).await },
+                    async move {
+                        backend
+                            .plan_restore(&point, &path, &id, earlier.as_deref())
+                            .await
+                    },
                     |result| send(BackupsMessage::Planned(result)),
                 );
             }

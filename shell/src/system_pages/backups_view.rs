@@ -202,8 +202,8 @@ impl SettingsApp {
     }
 
     /// Going back to an earlier system, whole.
-    fn system_card<'a>(&self) -> Element<'a, Parent> {
-        let rows = column![
+    fn system_card<'a>(&self, safety: &Safety) -> Element<'a, Parent> {
+        let mut rows = column![
             crate::settings_app::settings_row(tr("shell-go-back-to-an-earlier-system"))
                 .subtitle(tr("shell-each-update-is-kept-as-its-own-version-start-an-earlier-one-from-updates-you"))
                 .subtitle_wrap(true)
@@ -225,6 +225,15 @@ impl SettingsApp {
                 .into_element(),
         ]
         .spacing(2);
+        if !safety.whole_system_restore {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-backup-whole-system"))
+                    .subtitle(tr("shell-backup-whole-system-reinstall"))
+                    .subtitle_wrap(true)
+                    .icon("archive")
+                    .into_element(),
+            );
+        }
         self.section_card(rows)
             .title(tr("shell-the-whole-system"))
             .description(tr("shell-your-files-stay-as-they-are"))
@@ -821,7 +830,7 @@ impl SettingsApp {
             Some("backups/space") => body.push(self.backup_space_card(safety)),
             _ => body
                 .push(self.restore_card(safety))
-                .push(self.system_card()),
+                .push(self.system_card(safety)),
         }
     }
 

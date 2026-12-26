@@ -95,6 +95,8 @@ pub fn code_message(code: &str) -> &'static str {
         "disk-tpm-removal-incomplete" => tr("shell-disk-unlock-tpm-removal-incomplete"),
         "backup-destination-busy" => tr("shell-the-backup-drive-is-busy-try-again-shortly"),
         "backup-destination-occupied" => tr("shell-backup-place-occupied"),
+        "backup-protection-off" => tr("shell-backup-protection-off"),
+        "backup-protection-next-update" => tr("shell-backup-protection-next-update"),
         "backup-destination-not-configured" => tr("shell-backups-need-a-drive"),
         "backup-attempt-needs-restart" => tr("shell-backup-needs-restart"),
         "backup-attempt-capacity" => tr("shell-backup-attempts-full"),
@@ -1167,6 +1169,9 @@ pub struct Safety {
     pub recovery_copy_state: String,
     pub recovery_available: bool,
     pub setup_available: bool,
+    /// A backup can replace this whole system. Not on a computer that starts
+    /// from its own signed partitions.
+    pub whole_system_restore: bool,
     pub candidates: Option<Vec<super::backup_setup::Candidate>>,
     pub keep_last: Option<u64>,
     pub backup_retention: Option<super::backups::BackupRetention>,
@@ -1295,6 +1300,7 @@ impl Safety {
                 .to_owned(),
             recovery_available: false,
             setup_available: false,
+            whole_system_restore: backups["whole_system_restore"] != false,
             candidates: None,
             keep_last: backups.get("keep_last").and_then(Value::as_u64),
             backup_retention: backups

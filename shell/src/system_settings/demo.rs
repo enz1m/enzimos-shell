@@ -855,6 +855,7 @@ fn demo_safety() -> enzimos::Safety {
         recovery_copy_state: "user-attested".into(),
         recovery_available: true,
         setup_available: false,
+        whole_system_restore: true,
         candidates: None,
         keep_last: None,
         backup_retention: backups::BackupPreset::Recommended.policy(true),

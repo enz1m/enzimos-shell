@@ -7517,3 +7517,7 @@ shell-restore-source-stopped = La copia de seguridad dejó de responder. Comprue
 shell-restore-source-unreadable = No se pudo leer la copia de seguridad. Comprueba la unidad o la red e inténtalo de nuevo. No se añadió nada a tu carpeta personal.
 shell-restore-failed = La restauración se interrumpió. No se añadió nada a tu carpeta personal. Inténtalo de nuevo.
 shell-backup-copy-failed = No se pudo copiar a { $server }. Esta copia de seguridad solo está en { $drive }.
+
+shell-backups-earlier = Copia anterior de { $computer }
+shell-backups-on-server = En el servidor
+shell-backups-earlier-password = La contraseña de copia de seguridad de este equipo no permite abrir esta copia.

@@ -37,6 +37,7 @@ pub struct Server {
     /// Which side is too old to work with the other: `computer` or `server`.
     pub update: Option<String>,
     pub backups_ready: bool,
+    pub backups: Vec<Repository>,
     /// Whether this computer's system backups go to the server. Settings fills
     /// it in from System1.
     #[serde(skip)]
@@ -50,6 +51,15 @@ pub struct Server {
 pub struct Share {
     pub name: String,
     pub read_only: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Repository {
+    pub id: String,
+    pub device_name: String,
+    pub own: bool,
+    pub used_bytes: u64,
 }
 
 /// A server announcing itself on the network.

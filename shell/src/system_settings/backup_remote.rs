@@ -394,6 +394,37 @@ impl SystemSettings {
             .await?;
         parse_configured(&reply)
     }
+    pub async fn older_backup_points(
+        &self,
+        source: Value,
+        identity: OwnedFd,
+    ) -> Result<(String, Vec<super::backups::Point>), String> {
+        if !self.writes_allowed || self.demo {
+            return Err(tr("shell-system-changes-are-off-in-this-preview").into());
+        }
+        let body =
+            json!({"schema":1,"allow_interaction":true,"action":"read-older","source":source});
+        let reply = self
+            .remote_call_with_error(
+                "BackupRemoteShareSetup",
+                body.to_string(),
+                vec![identity],
+                SETUP_PATIENCE,
+                |code| match code {
+                    "remote-repository-password-refused" | "remote-repository-password-required" => {
+                        tr("shell-backups-earlier-password").to_owned()
+                    }
+                    _ => error_message(code),
+                },
+            )
+            .await?;
+        let token = reply["source"]
+            .as_str()
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| tr("shell-invalid-backup-setup-response").to_owned())?;
+        Ok((token.to_owned(), super::backups::points(&reply["points"])))
+    }
+
     /// The network destination System1 copies backups to, if one is set up.
     pub async fn backup_remote(&self) -> Option<RemoteShare> {
         let status = self.enzimos().await?.slow_query("backups").await.ok()?;
@@ -443,6 +474,18 @@ impl SystemSettings {
         fds: Vec<OwnedFd>,
         patience: Duration,
     ) -> Result<Value, String> {
+        self.remote_call_with_error(member, body, fds, patience, error_message)
+            .await
+    }
+
+    async fn remote_call_with_error(
+        &self,
+        member: &str,
+        body: String,
+        fds: Vec<OwnedFd>,
+        patience: Duration,
+        refusal: fn(&str) -> String,
+    ) -> Result<Value, String> {
         let connection = zbus::Connection::system()
             .await
             .map_err(|_| tr("shell-the-system-bus-is-unavailable").to_owned())?;
@@ -460,7 +503,7 @@ impl SystemSettings {
             };
             let reply = reply.map_err(|error| match error {
                 zbus::Error::MethodError(name, message, _) if name.as_str() == REFUSED => {
-                    error_message(message.as_deref().unwrap_or_default())
+                    refusal(message.as_deref().unwrap_or_default())
                 }
                 _ => enzimos::Refusal::Unavailable.message(),
             })?;

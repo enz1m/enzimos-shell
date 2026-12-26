@@ -933,7 +933,12 @@ impl SettingsApp {
                     } else {
                         self.read_backup_lists()
                     };
-                    return Task::batch([resume, lists, self.read_page_left_waiting(panel)]);
+                    return Task::batch([
+                        resume,
+                        lists,
+                        self.earlier_backups(),
+                        self.read_page_left_waiting(panel),
+                    ]);
                 }
                 self.read_page_left_waiting(panel)
             }

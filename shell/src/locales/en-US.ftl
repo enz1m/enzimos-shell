@@ -7646,3 +7646,7 @@ shell-restore-source-stopped = The backup stopped answering. Check the drive or 
 shell-restore-source-unreadable = The backup could not be read. Check the drive or the network and try again. Nothing was added to your home folder.
 shell-restore-failed = The restore was interrupted. Nothing was added to your home folder. Try again.
 shell-backup-copy-failed = The copy to { $server } failed. This backup is only on { $drive }.
+
+shell-backups-earlier = Older backup from { $computer }
+shell-backups-on-server = On the server
+shell-backups-earlier-password = This computer’s backup password can’t open this backup.

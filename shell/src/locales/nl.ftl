@@ -7518,3 +7518,7 @@ shell-restore-source-stopped = De back-up antwoordt niet meer. Controleer de sch
 shell-restore-source-unreadable = De back-up kon niet worden gelezen. Controleer de schijf of het netwerk en probeer het opnieuw. Er is niets aan uw persoonlijke map toegevoegd.
 shell-restore-failed = Het herstellen is onderbroken. Er is niets aan uw persoonlijke map toegevoegd. Probeer het opnieuw.
 shell-backup-copy-failed = Het kopiëren naar { $server } is mislukt. Deze back-up staat alleen op { $drive }.
+
+shell-backups-earlier = Oudere back-up van { $computer }
+shell-backups-on-server = Op de server
+shell-backups-earlier-password = Het back-upwachtwoord van deze computer kan deze back-up niet openen.

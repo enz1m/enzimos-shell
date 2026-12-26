@@ -7567,3 +7567,7 @@ shell-restore-source-stopped = ব্যাকআপ সাড়া দেও�
 shell-restore-source-unreadable = ব্যাকআপ পড়া যায়নি। ড্রাইভ বা নেটওয়ার্ক দেখে আবার চেষ্টা করুন। আপনার হোম ফোল্ডারে কিছুই যোগ করা হয়নি।
 shell-restore-failed = পুনরুদ্ধার মাঝপথে থেমে গেছে। আপনার হোম ফোল্ডারে কিছুই যোগ করা হয়নি। আবার চেষ্টা করুন।
 shell-backup-copy-failed = { $server } এ কপি করা যায়নি। এই ব্যাকআপটি শুধু { $drive } এ আছে।
+
+shell-backups-earlier = { $computer } থেকে আগের ব্যাকআপ
+shell-backups-on-server = সার্ভারে
+shell-backups-earlier-password = এই কম্পিউটারের ব্যাকআপ পাসওয়ার্ড দিয়ে এই ব্যাকআপটি খোলা যায় না।

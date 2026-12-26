@@ -7597,3 +7597,7 @@ shell-restore-source-stopped = Резервная копия перестала 
 shell-restore-source-unreadable = Не удалось прочитать резервную копию. Проверьте диск или сеть и повторите попытку. В домашнюю папку ничего не добавлено.
 shell-restore-failed = Восстановление прервано. В домашнюю папку ничего не добавлено. Повторите попытку.
 shell-backup-copy-failed = Не удалось скопировать на { $server }. Эта резервная копия есть только здесь: { $drive }.
+
+shell-backups-earlier = Старая копия с компьютера { $computer }
+shell-backups-on-server = На сервере
+shell-backups-earlier-password = Пароль резервного копирования этого компьютера не подходит для этой копии.

@@ -270,6 +270,8 @@ pub fn restart_detail(system_copy: bool) -> &'static str {
 pub struct Overview {
     pub damage: Option<RuntimeDamage>,
     pub incomplete: bool,
+    /// The system files have not been checked since the last start or package change.
+    pub unchecked: bool,
     pub recovery_required: bool,
     pub repair_pending: bool,
     pub runtime_action: Option<&'static str>,
@@ -475,7 +477,9 @@ impl Overview {
             .collect();
         let runtime = &value["runtime"];
         let damage = RuntimeDamage::parse(&runtime["damaged"]);
+        let unchecked = value.get("runtime").is_some_and(Value::is_null);
         let incomplete = value.get("runtime").is_some()
+            && !unchecked
             && (!runtime["damaged"].is_array()
                 || runtime["unverified"]
                     .as_array()
@@ -498,6 +502,7 @@ impl Overview {
         Some(Self {
             damage,
             incomplete,
+            unchecked,
             recovery_required,
             repair_pending: value["repair_pending"] == true,
             runtime_action: action,
@@ -582,6 +587,7 @@ impl Overview {
         Self {
             damage: None,
             incomplete: false,
+            unchecked: false,
             recovery_required: false,
             repair_pending: false,
             runtime_action: None,
@@ -1102,6 +1108,10 @@ mod tests {
         assert_eq!(read(&view).damage, None);
         assert_eq!(read(&view).review, Review::NotChecked);
         assert_eq!(read(&view).runtime_action, None);
+        view["runtime"]["unverified"] = json!(["enzimos-native-runtime"]);
+        assert!(read(&view).incomplete && !read(&view).unchecked);
+        view["runtime"] = Value::Null;
+        assert!(!read(&view).incomplete && read(&view).unchecked);
     }
 
     fn managed() -> Value {

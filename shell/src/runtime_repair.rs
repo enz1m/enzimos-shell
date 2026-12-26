@@ -152,7 +152,7 @@ fn plan(view: Overview) -> PlanOutcome {
             retryable: false,
         });
     }
-    if view.incomplete {
+    if view.incomplete || view.unchecked {
         let detail = match view.damage {
             Some(damage) => format!("{} {}", damage.detail(), tr("shell-runtime-retry")),
             None => tr("shell-runtime-retry").into(),

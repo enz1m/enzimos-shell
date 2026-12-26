@@ -388,7 +388,7 @@ impl SettingsApp {
         let card = enzimos_shell::notifications::card::view(
             enzimos_shell::notifications::card::Card {
                 style: p.style,
-                surface: enzimos_shell::notifications::card::Surface::Panel {
+                surface: enzimos_shell::notifications::card::Surface {
                     tint,
                     shadow: enzimos_shell::reveal::glass_shadow(
                         shadow,
@@ -407,7 +407,6 @@ impl SettingsApp {
                 body: tr("shell-room-4-with-maya-jon-and-three-others-notes-are-in-the-shared-doc"),
                 body_lines: 2,
                 critical: false,
-                unread: false,
                 image: None,
                 dismiss: Some(enz_icon("x").size(14.0).into_element()),
                 actions: vec![vec![

@@ -92,8 +92,9 @@ impl Shell {
                 tokens.palette.surface
             };
             let radius = f32::from(self.metrics.radius);
-            let shadow = enzimos_shell::reveal::glass_shadow(self.panel_shadow().level, tint, lower);
-            let surface = card::Surface::Panel {
+            let shadow =
+                enzimos_shell::reveal::glass_shadow(self.panel_shadow().level, tint, lower);
+            let surface = card::Surface {
                 tint,
                 shadow,
                 glass: glass.is_some(),
@@ -243,7 +244,7 @@ impl Shell {
             dx = travel * t * if from_left { -1.0 } else { 1.0 };
             open = 1.0 - t;
         }
-        let card = self.notification_card(entry, surface, true, palette);
+        let card = self.notification_card(entry, surface, palette);
         enzimos_shell::glass_rows::shifted_with_gap(card, dx, open, gap)
     }
     pub(super) fn toast_reply_row<'a>(
@@ -370,16 +371,6 @@ impl Shell {
         );
         container(button).center_x(Length::Fill).into()
     }
-    fn toast_body_lines(&self, toast: bool, expanded: bool) -> usize {
-        let style = self.desired_settings.notifications.style;
-        if expanded {
-            0
-        } else if toast {
-            style.toast_lines()
-        } else {
-            style.toast_lines() + 1
-        }
-    }
     pub(super) fn toast_replying(&self, key: enzimos_shell::notifications::model::Key) -> bool {
         !self.notification.blocks_toasts()
             && self
@@ -400,7 +391,7 @@ impl Shell {
             text: f32::from(self.metrics.text),
             summary: &entry.draft.summary,
             body: &entry.draft.body,
-            body_lines: self.toast_body_lines(true, false),
+            body_lines: style.toast_lines(),
             image: entry
                 .draft
                 .image
@@ -415,10 +406,8 @@ impl Shell {
         &'a self,
         entry: &'a Notification,
         surface: card::Surface,
-        named: bool,
         palette: &enzui_theme::Palette,
     ) -> Element<'a, ShellMessage> {
-        let toast = matches!(surface, card::Surface::Panel { .. });
         let key = entry.key;
         let identifier = key_id(key);
         let pending = self.notification.action_pending(&key);
@@ -427,9 +416,8 @@ impl Shell {
             .reply
             .as_ref()
             .is_some_and(|reply| reply.key == key && !reply.text.is_empty());
-        let expanded = !toast && self.notification.expanded == Some(key);
         let mut actions = Vec::new();
-        for action in visible_actions(entry, toast) {
+        for action in visible_actions(entry, true) {
             actions.push((
                 action.label.as_str(),
                 enz_button(
@@ -458,56 +446,8 @@ impl Shell {
         }
         let text = f32::from(self.metrics.text);
         let style = self.desired_settings.notifications.style;
-        let mut width = self.notification_width();
-        if !toast && let Some(center) = &self.notification.center {
-            let padding =
-                center_padding(&center.geometry, self.bar, f32::from(self.metrics.radius));
-            width = center.geometry.width - padding.left - padding.right;
-        }
-        let long = !toast
-            && card::height(&card::Extent {
-                style,
-                width,
-                text,
-                summary: &entry.draft.summary,
-                body: &entry.draft.body,
-                body_lines: 0,
-                image: None,
-                action_rows: 0,
-                reply: false,
-                progress: false,
-            }) > card::height(&card::Extent {
-                style,
-                width,
-                text,
-                summary: &entry.draft.summary,
-                body: &entry.draft.body,
-                body_lines: self.toast_body_lines(false, false),
-                image: None,
-                action_rows: 0,
-                reply: false,
-                progress: false,
-            });
-        if long {
-            let label = if expanded {
-                tr("shell-show-less")
-            } else {
-                tr("shell-show-more")
-            };
-            actions.insert(
-                0,
-                (
-                    label,
-                    enz_button(label, message(Message::Expand(key)))
-                        .kind(ButtonKind::Quiet)
-                        .size(ButtonSize::Sm)
-                        .width(Length::Fill)
-                        .id(format!("{identifier}:details").into())
-                        .into_element(),
-                ),
-            );
-        }
-        let actions = if toast && self.toast_replying(key) {
+        let width = self.notification_width();
+        let actions = if self.toast_replying(key) {
             vec![vec![self.toast_reply_row(entry, true)]]
         } else {
             card::action_rows(style, width, actions)
@@ -533,29 +473,13 @@ impl Shell {
                 radius: f32::from(self.metrics.radius),
                 icon: &entry.origin.icon,
                 app_icon: entry.origin.app_icon.as_deref(),
-                source: if named { &entry.origin.label } else { "" },
+                source: &entry.origin.label,
                 time: Some(relative_minutes(entry.received_at.elapsed().as_secs() / 60)),
                 summary: &entry.draft.summary,
-                body: if toast || expanded {
-                    &entry.draft.body
-                } else {
-                    entry
-                        .draft
-                        .body
-                        .get(
-                            ..entry
-                                .draft
-                                .body
-                                .char_indices()
-                                .nth(400)
-                                .map_or(entry.draft.body.len(), |(at, _)| at),
-                        )
-                        .unwrap_or(&entry.draft.body)
-                },
-                body_lines: self.toast_body_lines(toast, expanded),
+                body: &entry.draft.body,
+                body_lines: style.toast_lines(),
                 critical: entry.draft.urgency
                     == enzimos_shell::notifications::payload::Urgency::Critical,
-                unread: !toast && entry.unread,
                 image,
                 dismiss: Some(
                     enz_toolbar_icon("x", message(Message::Dismiss(key)))
@@ -567,7 +491,7 @@ impl Shell {
                         .into_element(),
                 ),
                 actions,
-                height: toast.then(|| self.notification_card_height(entry)),
+                height: Some(self.notification_card_height(entry)),
                 progress: entry.draft.value,
             },
             palette,
@@ -593,7 +517,7 @@ impl Shell {
                 })
                 .width(Length::Fill)
                 .into_element();
-            let (fill, shadow) = card::chrome(surface, palette);
+            let (fill, shadow) = card::chrome(surface);
             enz_surface(clickable)
                 .radius(f32::from(self.metrics.radius))
                 .fill(fill)
@@ -602,20 +526,17 @@ impl Shell {
                 .clip(false)
                 .into()
         };
-        let announcement = if toast {
-            self.notification
-                .arrivals
-                .announcement(key, entry.draft.urgency)
-        } else {
-            enzui_core::live_region::Announcement::Silent
-        };
+        let announcement = self
+            .notification
+            .arrivals
+            .announcement(key, entry.draft.urgency);
         SemanticsContainer::new(
             card,
             announcement.region(announcement_label(
                 &entry.origin.label,
                 &entry.draft.summary,
                 &entry.draft.body,
-                expanded,
+                false,
             )),
         )
         .id(format!("{identifier}:region").into())

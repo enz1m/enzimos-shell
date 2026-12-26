@@ -441,3 +441,20 @@ impl Shell {
         )
     }
 }
+
+#[test]
+fn control_center_covers_only_its_own_output() {
+    let mut shell = crate::shell_tests::controls_shell();
+    let mut popup = ControlGeometry {
+        panel_origin: Some(iced::Point::new(700., 50.)),
+        width: 340.,
+        height: 110.,
+        output: "left".into(),
+        attachment: Default::default(),
+    };
+    shell.control_geometry = Some(popup.clone());
+    shell.control_visible = true;
+    assert!(shell.popup_covered(&popup));
+    popup.output = "right".into();
+    assert!(!shell.popup_covered(&popup));
+}

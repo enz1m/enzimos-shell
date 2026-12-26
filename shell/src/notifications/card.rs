@@ -84,15 +84,10 @@ pub const STACK_GAP: f32 = 8.0;
 pub const DISMISS_ALL_ROW: f32 = 44.0;
 /// Surface behind a card's contents.
 #[derive(Clone, Copy)]
-pub enum Surface {
-    /// A floating solid panel or its compositor-painted material.
-    Panel {
-        tint: Color,
-        shadow: Option<(f32, f32, f32)>,
-        glass: bool,
-    },
-    /// A translucent inset over the notification drawer.
-    Inset,
+pub struct Surface {
+    pub tint: Color,
+    pub shadow: Option<(f32, f32, f32)>,
+    pub glass: bool,
 }
 
 /// What one card shows. Buttons are built by the caller, which owns their
@@ -112,7 +107,6 @@ pub struct Card<'a, Message> {
     /// Wrapped body lines shown; 0 shows all of it.
     pub body_lines: usize,
     pub critical: bool,
-    pub unread: bool,
     pub image: Option<&'a Image>,
     pub dismiss: Option<Element<'a, Message>>,
     pub actions: Vec<Vec<Element<'a, Message>>>,
@@ -265,10 +259,10 @@ pub fn view_bare<'a, Message: Clone + 'a>(
 }
 
 /// The fill and shadow [`view`] paints behind a card on `surface`.
-pub fn chrome(surface: Surface, palette: &Palette) -> (Color, iced::Shadow) {
+pub fn chrome(surface: Surface) -> (Color, iced::Shadow) {
     match surface {
-        Surface::Panel { glass: true, .. } => (Color::TRANSPARENT, iced::Shadow::default()),
-        Surface::Panel {
+        Surface { glass: true, .. } => (Color::TRANSPARENT, iced::Shadow::default()),
+        Surface {
             tint,
             shadow,
             glass: false,
@@ -281,13 +275,6 @@ pub fn chrome(surface: Surface, palette: &Palette) -> (Color, iced::Shadow) {
                     blur_radius: blur,
                 }
             }),
-        ),
-        Surface::Inset => (
-            Color {
-                a: 0.08,
-                ..palette.text
-            },
-            iced::Shadow::default(),
         ),
     }
 }
@@ -335,14 +322,13 @@ fn build<'a, Message: Clone + 'a>(
     let (fill, shadow) = if bare {
         (Color::TRANSPARENT, iced::Shadow::default())
     } else {
-        chrome(card.surface, palette)
+        chrome(card.surface)
     };
     let (backdrop, border) = match card.surface {
-        Surface::Panel {
+        Surface {
             tint, glass: true, ..
         } => (palette.surface, Some(crate::reveal::glass_rim(tint))),
-        Surface::Panel { tint, .. } => (tint, None),
-        Surface::Inset => (palette.surface, None),
+        Surface { tint, .. } => (tint, None),
     };
     let preview = card.image.filter(|image| image.preview());
     let summary = |card: &Card<'a, Message>| {
@@ -359,11 +345,7 @@ fn build<'a, Message: Clone + 'a>(
                 4.5,
             ))
             .size_px(summary_size(card.text, preview.is_some()))
-            .weight_rung(if card.unread {
-                enzui_theme::WeightRung::Bold
-            } else {
-                enzui_theme::WeightRung::Semibold
-            })
+            .weight_rung(enzui_theme::WeightRung::Semibold)
             .wrap(true)
             .lines(2)
             .width(Length::Fill)

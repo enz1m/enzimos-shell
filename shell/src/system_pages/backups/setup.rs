@@ -24,6 +24,40 @@ pub(super) struct Setup {
     next_poll: Option<Instant>,
     // Hide ineligible drives unless explicitly requested.
     show_unusable: bool,
+    /// The drives and mounts when the list was last read for the open form.
+    connected: Vec<String>,
+    /// The snapshot being read now, committed only if the read succeeds.
+    pending_connected: Option<(Vec<String>, bool)>,
+    /// Read once more: a new drive can appear before its filesystem is known.
+    list_again: bool,
+}
+/// The connected drives with their disk sequence numbers and partitions, and which of them are mounted.
+fn connected_drives() -> Vec<String> {
+    let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    let mut names: Vec<_> = std::fs::read_dir("/sys/class/block")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| {
+            let path = entry.path();
+            let seq = std::fs::read_to_string(path.join("diskseq"))
+                .or_else(|_| std::fs::read_to_string(path.join("../diskseq")))
+                .unwrap_or_default();
+            format!(
+                "{}:{}",
+                entry.file_name().to_string_lossy(),
+                seq.trim()
+            )
+        })
+        .chain(
+            mounts
+                .lines()
+                .filter(|line| line.starts_with("/dev/"))
+                .map(str::to_owned),
+        )
+        .collect();
+    names.sort();
+    names
 }
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum SetupMessage {
@@ -58,6 +92,23 @@ impl Setup {
     }
     pub(super) fn shown(&self, configured: bool) -> bool {
         self.job.is_some() || self.open || !configured
+    }
+    /// Commits the drive snapshot after a successful read and forgets a removed selection.
+    pub(super) fn listed(&mut self, rows: Option<&Vec<backup_setup::Candidate>>) {
+        let pending = self.pending_connected.take();
+        if let Some(rows) = rows {
+            if let Some((connected, list_again)) = pending {
+                self.connected = connected;
+                self.list_again = list_again;
+            }
+            if self.job.is_none()
+                && !self.busy
+                && let Some(selected) = &self.selected
+                && !rows.iter().any(|row| row.token == selected.token)
+            {
+                self.selected = None;
+            }
+        }
     }
     fn clear_secrets(&mut self) {
         self.password = None;
@@ -126,7 +177,29 @@ impl SettingsApp {
         {
             return self.backup_setup_message(SetupMessage::Check);
         }
+        if self.page == Category::Backups && setup.open && setup.job.is_none() {
+            return self.read_backup_drives(connected_drives());
+        }
         Task::none()
+    }
+    /// Reads the drive list of the open form again when a drive came, went or was unmounted.
+    fn read_backup_drives(&mut self, connected: Vec<String>) -> Task<Parent> {
+        let setup = &self.system.backups.setup;
+        let changed = setup.connected != connected;
+        if !(changed || setup.list_again)
+            || self.backup_read_blocked(true)
+            || self
+                .system
+                .jobs
+                .values()
+                .any(crate::settings_app::system_pages::JobState::is_active)
+        {
+            return Task::none();
+        }
+        let setup = &mut self.system.backups.setup;
+        let list_again = changed && !setup.connected.is_empty();
+        setup.pending_connected = Some((connected, list_again));
+        self.read_backup_lists()
     }
     pub(super) fn backup_setup_message(&mut self, message: SetupMessage) -> Task<Parent> {
         let safety = self.safety_now();
@@ -147,6 +220,8 @@ impl SettingsApp {
                 if setup.job.is_some() {
                     return self.backup_setup_message(SetupMessage::Check);
                 }
+                setup.connected.clear();
+                return self.read_backup_drives(connected_drives());
             }
             SetupMessage::Select(token) if setup.job.is_none() && !setup.busy => {
                 setup.selected = safety
@@ -447,10 +522,20 @@ impl SettingsApp {
             if let Some(mode) = setup.mode {
                 body = body.push(self.caption(match mode { Mode::Initialize => tr("shell-chosen-create-a-new-repository-the-read-only-review-refuses-a-repository-wit"), Mode::Adopt => tr("shell-chosen-use-an-existing-repository-its-password-must-authenticate-before-cred") }));
             }
+            let selected_current = setup
+                .selected
+                .as_ref()
+                .and_then(|s| s.token.as_ref())
+                .is_some_and(|token| {
+                    safety
+                        .candidates
+                        .as_ref()
+                        .is_some_and(|rows| rows.iter().any(|row| row.token.as_ref() == Some(token)))
+                });
             next = step(
                 tr("shell-review-drive"),
                 SetupMessage::Review,
-                writable && !setup.busy && setup.selected.is_some() && setup.mode.is_some(),
+                writable && !setup.busy && selected_current && setup.mode.is_some(),
                 "backup-setup-review",
             );
         }
@@ -597,5 +682,51 @@ impl SettingsApp {
                 next,
             )
             .view(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings_app::system_pages::Message;
+
+    #[test]
+    fn opening_the_backup_drive_form_reads_the_drives_again() {
+        use enzimos_shell::system_settings::enzimos::{Lists, Safety};
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = crate::settings_app::Store::at(directory.path().join("settings.json"));
+        let mut app = SettingsApp::model(store.unwrap());
+        app.page = Category::Backups;
+        let safety = Safety {
+            lists_candidates: true,
+            setup_available: true,
+            ..Safety::default()
+        };
+        let listed = || {
+            Message::Backups(BackupsMessage::Listed(Lists {
+                points: None,
+                candidates: Some(Vec::new()),
+            }))
+        };
+        let _ = app.system_message(Message::Loaded(Box::new(Reading::Safety(Backed::Ready(
+            Box::new(safety),
+        )))));
+        let _ = app.system_message(listed());
+        for _ in 0..2 {
+            let _ = app.system_message(Message::Backups(BackupsMessage::Setup(SetupMessage::Open)));
+            assert!(app.system.backups.listing);
+            let _ = app.system_message(Message::Backups(BackupsMessage::Listed(Lists {
+                points: None,
+                candidates: None,
+            })));
+            assert!(!app.system.backups.listing);
+            let _ = app.backup_setup_tick();
+            assert!(app.system.backups.listing, "a failed read retries on the next tick");
+            let _ = app.system_message(listed());
+            let _ = app.backup_setup_tick();
+            assert!(!app.system.backups.listing, "nothing came or went");
+            app.backup_setup_leave();
+        }
     }
 }

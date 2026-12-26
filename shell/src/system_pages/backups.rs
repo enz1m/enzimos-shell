@@ -290,6 +290,7 @@ impl SettingsApp {
             self.system.readings.get_mut(&Panel::Safety)
         {
             safety.set_lists(lists);
+            self.system.backups.setup.listed(safety.candidates.as_ref());
         }
         if self.system.in_flight.is_none()
             && let Some((job, review)) = self.system.deferred_job.take()

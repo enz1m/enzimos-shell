@@ -176,7 +176,7 @@ and [compositor admission](privileged-clients.md).
   fstab/crypttab and always needs an administrator. Disks holding the running
   system are read-only here; internal disks ask polkit for an administrator.
 - **Fingerprints** (Settings > Users & Family): fprintd reports the reader and stores
-  the enrolled fingers. Polkit requires the user's password for enrollment and
+  the enrolled fingers. The desktop asks for a password for enrollment and
   deletion. The lock screen runs the `enzimos-fingerprint` PAM service in a
   separate thread from password authentication. fprintd is stopped before sleep
   and starts again on the first attempt after waking. A password sign-in or unlock
@@ -203,8 +203,39 @@ and [compositor admission](privileged-clients.md).
   authentication to the greeter. UEFI protection binds to the Secure Boot
   policy in PCR 7. NV-based unlock lacks a boot-policy binding and is off on
   boards that ship with an unlocked bootloader.
-  Administrator approval requires the password because an unbound touch
-  cannot confirm the action being authorized.
+- **Administrator prompts** offer fingerprints independently of sign-in. Settings
+  asks after enrollment. For existing prints the first successful approval with
+  the user's own password schedules a notification after the prompt closes.
+  Settings posts it because the protected authentication process cannot
+  expose its executable to the desktop notification identity check.
+  The root fingerprint service verifies a fresh password before enabling the
+  preference under `/var/lib/enzimos-fingerprint-admin`. A changed password
+  invalidates it. Both offers must first claim the same exclusive record.
+  A refusal or dismissed notification leaves it off. A confirmed empty
+  enrollment list on all attached readers clears the choice. Reader errors
+  and a missing reader do not imply deletion.
+  The desktop starts a separate connection to the stock polkit socket helper
+  once the prompt is visible and the root service has loaded the PAM module.
+  Its abstract socket name selects the scan path. The first message must be
+  the gate greeting. An unexpected password prompt disables further scans
+  in this process, protecting the password failure counter.
+  The desktop runs outside the login scope in a per-user unit. PAM verifies
+  the live socket peer's UID, pidfd, unit and installed executable before
+  resolving that user's display through logind. It requires the same account,
+  one active unlocked local Wayland display on seat0, no second graphical
+  login, no remote login for that account and no sharing grants before and
+  after pam_fprintd. The desktop also monitors logind, sharing grants and
+  session objects on the RemoteDesktop backend while a scan is pending.
+  The latter check is a desktop precaution, outside the PAM trust boundary.
+  Only the stock helper reports success to polkitd. Once the desktop sends
+  confirmation it waits for that result without retrying the same cookie.
+  Password submission starts the normal system-auth conversation immediately,
+  independent of the reader. Untagged clients, including pkttyagent, and the
+  setuid fallback use the password path. Login and sudo are unchanged.
+  PAM cannot see the action or original requester. A touch does not attest
+  to the displayed action. Requests forwarded into a local session and third-party remote
+  control outside the system sharing grants cannot be identified here.
+  Dialogs requiring actual key material still require the secret.
 - **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
   it sends every graphical password prompt, whether to unlock a keyring,
   create one or change its password, to `enzimos-keyring-prompt` over

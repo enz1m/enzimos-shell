@@ -2,8 +2,9 @@
 #define _GNU_SOURCE
 #include <security/pam_appl.h>
 #include <stdlib.h>
+#include <dlfcn.h>
 #include <sys/socket.h>
-#include "fingerprint-state.h"
+#include "admin-fingerprint.h"
 
 static int password_conversation(int count, const struct pam_message **messages,
                                  struct pam_response **responses, void *data)
@@ -50,6 +51,23 @@ static int verify_password(const char *user, char *password)
     return result == PAM_SUCCESS;
 }
 
+static int save_admin(const struct fp_account *account, int enabled)
+{
+    if (mkdir(ADMIN_DIRECTORY, 0700) && errno != EEXIST)
+        return 0;
+    char path[128], temporary[] = ADMIN_DIRECTORY "/.choice.XXXXXX";
+    snprintf(path, sizeof(path), ADMIN_DIRECTORY "/%lu", (unsigned long)account->uid);
+    int fd = mkstemp(temporary);
+    if (fd < 0)
+        return 0;
+    int ok = dprintf(fd, "%s\n%s\n", account->name, enabled ? account->verifier : "off") > 0;
+    if (close(fd) || !ok || rename(temporary, path)) {
+        unlink(temporary);
+        return 0;
+    }
+    return 1;
+}
+
 int main(void)
 {
     struct ucred peer;
@@ -85,6 +103,40 @@ int main(void)
     struct fp_account account;
     if (!fp_account(NULL, uid, &account))
         return 1;
+    if (request[0] == 'Q' && length == 1) {
+        // Resolve dependencies in this short-lived process before opening a scan conversation.
+        void *module = dlopen("/usr/lib/enzimos-desktop/pam_enzimos_admin.so", RTLD_NOW | RTLD_LOCAL);
+        if (!module || !dlsym(module, "pam_sm_authenticate") || !dlsym(module, "pam_sm_setcred"))
+            return 1;
+        dlclose(module);
+        int value = admin_preference(&account);
+        if (value > '0' && enrollment(&account) == 0)
+            value = '0';
+        return value < 0 || fputc(value, stdout) == EOF;
+    }
+    if (request[0] == 'D' && length == 1) {
+        if (enrollment(&account) != 1)
+            return 1;
+        if (mkdir(ADMIN_DIRECTORY, 0700) && errno != EEXIST)
+            return 1;
+        char path[128];
+        snprintf(path, sizeof(path), ADMIN_DIRECTORY "/%lu", (unsigned long)uid);
+        // Never overwrite a choice made in Settings while the notification was posted.
+        int fd = open(path, O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
+        if (fd < 0)
+            return 1;
+        close(fd);
+        return fputc('1', stdout) == EOF;
+    }
+    if ((request[0] == 'Y' && length > 1) || (request[0] == 'N' && length == 1)) {
+        struct fp_account current;
+        int enable = request[0] == 'Y';
+        int ok = (!enable || (verify_password(account.name, request + 1) && enrollment(&account) == 1)) &&
+            fp_account(NULL, uid, &current) && !strcmp(account.name, current.name) &&
+            !strcmp(account.verifier, current.verifier) && save_admin(&account, enable);
+        explicit_bzero(request, sizeof(request));
+        return fputc(ok ? '1' : '0', stdout) == EOF;
+    }
     enum fp_status status = FP_NEEDS_PASSWORD;
     if (request[0] == 'P' && length > 1) {
         struct fp_account current;

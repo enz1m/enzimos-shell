@@ -69,11 +69,15 @@ install -m 0755 "$hasher" "$out/.enzui-password-hash.new" && mv -f "$out/.enzui-
 mv -f "$out/.pam_enzimos_fingerprint_policy.so.new" "$out/pam_enzimos_fingerprint_policy.so"
 "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
     -fstack-protector-strong -fPIC -shared -Wl,-z,relro,-z,now,-z,defs \
+    "$root/tools/pam_enzimos_admin.c" -lpam -lcrypto -lsystemd -o "$out/.pam_enzimos_admin.so.new"
+mv -f "$out/.pam_enzimos_admin.so.new" "$out/pam_enzimos_admin.so"
+"${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
+    -fstack-protector-strong -fPIC -shared -Wl,-z,relro,-z,now,-z,defs \
     "$root/tools/pam_enzimos_keyring_unlock.c" -lpam -lcrypto -lsystemd -o "$out/.pam_enzimos_keyring_unlock.so.new"
 mv -f "$out/.pam_enzimos_keyring_unlock.so.new" "$out/pam_enzimos_keyring_unlock.so"
 "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
     -fstack-protector-strong -Wl,-z,relro,-z,now,-z,defs \
-    "$root/tools/enzimos-fingerprint-state.c" -lpam -lcrypto -o "$out/.enzui-fingerprint-state.new"
+    "$root/tools/enzimos-fingerprint-state.c" -lpam -lcrypto -ldl -lsystemd -o "$out/.enzui-fingerprint-state.new"
 mv -f "$out/.enzui-fingerprint-state.new" "$out/enzimos-fingerprint-state"
 "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
     -fstack-protector-strong -Wl,-z,relro,-z,now,-z,defs \
@@ -99,7 +103,7 @@ install -m 0644 "$portal/remote-desktop-portal.json" "$out/remote-desktop-portal
 install -m 0644 "$portal/remote-desktop.patch" "$out/remote-desktop.patch"
 install -m 0644 "$root/vendor/xdg-desktop-portal-hyprland/LICENSE" "$out/xdg-desktop-portal-hyprland-LICENSE"
 git -C "$root" rev-parse HEAD > "$out/SOURCE_REVISION"
-names=(enzimos-plugin-worker enzimos-password-hash pam_enzimos_fingerprint_policy.so pam_enzimos_keyring_unlock.so enzimos-fingerprint-state enzimos-face-camera "${binaries[@]}" enzwall window-snapshot xdg-desktop-portal-enzimos-remote)
+names=(pam_enzimos_admin.so enzimos-plugin-worker enzimos-password-hash pam_enzimos_fingerprint_policy.so pam_enzimos_keyring_unlock.so enzimos-fingerprint-state enzimos-face-camera "${binaries[@]}" enzwall window-snapshot xdg-desktop-portal-enzimos-remote)
 names+=(font-licenses/Fredoka-OFL.txt font-licenses/Nunito-OFL.txt font-licenses/Quicksand-OFL.txt font-licenses/Rubik-OFL.txt font-licenses/sources.json)
 "$root/scripts/build-receipt" write "$out/BUILD_RECEIPT.json" "$source" "${names[@]/#/$out/}"
 echo "Release executables in $out"

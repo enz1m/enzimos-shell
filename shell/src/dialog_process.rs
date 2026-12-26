@@ -10,6 +10,7 @@ use tokio::{
 };
 
 pub enum Reply {
+    Scan,
     Cancel,
     Identity(u32),
     Answer(SecretText),
@@ -69,6 +70,7 @@ impl Reply {
     async fn send(self, w: &mut (impl AsyncWriteExt + Unpin)) -> io::Result<()> {
         match self {
             Self::Cancel => w.write_u8(0).await,
+            Self::Scan => w.write_u8(5).await,
             Self::Identity(uid) => {
                 w.write_u8(1).await?;
                 w.write_u32(uid).await
@@ -92,6 +94,7 @@ impl Reply {
     async fn read(r: &mut (impl AsyncReadExt + Unpin)) -> io::Result<Self> {
         match r.read_u8().await? {
             0 => Ok(Self::Cancel),
+            5 => Ok(Self::Scan),
             1 => Ok(Self::Identity(r.read_u32().await?)),
             2 => Ok(Self::Answer(SecretText::new(read_text(r).await?))),
             3 => {

@@ -24,6 +24,12 @@ const PRUNE: u32 = 42;
 const ADOPT: u32 = 43;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    Finished,
+    Busy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
     /// enzimOS: Pacman on the running system with a restore point first.
     Managed,
@@ -804,7 +810,7 @@ impl SystemSettings {
     ) -> Result<Value, String> {
         self.live_allowed()?;
         // Updates wait while the independent recovery environment is prepared.
-        if matches!(operation, "live-update-check" | "live-update-apply")
+        if operation == "live-update-apply"
             && let Some(job) = super::recovery_job().await
         {
             return Err(super::recovery_wait_message(job));
@@ -847,18 +853,57 @@ impl SystemSettings {
     /// Resolve the full update and check that the EFI System Partition can hold it.
     /// On a metered connection the update is only resolved unless `allow_metered`.
     pub async fn live_check(&self, provider: Provider, allow_metered: bool) -> Result<(), String> {
+        match self.check_once(provider, allow_metered).await? {
+            Check::Finished => Ok(()),
+            Check::Busy => Err(enzimos::code_message("service-busy").into()),
+        }
+    }
+
+    pub async fn check_once(
+        &self,
+        provider: Provider,
+        allow_metered: bool,
+    ) -> Result<Check, String> {
         self.live_allowed()?;
         match provider {
             Provider::Managed => {
-                let selection = json!({"allow_metered": allow_metered});
-                let result = self
-                    .live_run(CHECK, "live-update-check", Some(selection), |_| {})
-                    .await?;
-                if result["status"] == "failed" {
-                    let key = result["message"].as_str().and_then(failure_key);
-                    return Err(tr(key.unwrap_or("shell-update-check-failed")).into());
+                if let Some(job) = super::recovery_job().await {
+                    return Err(super::recovery_wait_message(job));
                 }
-                Ok(())
+                let backend = self
+                    .enzimos()
+                    .await
+                    .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
+                let selection = json!({"allow_metered": allow_metered});
+                let result = async {
+                    let plan = backend
+                        .plan(CHECK, "live-update-check", Some(selection))
+                        .await?;
+                    backend.finish(&plan, Duration::from_secs(4 * 3600)).await
+                }
+                .await;
+                match result {
+                    Err(enzimos::Refusal::Code(code))
+                        if matches!(code.as_str(), "service-busy" | "job-store-busy") =>
+                    {
+                        Ok(Check::Busy)
+                    }
+                    Err(enzimos::Refusal::Code(code)) if code == "operation-unavailable" => {
+                        Err(tr("shell-live-not-available-now").into())
+                    }
+                    Err(error) => Err(error.message()),
+                    Ok(result) if result["status"] == "failed" => {
+                        if matches!(
+                            result["message"].as_str(),
+                            Some("service-busy" | "job-store-busy")
+                        ) {
+                            return Ok(Check::Busy);
+                        }
+                        let key = result["message"].as_str().and_then(failure_key);
+                        Err(tr(key.unwrap_or("shell-update-check-failed")).into())
+                    }
+                    Ok(_) => Ok(Check::Finished),
+                }
             }
             Provider::Host => self
                 .controls
@@ -869,7 +914,7 @@ impl SystemSettings {
                     Duration::from_secs(3600),
                 )
                 .await
-                .map(drop)
+                .map(|_| Check::Finished)
                 .map_err(|_| tr("shell-update-check-failed").into()),
         }
     }

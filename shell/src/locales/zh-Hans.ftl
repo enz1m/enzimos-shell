@@ -6617,6 +6617,7 @@ shell-volume-for-app = { $arg0 } 的体积
 shell-live-section = 系统更新
 shell-live-host-description = 使用该电脑的 Pacman 存储库。恢复点在此安装上不可用。
 shell-live-last-checked = 上次成功检查 { $date }
+shell-check-waiting-service = 正在准备，稍后将再次检查…
 shell-check-after-setup = 安装完成后将自动检查更新。
 shell-live-last-updated = 最后更新{ $date }
 shell-live-install-title = 安装更新

@@ -7249,6 +7249,7 @@ shell-agent-account-stopped-with = Program { $agent } nieoczekiwanie się zatrzy
 shell-agent-account-outdated = Ta wersja { $agent } jest za stara dla Asystenta. Zaktualizuj ją w Ustawieniach → AI i spróbuj ponownie.
 shell-agent-account-outdated-here = Ta wersja { $agent } jest za stara dla Asystenta.
 shell-agent-account-update = Zaktualizuj
+shell-check-waiting-service = Trwa przygotowywanie. Za chwilę ponowimy sprawdzanie…
 shell-check-after-setup = Po zakończeniu konfiguracji system automatycznie sprawdzi dostępność aktualizacji.
 shell-settings-open-timeout = Otwieranie Ustawień trwało zbyt długo.
 shell-drives-unavailable-now = Aplikacja Dyski jest teraz niedostępna.

@@ -6623,6 +6623,7 @@ shell-volume-for-app = Том для { $arg0 }
 shell-live-section = Обновления системы
 shell-live-host-description = Использует репозитории Pacman этого компьютера. Точки восстановления недоступны для этой установки.
 shell-live-last-checked = Последняя успешная проверка { $date }
+shell-check-waiting-service = Идёт подготовка. Проверка повторится через несколько секунд…
 shell-check-after-setup = Обновления будут проверяться автоматически после завершения установки.
 shell-live-last-updated = Последнее обновление { $date }
 shell-live-install-title = Установка обновлений

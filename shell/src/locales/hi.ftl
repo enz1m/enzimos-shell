@@ -6619,6 +6619,7 @@ shell-volume-for-app = { $arg0 } के लिए वॉल्यूम
 shell-live-section = सिस्टम अपडेट
 shell-live-host-description = इस कंप्यूटर के Pacman रिपॉजिटरी का उपयोग करता है। इस इंस्टॉलेशन पर पुनर्स्थापना बिंदु उपलब्ध नहीं हैं.
 shell-live-last-checked = अंतिम सफल जाँच { $date }
+shell-check-waiting-service = तैयारी हो रही है। थोड़ी देर में फिर से जाँच होगी…
 shell-check-after-setup = सेटअप समाप्त होने पर अपडेट स्वचालित रूप से जांचे जाएंगे।
 shell-live-last-updated = अंतिम अद्यतन { $date }
 shell-live-install-title = अपडेट स्थापित कर रहा है

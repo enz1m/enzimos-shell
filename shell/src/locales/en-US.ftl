@@ -6689,6 +6689,7 @@ shell-volume-for-app = Volume for { $arg0 }
 shell-live-section = System updates
 shell-live-host-description = Uses this computer's Pacman repositories. Restore points aren't available on this installation.
 shell-live-last-checked = Last successful check { $date }
+shell-check-waiting-service = Getting ready. Checking again shortly…
 shell-check-after-setup = Updates will be checked automatically when setup finishes.
 shell-live-last-updated = Last updated { $date }
 shell-live-install-title = Installing updates

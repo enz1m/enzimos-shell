@@ -7190,6 +7190,7 @@ shell-agent-account-stopped-with = { $agent } váratlanul leállt: { $message }
 shell-agent-account-outdated = { $agent } ezen verziója túl régi az Asszisztenshez. Frissítse a Beállítások → MI részben, majd próbálja újra.
 shell-agent-account-outdated-here = { $agent } ezen verziója túl régi az Asszisztenshez.
 shell-agent-account-update = Frissítés
+shell-check-waiting-service = Előkészítés folyamatban. Hamarosan újra ellenőrizzük…
 shell-check-after-setup = A beállítás befejeztével a rendszer automatikusan keres frissítéseket.
 shell-settings-open-timeout = A Beállítások megnyitása túl sokáig tartott.
 shell-drives-unavailable-now = A Meghajtók jelenleg nem érhető el.

@@ -7190,6 +7190,7 @@ shell-agent-account-stopped-with = { $agent } si è fermato in modo imprevisto: 
 shell-agent-account-outdated = Questa versione di { $agent } è troppo vecchia per l’Assistente. Aggiornala in Impostazioni → IA, poi riprova.
 shell-agent-account-outdated-here = Questa versione di { $agent } è troppo vecchia per l’Assistente.
 shell-agent-account-update = Aggiorna
+shell-check-waiting-service = Preparazione in corso. Nuova verifica tra poco…
 shell-check-after-setup = Al termine della configurazione verranno cercati automaticamente gli aggiornamenti.
 shell-settings-open-timeout = L’apertura di Impostazioni ha richiesto troppo tempo.
 shell-drives-unavailable-now = Unità non è disponibile al momento.

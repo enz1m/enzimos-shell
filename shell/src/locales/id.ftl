@@ -6617,6 +6617,7 @@ shell-volume-for-app = Volume untuk { $arg0 }
 shell-live-section = Pembaruan sistem
 shell-live-host-description = Menggunakan repositori Pacman komputer ini. Titik pemulihan tidak tersedia pada instalasi ini.
 shell-live-last-checked = Terakhir berhasil memeriksa { $date }
+shell-check-waiting-service = Sedang bersiap. Pemeriksaan akan diulang sebentar lagi…
 shell-check-after-setup = Pembaruan akan diperiksa secara otomatis ketika pengaturan selesai.
 shell-live-last-updated = Terakhir diperbarui { $date }
 shell-live-install-title = Menginstal pembaruan

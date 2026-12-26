@@ -1069,11 +1069,19 @@ async fn setup_status(include_timer: bool) -> Option<SetupWork> {
 // A simple service finishes its start job before the publisher releases the
 // package lock. An exited oneshot can remain active indefinitely.
 async fn setup_unit_running(bus: &zbus::Connection, unit: &str) -> bool {
-    match unit_state(bus, unit).await.as_deref() {
-        Ok("activating") => true,
-        Ok("active") => unit_property(bus, unit, "SubState")
-            .await
-            .is_ok_and(|state| state == "running"),
+    let Ok(active) = unit_state(bus, unit).await else {
+        return false;
+    };
+    unit_property(bus, unit, "SubState")
+        .await
+        .is_ok_and(|sub| unit_working(&active, &sub))
+}
+
+/// A unit that only waits for its next attempt reports "activating" but holds nothing.
+fn unit_working(active: &str, sub: &str) -> bool {
+    match active {
+        "activating" => !matches!(sub, "auto-restart" | "auto-restart-queued"),
+        "active" => sub == "running",
         _ => false,
     }
 }
@@ -2195,6 +2203,14 @@ esac"#,
             writes_allowed: true,
             enzimos: std::sync::Arc::new(BackendCell::absent()),
         }
+    }
+
+    #[test]
+    fn a_service_waiting_for_its_next_attempt_does_not_hold_updates() {
+        assert!(unit_working("activating", "start"));
+        assert!(unit_working("active", "running"));
+        assert!(!unit_working("activating", "auto-restart"));
+        assert!(!unit_working("active", "exited"));
     }
 
     fn script(root: &std::path::Path, name: &str, body: &str) {

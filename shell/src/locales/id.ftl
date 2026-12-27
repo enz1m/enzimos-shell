@@ -7575,3 +7575,6 @@ shell-erase-drive = Hapus drive
 shell-erasing-drive = Menghapus drive. Jangan cabut.
 shell-erase-drive-failed = Drive tidak dapat dihapus. Pastikan drive terhubung, lalu coba lagi.
 shell-drive-has-several-volumes = Drive ini memiliki lebih dari satu volume. Format seluruhnya di Berkas terlebih dahulu.
+shell-backup-drives-look-alike = Dua drive terlihat sama. Cabut drive yang ingin Anda pertahankan.
+shell-backup-drive-in-use = Sedang digunakan. Tutup berkas yang terbuka dan lepas kaitan drive.
+shell-backup-drive-too-small = Drive ini terlalu kecil untuk pencadangan. Gunakan drive yang lebih besar.

@@ -7545,3 +7545,6 @@ shell-erase-drive = Effacer le disque
 shell-erasing-drive = Effacement du disque. Ne le débranchez pas.
 shell-erase-drive-failed = Le disque n’a pas pu être effacé. Vérifiez qu’il est connecté et réessayez.
 shell-drive-has-several-volumes = Ce disque contient plusieurs volumes. Formatez-le d’abord en entier dans Fichiers.
+shell-backup-drives-look-alike = Deux disques se ressemblent. Débranchez celui que vous voulez conserver.
+shell-backup-drive-in-use = En cours d’utilisation. Fermez les fichiers ouverts et démontez le disque.
+shell-backup-drive-too-small = Ce disque est trop petit pour les sauvegardes. Utilisez un disque plus grand.

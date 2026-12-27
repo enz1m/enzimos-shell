@@ -7545,3 +7545,6 @@ shell-erase-drive = Laufwerk löschen
 shell-erasing-drive = Das Laufwerk wird gelöscht. Nicht abziehen.
 shell-erase-drive-failed = Das Laufwerk konnte nicht gelöscht werden. Prüfen Sie, ob es angeschlossen ist, und versuchen Sie es erneut.
 shell-drive-has-several-volumes = Dieses Laufwerk hat mehr als ein Volume. Formatieren Sie es zuerst in Dateien als Ganzes.
+shell-backup-drives-look-alike = Zwei Laufwerke sehen gleich aus. Ziehe das Laufwerk ab, das du behalten möchtest.
+shell-backup-drive-in-use = In Gebrauch. Schließe offene Dateien und hänge das Laufwerk aus.
+shell-backup-drive-too-small = Dieses Laufwerk ist zu klein für Backups. Verwende ein größeres Laufwerk.

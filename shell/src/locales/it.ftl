@@ -7545,3 +7545,6 @@ shell-erase-drive = Cancella unità
 shell-erasing-drive = Cancellazione dell’unità in corso. Non scollegarla.
 shell-erase-drive-failed = Impossibile cancellare l’unità. Controlla che sia collegata e riprova.
 shell-drive-has-several-volumes = Questa unità ha più di un volume. Formattala prima per intero in File.
+shell-backup-drives-look-alike = Due unità sembrano uguali. Scollega quella che vuoi conservare.
+shell-backup-drive-in-use = In uso. Chiudi i file aperti e smonta l’unità.
+shell-backup-drive-too-small = Questa unità è troppo piccola per i backup. Usa un’unità più grande.

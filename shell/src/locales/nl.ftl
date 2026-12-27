@@ -7545,3 +7545,6 @@ shell-erase-drive = Station wissen
 shell-erasing-drive = Het station wordt gewist. Koppel het niet los.
 shell-erase-drive-failed = Het station kon niet worden gewist. Controleer of het is aangesloten en probeer het opnieuw.
 shell-drive-has-several-volumes = Dit station heeft meer dan één volume. Formatteer het eerst in zijn geheel in Bestanden.
+shell-backup-drives-look-alike = Twee schijven zien er hetzelfde uit. Koppel de schijf los die je wilt behouden.
+shell-backup-drive-in-use = In gebruik. Sluit geopende bestanden en koppel de schijf af.
+shell-backup-drive-too-small = Deze schijf is te klein voor reservekopieën. Gebruik een grotere schijf.

@@ -7545,3 +7545,6 @@ shell-erase-drive = Meghajtó törlése
 shell-erasing-drive = A meghajtó törlése folyamatban. Ne húzza ki.
 shell-erase-drive-failed = A meghajtót nem sikerült törölni. Ellenőrizze, hogy csatlakoztatva van-e, és próbálja újra.
 shell-drive-has-several-volumes = Ezen a meghajtón több kötet van. Előbb formázza egészben a Fájlok alkalmazásban.
+shell-backup-drives-look-alike = Két meghajtó egyformának tűnik. Húzza ki azt, amelyiket meg szeretné tartani.
+shell-backup-drive-in-use = Használatban. Zárja be a megnyitott fájlokat, és válassza le a meghajtót.
+shell-backup-drive-too-small = Ez a meghajtó túl kicsi a biztonsági mentésekhez. Használjon nagyobbat.

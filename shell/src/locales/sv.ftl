@@ -7545,3 +7545,6 @@ shell-erase-drive = Radera enhet
 shell-erasing-drive = Enheten raderas. Koppla inte ur den.
 shell-erase-drive-failed = Enheten kunde inte raderas. Kontrollera att den är ansluten och försök igen.
 shell-drive-has-several-volumes = Den här enheten har mer än en volym. Formatera hela enheten i Filer först.
+shell-backup-drives-look-alike = Två enheter ser likadana ut. Koppla ur den du vill behålla.
+shell-backup-drive-in-use = Används. Stäng öppna filer och avmontera enheten.
+shell-backup-drive-too-small = Enheten är för liten för säkerhetskopior. Använd en större enhet.

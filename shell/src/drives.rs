@@ -3,9 +3,9 @@
 //! Automount requires a hotplugged volume in the active, unlocked seat session and HintAuto.
 //! Existing/internal volumes stay untouched; polkit owns authorization.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use iced::futures::StreamExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -322,7 +322,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                 if waiting.len() < 64 {
                     waiting.insert(path.to_string());
                 }
-                if arrive(&system, &session, path.as_str(), &mut pending).await {
+                if arrive(&system, &manager, &session, path.as_str(), &mut pending).await {
                     waiting.remove(path.as_str());
                     handled.insert(path.to_string());
                 }
@@ -333,7 +333,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                 if !waiting.contains(&path) {
                     continue;
                 }
-                if arrive(&system, &session, &path, &mut pending).await {
+                if arrive(&system, &manager, &session, &path, &mut pending).await {
                     waiting.remove(&path);
                     handled.insert(path);
                 }
@@ -403,11 +403,34 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
 
 async fn arrive(
     system: &zbus::Connection,
+    manager: &zbus::Proxy<'_>,
     session: &zbus::Connection,
     path: &str,
     pending: &mut HashMap<u32, Pending>,
 ) -> bool {
-    let Some(volume) = volume(path, &read_object(system, path).await) else {
+    // A partition can briefly expose the old filesystem at its offset
+    // before UDisks wipes it. Read the partition and jobs together.
+    let Ok(objects) = manager
+        .call::<_, _, HashMap<OwnedObjectPath, Interfaces>>("GetManagedObjects", &())
+        .await
+    else {
+        return false;
+    };
+    let Some((_, interfaces)) = objects.iter().find(|(p, _)| p.as_str() == path) else {
+        return false;
+    };
+    if let Some(table) = interfaces
+        .get(PARTITION)
+        .and_then(|p| get::<OwnedObjectPath>(p, "Table"))
+        && objects.values().filter_map(|o| o.get(JOB)).any(|job| {
+            get::<String>(job, "Operation").as_deref() == Some("partition-create")
+                && get::<Vec<OwnedObjectPath>>(job, "Objects")
+                    .is_some_and(|targets| targets.contains(&table))
+        })
+    {
+        return true;
+    }
+    let Some(volume) = volume(path, interfaces) else {
         return false;
     };
     if volume.ignore || volume.mounted || volume.by_hand {
@@ -502,29 +525,6 @@ async fn arrive(
         }
     }
     true
-}
-
-async fn read_object(system: &zbus::Connection, path: &str) -> Interfaces {
-    let mut interfaces = Interfaces::new();
-    let Ok(properties) = zbus::Proxy::new(
-        system,
-        UDISKS,
-        path.to_owned(),
-        "org.freedesktop.DBus.Properties",
-    )
-    .await
-    else {
-        return interfaces;
-    };
-    for name in [BLOCK, FILESYSTEM, ENCRYPTED, PARTITION] {
-        if let Ok(values) = properties
-            .call::<_, _, HashMap<String, OwnedValue>>("GetAll", &(name,))
-            .await
-        {
-            interfaces.insert(name.to_owned(), values);
-        }
-    }
-    interfaces
 }
 
 async fn session_in_use(system: &zbus::Connection) -> bool {

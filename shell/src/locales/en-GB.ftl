@@ -411,3 +411,6 @@ shell-backups-earlier = Older backup from { $computer }
 shell-backups-on-server = On the server
 shell-backups-earlier-password = This computer’s backup password can’t open this backup.
 shell-erase-drive-empty = Nothing recognised on it
+shell-backup-drives-look-alike = Two drives look the same. Unplug the one you want to keep.
+shell-backup-drive-in-use = In use. Close open files and unmount the drive.
+shell-backup-drive-too-small = This drive is too small for backups. Use a larger drive.

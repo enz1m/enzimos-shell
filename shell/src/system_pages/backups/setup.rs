@@ -1,10 +1,10 @@
 use super::*;
 use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::backup_drives::{self, UsbDrive, usb_name, usb_size};
+use enzimos_shell::system_settings::backup_setup::{self, Job, Mode, Status};
 use enzimos_shell::tr;
 use enzui_core::form::SecretText;
-use enzimos_shell::system_settings::backup_drives::{self, UsbDrive};
-use enzimos_shell::system_settings::backup_setup::{self, Job, Mode, Status};
 use enzui_widgets::secure_field::enz_secure_field;
 use iced::widget::column;
 
@@ -179,19 +179,6 @@ fn candidate_display_name(candidate: &backup_setup::Candidate) -> String {
         ("", label) => label.to_owned(),
         (model, label) => format!("{model} · {label}"),
     }
-}
-fn usb_name(drive: &UsbDrive) -> &str {
-    if drive.name.is_empty() {
-        tr("shell-unnamed-drive")
-    } else {
-        &drive.name
-    }
-}
-fn usb_size(drive: &UsbDrive) -> String {
-    drive.bytes.map_or_else(
-        || tr("shell-size-unknown").into(),
-        enzui_widgets::file_browser::format_bytes,
-    )
 }
 const ERASE_CANCEL: &str = "backup-erase-cancel";
 #[derive(Clone, Debug)]
@@ -419,7 +406,10 @@ impl SettingsApp {
                 if !setup.busy
                     && let Some(asked) = setup.erase.take()
                 {
-                    setup.erase = usb.iter().find(|drive| drive.same(&asked)).cloned();
+                    setup.erase = usb
+                        .iter()
+                        .find(|drive| drive.same(&asked) && !drive.ambiguous(&usb))
+                        .cloned();
                     // The question was about a drive that is no longer there.
                     if setup.erase.is_none() {
                         setup.error = None;
@@ -732,10 +722,11 @@ impl SettingsApp {
                         let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), enzui_widgets::file_browser::format_bytes);
                         let reason = match candidate.reason.as_str() {
                             "unsupported-device-type" => tr("shell-this-device-type-is-not-supported"),
-                            "existing-btrfs-required" if setup.usb_drive(candidate).is_some() => tr("shell-drive-has-several-volumes"),
-                            "existing-btrfs-required" => tr("shell-an-existing-btrfs-filesystem-is-required"),
+                            "existing-btrfs-required" => tr(setup.usb_drive(candidate)
+                                .and_then(|drive| drive.blocked)
+                                .unwrap_or("shell-an-existing-btrfs-filesystem-is-required")),
                             "duplicate-filesystem-uuid" => tr("shell-the-filesystem-identity-is-ambiguous"),
-                            "already-mounted" => tr("shell-in-use-unmount-or-eject-it-before-reviewing"),
+                            "already-mounted" => tr("shell-backup-drive-in-use"),
                             "read-only" => tr("shell-this-drive-is-read-only"),
                             "identity-or-independence-unavailable" => tr("shell-drive-identity-or-separation-from-the-system-cannot-be-verified"),
                             _ if candidate.token.is_some() => tr("shell-filesystem-needs-read-only-review"),
@@ -757,13 +748,18 @@ impl SettingsApp {
                         body = body.push(row_for(index, candidate));
                     } else {
                         if usable.is_empty() && erasable.is_empty() {
-                            body = body.push(self.caption(tr("shell-no-drive-can-be-enrolled-right-now-connect-an-independent-btrfs-drive-a-driv")));
+                            body = body.push(self.caption(tr("shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs")));
                         }
                         for (index, candidate) in usable { body = body.push(row_for(index, candidate)); }
-                        for (index, drive) in erasable.into_iter().enumerate() {
+                        if erasable.iter().any(|drive| drive.ambiguous(&setup.usb)) {
+                            body = body.push(self.caption(tr("shell-backup-drives-look-alike")));
+                        }
+                        for (index, drive) in erasable.into_iter().filter(|drive| !drive.ambiguous(&setup.usb)).enumerate() {
+                            let size = usb_size(drive);
+                            let detail = drive.volume.as_ref().map_or_else(|| size.clone(), |label| format!("{size} · {label}"));
                             body = body.push(
                                 form_row(usb_name(drive)).id_prefix(format!("backup-usb-{index}"))
-                                    .subtitle(format!("{} · {}", usb_size(drive), tr("shell-erase-for-backups-needed")))
+                                    .subtitle(format!("{detail} · {}", tr("shell-erase-for-backups-needed")))
                                     .subtitle_wrap(true)
                                     .control(button(tr("shell-erase-for-backups").into(), SetupMessage::AskErase(drive.clone()), writable && !setup.busy, format!("backup-usb-erase-{index}")))
                                     .into_element(),
@@ -1002,7 +998,7 @@ impl SettingsApp {
         } else if let Some(error) = &setup.error {
             body = body.push(self.caption(error.clone()));
         }
-        RowForm::new(opener, body)
+        let form = RowForm::new(opener, body)
             .lead(tr("shell-erase-drive-warning"))
             .destructive(true)
             .buttons(
@@ -1013,7 +1009,10 @@ impl SettingsApp {
                     .id("backup-erase-confirm".into())
                     .enabled(writable && !setup.busy),
             )
-            .view(self)
+            .view(self);
+        enzui_widgets::keyboard_capture::keyboard_precapture(form, |key, _| {
+            *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+        })
     }
 }
 

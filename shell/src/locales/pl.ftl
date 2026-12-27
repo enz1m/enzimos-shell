@@ -7630,3 +7630,6 @@ shell-erase-drive = Wymaż dysk
 shell-erasing-drive = Wymazywanie dysku. Nie odłączaj go.
 shell-erase-drive-failed = Nie udało się wymazać dysku. Sprawdź, czy jest podłączony, i spróbuj ponownie.
 shell-drive-has-several-volumes = Ten dysk ma więcej niż jeden wolumin. Najpierw sformatuj go w całości w Plikach.
+shell-backup-drives-look-alike = Dwa dyski wyglądają tak samo. Odłącz ten, który chcesz zachować.
+shell-backup-drive-in-use = W użyciu. Zamknij otwarte pliki i odmontuj dysk.
+shell-backup-drive-too-small = Ten dysk jest za mały na kopie zapasowe. Użyj większego dysku.

@@ -7575,3 +7575,6 @@ shell-erase-drive = ドライブを消去
 shell-erasing-drive = ドライブを消去しています。取り外さないでください。
 shell-erase-drive-failed = ドライブを消去できませんでした。接続を確認して、もう一度お試しください。
 shell-drive-has-several-volumes = このドライブには複数のボリュームがあります。先に「ファイル」でドライブ全体をフォーマットしてください。
+shell-backup-drives-look-alike = 同じように見えるドライブが2台あります。残したい方を取り外してください。
+shell-backup-drive-in-use = 使用中です。開いているファイルを閉じ、ドライブをアンマウントしてください。
+shell-backup-drive-too-small = このドライブはバックアップには容量が足りません。より大きなドライブを使ってください。

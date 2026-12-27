@@ -7677,3 +7677,6 @@ shell-erase-drive = Erase drive
 shell-erasing-drive = Erasing the drive. Don’t unplug it.
 shell-erase-drive-failed = The drive couldn’t be erased. Check that it’s connected and try again.
 shell-drive-has-several-volumes = This drive has more than one volume. Format it as a whole in Files first.
+shell-backup-drives-look-alike = Two drives look the same. Unplug the one you want to keep.
+shell-backup-drive-in-use = In use. Close open files and unmount the drive.
+shell-backup-drive-too-small = This drive is too small for backups. Use a larger drive.

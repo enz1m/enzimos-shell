@@ -7545,3 +7545,6 @@ shell-erase-drive = Apagar unidade
 shell-erasing-drive = Apagando a unidade. Não a desconecte.
 shell-erase-drive-failed = Não foi possível apagar a unidade. Verifique se ela está conectada e tente novamente.
 shell-drive-has-several-volumes = Esta unidade tem mais de um volume. Formate-a por inteiro no Arquivos primeiro.
+shell-backup-drives-look-alike = Duas unidades parecem iguais. Desconecte a que deseja manter.
+shell-backup-drive-in-use = Em uso. Feche os arquivos abertos e desmonte a unidade.
+shell-backup-drive-too-small = Esta unidade é pequena demais para backups. Use uma unidade maior.

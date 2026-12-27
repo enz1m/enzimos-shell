@@ -2786,7 +2786,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = The connected drives changed. Choose your drive again before continuing.
 shell-view-enrollment-status = Check setup…
 shell-set-up-a-backup-drive = Set up a backup drive…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Connect a separate drive for your backups. Nothing on the drive is erased, and automatic backups stay off until you turn them on.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Connect a separate drive for your backups. Nothing is erased unless you choose to erase a drive, and automatic backups stay off until you turn them on.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Connect a separate backup drive and wait for it to appear here.
 shell-unnamed-drive = Unnamed drive
 shell-size-unknown = Size unknown
@@ -7667,3 +7667,13 @@ shell-backup-copy-failed = The copy to { $server } failed. This backup is only o
 shell-backups-earlier = Older backup from { $computer }
 shell-backups-on-server = On the server
 shell-backups-earlier-password = This computer’s backup password can’t open this backup.
+
+shell-erase-for-backups = Erase and prepare for backups…
+shell-erase-for-backups-needed = Must be erased before it can hold backups.
+shell-erase-drive-warning = Everything on this drive will be erased for good, including every volume on it. This can’t be undone.
+shell-erase-drive-contents = On it now: { $volumes }
+shell-erase-drive-empty = Nothing recognized on it
+shell-erase-drive = Erase drive
+shell-erasing-drive = Erasing the drive. Don’t unplug it.
+shell-erase-drive-failed = The drive couldn’t be erased. Check that it’s connected and try again.
+shell-drive-has-several-volumes = This drive has more than one volume. Format it as a whole in Files first.

@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = ड्राइव सूची बदल गई. समीक्षा करने से पहले एक मौजूदा ड्राइव का चयन करें।
 shell-view-enrollment-status = सेटअप की स्थिति देखें…
 shell-set-up-a-backup-drive = बैकअप ड्राइव सेट करें...
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = मौजूदा स्वतंत्र Btrfs ड्राइव का उपयोग करें। यह इसे प्रारूपित नहीं करता, फ़ाइलें हटाता नहीं, या स्वचालित बैकअप सक्षम नहीं करता.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = अपने बैकअप के लिए एक अलग ड्राइव कनेक्ट करें। जब तक आप किसी ड्राइव को मिटाना न चुनें, कुछ भी नहीं मिटता, और स्वचालित बैकअप तब तक बंद रहते हैं जब तक आप उन्हें चालू न करें।
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = कोई योग्य बैकअप ड्राइव नहीं मिली. एक स्वतंत्र, अनमाउंटेड Btrfs ड्राइव कनेक्ट करें।
 shell-unnamed-drive = अनाम ड्राइव
 shell-size-unknown = आकार अज्ञात
@@ -7584,3 +7584,13 @@ shell-backup-copy-failed = { $server } पर कॉपी विफल रह�
 shell-backups-earlier = { $computer } का पुराना बैकअप
 shell-backups-on-server = सर्वर पर
 shell-backups-earlier-password = इस कंप्यूटर के बैकअप पासवर्ड से यह बैकअप नहीं खुलता।
+
+shell-erase-for-backups = मिटाएँ और बैकअप के लिए तैयार करें…
+shell-erase-for-backups-needed = बैकअप रखने से पहले इसे मिटाना ज़रूरी है।
+shell-erase-drive-warning = इस ड्राइव की हर चीज़ हमेशा के लिए मिटा दी जाएगी, इसके सभी वॉल्यूम सहित। इसे पूर्ववत नहीं किया जा सकता।
+shell-erase-drive-contents = अभी इस पर: { $volumes }
+shell-erase-drive-empty = इस पर कुछ भी पहचाना नहीं गया
+shell-erase-drive = ड्राइव मिटाएँ
+shell-erasing-drive = ड्राइव मिटाई जा रही है। इसे न निकालें।
+shell-erase-drive-failed = ड्राइव मिटाई नहीं जा सकी। जाँचें कि वह कनेक्ट है और फिर से कोशिश करें।
+shell-drive-has-several-volumes = इस ड्राइव में एक से ज़्यादा वॉल्यूम हैं। पहले इसे फ़ाइलें ऐप में पूरा फ़ॉर्मैट करें।

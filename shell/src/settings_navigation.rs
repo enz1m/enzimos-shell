@@ -248,6 +248,17 @@ impl SettingsApp {
         ])
     }
 
+    pub(super) fn focus_control(&self, id: &'static str) -> Task<Message> {
+        self.window.map_or_else(Task::none, |window| {
+            enzui_core::app_runtime::window_operation_task(
+                window,
+                Box::new(iced::advanced::widget::operation::focusable::focus(
+                    id.into(),
+                )),
+            )
+        })
+    }
+
     /// Focuses the control that opened a form, unless the focus is elsewhere.
     pub(super) fn focus_after_form(&self, opener: &str) -> Task<Message> {
         self.window.map_or_else(Task::none, |window| {

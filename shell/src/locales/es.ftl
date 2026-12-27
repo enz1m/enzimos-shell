@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = La lista de unidades cambió. Selecciona una unidad actual antes de revisar.
 shell-view-enrollment-status = Ver el estado de la configuración…
 shell-set-up-a-backup-drive = Configurar una unidad de copia de seguridad…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Usa una unidad Btrfs independiente existente. Esto no la formatea, no elimina archivos ni activa las copias de seguridad automáticas.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Conecta una unidad aparte para tus copias de seguridad. No se borra nada a menos que elijas borrar una unidad, y las copias automáticas siguen desactivadas hasta que las actives.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = No se encontraron unidades de copia de seguridad aptas. Conecta una unidad Btrfs independiente y desmontada.
 shell-unnamed-drive = Unidad sin nombre
 shell-size-unknown = Tamaño desconocido
@@ -7534,3 +7534,13 @@ shell-backup-copy-failed = No se pudo copiar a { $server }. Esta copia de seguri
 shell-backups-earlier = Copia anterior de { $computer }
 shell-backups-on-server = En el servidor
 shell-backups-earlier-password = La contraseña de copia de seguridad de este equipo no permite abrir esta copia.
+
+shell-erase-for-backups = Borrar y preparar para copias de seguridad…
+shell-erase-for-backups-needed = Hay que borrarla antes de guardar copias de seguridad en ella.
+shell-erase-drive-warning = Se borrará definitivamente todo lo que hay en esta unidad, incluidos todos sus volúmenes. No se puede deshacer.
+shell-erase-drive-contents = Contiene ahora: { $volumes }
+shell-erase-drive-empty = No se reconoce nada en ella
+shell-erase-drive = Borrar unidad
+shell-erasing-drive = Borrando la unidad. No la desconectes.
+shell-erase-drive-failed = No se pudo borrar la unidad. Comprueba que esté conectada e inténtalo de nuevo.
+shell-drive-has-several-volumes = Esta unidad tiene más de un volumen. Formatéala primero por completo en Archivos.

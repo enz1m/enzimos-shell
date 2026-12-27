@@ -16,7 +16,12 @@ const UDISKS: &str = "org.freedesktop.UDisks2";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
+const PARTITION: &str = "org.freedesktop.UDisks2.Partition";
 const JOB: &str = "org.freedesktop.UDisks2.Job";
+
+/// The GPT partition attribute that asks desktops not to mount a volume by
+/// themselves. Drives prepared for backups have it.
+const NO_AUTOMOUNT: u64 = 1 << 63;
 
 /// An eject still running after this shows a notification until it is done.
 const QUICK_EJECT: std::time::Duration = std::time::Duration::from_secs(1);
@@ -59,6 +64,7 @@ pub struct Volume {
     system: bool,
     cleartext: bool,
     mounted: bool,
+    by_hand: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +131,10 @@ pub fn volume(path: &str, interfaces: &Interfaces) -> Option<Volume> {
         system: get(block, "HintSystem").unwrap_or(true),
         cleartext: backing.is_some_and(|path| path.as_str() != "/"),
         mounted,
+        by_hand: interfaces
+            .get(PARTITION)
+            .and_then(|partition| get::<u64>(partition, "Flags"))
+            .is_some_and(|flags| flags & NO_AUTOMOUNT != 0),
     })
 }
 
@@ -400,7 +410,7 @@ async fn arrive(
     let Some(volume) = volume(path, &read_object(system, path).await) else {
         return false;
     };
-    if volume.ignore || volume.mounted {
+    if volume.ignore || volume.mounted || volume.by_hand {
         return true;
     }
     let Some(plan) = plan(&volume) else {
@@ -506,7 +516,7 @@ async fn read_object(system: &zbus::Connection, path: &str) -> Interfaces {
     else {
         return interfaces;
     };
-    for name in [BLOCK, FILESYSTEM, ENCRYPTED] {
+    for name in [BLOCK, FILESYSTEM, ENCRYPTED, PARTITION] {
         if let Ok(values) = properties
             .call::<_, _, HashMap<String, OwnedValue>>("GetAll", &(name,))
             .await

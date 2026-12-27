@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = L’elenco delle unità è cambiato. Seleziona un’unità attuale prima di esaminarla.
 shell-view-enrollment-status = Vedi lo stato della configurazione…
 shell-set-up-a-backup-drive = Configura un’unità di backup…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Usa un’unità Btrfs indipendente esistente. Non la formatta, non elimina file e non attiva backup automatici.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Collega un’unità separata per i backup. Non viene cancellato nulla a meno che tu non scelga di cancellare un’unità, e i backup automatici restano disattivati finché non li attivi.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Nessuna unità di backup idonea trovata. Collega un’unità Btrfs indipendente e non montata.
 shell-unnamed-drive = Unità senza nome
 shell-size-unknown = Dimensione sconosciuta
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = La copia su { $server } non è riuscita. Questo backu
 shell-backups-earlier = Backup precedente di { $computer }
 shell-backups-on-server = Sul server
 shell-backups-earlier-password = La password di backup di questo computer non apre questo backup.
+
+shell-erase-for-backups = Cancella e prepara per i backup…
+shell-erase-for-backups-needed = Va cancellata prima di poter contenere backup.
+shell-erase-drive-warning = Tutto il contenuto di questa unità verrà cancellato definitivamente, inclusi tutti i volumi. L’operazione non può essere annullata.
+shell-erase-drive-contents = Contiene ora: { $volumes }
+shell-erase-drive-empty = Nessun contenuto riconosciuto
+shell-erase-drive = Cancella unità
+shell-erasing-drive = Cancellazione dell’unità in corso. Non scollegarla.
+shell-erase-drive-failed = Impossibile cancellare l’unità. Controlla che sia collegata e riprova.
+shell-drive-has-several-volumes = Questa unità ha più di un volume. Formattala prima per intero in File.

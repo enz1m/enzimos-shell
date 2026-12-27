@@ -2783,7 +2783,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = 驱动器列表已更改。在查看之前选择当前驱动器。
 shell-view-enrollment-status = 查看设置状态…
 shell-set-up-a-backup-drive = 设置备份驱动器…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = 使用现有的独立 Btrfs 驱动器。这不会格式化它、删除文件或启用自动备份。
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = 连接一个单独的驱动器用于备份。除非您选择抹掉驱动器，否则不会抹掉任何内容；自动备份在您开启之前保持关闭。
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = 未找到符合条件的备份驱动器。连接独立的、未安装的 Btrfs 驱动器。
 shell-unnamed-drive = 未命名的驱动器
 shell-size-unknown = 尺寸未知
@@ -7565,3 +7565,13 @@ shell-backup-copy-failed = 复制到 { $server } 失败。此备份仅保存在 
 shell-backups-earlier = 来自 { $computer } 的旧备份
 shell-backups-on-server = 在服务器上
 shell-backups-earlier-password = 无法使用这台电脑的备份密码打开此备份。
+
+shell-erase-for-backups = 抹掉并准备用于备份…
+shell-erase-for-backups-needed = 必须先抹掉才能存放备份。
+shell-erase-drive-warning = 此驱动器上的所有内容都将被永久抹掉，包括其中的所有卷。此操作无法撤销。
+shell-erase-drive-contents = 当前内容：{ $volumes }
+shell-erase-drive-empty = 未识别到任何内容
+shell-erase-drive = 抹掉驱动器
+shell-erasing-drive = 正在抹掉驱动器。请勿拔出。
+shell-erase-drive-failed = 无法抹掉驱动器。请检查它是否已连接，然后重试。
+shell-drive-has-several-volumes = 此驱动器有多个卷。请先在“文件”中将其整体格式化。

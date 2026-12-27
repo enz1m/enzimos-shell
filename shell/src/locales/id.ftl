@@ -2783,7 +2783,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = Daftar drive berubah. Pilih drive saat ini sebelum meninjau.
 shell-view-enrollment-status = Lihat status penyiapan…
 shell-set-up-a-backup-drive = Siapkan drive cadangan…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Gunakan drive Btrfs independen yang ada. Ini tidak memformatnya, menghapus file, atau mengaktifkan pencadangan otomatis.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Hubungkan drive terpisah untuk cadangan Anda. Tidak ada yang dihapus kecuali Anda memilih menghapus drive, dan pencadangan otomatis tetap nonaktif sampai Anda mengaktifkannya.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Tidak ditemukan drive cadangan yang memenuhi syarat. Hubungkan drive Btrfs independen yang tidak terpasang.
 shell-unnamed-drive = Drive tanpa nama
 shell-size-unknown = Ukuran tidak diketahui
@@ -7565,3 +7565,13 @@ shell-backup-copy-failed = Penyalinan ke { $server } gagal. Cadangan ini hanya a
 shell-backups-earlier = Cadangan lama dari { $computer }
 shell-backups-on-server = Di server
 shell-backups-earlier-password = Kata sandi cadangan komputer ini tidak dapat membuka cadangan ini.
+
+shell-erase-for-backups = Hapus dan siapkan untuk cadangan…
+shell-erase-for-backups-needed = Harus dihapus sebelum dapat menyimpan cadangan.
+shell-erase-drive-warning = Semua yang ada di drive ini akan dihapus permanen, termasuk semua volumenya. Tindakan ini tidak dapat dibatalkan.
+shell-erase-drive-contents = Isinya sekarang: { $volumes }
+shell-erase-drive-empty = Tidak ada isi yang dikenali
+shell-erase-drive = Hapus drive
+shell-erasing-drive = Menghapus drive. Jangan cabut.
+shell-erase-drive-failed = Drive tidak dapat dihapus. Pastikan drive terhubung, lalu coba lagi.
+shell-drive-has-several-volumes = Drive ini memiliki lebih dari satu volume. Format seluruhnya di Berkas terlebih dahulu.

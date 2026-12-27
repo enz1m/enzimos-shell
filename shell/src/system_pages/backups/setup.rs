@@ -3,6 +3,7 @@ use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzui_core::form::SecretText;
+use enzimos_shell::system_settings::backup_drives::{self, UsbDrive};
 use enzimos_shell::system_settings::backup_setup::{self, Job, Mode, Status};
 use enzui_widgets::secure_field::enz_secure_field;
 use iced::widget::column;
@@ -30,8 +31,20 @@ pub(super) struct Setup {
     pending_connected: Option<(Vec<String>, bool)>,
     /// Read once more: a new drive can appear before its filesystem is known.
     list_again: bool,
+    /// Nothing came or went while the list was read.
+    settled_list: bool,
+    /// The USB drives with ordinary volumes.
+    usb: Vec<UsbDrive>,
+    /// The drive whose erasure is being confirmed or is under way.
+    erase: Option<UsbDrive>,
+    /// The UUID of the file system on a drive that was just erased, chosen once
+    /// it is listed, and until when to look for it.
+    prepared: Option<(String, Instant)>,
+    /// Said above the list: a drive was erased but preparing it didn't finish.
+    unfinished: Option<String>,
 }
-/// The connected drives with their disk sequence numbers and partitions, and which of them are mounted.
+/// The device numbers of the connected drives and their partitions, each with the
+/// sequence number of its disk, and which of them are mounted.
 fn connected_drives() -> Vec<String> {
     let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
     let mut names: Vec<_> = std::fs::read_dir("/sys/class/block")
@@ -43,7 +56,8 @@ fn connected_drives() -> Vec<String> {
             let seq = std::fs::read_to_string(path.join("diskseq"))
                 .or_else(|_| std::fs::read_to_string(path.join("../diskseq")))
                 .unwrap_or_default();
-            format!("{}:{}", entry.file_name().to_string_lossy(), seq.trim())
+            let number = std::fs::read_to_string(path.join("dev")).unwrap_or_default();
+            format!("{} {}", number.trim(), seq.trim())
         })
         .chain(
             mounts
@@ -166,9 +180,28 @@ fn candidate_display_name(candidate: &backup_setup::Candidate) -> String {
         (model, label) => format!("{model} · {label}"),
     }
 }
+fn usb_name(drive: &UsbDrive) -> &str {
+    if drive.name.is_empty() {
+        tr("shell-unnamed-drive")
+    } else {
+        &drive.name
+    }
+}
+fn usb_size(drive: &UsbDrive) -> String {
+    drive.bytes.map_or_else(
+        || tr("shell-size-unknown").into(),
+        enzui_widgets::file_browser::format_bytes,
+    )
+}
+const ERASE_CANCEL: &str = "backup-erase-cancel";
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum SetupMessage {
     Open,
+    Usb(Vec<UsbDrive>),
+    AskErase(UsbDrive),
+    KeepDrive,
+    Erase,
+    Erased(Result<String, backup_drives::Failure>),
     Select(String),
     Mode(Mode),
     Review,
@@ -204,10 +237,14 @@ impl Setup {
     pub(super) fn listed(&mut self, rows: Option<&Vec<backup_setup::Candidate>>) {
         let pending = self.pending_connected.take();
         if let Some(rows) = rows {
+            self.settled_list = pending
+                .as_ref()
+                .is_some_and(|(connected, _)| *connected == connected_drives());
             if let Some((connected, list_again)) = pending {
                 self.connected = connected;
                 self.list_again = list_again;
             }
+            self.list_again |= self.open && self.job.is_none() && !self.settled_list;
             // The system can report an ejected drive as mounted for a moment longer.
             if self.open && self.job.is_none() {
                 let hints = local_disk_hints();
@@ -217,12 +254,44 @@ impl Setup {
             }
             if self.job.is_none()
                 && !self.busy
+                && let Some((uuid, until)) = self.prepared.take()
+            {
+                let row = rows
+                    .iter()
+                    .find(|row| row.token.is_some() && row.uuid.as_deref() == Some(uuid.as_str()));
+                if let Some(row) = row {
+                    self.selected = Some(row.clone());
+                    self.mode = Some(Mode::Initialize);
+                } else if self.open && Instant::now() < until {
+                    self.prepared = Some((uuid, until));
+                    self.list_again = true;
+                }
+            }
+            if self.job.is_none()
+                && !self.busy
                 && let Some(selected) = &self.selected
                 && !rows.iter().any(|row| row.token == selected.token)
             {
                 self.selected = None;
             }
         }
+    }
+    /// The USB drive behind a listed drive without a Btrfs volume. The two
+    /// lists are compared only for the same connection of the drive.
+    fn usb_drive(&self, candidate: &backup_setup::Candidate) -> Option<&UsbDrive> {
+        let device = candidate.device.as_deref()?;
+        (self.settled_list
+            && candidate.token.is_none()
+            && candidate.reason == "existing-btrfs-required")
+            .then(|| {
+                self.usb
+                    .iter()
+                    .find(|drive| drive.holds(device, &self.connected))
+            })?
+    }
+    /// The USB drive behind a listed drive that only has to be erased.
+    fn erasable(&self, candidate: &backup_setup::Candidate) -> Option<&UsbDrive> {
+        self.usb_drive(candidate).filter(|drive| drive.erasable())
     }
     fn clear_secrets(&mut self) {
         self.password = None;
@@ -276,6 +345,10 @@ impl SettingsApp {
         setup.open = false;
         setup.clear_secrets();
         setup.next_poll = None;
+        setup.unfinished = None;
+        if !setup.busy {
+            setup.erase = None;
+        }
     }
     /// Whether an open backup setup is waiting for its next status check.
     pub(in crate::settings_app::system_pages) fn backup_setup_waiting(&self) -> bool {
@@ -313,7 +386,12 @@ impl SettingsApp {
         let setup = &mut self.system.backups.setup;
         let list_again = changed && !setup.connected.is_empty();
         setup.pending_connected = Some((connected, list_again));
-        self.read_backup_lists()
+        Task::batch([
+            self.read_backup_lists(),
+            Task::perform(backup_drives::connected(), |usb| {
+                send(SetupMessage::Usb(usb))
+            }),
+        ])
     }
     pub(super) fn backup_setup_message(&mut self, message: SetupMessage) -> Task<Parent> {
         let safety = self.safety_now();
@@ -336,6 +414,60 @@ impl SettingsApp {
                 }
                 setup.connected.clear();
                 return self.read_backup_drives(connected_drives());
+            }
+            SetupMessage::Usb(usb) => {
+                if !setup.busy
+                    && let Some(asked) = setup.erase.take()
+                {
+                    setup.erase = usb.iter().find(|drive| drive.same(&asked)).cloned();
+                    // The question was about a drive that is no longer there.
+                    if setup.erase.is_none() {
+                        setup.error = None;
+                    }
+                }
+                setup.usb = usb;
+            }
+            SetupMessage::AskErase(drive)
+                if writable && setup.open && setup.job.is_none() && !setup.busy =>
+            {
+                setup.erase = Some(drive);
+                setup.error = None;
+                setup.unfinished = None;
+                return self.focus_control(ERASE_CANCEL);
+            }
+            SetupMessage::KeepDrive if !setup.busy => {
+                setup.erase = None;
+                setup.error = None;
+            }
+            SetupMessage::Erase if writable && setup.open && !setup.busy => {
+                let Some(drive) = setup.erase.clone() else {
+                    return Task::none();
+                };
+                setup.busy = true;
+                setup.error = None;
+                return Task::perform(backup_drives::erase(drive), |result| {
+                    send(SetupMessage::Erased(result))
+                });
+            }
+            SetupMessage::Erased(result) => {
+                setup.busy = false;
+                match result {
+                    Ok(uuid) => {
+                        setup.prepared = (!uuid.is_empty())
+                            .then(|| (uuid, Instant::now() + Duration::from_secs(30)));
+                    }
+                    Err(failure) if failure.erased => setup.unfinished = Some(failure.message),
+                    Err(failure) => {
+                        setup.error = Some(failure.message);
+                        return Task::none();
+                    }
+                }
+                setup.erase = None;
+                setup.selected = None;
+                setup.connected.clear();
+                if setup.open {
+                    return self.read_backup_drives(connected_drives());
+                }
             }
             SetupMessage::Select(token) if setup.job.is_none() && !setup.busy => {
                 setup.selected = safety
@@ -495,6 +627,7 @@ impl SettingsApp {
                 setup.open = false;
                 setup.clear_secrets();
                 setup.next_poll = None;
+                setup.unfinished = None;
             }
             _ => {}
         }
@@ -502,11 +635,17 @@ impl SettingsApp {
     }
     pub(super) fn backup_setup_form(&self) -> Option<OpenForm> {
         // Closing only hides the setup, so a request under way doesn't hold it open.
-        self.system.backups.setup.open.then(|| OpenForm {
-            name: "drive".into(),
+        let setup = &self.system.backups.setup;
+        let erase = setup.erase.is_some();
+        setup.open.then(|| OpenForm {
+            name: if erase { "drive-erase" } else { "drive" }.into(),
             opener: "backup-setup-open".into(),
-            busy: false,
-            close: send(SetupMessage::Close),
+            busy: erase && setup.busy,
+            close: send(if erase {
+                SetupMessage::KeepDrive
+            } else {
+                SetupMessage::Close
+            }),
         })
     }
     pub(super) fn backup_setup_view<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
@@ -560,6 +699,9 @@ impl SettingsApp {
             return opener.control(open).into_element();
         }
         let opener = opener.into_element();
+        if let Some(drive) = &setup.erase {
+            return self.erase_view(opener, drive, writable);
+        }
         let mut body = column![];
         // The one step forward from here.
         let mut next = None;
@@ -570,15 +712,18 @@ impl SettingsApp {
                     .enabled(enabled),
             )
         };
-        if let Some(selected) = &setup.selected {
+        // Until the check starts, the list below marks the chosen drive.
+        if let Some(selected) = setup.selected.as_ref().filter(|_| setup.job.is_some()) {
             body = body.push(
-                form_row(selected.model.clone())
+                form_row(candidate_display_name(selected))
                     .icon("hard-drive")
-                    .subtitle(selected.label.clone())
                     .into_element(),
             );
         }
         if setup.job.is_none() {
+            if let Some(unfinished) = &setup.unfinished {
+                body = body.push(self.caption(unfinished.clone()));
+            }
             match &safety.candidates {
                 Some(rows) if rows.is_empty() => body = body.push(self.caption(tr("shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs"))),
                 Some(rows) => {
@@ -587,6 +732,7 @@ impl SettingsApp {
                         let size = candidate.bytes.map_or_else(|| tr("shell-size-unknown").into(), enzui_widgets::file_browser::format_bytes);
                         let reason = match candidate.reason.as_str() {
                             "unsupported-device-type" => tr("shell-this-device-type-is-not-supported"),
+                            "existing-btrfs-required" if setup.usb_drive(candidate).is_some() => tr("shell-drive-has-several-volumes"),
                             "existing-btrfs-required" => tr("shell-an-existing-btrfs-filesystem-is-required"),
                             "duplicate-filesystem-uuid" => tr("shell-the-filesystem-identity-is-ambiguous"),
                             "already-mounted" => tr("shell-in-use-unmount-or-eject-it-before-reviewing"),
@@ -604,15 +750,25 @@ impl SettingsApp {
                     };
                     let hints = local_disk_hints();
                     let usable: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_some()).collect();
-                    let other: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_none() && !hide_unusable_candidate(candidate, &hints)).collect();
-                    if usable.is_empty() && other.len() == 1 {
+                    let erasable: Vec<_> = setup.usb.iter().filter(|drive| rows.iter().filter_map(|row| setup.erasable(row)).any(|found| found == *drive)).collect();
+                    let other: Vec<_> = rows.iter().enumerate().filter(|(_, candidate)| candidate.token.is_none() && setup.erasable(candidate).is_none() && !hide_unusable_candidate(candidate, &hints)).collect();
+                    if usable.is_empty() && erasable.is_empty() && other.len() == 1 {
                         let (index, candidate) = other[0];
                         body = body.push(row_for(index, candidate));
                     } else {
-                        if usable.is_empty() {
+                        if usable.is_empty() && erasable.is_empty() {
                             body = body.push(self.caption(tr("shell-no-drive-can-be-enrolled-right-now-connect-an-independent-btrfs-drive-a-driv")));
                         }
                         for (index, candidate) in usable { body = body.push(row_for(index, candidate)); }
+                        for (index, drive) in erasable.into_iter().enumerate() {
+                            body = body.push(
+                                form_row(usb_name(drive)).id_prefix(format!("backup-usb-{index}"))
+                                    .subtitle(format!("{} · {}", usb_size(drive), tr("shell-erase-for-backups-needed")))
+                                    .subtitle_wrap(true)
+                                    .control(button(tr("shell-erase-for-backups").into(), SetupMessage::AskErase(drive.clone()), writable && !setup.busy, format!("backup-usb-erase-{index}")))
+                                    .into_element(),
+                            );
+                        }
                         if !other.is_empty() {
                             let shown = setup.show_unusable;
                             body = body.push(form_row(match other.len() { 1 => tr("shell-1-other-drive-can-t-be-used").to_owned(), count => tr!("shell-other-drives-can-t-be-used", "arg0" => format!("{:}", count)) })
@@ -819,6 +975,46 @@ impl SettingsApp {
         )
         .view(self)
     }
+    /// The question before a drive is erased. Cancel has the focus.
+    fn erase_view<'a>(
+        &'a self,
+        opener: Element<'a, Parent>,
+        drive: &'a UsbDrive,
+        writable: bool,
+    ) -> Element<'a, Parent> {
+        let setup = &self.system.backups.setup;
+        let mut body = column![
+            form_row(usb_name(drive))
+                .icon("hard-drive")
+                .subtitle(format!(
+                    "{} · {}",
+                    usb_size(drive),
+                    drive.volume.as_ref().map_or_else(
+                        || tr("shell-erase-drive-empty").to_owned(),
+                        |volume| tr!("shell-erase-drive-contents", "volumes" => volume.clone()),
+                    )
+                ))
+                .subtitle_wrap(true)
+                .into_element()
+        ];
+        if setup.busy {
+            body = body.push(self.caption(tr("shell-erasing-drive")));
+        } else if let Some(error) = &setup.error {
+            body = body.push(self.caption(error.clone()));
+        }
+        RowForm::new(opener, body)
+            .lead(tr("shell-erase-drive-warning"))
+            .destructive(true)
+            .buttons(
+                enz_button(tr("shell-cancel"), send(SetupMessage::KeepDrive))
+                    .id(ERASE_CANCEL.into())
+                    .enabled(!setup.busy),
+                enz_button(tr("shell-erase-drive"), send(SetupMessage::Erase))
+                    .id("backup-erase-confirm".into())
+                    .enabled(writable && !setup.busy),
+            )
+            .view(self)
+    }
 }
 
 #[cfg(test)]
@@ -880,6 +1076,7 @@ mod tests {
             label: label.into(),
             bytes: Some(1_000_204_886_016),
             device: Some(device.into()),
+            uuid: None,
             token: None,
             reason: reason.into(),
         };

@@ -2791,7 +2791,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = Lista dysków zmieniła się. Wybierz bieżący dysk przed przeglądem.
 shell-view-enrollment-status = Zobacz stan konfiguracji…
 shell-set-up-a-backup-drive = Skonfiguruj dysk kopii zapasowych…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Użyj istniejącego niezależnego dysku Btrfs. Nie spowoduje to sformatowania go, usunięcia plików ani włączenia automatycznych kopii zapasowych.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Podłącz osobny dysk na kopie zapasowe. Nic nie zostanie wymazane, chyba że wybierzesz wymazanie dysku, a automatyczne kopie zapasowe pozostają wyłączone, dopóki ich nie włączysz.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Nie znaleziono odpowiednich dysków kopii zapasowych. Podłącz niezależny, niezamontowany dysk Btrfs.
 shell-unnamed-drive = Dysk bez nazwy
 shell-size-unknown = Rozmiar nieznany
@@ -7620,3 +7620,13 @@ shell-backup-copy-failed = Kopiowanie na { $server } nie powiodło się. Ta kopi
 shell-backups-earlier = Starsza kopia z { $computer }
 shell-backups-on-server = Na serwerze
 shell-backups-earlier-password = Hasło kopii zapasowej tego komputera nie pozwala otworzyć tej kopii.
+
+shell-erase-for-backups = Wymaż i przygotuj na kopie zapasowe…
+shell-erase-for-backups-needed = Trzeba go wymazać, zanim pomieści kopie zapasowe.
+shell-erase-drive-warning = Wszystko na tym dysku zostanie trwale wymazane, łącznie ze wszystkimi woluminami. Tego nie można cofnąć.
+shell-erase-drive-contents = Obecnie na dysku: { $volumes }
+shell-erase-drive-empty = Nie rozpoznano na nim niczego
+shell-erase-drive = Wymaż dysk
+shell-erasing-drive = Wymazywanie dysku. Nie odłączaj go.
+shell-erase-drive-failed = Nie udało się wymazać dysku. Sprawdź, czy jest podłączony, i spróbuj ponownie.
+shell-drive-has-several-volumes = Ten dysk ma więcej niż jeden wolumin. Najpierw sformatuj go w całości w Plikach.

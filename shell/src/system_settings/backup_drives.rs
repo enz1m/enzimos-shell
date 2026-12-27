@@ -1,0 +1,200 @@
+//! USB drives that Files' mount service can erase, to prepare one for backups.
+
+use super::files_shares::mount_proxy;
+use serde_json::Value;
+use std::time::Duration;
+
+/// The service's answer while files on the drive are open. It names the programs.
+const IN_USE: &str = "dev.enzim.Mount1.Error.Busy";
+
+/// The service's answer when it erased the drive but couldn't prepare it.
+const UNFINISHED: &str = "dev.enzim.Mount1.Error.Unfinished";
+
+/// Why a drive wasn't prepared.
+#[derive(Clone, Debug)]
+pub struct Failure {
+    /// The drive was erased already.
+    pub erased: bool,
+    pub message: String,
+}
+
+/// A USB drive with ordinary volumes, or with nothing on it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsbDrive {
+    /// The mount service's id of the drive's volume.
+    id: String,
+    /// The service's identity of this exact drive and everything on it, which
+    /// it checks again before it erases anything. None for a drive with
+    /// several volumes, which it doesn't erase for backups.
+    target: Option<String>,
+    /// The kernel's sequence number of this connection.
+    sequence: u64,
+    /// The device numbers, `major:minor`, of the disk and its partitions.
+    devices: Vec<String>,
+    /// The drive's maker, model and serial number, as far as it reports them.
+    pub name: String,
+    /// The size of the whole drive.
+    pub bytes: Option<u64>,
+    /// The name of the volume; none for a drive without one.
+    pub volume: Option<String>,
+}
+
+impl UsbDrive {
+    /// Whether the service allows the drive to be erased for backups.
+    pub fn erasable(&self) -> bool {
+        self.target.is_some()
+    }
+    /// Whether `device` was on this drive while `connected`, which lists
+    /// `major:minor sequence`, was true.
+    pub fn holds(&self, device: &str, connected: &[String]) -> bool {
+        self.devices.iter().any(|number| number == device)
+            && connected.contains(&format!("{device} {}", self.sequence))
+    }
+    /// Whether this is still the same drive, connected without a break.
+    pub fn same(&self, other: &Self) -> bool {
+        self.id == other.id && self.target == other.target
+    }
+}
+
+/// The device numbers of the disk behind `/dev/NAME` and its partitions, and
+/// the size of the disk.
+fn hardware(device: &str) -> Option<(Vec<String>, Option<u64>)> {
+    let path = std::fs::canonicalize(device).ok()?;
+    let class = std::path::Path::new("/sys/class/block").join(path.file_name()?);
+    let own = std::fs::canonicalize(&class).ok()?;
+    let disk = if class.join("partition").exists() {
+        own.parent()?.to_owned()
+    } else {
+        own
+    };
+    let number = |folder: &std::path::Path| {
+        let number = std::fs::read_to_string(folder.join("dev")).ok()?;
+        Some(number.trim().to_owned())
+    };
+    let mut devices = vec![number(&disk)?];
+    for entry in std::fs::read_dir(&disk).ok()?.flatten() {
+        if entry.path().join("partition").exists() {
+            devices.extend(number(&entry.path()));
+        }
+    }
+    let sectors = std::fs::read_to_string(disk.join("size")).ok();
+    let bytes = sectors.and_then(|size| size.trim().parse::<u64>().ok()?.checked_mul(512));
+    Some((devices, bytes))
+}
+
+/// The USB drives with ordinary volumes or without any in a `List` snapshot.
+fn from_snapshot(
+    snapshot: &Value,
+    hardware: impl Fn(&str) -> Option<(Vec<String>, Option<u64>)>,
+) -> Vec<UsbDrive> {
+    let shown = |text: &str| -> String {
+        let plain = text.chars().filter(|c| !c.is_control());
+        plain.take(160).collect::<String>().trim().to_owned()
+    };
+    let read = |item: &Value| {
+        let text = |key: &str| item[key].as_str();
+        let target = text("prepare_target").map(str::to_owned);
+        if target.is_none() && item["several_volumes"] != true {
+            return None;
+        }
+        let (devices, bytes) = text("device").and_then(&hardware)?;
+        Some(UsbDrive {
+            id: text("id")?.to_owned(),
+            target,
+            sequence: item["disk_sequence"].as_u64()?,
+            devices,
+            // The detail starts with the size of the volume alone.
+            name: text("detail")
+                .and_then(|detail| detail.split_once(" · "))
+                .map(|(_, name)| shown(name))
+                .unwrap_or_default(),
+            bytes,
+            volume: text("label").filter(|label| !label.is_empty()).map(shown),
+        })
+    };
+    ["items", "empty"]
+        .iter()
+        .filter_map(|list| snapshot[*list].as_array())
+        .flatten()
+        .filter_map(read)
+        .collect()
+}
+
+/// The USB drives with ordinary volumes or without any; empty when the mount service is absent.
+pub async fn connected() -> Vec<UsbDrive> {
+    let Some(proxy) = mount_proxy().await else {
+        return Vec::new();
+    };
+    let snapshot: Option<String> =
+        tokio::time::timeout(Duration::from_secs(10), proxy.call("List", &()))
+            .await
+            .ok()
+            .and_then(Result::ok);
+    snapshot
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .map(|value| from_snapshot(&value, hardware))
+        .unwrap_or_default()
+}
+
+/// Erases the whole drive and gives it one empty volume for backups. Returns
+/// the UUID of the new file system, empty when it isn't known yet.
+///
+/// The service refuses a drive that was unplugged or changed in between,
+/// belongs to the system or has open files.
+pub async fn erase(drive: UsbDrive) -> Result<String, Failure> {
+    let failure = |message: &str| Failure {
+        erased: false,
+        message: message.to_owned(),
+    };
+    let failed = || failure(crate::i18n::tr("shell-erase-drive-failed"));
+    let target = drive.target.as_deref().ok_or_else(failed)?;
+    let proxy = mount_proxy()
+        .await
+        .ok_or_else(|| failure(crate::i18n::tr("shell-files-share-unavailable")))?;
+    proxy
+        .call("PrepareForBackups", &(drive.id.as_str(), target))
+        .await
+        .map_err(|error| match error {
+            zbus::Error::MethodError(name, Some(message), _)
+                if [IN_USE, UNFINISHED].contains(&name.as_str()) && !message.trim().is_empty() =>
+            {
+                Failure {
+                    erased: name.as_str() == UNFINISHED,
+                    message,
+                }
+            }
+            _ => failed(),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_drives_the_service_allows_are_erasable_and_only_while_connected() {
+        let item = |id: &str, target: Option<&str>, several: bool| {
+            json!({"id": id, "label": "PHOTOS", "device": id, "disk_sequence": 7,
+                "detail": "8 GB · ACME Stick · 1234", "can_format": true,
+                "prepare_target": target, "several_volumes": several})
+        };
+        let snapshot = json!({
+            "items": [item("a", Some("t"), false), item("b", None, true), item("c", None, false)],
+            "empty": [item("d", Some("u"), false)],
+        });
+        let found = from_snapshot(&snapshot, |device| Some((vec![device.into()], Some(16))));
+        let erasable: Vec<_> = found
+            .iter()
+            .map(|d| (d.id.as_str(), d.erasable()))
+            .collect();
+        assert_eq!(erasable, [("a", true), ("b", false), ("d", true)]);
+        assert_eq!(found[0].name, "ACME Stick · 1234");
+        assert_eq!(found[0].volume.as_deref(), Some("PHOTOS"));
+        assert!(found[0].holds("a", &["a 7".into()]));
+        assert!(
+            !found[0].holds("a", &["a 8".into()]),
+            "another drive took its place"
+        );
+    }
+}

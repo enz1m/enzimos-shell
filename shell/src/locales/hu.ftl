@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = A meghajtólista megváltozott. Áttekintés előtt válasszon ki egy jelenlegi meghajtót.
 shell-view-enrollment-status = A beállítás állapotának megtekintése…
 shell-set-up-a-backup-drive = Biztonsági mentési meghajtó beállítása…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Meglévő, független Btrfs-meghajtó használata. Nem formázza, nem töröl fájlokat, és nem kapcsolja be az automatikus biztonsági mentést.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Csatlakoztasson egy külön meghajtót a biztonsági mentésekhez. Semmi sem törlődik, hacsak nem választja egy meghajtó törlését, és az automatikus biztonsági mentés kikapcsolva marad, amíg be nem kapcsolja.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Nem található megfelelő biztonsági mentési meghajtó. Csatlakoztasson egy független, nem csatolt Btrfs-meghajtót.
 shell-unnamed-drive = Névtelen meghajtó
 shell-size-unknown = Ismeretlen méret
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = A másolás ide nem sikerült: { $server }. Ez a bizt
 shell-backups-earlier = Korábbi mentés innen: { $computer }
 shell-backups-on-server = A kiszolgálón
 shell-backups-earlier-password = Ez a biztonsági mentés nem nyitható meg a számítógép biztonsági mentési jelszavával.
+
+shell-erase-for-backups = Törlés és előkészítés biztonsági mentéshez…
+shell-erase-for-backups-needed = Törölni kell, mielőtt biztonsági mentések kerülhetnek rá.
+shell-erase-drive-warning = A meghajtón minden véglegesen törlődik, az összes kötettel együtt. Ez nem vonható vissza.
+shell-erase-drive-contents = Jelenleg rajta: { $volumes }
+shell-erase-drive-empty = Nincs rajta felismerhető tartalom
+shell-erase-drive = Meghajtó törlése
+shell-erasing-drive = A meghajtó törlése folyamatban. Ne húzza ki.
+shell-erase-drive-failed = A meghajtót nem sikerült törölni. Ellenőrizze, hogy csatlakoztatva van-e, és próbálja újra.
+shell-drive-has-several-volumes = Ezen a meghajtón több kötet van. Előbb formázza egészben a Fájlok alkalmazásban.

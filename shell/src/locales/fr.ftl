@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = La liste des disques a changé. Sélectionnez un disque actuel avant l’examen.
 shell-view-enrollment-status = Voir l’état de la configuration…
 shell-set-up-a-backup-drive = Configurer un disque de sauvegarde…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Utilisez un disque Btrfs indépendant existant. Cela ne le formate pas, ne supprime aucun fichier et n’active pas les sauvegardes automatiques.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Connectez un disque séparé pour vos sauvegardes. Rien n’est effacé, sauf si vous choisissez d’effacer un disque, et les sauvegardes automatiques restent désactivées tant que vous ne les activez pas.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Aucun disque de sauvegarde admissible n’a été trouvé. Connectez un disque Btrfs indépendant et non monté.
 shell-unnamed-drive = Disque sans nom
 shell-size-unknown = Taille inconnue
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = La copie vers { $server } a échoué. Cette sauvegard
 shell-backups-earlier = Ancienne sauvegarde de { $computer }
 shell-backups-on-server = Sur le serveur
 shell-backups-earlier-password = Le mot de passe de sauvegarde de cet ordinateur ne permet pas d’ouvrir cette sauvegarde.
+
+shell-erase-for-backups = Effacer et préparer pour les sauvegardes…
+shell-erase-for-backups-needed = Doit être effacé avant de pouvoir contenir des sauvegardes.
+shell-erase-drive-warning = Tout le contenu de ce disque sera définitivement effacé, y compris tous ses volumes. Cette action est irréversible.
+shell-erase-drive-contents = Contenu actuel : { $volumes }
+shell-erase-drive-empty = Rien de reconnu dessus
+shell-erase-drive = Effacer le disque
+shell-erasing-drive = Effacement du disque. Ne le débranchez pas.
+shell-erase-drive-failed = Le disque n’a pas pu être effacé. Vérifiez qu’il est connecté et réessayez.
+shell-drive-has-several-volumes = Ce disque contient plusieurs volumes. Formatez-le d’abord en entier dans Fichiers.

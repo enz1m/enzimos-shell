@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = A lista de unidades mudou. Selecione uma unidade atual antes de analisar.
 shell-view-enrollment-status = Ver o estado da configuração…
 shell-set-up-a-backup-drive = Configurar uma unidade de backup…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Use uma unidade Btrfs independente existente. Isso não a formata, não exclui arquivos nem ativa backups automáticos.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Conecte uma unidade separada para seus backups. Nada é apagado, a menos que você escolha apagar uma unidade, e os backups automáticos ficam desativados até você ativá-los.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Nenhuma unidade de backup qualificada foi encontrada. Conecte uma unidade Btrfs independente e desmontada.
 shell-unnamed-drive = Unidade sem nome
 shell-size-unknown = Tamanho desconhecido
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = A cópia para { $server } falhou. Este backup está s
 shell-backups-earlier = Backup anterior de { $computer }
 shell-backups-on-server = No servidor
 shell-backups-earlier-password = A senha de backup deste computador não abre este backup.
+
+shell-erase-for-backups = Apagar e preparar para backups…
+shell-erase-for-backups-needed = Precisa ser apagada antes de receber backups.
+shell-erase-drive-warning = Tudo nesta unidade será apagado permanentemente, incluindo todos os volumes. Isso não pode ser desfeito.
+shell-erase-drive-contents = Contém agora: { $volumes }
+shell-erase-drive-empty = Nada reconhecido nela
+shell-erase-drive = Apagar unidade
+shell-erasing-drive = Apagando a unidade. Não a desconecte.
+shell-erase-drive-failed = Não foi possível apagar a unidade. Verifique se ela está conectada e tente novamente.
+shell-drive-has-several-volumes = Esta unidade tem mais de um volume. Formate-a por inteiro no Arquivos primeiro.

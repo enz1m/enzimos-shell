@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = Enhetslistan har ändrats. Välj en aktuell enhet innan du granskar.
 shell-view-enrollment-status = Visa status för konfigurationen…
 shell-set-up-a-backup-drive = Konfigurera en säkerhetskopieringsenhet…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Använd en befintlig oberoende Btrfs-enhet. Den formateras inte, inga filer raderas och automatiska säkerhetskopior aktiveras inte.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Anslut en separat enhet för dina säkerhetskopior. Inget raderas om du inte väljer att radera en enhet, och automatiska säkerhetskopior är avstängda tills du aktiverar dem.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Inga lämpliga säkerhetskopieringsenheter hittades. Anslut en oberoende, omonterad Btrfs-enhet.
 shell-unnamed-drive = Namnlös enhet
 shell-size-unknown = Okänd storlek
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = Kopieringen till { $server } misslyckades. Den här s
 shell-backups-earlier = Äldre säkerhetskopia från { $computer }
 shell-backups-on-server = På servern
 shell-backups-earlier-password = Lösenordet för säkerhetskopiering på den här datorn kan inte öppna denna säkerhetskopia.
+
+shell-erase-for-backups = Radera och förbered för säkerhetskopior…
+shell-erase-for-backups-needed = Måste raderas innan den kan innehålla säkerhetskopior.
+shell-erase-drive-warning = Allt på den här enheten raderas permanent, inklusive alla volymer. Det går inte att ångra.
+shell-erase-drive-contents = Finns på den nu: { $volumes }
+shell-erase-drive-empty = Inget känt innehåll på den
+shell-erase-drive = Radera enhet
+shell-erasing-drive = Enheten raderas. Koppla inte ur den.
+shell-erase-drive-failed = Enheten kunde inte raderas. Kontrollera att den är ansluten och försök igen.
+shell-drive-has-several-volumes = Den här enheten har mer än en volym. Formatera hela enheten i Filer först.

@@ -5,6 +5,7 @@ use enzimos_shell::i18n::tr;
 const VPN_LOCK: &str = "enzimos-vpn-lock.service";
 
 mod actions;
+pub mod backup_drives;
 pub mod backup_recovery;
 pub mod backup_remote;
 pub mod backup_setup;

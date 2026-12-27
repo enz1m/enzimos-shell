@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = Die Laufwerksliste hat sich geändert. Wählen Sie vor der Prüfung ein aktuelles Laufwerk.
 shell-view-enrollment-status = Status der Einrichtung ansehen…
 shell-set-up-a-backup-drive = Sicherungslaufwerk einrichten …
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Verwenden Sie ein vorhandenes unabhängiges Btrfs-Laufwerk. Es wird nicht formatiert, es werden keine Dateien gelöscht und keine automatischen Sicherungen aktiviert.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Schließen Sie ein separates Laufwerk für Ihre Sicherungen an. Es wird nichts gelöscht, außer Sie wählen das Löschen eines Laufwerks, und automatische Sicherungen bleiben aus, bis Sie sie einschalten.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Es wurden keine geeigneten Sicherungslaufwerke gefunden. Schließen Sie ein unabhängiges, nicht eingehängtes Btrfs-Laufwerk an.
 shell-unnamed-drive = Unbenanntes Laufwerk
 shell-size-unknown = Größe unbekannt
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = Die Kopie auf { $server } ist fehlgeschlagen. Diese S
 shell-backups-earlier = Ältere Sicherung von { $computer }
 shell-backups-on-server = Auf dem Server
 shell-backups-earlier-password = Das Backup-Passwort dieses Computers kann dieses Backup nicht öffnen.
+
+shell-erase-for-backups = Löschen und für Sicherungen vorbereiten…
+shell-erase-for-backups-needed = Muss gelöscht werden, bevor Sicherungen darauf passen.
+shell-erase-drive-warning = Alles auf diesem Laufwerk wird endgültig gelöscht, einschließlich aller Volumes. Das kann nicht rückgängig gemacht werden.
+shell-erase-drive-contents = Derzeit darauf: { $volumes }
+shell-erase-drive-empty = Nichts Erkennbares darauf
+shell-erase-drive = Laufwerk löschen
+shell-erasing-drive = Das Laufwerk wird gelöscht. Nicht abziehen.
+shell-erase-drive-failed = Das Laufwerk konnte nicht gelöscht werden. Prüfen Sie, ob es angeschlossen ist, und versuchen Sie es erneut.
+shell-drive-has-several-volumes = Dieses Laufwerk hat mehr als ein Volume. Formatieren Sie es zuerst in Dateien als Ganzes.

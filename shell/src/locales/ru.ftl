@@ -2789,7 +2789,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = Список дисков изменился. Перед просмотром выберите текущий диск.
 shell-view-enrollment-status = Состояние настройки…
 shell-set-up-a-backup-drive = Настройте резервный диск…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Используйте существующий независимый диск Btrfs. Это не форматирует его, не удаляет файлы и не включает автоматическое резервное копирование.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Подключите отдельный диск для резервных копий. Ничего не стирается, если вы сами не решите стереть диск, а автоматическое резервное копирование остаётся выключенным, пока вы его не включите.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Подходящие резервные диски не найдены. Подключите независимый несмонтированный диск Btrfs.
 shell-unnamed-drive = Безымянный диск
 shell-size-unknown = Размер неизвестен
@@ -7614,3 +7614,13 @@ shell-backup-copy-failed = Не удалось скопировать на { $se
 shell-backups-earlier = Старая копия с компьютера { $computer }
 shell-backups-on-server = На сервере
 shell-backups-earlier-password = Пароль резервного копирования этого компьютера не подходит для этой копии.
+
+shell-erase-for-backups = Стереть и подготовить для резервных копий…
+shell-erase-for-backups-needed = Нужно стереть, прежде чем хранить на нём резервные копии.
+shell-erase-drive-warning = Всё содержимое этого диска будет стёрто навсегда, включая все тома. Это действие нельзя отменить.
+shell-erase-drive-contents = Сейчас на диске: { $volumes }
+shell-erase-drive-empty = На нём ничего не распознано
+shell-erase-drive = Стереть диск
+shell-erasing-drive = Диск стирается. Не отключайте его.
+shell-erase-drive-failed = Не удалось стереть диск. Проверьте, что он подключён, и повторите попытку.
+shell-drive-has-several-volumes = На этом диске несколько томов. Сначала отформатируйте его целиком в приложении «Файлы».

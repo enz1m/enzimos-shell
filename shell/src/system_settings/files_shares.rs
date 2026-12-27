@@ -100,7 +100,7 @@ pub fn from_snapshot(snapshot: &Value) -> Vec<FilesShare> {
         .collect()
 }
 
-async fn mount_proxy() -> Option<zbus::Proxy<'static>> {
+pub(super) async fn mount_proxy() -> Option<zbus::Proxy<'static>> {
     let connection = zbus::Connection::session().await.ok()?;
     zbus::Proxy::new(&connection, MOUNT, MOUNT_PATH, MOUNT)
         .await

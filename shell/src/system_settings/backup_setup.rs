@@ -19,6 +19,8 @@ pub struct Candidate {
     pub bytes: Option<u64>,
     /// The kernel's device number, `major:minor`.
     pub device: Option<String>,
+    /// The UUID of the file system as far as it is known without opening it.
+    pub uuid: Option<String>,
     pub token: Option<String>,
     pub reason: String,
 }
@@ -53,6 +55,7 @@ pub fn candidates(value: &Value) -> Result<Vec<Candidate>, String> {
             label: display(row, "label"),
             bytes: row["bytes"].as_u64(),
             device: row["device"].as_str().map(str::to_owned),
+            uuid: row["filesystem_uuid_hint"].as_str().map(str::to_owned),
             token: row["selection_id"]
                 .as_str()
                 .filter(|token| {

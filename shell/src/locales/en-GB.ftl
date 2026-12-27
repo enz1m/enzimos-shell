@@ -410,3 +410,4 @@ shell-public-appearance-off-failed = Sharing could not be turned off, so your wa
 shell-backups-earlier = Older backup from { $computer }
 shell-backups-on-server = On the server
 shell-backups-earlier-password = This computer’s backup password can’t open this backup.
+shell-erase-drive-empty = Nothing recognised on it

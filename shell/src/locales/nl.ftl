@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = De lijst met stations is gewijzigd. Selecteer een actueel station voordat u het controleert.
 shell-view-enrollment-status = Status van het instellen bekijken…
 shell-set-up-a-backup-drive = Een back-upstation instellen…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Gebruik een bestaand, onafhankelijk Btrfs-station. Dit formatteert het niet, verwijdert geen bestanden en schakelt geen automatische back-ups in.
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = Sluit een apart station aan voor je back-ups. Er wordt niets gewist, tenzij je ervoor kiest een station te wissen, en automatische back-ups blijven uit totdat je ze inschakelt.
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = Er zijn geen geschikte back-upstations gevonden. Sluit een onafhankelijk, niet-gekoppeld Btrfs-station aan.
 shell-unnamed-drive = Naamloos station
 shell-size-unknown = Grootte onbekend
@@ -7535,3 +7535,13 @@ shell-backup-copy-failed = Het kopiëren naar { $server } is mislukt. Deze back-
 shell-backups-earlier = Oudere back-up van { $computer }
 shell-backups-on-server = Op de server
 shell-backups-earlier-password = Het back-upwachtwoord van deze computer kan deze back-up niet openen.
+
+shell-erase-for-backups = Wissen en voorbereiden voor back-ups…
+shell-erase-for-backups-needed = Moet worden gewist voordat er back-ups op kunnen.
+shell-erase-drive-warning = Alles op dit station wordt definitief gewist, inclusief alle volumes. Dit kan niet ongedaan worden gemaakt.
+shell-erase-drive-contents = Staat er nu op: { $volumes }
+shell-erase-drive-empty = Niets herkend op dit station
+shell-erase-drive = Station wissen
+shell-erasing-drive = Het station wordt gewist. Koppel het niet los.
+shell-erase-drive-failed = Het station kon niet worden gewist. Controleer of het is aangesloten en probeer het opnieuw.
+shell-drive-has-several-volumes = Dit station heeft meer dan één volume. Formatteer het eerst in zijn geheel in Bestanden.

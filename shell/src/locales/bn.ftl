@@ -2785,7 +2785,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = ড্রাইভের তালিকা পরিবর্তিত হয়েছে। পর্যালোচনা করার আগে একটি বর্তমান ড্রাইভ নির্বাচন করুন।
 shell-view-enrollment-status = সেটআপের অবস্থা দেখুন…
 shell-set-up-a-backup-drive = একটি ব্যাকআপ ড্রাইভ সেট আপ করুন...
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = একটি বিদ্যমান স্বাধীন Btrfs ড্রাইভ ব্যবহার করুন। এটি এটিকে ফর্ম্যাট করে না, ফাইলগুলি মুছে দেয় বা স্বয়ংক্রিয় ব্যাকআপ সক্ষম করে না।
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = আপনার ব্যাকআপের জন্য একটি আলাদা ড্রাইভ সংযুক্ত করুন। আপনি কোনো ড্রাইভ মোছা বেছে না নিলে কিছুই মোছা হয় না, এবং আপনি চালু না করা পর্যন্ত স্বয়ংক্রিয় ব্যাকআপ বন্ধ থাকে।
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = কোনো যোগ্য ব্যাকআপ ড্রাইভ পাওয়া যায়নি। একটি স্বাধীন, আনমাউন্ট করা Btrfs ড্রাইভ সংযুক্ত করুন।
 shell-unnamed-drive = নামহীন ড্রাইভ
 shell-size-unknown = আকার অজানা
@@ -7584,3 +7584,13 @@ shell-backup-copy-failed = { $server } এ কপি করা যায়ন�
 shell-backups-earlier = { $computer } থেকে আগের ব্যাকআপ
 shell-backups-on-server = সার্ভারে
 shell-backups-earlier-password = এই কম্পিউটারের ব্যাকআপ পাসওয়ার্ড দিয়ে এই ব্যাকআপটি খোলা যায় না।
+
+shell-erase-for-backups = মুছে ব্যাকআপের জন্য প্রস্তুত করুন…
+shell-erase-for-backups-needed = ব্যাকআপ রাখার আগে এটি মুছতে হবে।
+shell-erase-drive-warning = এই ড্রাইভের সবকিছু স্থায়ীভাবে মুছে যাবে, এর সব ভলিউমসহ। এটি পূর্বাবস্থায় ফেরানো যাবে না।
+shell-erase-drive-contents = এখন এতে আছে: { $volumes }
+shell-erase-drive-empty = এতে চেনা কিছু পাওয়া যায়নি
+shell-erase-drive = ড্রাইভ মুছুন
+shell-erasing-drive = ড্রাইভ মোছা হচ্ছে। এটি খুলবেন না।
+shell-erase-drive-failed = ড্রাইভ মোছা যায়নি। এটি সংযুক্ত আছে কি না দেখে আবার চেষ্টা করুন।
+shell-drive-has-several-volumes = এই ড্রাইভে একাধিক ভলিউম আছে। আগে ফাইল অ্যাপে পুরো ড্রাইভটি ফরম্যাট করুন।

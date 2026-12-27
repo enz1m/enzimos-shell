@@ -2783,7 +2783,7 @@ shell-reviewing-or-changing-access-needs-the-enzimos-app-permissions-service-whi
 shell-the-drive-list-changed-select-a-current-drive-before-reviewing = ドライブリストが変更されました。確認する前に現在のドライブを選択してください。
 shell-view-enrollment-status = 設定の状態を確認…
 shell-set-up-a-backup-drive = バックアップドライブをセットアップしてください…
-shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = 既存の独立した Btrfs ドライブを使用します。これにより、ファイルがフォーマットされたり、ファイルが削除されたり、自動バックアップが有効になったりすることはありません。
+shell-use-an-existing-independent-btrfs-drive-this-does-not-format-it-delete-files = バックアップ用に別のドライブを接続してください。ドライブの消去を選ばない限り何も消去されません。自動バックアップは、オンにするまでオフのままです。
 shell-no-eligible-backup-drives-were-found-connect-an-independent-unmounted-btrfs = 適格なバックアップ ドライブが見つかりませんでした。独立したアンマウントされた Btrfs ドライブを接続します。
 shell-unnamed-drive = 名前のないドライブ
 shell-size-unknown = サイズ不明
@@ -7565,3 +7565,13 @@ shell-backup-copy-failed = { $server } へのコピーに失敗しました。�
 shell-backups-earlier = { $computer } の以前のバックアップ
 shell-backups-on-server = サーバー上
 shell-backups-earlier-password = このコンピューターのバックアップパスワードでは、このバックアップを開けません。
+
+shell-erase-for-backups = 消去してバックアップ用に準備…
+shell-erase-for-backups-needed = バックアップに使うには、先に消去する必要があります。
+shell-erase-drive-warning = このドライブの内容は、すべてのボリュームを含めて完全に消去されます。この操作は取り消せません。
+shell-erase-drive-contents = 現在の内容: { $volumes }
+shell-erase-drive-empty = 認識できる内容はありません
+shell-erase-drive = ドライブを消去
+shell-erasing-drive = ドライブを消去しています。取り外さないでください。
+shell-erase-drive-failed = ドライブを消去できませんでした。接続を確認して、もう一度お試しください。
+shell-drive-has-several-volumes = このドライブには複数のボリュームがあります。先に「ファイル」でドライブ全体をフォーマットしてください。

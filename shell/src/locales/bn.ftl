@@ -2568,6 +2568,7 @@ shell-insert = ঢোকান
 shell-home = হোম
 shell-end = শেষ করুন
 shell-prior = আগে
+shell-print-save-pdf = PDF হিসেবে সংরক্ষণ করুন
 shell-print = প্রিন্ট করুন
 shell-this-key-cannot-be-used-for-a-shortcut = এই কী শর্টকাটের জন্য ব্যবহার করা যাবে না
 shell-hold-super-ctrl-or-alt-with-the-key = কী দিয়ে Super, Ctrl বা Alt ধরুন

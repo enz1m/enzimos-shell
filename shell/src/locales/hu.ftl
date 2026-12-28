@@ -2568,6 +2568,7 @@ shell-insert = Insert
 shell-home = Home
 shell-end = End
 shell-prior = Page Up
+shell-print-save-pdf = Mentés PDF-ként
 shell-print = Print Screen
 shell-this-key-cannot-be-used-for-a-shortcut = ez a billentyű nem használható billentyűparancshoz
 shell-hold-super-ctrl-or-alt-with-the-key = a billentyűvel együtt tartsa lenyomva a Super, Ctrl vagy Alt billentyűt

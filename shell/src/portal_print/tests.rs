@@ -248,3 +248,24 @@ fn only_a_cable_keeps_a_private_document_off_the_network() {
         assert_eq!(Route::of(device), route, "{device:?}");
     }
 }
+
+#[test]
+fn saving_a_pdf_requires_confirmation_to_replace_an_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("input.pdf");
+    let output = dir.path().join("output.pdf");
+    std::fs::write(&source, b"%PDF-1.7\n").unwrap();
+    let save = |replace| {
+        save_pdf(
+            std::fs::File::open(&source).unwrap().into(),
+            &output,
+            replace,
+        )
+    };
+    save(false).unwrap();
+    std::fs::write(&output, b"keep").unwrap();
+    assert!(save(false).is_err());
+    assert_eq!(std::fs::read(&output).unwrap(), b"keep");
+    save(true).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), b"%PDF-1.7\n");
+}

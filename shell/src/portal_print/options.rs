@@ -31,7 +31,10 @@ pub enum Route {
 
 impl Route {
     pub(super) fn of(device: Option<&str>) -> Self {
-        let (scheme, rest) = device.unwrap_or_default().split_once(':').unwrap_or_default();
+        let (scheme, rest) = device
+            .unwrap_or_default()
+            .split_once(':')
+            .unwrap_or_default();
         match scheme {
             "usb" | "parallel" | "serial" => Self::Cable,
             "hp" | "hpfax" if rest.starts_with("/usb/") || rest.starts_with("/par/") => Self::Cable,
@@ -44,6 +47,22 @@ impl Route {
 }
 
 impl Printer {
+    pub(super) fn pdf() -> Self {
+        Self {
+            name: String::new(),
+            label: crate::i18n::tr("shell-print-save-pdf").into(),
+            is_default: false,
+            papers: Vec::new(),
+            default_paper: 0,
+            duplex: Vec::new(),
+            default_duplex: None,
+            color: Vec::new(),
+            default_color: None,
+            max_copies: 1,
+            route: Route::File,
+        }
+    }
+
     /// The CUPS queue name.
     pub fn name(&self) -> &str {
         &self.name
@@ -249,6 +268,7 @@ impl Selection {
                 .and_then(|value| <&str>::try_from(value).ok())
         };
         let index = hint("printer")
+            .filter(|name| !name.is_empty())
             .and_then(|name| printers.iter().position(|p| p.name == name))
             .or_else(|| printers.iter().position(|p| p.is_default))
             .unwrap_or(0);
@@ -330,6 +350,11 @@ impl Selection {
     /// Whether the page range can be used for printing.
     pub fn valid_range(&self) -> bool {
         self.page_ranges.len() <= 256 && ranges(&self.page_ranges, 1, 1).is_some()
+    }
+
+    /// The built-in file destination has no CUPS queue.
+    pub fn saves_pdf(&self) -> bool {
+        self.printer.name.is_empty()
     }
 
     pub(super) fn queue(&self) -> &str {

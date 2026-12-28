@@ -2568,6 +2568,7 @@ shell-insert = Einfg
 shell-home = Pos1
 shell-end = Ende
 shell-prior = Bild auf
+shell-print-save-pdf = Als PDF sichern
 shell-print = Druck
 shell-this-key-cannot-be-used-for-a-shortcut = diese Taste kann nicht für ein Tastenkürzel verwendet werden
 shell-hold-super-ctrl-or-alt-with-the-key = halten Sie Super, Strg oder Alt zusammen mit der Taste

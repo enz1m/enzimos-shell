@@ -2568,6 +2568,7 @@ shell-insert = Inser
 shell-home = Début
 shell-end = Fin
 shell-prior = Pg. préc.
+shell-print-save-pdf = Enregistrer au format PDF
 shell-print = Impr. écran
 shell-this-key-cannot-be-used-for-a-shortcut = cette touche ne peut pas être utilisée pour un raccourci
 shell-hold-super-ctrl-or-alt-with-the-key = maintenez Super, Ctrl ou Alt avec la touche

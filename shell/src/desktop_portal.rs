@@ -158,6 +158,7 @@ pub enum Outcome {
     Chosen {
         #[serde(with = "renderer::paths")]
         paths: Vec<PathBuf>,
+        replace: bool,
         filter: Option<usize>,
         choices: Vec<(String, String)>,
     },
@@ -481,6 +482,7 @@ impl Chooser {
                 paths,
                 filter,
                 choices,
+                ..
             } => {
                 if request.kind == Kind::Open
                     // A browser may be asking for a private window.

@@ -114,7 +114,10 @@ impl Dialog {
 
     fn can_print(&self) -> bool {
         self.request.selection.as_ref().is_some_and(|choice| {
-            choice.valid_copies() && (choice.pages != Pages::Range || choice.valid_range())
+            (choice.saves_pdf() || choice.valid_copies())
+                && ((choice.saves_pdf() && !self.request.preparing)
+                    || choice.pages != Pages::Range
+                    || choice.valid_range())
         })
     }
 
@@ -193,10 +196,16 @@ impl Dialog {
                 )
                 .push(
                     enz_button(
-                        self.request
-                            .accept_label
-                            .as_deref()
-                            .unwrap_or_else(|| tr("shell-print")),
+                        if self.request.selection.as_ref().is_some_and(
+                            enzimos_shell::desktop_portal::print_portal::Selection::saves_pdf,
+                        ) {
+                            tr("shell-save-as")
+                        } else {
+                            self.request
+                                .accept_label
+                                .as_deref()
+                                .unwrap_or_else(|| tr("shell-print"))
+                        },
                         Message::PrintAccept(window),
                     )
                     .enabled(self.gate.armed() && self.can_print())
@@ -273,8 +282,9 @@ impl Dialog {
         let copies = if choice.valid_copies() {
             copies
         } else {
-            copies
-                .error(enzimos_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()))
+            copies.error(
+                enzimos_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()),
+            )
         };
         let route = if self.measuring && printers.iter().any(|p| p.route() == Route::Network) {
             Route::Network
@@ -304,23 +314,30 @@ impl Dialog {
                     .wrap(true)
                     .into_element()
             }))
-            .spacing(6),
-            row![
-                field("shell-print-copies", copies.into_element()),
-                field(
+            .spacing(6)
+        ]
+        .spacing(12);
+        if choice.saves_pdf() && !self.request.preparing && !self.measuring {
+            return fields.into();
+        }
+        fields = fields.push(
+            row![]
+                .extend(
+                    (!choice.saves_pdf() || self.measuring)
+                        .then(|| field("shell-print-copies", copies.into_element())),
+                )
+                .push(field(
                     "shell-print-pages",
                     combo(
                         window,
                         "shell-print-pages",
                         mode_labels,
                         mode_index,
-                        move |index| Edit::Pages(page_modes[index])
-                    )
-                ),
-            ]
-            .spacing(12),
-        ]
-        .spacing(12);
+                        move |index| Edit::Pages(page_modes[index]),
+                    ),
+                ))
+                .spacing(12),
+        );
         let orientations = Orientation::ALL;
         let orientation = orientations
             .iter()
@@ -431,13 +448,11 @@ impl Dialog {
                 range.error(tr("shell-print-range-error"))
             };
             fields = fields.push(
-                row![
-                    field("shell-print-page-range", range.into_element()),
-                    scaling
-                ]
-                .spacing(12),
+                row![field("shell-print-page-range", range.into_element()),]
+                    .extend((!choice.saves_pdf() || self.measuring).then_some(scaling))
+                    .spacing(12),
             );
-        } else {
+        } else if !choice.saves_pdf() || self.measuring {
             fields = fields.push(scaling);
         }
         fields.into()

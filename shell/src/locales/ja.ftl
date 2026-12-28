@@ -2566,6 +2566,7 @@ shell-insert = 入れる
 shell-home = ホーム
 shell-end = 終了
 shell-prior = 前
+shell-print-save-pdf = PDF として保存
 shell-print = 印刷
 shell-this-key-cannot-be-used-for-a-shortcut = このキーはショートカットには使用できません
 shell-hold-super-ctrl-or-alt-with-the-key = Super、Ctrl、または Alt キーを押したままにします

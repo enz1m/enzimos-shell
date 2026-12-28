@@ -2568,6 +2568,7 @@ shell-insert = Insert
 shell-home = Home
 shell-end = End
 shell-prior = Page Up
+shell-print-save-pdf = Salvar como PDF
 shell-print = Print
 shell-this-key-cannot-be-used-for-a-shortcut = esta tecla não pode ser usada em um atalho
 shell-hold-super-ctrl-or-alt-with-the-key = segure Super, Ctrl ou Alt com a tecla

@@ -2569,6 +2569,7 @@ shell-insert = Insert
 shell-home = Home
 shell-end = End
 shell-prior = Prior
+shell-print-save-pdf = Save as PDF
 shell-print = Print
 shell-this-key-cannot-be-used-for-a-shortcut = this key cannot be used for a shortcut
 shell-hold-super-ctrl-or-alt-with-the-key = hold Super, Ctrl or Alt with the key

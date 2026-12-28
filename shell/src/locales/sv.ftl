@@ -2568,6 +2568,7 @@ shell-insert = Insert
 shell-home = Home
 shell-end = End
 shell-prior = Page Up
+shell-print-save-pdf = Spara som PDF
 shell-print = Print
 shell-this-key-cannot-be-used-for-a-shortcut = den här tangenten kan inte användas för ett kortkommando
 shell-hold-super-ctrl-or-alt-with-the-key = håll ned Super, Ctrl eller Alt tillsammans med tangenten

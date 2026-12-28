@@ -2566,6 +2566,7 @@ shell-insert = Menyisipkan
 shell-home = Rumah
 shell-end = Selesai
 shell-prior = Sebelumnya
+shell-print-save-pdf = Simpan sebagai PDF
 shell-print = Cetak
 shell-this-key-cannot-be-used-for-a-shortcut = kunci ini tidak dapat digunakan untuk pintasan
 shell-hold-super-ctrl-or-alt-with-the-key = tahan Super, Ctrl atau Alt dengan tombol

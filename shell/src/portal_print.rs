@@ -60,6 +60,8 @@ pub struct DialogRequest {
     pub has_selected_pages: bool,
     /// Whether the document holds a secret, so the dialog says where a printer takes it.
     pub private: bool,
+    /// Whether the app can still render the selected pages.
+    pub preparing: bool,
 }
 
 /// Outcome of a Shell print dialog.
@@ -220,7 +222,7 @@ impl Print {
         id: u64,
         parent_window: &str,
         title: &str,
-        (settings, page_setup): (&Dict, &Dict),
+        hints: Option<(&Dict, &Dict)>,
         options: &Dict,
         private: bool,
         cancel: &Notify,
@@ -229,10 +231,17 @@ impl Print {
         tokio::select! {
             biased;
             () = cancel.notified() => return Err(cancelled()),
-            result = tokio::task::spawn_blocking(cups::printers) => {
-                printers = result.unwrap_or_else(|error| Err(error.to_string()));
+            result = tokio::task::spawn_blocking(|| {
+                crate::i18n::initialize();
+                cups::printers()
+            }) => {
+                let mut queues = result.ok().and_then(Result::ok).unwrap_or_default();
+                queues.push(Printer::pdf());
+                printers = Ok(queues);
             }
         }
+        let empty = Dict::new();
+        let (settings, page_setup) = hints.unwrap_or((&empty, &empty));
         let has_current_page = super::flag(options, "has_current_page");
         let has_selected_pages = super::flag(options, "has_selected_pages");
         selection = printers.as_ref().ok().and_then(|printers| {
@@ -266,6 +275,7 @@ impl Print {
             has_current_page,
             has_selected_pages,
             private,
+            preparing: hints.is_some(),
         };
         let (reply, answer) = oneshot::channel();
         if self
@@ -286,6 +296,37 @@ impl Print {
             },
         }
     }
+}
+
+fn save_pdf(document: OwnedFd, path: &std::path::Path, replace: bool) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Write};
+    use std::os::unix::fs::FileExt;
+    let input = std::fs::File::from(document);
+    let meta = input.metadata()?;
+    let mut header = [0; 5];
+    if !meta.is_file() || input.read_exact_at(&mut header, 0).is_err() || &header != b"%PDF-" {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "Expected a PDF document",
+        ));
+    }
+    let mut output =
+        tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
+    let mut offset = 0;
+    let mut buffer = [0; 16384];
+    while offset < meta.len() {
+        let count = (meta.len() - offset).min(buffer.len() as u64) as usize;
+        input.read_exact_at(&mut buffer[..count], offset)?;
+        output.write_all(&buffer[..count])?;
+        offset += count as u64;
+    }
+    output.as_file().sync_all()?;
+    if replace {
+        output.persist(path)?;
+    } else {
+        output.persist_noclobber(path)?;
+    }
+    Ok(())
 }
 
 fn cancelled() -> Response {
@@ -324,7 +365,7 @@ impl Print {
                     id,
                     parent_window,
                     title,
-                    (&settings, &page_setup),
+                    Some((&settings, &page_setup)),
                     &options,
                     false,
                     &cancel,
@@ -387,15 +428,7 @@ impl Print {
             let (selection, prepared) = match prepared {
                 Some(selection) => (selection, true),
                 None => match self
-                    .ask(
-                        id,
-                        parent_window,
-                        title,
-                        (&Dict::new(), &Dict::new()),
-                        &options,
-                        private,
-                        &cancel,
-                    )
+                    .ask(id, parent_window, title, None, &options, private, &cancel)
                     .await
                 {
                     Ok(selection) => (selection, false),
@@ -411,6 +444,59 @@ impl Print {
                 biased;
                 () = cancel.notified() => return cancelled(),
                 () = std::future::ready(()) => {}
+            }
+            if selection.saves_pdf() {
+                let mut request = super::Request::parse(
+                    id,
+                    super::Kind::Save,
+                    app_id,
+                    crate::i18n::tr("shell-print-save-pdf"),
+                    &Dict::new(),
+                );
+                request.parent = parent_window.chars().take(512).collect();
+                let name = title.replace(['/', '\\'], "-");
+                let name = name.trim().trim_start_matches('.');
+                let name = if name.is_empty() { "Document" } else { name };
+                let mut name = name.chars().take(60).collect::<String>();
+                if !name.to_ascii_lowercase().ends_with(".pdf") {
+                    name.push_str(".pdf");
+                }
+                request.current_name = Some(name);
+                request.filters.push(super::Filter {
+                    name: "PDF".into(),
+                    patterns: vec![super::Pattern::Glob("*.pdf".into())],
+                });
+                request.current_filter = Some(0);
+                let (reply, answer) = oneshot::channel();
+                if self
+                    .chooser
+                    .events
+                    .send(Event::Begin(request, reply))
+                    .is_err()
+                {
+                    return failure("The Save dialog could not be opened.");
+                }
+                let outcome = tokio::select! {
+                    biased;
+                    () = cancel.notified() => return cancelled(),
+                    answer = answer => answer,
+                };
+                let Ok(super::Outcome::Chosen {
+                    mut paths, replace, ..
+                }) = outcome
+                else {
+                    return cancelled();
+                };
+                let Some(path) = paths.pop() else {
+                    return cancelled();
+                };
+                return match tokio::task::spawn_blocking(move || save_pdf(document, &path, replace))
+                    .await
+                {
+                    Ok(Ok(())) => (0, Dict::new()),
+                    Ok(Err(error)) => failure(error),
+                    Err(error) => failure(error),
+                };
             }
             match tokio::task::spawn_blocking(move || {
                 let job = cups::submit(&selection, &title, document, prepared)?;

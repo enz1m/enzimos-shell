@@ -2566,6 +2566,7 @@ shell-insert = 插入
 shell-home = 主目录
 shell-end = 结束
 shell-prior = 事先的
+shell-print-save-pdf = 另存为 PDF
 shell-print = 打印
 shell-this-key-cannot-be-used-for-a-shortcut = 该键不能用作快捷键
 shell-hold-super-ctrl-or-alt-with-the-key = 按住 Super、Ctrl 或 Alt 键

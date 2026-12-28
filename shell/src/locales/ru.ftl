@@ -2572,6 +2572,7 @@ shell-insert = Вставлять
 shell-home = Домашняя папка
 shell-end = Завершить
 shell-prior = Прежний
+shell-print-save-pdf = Сохранить как PDF
 shell-print = Печать
 shell-this-key-cannot-be-used-for-a-shortcut = эту клавишу нельзя использовать для быстрого доступа
 shell-hold-super-ctrl-or-alt-with-the-key = удерживайте Super, Ctrl или Alt с помощью клавиши

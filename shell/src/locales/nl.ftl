@@ -2568,6 +2568,7 @@ shell-insert = Insert
 shell-home = Home
 shell-end = End
 shell-prior = Page Up
+shell-print-save-pdf = Opslaan als PDF
 shell-print = Print
 shell-this-key-cannot-be-used-for-a-shortcut = deze toets kan niet voor een sneltoets worden gebruikt
 shell-hold-super-ctrl-or-alt-with-the-key = houd Super, Ctrl of Alt ingedrukt met de toets

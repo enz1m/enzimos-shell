@@ -2568,6 +2568,7 @@ shell-insert = डालना
 shell-home = होम
 shell-end = समाप्त करें
 shell-prior = पूर्व
+shell-print-save-pdf = PDF के रूप में सहेजें
 shell-print = प्रिंट करें
 shell-this-key-cannot-be-used-for-a-shortcut = इस कुंजी का उपयोग शॉर्टकट के लिए नहीं किया जा सकता
 shell-hold-super-ctrl-or-alt-with-the-key = कुंजी के साथ सुपर, Ctrl या Alt दबाए रखें

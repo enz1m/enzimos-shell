@@ -474,6 +474,7 @@ mod tests {
             };
             assert_eq!(req, request);
             let chosen = Outcome::Chosen {
+                replace: false,
                 paths: vec![path.clone()],
                 filter: None,
                 choices: vec![],

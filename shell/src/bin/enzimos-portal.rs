@@ -548,8 +548,9 @@ impl Dialog {
         self.model.entry_at(path).is_some_and(FileEntry::is_navigable)
     }
 
-    fn outcome(&self, paths: Vec<PathBuf>) -> Outcome {
+    fn outcome(&self, paths: Vec<PathBuf>, replace: bool) -> Outcome {
         Outcome::Chosen {
+            replace,
             paths,
             filter: self.filter,
             choices: self
@@ -1895,9 +1896,17 @@ impl App {
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
-                        let width = if request.selection.is_some() { 480.0 } else { 460.0 };
+                        let width = if request.selection.is_some() {
+                            480.0
+                        } else {
+                            460.0
+                        };
+                        let multiple = request
+                            .printers
+                            .as_ref()
+                            .is_ok_and(|queues| queues.len() > 1);
                         let mut dialog = portal_print::Dialog::new(request, reply);
-                        dialog.measuring = true;
+                        dialog.measuring = multiple;
                         let height = self.measurer().map_or(476.0, |measurer| {
                             let (content, footer) = dialog.parts(window::Id::unique(), self.tokens());
                             measurer.dialog_height(content, footer, width, BODY_PADDING, PRINT_SPACING, titlebar_height())
@@ -2303,8 +2312,8 @@ impl App {
                             enzui_core::identity::derive_id("chooser-replace", "confirm"),
                         );
                     }
-                    Ok(Check::Ready { paths, .. }) => {
-                        let outcome = dialog.outcome(paths);
+                    Ok(Check::Ready { paths, existing }) => {
+                        let outcome = dialog.outcome(paths, !existing.is_empty());
                         return self.finish(window, outcome);
                     }
                 }

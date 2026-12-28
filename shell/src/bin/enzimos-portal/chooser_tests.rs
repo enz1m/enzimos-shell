@@ -82,6 +82,7 @@ fn save_requires_explicit_replacement_even_when_accept_is_repeated() {
     assert_eq!(
         outcome.try_recv().unwrap(),
         Outcome::Chosen {
+            replace: true,
             paths: vec![path.clone()],
             filter: None,
             choices: Vec::new(),
@@ -128,6 +129,7 @@ fn chooser_accepts_only_explicit_input_once_armed() {
         assert_eq!(
             outcome.try_recv().unwrap(),
             Outcome::Chosen {
+                replace: false,
                 paths: vec![chosen],
                 filter: None,
                 choices: Vec::new(),

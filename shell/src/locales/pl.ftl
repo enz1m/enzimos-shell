@@ -2574,6 +2574,7 @@ shell-insert = Insert
 shell-home = Home
 shell-end = End
 shell-prior = Page Up
+shell-print-save-pdf = Zapisz jako PDF
 shell-print = Print
 shell-this-key-cannot-be-used-for-a-shortcut = tego klawisza nie można użyć w skrócie
 shell-hold-super-ctrl-or-alt-with-the-key = przytrzymaj Super, Ctrl lub Alt razem z klawiszem

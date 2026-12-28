@@ -2568,6 +2568,7 @@ shell-insert = Ins
 shell-home = Home
 shell-end = Fine
 shell-prior = Pag su
+shell-print-save-pdf = Salva come PDF
 shell-print = Stamp
 shell-this-key-cannot-be-used-for-a-shortcut = questo tasto non può essere usato per una scorciatoia
 shell-hold-super-ctrl-or-alt-with-the-key = tieni premuto Super, Ctrl o Alt insieme al tasto

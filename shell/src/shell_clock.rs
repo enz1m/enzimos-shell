@@ -225,6 +225,21 @@ impl Shell {
                     }
                     CalendarEvent::HeaderPressed => {}
                 }
+                let month = controller.visible_month();
+                if self.clock_panel.selected.year_month() != month {
+                    let today = today();
+                    let date = if controller.focused().year_month() == month {
+                        controller.focused()
+                    } else if today.year_month() == month {
+                        today
+                    } else {
+                        month.clamp_day(self.clock_panel.selected.day())
+                    };
+                    let _ = controller.focus_date(date);
+                    self.clock_panel.selected = date;
+                    self.clock_panel.events = None;
+                    return self.clock_fetch();
+                }
                 Task::none()
             }
             ClockMessage::Events(date, result) => {

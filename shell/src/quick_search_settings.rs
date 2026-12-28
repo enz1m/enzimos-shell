@@ -83,11 +83,18 @@ impl SettingsApp {
         for (index, (id, name, native)) in apps.iter().enumerate() {
             let key = id.clone();
             let mut row = crate::settings_app::settings_row(name.clone());
-            row = row.subtitle(if *native {
-                tr("shell-made-for-this-desktop")
-            } else {
-                tr("shell-gnome-app-answers-while-running")
-            });
+            if !native {
+                row = row.subtitle(tr("shell-gnome-app-answers-while-running"));
+            } else if let Some(key) = match id.as_str() {
+                "dev.enzim.Calendar.desktop" => Some("search-calendar-events"),
+                "dev.enzim.Mail.desktop" => Some("search-mail-subjects"),
+                "dev.enzim.Messages.desktop" => Some("search-conversations"),
+                "dev.enzim.Settings.desktop" => Some("search-system-settings"),
+                "dev.enzim.Text.desktop" => Some("search-open-filenames"),
+                _ => None,
+            } {
+                row = row.subtitle(tr(key));
+            }
             rows = rows.push(
                 row.id_prefix(format!("control-quick-search-provider-{index}"))
                     .switch(p.provider_on(id, *native), move |on| {

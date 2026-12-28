@@ -259,16 +259,26 @@ impl SettingsApp {
                     .enabled(live)
                     .into_element()
                 };
-                let kind = if identity.kind == "app" {
+                let is_app = identity.kind == "app";
+                let kind = if is_app {
                     tr("shell-app")
                 } else {
                     tr("shell-agent")
                 };
                 let row = crate::settings_app::settings_row(if identity.display_name.is_empty() { identity.id.clone() } else { identity.display_name.clone() })
                     .subtitle(tr!("shell-enrolled", "arg0" => kind.to_owned(), "arg1" => identity.id.clone(), "arg2" => when(identity.created_unix_ms, self.settings.session.clock_24h).clone()))
-                    .icon(if identity.kind == "app" { "app-window" } else { "bot" })
-                    .control(control)
-                    .into_element();
+                    .control(control);
+                let row = if is_app
+                    && let Some(path) = enzimos_shell::icon_theme::lookup(&identity.id, 26)
+                {
+                    Self::with_app_icon(
+                        enzimos_shell::icon_theme::source(&path).into_element(26.0),
+                        row,
+                    )
+                } else {
+                    row.icon(if is_app { "app-window" } else { "bot" })
+                        .into_element()
+                };
                 rows = rows.push(if index == 0 {
                     self.mark_setting(route, row)
                 } else {

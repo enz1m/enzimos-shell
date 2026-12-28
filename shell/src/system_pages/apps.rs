@@ -175,7 +175,7 @@ impl SettingsApp {
         Self::with_app_icon(icon, row)
     }
     /// A settings row led by an app's own icon, aligned with glyph rows.
-    fn with_app_icon<'a>(
+    pub(super) fn with_app_icon<'a>(
         icon: Element<'a, Parent>,
         row: enzui_widgets::preferences_row::EnzPreferencesRow<'a, Parent>,
     ) -> Element<'a, Parent> {

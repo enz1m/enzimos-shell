@@ -28,6 +28,8 @@ impl Badge {
         })
     }
 }
+pub const DOCK_PAGE: &str = "dev.enzim.Settings.DockPage";
+
 pub type Snapshot = BTreeMap<String, Badge>;
 
 pub fn desktop_id(uri: &str) -> Option<&str> {
@@ -58,6 +60,7 @@ pub fn group_id(group: &crate::dock::Group) -> Option<String> {
 }
 #[derive(Default)]
 struct State {
+    settings_open: bool,
     entries: BTreeMap<(String, String), Badge>,
 }
 #[derive(Default)]
@@ -179,6 +182,10 @@ async fn apply(state: &mut State, bus: &zbus::fdo::DBusProxy<'_>, message: Messa
             else {
                 return false;
             };
+            if name == DOCK_PAGE {
+                state.settings_open = !new.is_empty();
+                return true;
+            }
             name.starts_with(':') && name == old && new.is_empty() && state.remove(&name)
         }
         Some("Update") => {
@@ -215,7 +222,7 @@ async fn apply(state: &mut State, bus: &zbus::fdo::DBusProxy<'_>, message: Messa
 async fn follow(
     connection: &Connection,
     generation: u64,
-    output: &mut mpsc::Sender<(u64, Snapshot)>,
+    output: &mut mpsc::Sender<(u64, Snapshot, bool)>,
 ) -> Result<(), zbus::Error> {
     let updates = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -232,11 +239,12 @@ async fn follow(
     let owners = MessageStream::for_match_rule(owners, connection, Some(64)).await?;
     let bus = zbus::fdo::DBusProxy::new(connection).await?;
     let mut events = iced::futures::stream::select(updates, owners);
-    if output.send((generation, Snapshot::new())).await.is_err() {
+    let settings_open = bus.name_has_owner(DOCK_PAGE.try_into()?).await.unwrap_or(false);
+    if output.send((generation, Snapshot::new(), settings_open)).await.is_err() {
         return Ok(());
     }
-    let mut state = State::default();
-    let mut published = Snapshot::new();
+    let mut state = State { settings_open, ..State::default() };
+    let mut published = (Snapshot::new(), settings_open);
     let mut deadline = None;
     loop {
         let event = if let Some(at) = deadline {
@@ -244,9 +252,9 @@ async fn follow(
                 Ok(event) => event,
                 Err(_) => {
                     deadline = None;
-                    let snapshot = state.snapshot();
+                    let snapshot = (state.snapshot(), state.settings_open);
                     if snapshot != published {
-                        if output.send((generation, snapshot.clone())).await.is_err() {
+                        if output.send((generation, snapshot.0.clone(), snapshot.1)).await.is_err() {
                             return Ok(());
                         }
                         published = snapshot;
@@ -265,21 +273,21 @@ async fn follow(
         }
     }
 }
-pub fn subscription(generation: u64) -> iced::Subscription<(u64, Snapshot)> {
+pub fn subscription(generation: u64) -> iced::Subscription<(u64, Snapshot, bool)> {
     iced::Subscription::run_with(generation, stream)
 }
 #[allow(
     clippy::trivially_copy_pass_by_ref,
     reason = "Subscription::run_with borrows the concrete hashed input."
 )]
-fn stream(generation: &u64) -> impl iced::futures::Stream<Item = (u64, Snapshot)> + use<> {
+fn stream(generation: &u64) -> impl iced::futures::Stream<Item = (u64, Snapshot, bool)> + use<> {
     let generation = *generation;
     iced::stream::channel(1, async move |mut output| {
         loop {
             if let Ok(connection) = Connection::session().await {
                 let _ = follow(&connection, generation, &mut output).await;
             }
-            if output.send((generation, Snapshot::new())).await.is_err() {
+            if output.send((generation, Snapshot::new(), false)).await.is_err() {
                 return;
             }
             tokio::time::sleep(Duration::from_secs(5)).await;

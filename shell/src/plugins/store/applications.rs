@@ -163,19 +163,24 @@ impl Store {
         const BUNDLED_V1_4: &str =
             "4a8943ee94b01a8f55e8d264f4cf900e756c860ba24d4ee26da777b55456d359";
 
+        const BUNDLED_V1_5: &str =
+            "2333dbe811f218699249db6376bef1304eb3355cfb88bdff8145dbbbd1f58a03";
+
         let mut registry = self.registry()?;
         let Some(record) = registry.entries.iter_mut().find(|record| {
             record.id == applications::DOCK_PLUGIN
                 && matches!(
                     fingerprint(record.digest).as_str(),
-                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2 | BUNDLED_V1_3 | BUNDLED_V1_4
+                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2 | BUNDLED_V1_3 | BUNDLED_V1_4 | BUNDLED_V1_5
                 )
         }) else {
             return Ok(false);
         };
         let package = applications::package()?;
         let mut config = package.manifest().defaults();
-        let unused = !record.enabled
+        let previous = fingerprint(record.digest);
+        let unused = previous != BUNDLED_V1_5
+            && !record.enabled
             && record.fault.is_none()
             && record.activation == record.config_revision
             && record.config["pins"] == json!([]);
@@ -187,9 +192,9 @@ impl Store {
                 config[&spec.key] = previous.clone();
             }
         }
-        let previous = fingerprint(record.digest);
+
         // Version 1.4 already stores both follow settings as the person left them.
-        let current = previous == BUNDLED_V1_4;
+        let current = matches!(previous.as_str(), BUNDLED_V1_4 | BUNDLED_V1_5);
         if !current && previous != BUNDLED_V1_3 {
             config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
         }
@@ -205,7 +210,7 @@ impl Store {
         if legacy {
             config["hover_previews"] = true.into();
         }
-        if config["style"] == "desktop" && config["radius"] == 12 {
+        if previous != BUNDLED_V1_5 && config["style"] == "desktop" && config["radius"] == 12 {
             config["radius"] = crate::dock::Preferences::default().radius.into();
         }
         if !current {

@@ -60,6 +60,17 @@ impl SettingsApp {
     }
     pub(super) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.minimized {
+                window::events().filter_map(|(_, event)| {
+                    matches!(event, window::Event::Focused).then_some(Message::Restored)
+                })
+            } else if !self.closing && self.page == Page::Shell
+                && self.tab(self.page) == Some("dock/enabled") && self.dock_route_shown("enabled")
+            {
+                Subscription::run(dock_page)
+            } else {
+                Subscription::none()
+            },
             if self.assistant.config.is_some() && !self.closing {
                 self.assistant
                     .terminal
@@ -722,4 +733,25 @@ impl SettingsApp {
 /// The fill the Settings sidebar is painted with, which its captions sit on.
 fn sidebar_backdrop(palette: &enzui_theme::Palette) -> iced::Color {
     palette.surface_alt
+}
+
+fn dock_page() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, |_| async {
+        use enzimos_shell::launcher_badges::DOCK_PAGE;
+        use tokio::sync::{Mutex, oneshot};
+        // A rapid return to this tab must wait for the previous release on the shared connection.
+        static LEASE: Mutex<()> = Mutex::const_new(());
+        let (hold, released) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let _guard = LEASE.lock().await;
+            if let Some(bus) = enzimos_shell::bus::session().await
+                && bus.request_name(DOCK_PAGE).await.is_ok()
+            {
+                let _ = released.await;
+                let _ = bus.release_name(DOCK_PAGE).await;
+            }
+        });
+        std::future::pending::<()>().await;
+        drop(hold);
+    })
 }

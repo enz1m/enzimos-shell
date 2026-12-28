@@ -94,7 +94,7 @@ pub(crate) enum Origin {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Changed,
-    Badges(u64, enzimos_shell::launcher_badges::Snapshot),
+    Badges(u64, enzimos_shell::launcher_badges::Snapshot, bool),
     Preview(crate::dock_hover::Event),
     Apps(u64, Vec<App>),
     Loaded(u64, Result<Snapshot, String>),
@@ -205,6 +205,7 @@ pub(crate) struct State {
     touch_cursor: bool,
     pub hide_serial: u64,
     hide_pending: bool,
+    settings_open: bool,
     peek_on_ready: bool,
     pub hidden: bool,
     pub fullscreen: bool,
@@ -281,6 +282,7 @@ impl Default for State {
             touch_cursor: false,
             hide_serial: 0,
             hide_pending: false,
+            settings_open: false,
             peek_on_ready: false,
             hidden: false,
             fullscreen: false,
@@ -771,6 +773,7 @@ impl Shell {
         if owner_changed || was != self.dock.preferences.enabled {
             self.dock.badges_generation = self.dock.badges_generation.wrapping_add(1);
             self.dock.badges.clear();
+            self.dock.settings_open = false;
         }
         self.dock.menu_serial = self.dock.menu_serial.wrapping_add(1);
         self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
@@ -837,6 +840,7 @@ impl Shell {
             self.dock.apps_busy = false;
             self.dock_load_apps()
         } else {
+            self.dock_rebuild();
             self.dock_refresh()
         };
         Task::batch([sidebar, reload])
@@ -1023,6 +1027,23 @@ impl Shell {
                 .entries
                 .get(pinned)
                 .is_some_and(|entry| !entry.group.windows.is_empty());
+        let span =
+            slots.span(self.dock.entries.len()) + f32::from(divider) * slots.separator_span();
+        let mut geometry = dock::geometry(
+            p,
+            span,
+            snapshot.screen,
+            self.bar,
+            self.metrics,
+            self.desktop_edges(),
+            shares_sidebar,
+        );
+        let viewport = if geometry.vertical {
+            geometry.body.height - 2.0 * geometry.padding[0]
+        } else {
+            geometry.body.width - 2.0 * geometry.padding[1]
+        };
+        let divider = divider && (p.position == Position::Bar || span <= viewport);
         let motion = self.tokens().motion;
         let motion = motion.with_reduced_motion(
             motion.reduced_motion
@@ -1037,17 +1058,6 @@ impl Shell {
             divider,
             now,
             motion,
-        );
-        let span =
-            slots.span(self.dock.entries.len()) + f32::from(divider) * slots.separator_span();
-        let mut geometry = dock::geometry(
-            p,
-            span,
-            snapshot.screen,
-            self.bar,
-            self.metrics,
-            self.desktop_edges(),
-            shares_sidebar,
         );
         geometry.output.clone_from(&snapshot.output);
         geometry.output_id = snapshot.output_id;
@@ -1088,6 +1098,7 @@ impl Shell {
         self.dock.hidden = empty
             || self.dock.fullscreen
             || (dock::obscured(p, &geometry, &snapshot.windows)
+                && !self.dock.settings_open
                 && !self.dock.hovered
                 && !self.dock.hide_pending
                 && !self.dock.peek_on_ready
@@ -1307,7 +1318,7 @@ impl Shell {
             touch,
             press,
             enzimos_shell::launcher_badges::subscription(generation)
-                .map(|(generation, badges)| message(Event::Badges(generation, badges))),
+                .map(|(generation, badges, open)| message(Event::Badges(generation, badges, open))),
             self.compositor
                 .focus_changes()
                 .map(|()| message(Event::Changed)),
@@ -1424,9 +1435,13 @@ impl Shell {
             }
             Event::Preview(event) => self.dock_preview_event(event),
             Event::Changed => self.dock_refresh(),
-            Event::Badges(generation, badges) => {
+            Event::Badges(generation, badges, open) => {
                 if self.dock_active() && generation == self.dock.badges_generation {
                     self.dock.badges = badges;
+                    if self.dock.settings_open != open {
+                        self.dock.settings_open = open;
+                        self.dock_rebuild();
+                    }
                 }
                 Task::none()
             }

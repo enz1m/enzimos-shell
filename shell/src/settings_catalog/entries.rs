@@ -1007,7 +1007,7 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "dock/position",
         "shell-position",
-        "shell-dock",
+        "shell-position",
         "shell-dock-search-position"
     ),
     entry!(
@@ -1021,21 +1021,21 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "dock/material",
         "shell-dock-material",
-        "shell-dock",
+        "dock-background",
         "shell-dock-search-material"
     ),
     entry!(
         Shell,
         "dock/indicator",
         "shell-dock-indicator",
-        "shell-dock",
+        "dock-background",
         "shell-dock-search-indicator"
     ),
     entry!(
         Shell,
         "dock/visibility",
         "shell-dock-visibility",
-        "shell-dock",
+        "dock-hide",
         "shell-dock-search-visibility"
     ),
     entry!(
@@ -1063,7 +1063,7 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "dock/highlight_radius",
         "shell-dock-highlight-radius",
-        "shell-dock",
+        "dock-background",
         "shell-dock-search-highlight-radius"
     ),
     entry!(
@@ -1077,42 +1077,42 @@ pub static ENTRIES: &[Entry] = &[
         Shell,
         "dock/active_background",
         "shell-dock-active-background",
-        "shell-dock",
+        "dock-background",
         "shell-dock-search-active-background"
     ),
     entry!(
         Shell,
         "dock/show_running",
         "shell-dock-show-running",
-        "shell-dock",
+        "dock-app-buttons",
         "shell-dock-search-show-running"
     ),
     entry!(
         Shell,
         "dock/current_desktop",
         "shell-dock-current-desktop",
-        "shell-dock",
+        "dock-app-buttons",
         "shell-dock-search-current-desktop"
     ),
     entry!(
         Shell,
         "dock/hover_previews",
         "shell-dock-live-previews",
-        "shell-dock",
+        "dock-app-buttons",
         "shell-dock-search-hover-previews"
     ),
     entry!(
         Shell,
         "dock/overview",
         "shell-dock-window-overview",
-        "shell-dock",
+        "dock-app-buttons",
         "shell-dock-search-overview"
     ),
     entry!(
         Shell,
         "dock/applications",
         "shell-dock-app-launcher",
-        "shell-dock",
+        "dock-app-buttons",
         "shell-dock-search-applications"
     ),
     entry!(

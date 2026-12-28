@@ -134,6 +134,13 @@ impl Position {
         }
     }
 
+    pub fn desktop_gap(self, metrics: crate::settings::Metrics) -> u16 {
+        metrics.islands.map_or(0, |islands| match self {
+            Self::Left | Self::Right => islands.side_gap,
+            _ => islands.edge_gap,
+        })
+    }
+
     /// Whether the Settings control applies to this dock position.
     pub fn shows_setting(self, key: &str) -> bool {
         !matches!(
@@ -214,11 +221,11 @@ impl Preferences {
         Ok(result)
     }
     pub fn validate(&self) -> Result<(), String> {
-        if !(12..=64).contains(&self.icon_size)
-            || self.spacing > 24
+        if !(12..=96).contains(&self.icon_size)
+            || self.spacing > 32
             || self.radius > MAX_ROUNDING
             || self.highlight_radius > MAX_ROUNDING
-            || self.margin > 24
+            || self.margin > 48
         {
             return Err(tr("shell-dock-sizes-are-outside-their-supported-range").into());
         }
@@ -901,16 +908,11 @@ pub fn geometry(
     let matches_desktop = p.style == Style::Desktop;
     let framed = matches_desktop && metrics.islands.is_none();
     let island = metrics.islands.filter(|_| matches_desktop);
-    let inset = island.map_or_else(
-        || if framed { 0.0 } else { f32::from(p.margin) },
-        |style| {
-            f32::from(if vertical {
-                style.side_gap
-            } else {
-                style.edge_gap
-            })
-        },
-    );
+    let inset = f32::from(match p.style {
+        Style::Desktop => p.position.desktop_gap(metrics),
+        Style::Panel => 0,
+        _ => p.margin,
+    });
     let slots = Slots::new(p, metrics, shares_sidebar);
     let chrome_thickness = f32::from(if vertical { metrics.rail } else { metrics.bar });
     let spacing = enzui_theme::SpacingScale::default();
@@ -924,7 +926,7 @@ pub fn geometry(
             style.side_gap
         })
     });
-    let padding = if vertical {
+    let mut padding = if vertical {
         [axis_padding, cross_padding]
     } else {
         [cross_padding, axis_padding]
@@ -985,7 +987,18 @@ pub fn geometry(
             screen.width - left - right - 2.0 * span_inset
         }
     };
-    let span = if p.style == Style::Panel {
+    let room = available - 2.0 * axis_padding;
+    let overflow = span > room && room >= slots.target;
+    let span = if overflow {
+        let count = ((room + slots.spacing) / (slots.target + slots.spacing)).floor() as usize;
+        let whole = slots.span(count);
+        if p.style == Style::Panel {
+            padding[usize::from(!vertical)] = (available - whole) / 2.0;
+            available
+        } else {
+            whole + 2.0 * axis_padding
+        }
+    } else if p.style == Style::Panel {
         available
     } else {
         (span.max(slots.target) + 2.0 * axis_padding).min(available)

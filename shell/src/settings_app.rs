@@ -171,6 +171,7 @@ enum Message {
     RevealFrame,
     HighlightFrame,
     Opened(window::Id),
+    Restored,
     WindowResized(window::Id, iced::Size),
     Menu(String, bool),
     Sidebar(NavSplitState),
@@ -307,6 +308,7 @@ struct SettingsApp {
     generation: u64,
     // The generation carried by the newest settings read.
     read_generation: u64,
+    minimized: bool,
     closing: bool,
     stop_requested: bool,
     pending: VecDeque<Change>,
@@ -435,6 +437,7 @@ impl SettingsApp {
             error: None,
             generation: 0,
             read_generation: 0,
+            minimized: false,
             closing: false,
             stop_requested: false,
             suspended: std::cell::Cell::new(false),
@@ -466,7 +469,7 @@ impl SettingsApp {
         } else {
             // A setting on a subpage shows that page from the first frame.
             app.navigation.selected = target
-                .and_then(|entry| tabs::subpage_of(entry.route))
+                .and_then(|entry| tabs::subpage_of(entry.route).or_else(|| tabs::tab_of(page, entry.route)))
                 .or_else(|| app.sections(page).first().map(|section| section.route));
         }
         app

@@ -1,3 +1,5 @@
+#[path = "dock_settings.rs"]
+mod dock_settings;
 use super::{Message as AppMessage, SettingsApp};
 use enzimos_shell::dock::{FOLLOW_DESKTOP_ICON_SIZE, Preferences};
 use enzimos_shell::i18n::tr;
@@ -296,6 +298,7 @@ impl State {
                     value,
                 } if id == record.id() && *digest == record.digest() => match (k.as_str(), key) {
                     (edited, field) if edited == field => value.clone(),
+                    ("margin", "style") if old == "desktop" => "island".into(),
                     ("icon_size", FOLLOW_DESKTOP_ICON_SIZE) => false.into(),
                     _ => old,
                 },
@@ -321,6 +324,7 @@ pub(super) enum Message {
     /// Closes the open plugin's details dialog.
     CloseDetails,
     Host(enzui_widgets::modal_host::ModalHostEvent),
+    DockShape(&'static str),
     Config(String, String, Value),
     Permissions(String),
     AskRemove(String),
@@ -674,6 +678,23 @@ impl SettingsApp {
             }
             Message::Host(event) => enzui_widgets::modal_host::focus_wrap_operation(event)
                 .map_or_else(Task::none, iced::advanced::widget::operate),
+            Message::DockShape(key) => {
+                let Some((record, _)) = self.plugins.dock() else {
+                    return Task::none();
+                };
+                // Editing the gap also switches Automatic to Floating in the same transaction.
+                let (field, value) = if key == "island" && self.plugins.config(record, "style") == "desktop" {
+                    let position = self.plugins.dock_position(record, self.settings.bar);
+                    ("margin", json!(position.desktop_gap(self.settings.effective_metrics())))
+                } else {
+                    ("style", json!(key))
+                };
+                let change = Message::Config(record.id().to_owned(), field.into(), value);
+                Task::batch([
+                    iced::widget::operation::focus(format!("dock-shape-{key}")),
+                    self.plugin_settings_message(change),
+                ])
+            }
             Message::Config(id, key, value) => {
                 let Some(record) = self
                     .plugins
@@ -1026,26 +1047,14 @@ impl SettingsApp {
         !self.layout_preview || self.plugins.data.is_some() || self.plugins.read_error.is_some()
     }
 
-    pub(super) fn dock_settings(&self) -> Option<Element<'_, AppMessage>> {
-        let (record, package) = self.plugins.dock()?;
-        let enabled = self.plugins.dock_enabled(record);
-        let id = record.id().to_owned();
-        let toggle = self.dependent(enabled || runtime_available(), || {
-            self.switch_setting("dock/enabled", enabled, move |value| {
-                message(Message::Enable(id.clone(), value))
-            })
-        });
-        let rows = self.plugin_config_rows(record, package, !self.closing, true);
-        Some(column![toggle, rows].spacing(4).into())
-    }
-
     fn plugin_config_rows<'a>(
         &'a self,
         record: &'a Record,
         package: &'a Package,
         enabled: bool,
-        inline: bool,
+        fields: Option<&[&str]>,
     ) -> iced::widget::Column<'a, AppMessage> {
+        let inline = fields.is_some();
         let id = record.id();
         let dock = id == enzimos_shell::plugins::applications::DOCK_PLUGIN;
         let palette = self.tokens().palette;
@@ -1056,12 +1065,15 @@ impl SettingsApp {
             enzimos_shell::settings::BarEdge::Top => "top",
             enzimos_shell::settings::BarEdge::Bottom => "bottom",
         };
+        let style = self.plugins.config(record, "style");
         for spec in &package.manifest().settings {
-            if dock && !position.shows_setting(&spec.key) {
+            if fields.is_some_and(|keys| !keys.contains(&spec.key.as_str())) || dock && !position.shows_setting(&spec.key) {
                 continue;
             }
             let current = match (dock, spec.key.as_str()) {
                 (true, "position") => json!(position.key()),
+                (true, "margin") if style == "desktop" => json!(position.desktop_gap(self.settings.effective_metrics())),
+                (true, "margin") if style == "panel" => json!(0),
                 (true, "icon_size")
                     if self.plugins.config(record, FOLLOW_DESKTOP_ICON_SIZE) == true =>
                 {
@@ -1083,6 +1095,10 @@ impl SettingsApp {
                 format!("control-dock/{key}")
             } else {
                 format!("plugin-{id}-{key}")
+            };
+            let row = || {
+                let row = crate::settings_app::settings_row(label);
+                if inline { row.icon(dock_settings::icon(&spec.key)) } else { row }
             };
             let control: Element<'_, AppMessage> = match &spec.kind {
                 SettingKind::DockFolders => {
@@ -1150,13 +1166,36 @@ impl SettingsApp {
                         .padding([6, 10])
                         .into()
                 }
-                SettingKind::Toggle { .. } => crate::settings_app::settings_row(label)
+                SettingKind::Toggle { .. } => row()
                     .id_prefix(control_id)
                     .switch(current.as_bool().unwrap_or(false), move |v| {
                         message(Message::Config(plugin.clone(), key.clone(), json!(v)))
                     })
                     .enabled(enabled)
                     .into_element(),
+                SettingKind::Integer { min, max, .. } if inline => {
+                    let value = current.as_i64().unwrap_or(*min) as f32;
+                    let rounded = key.ends_with("radius");
+                    let enabled = enabled && !(key == "margin" && style == "panel");
+                    let format = move |v: f32| if rounded {
+                        format!("{:.0}%", v * 100.0 / 32.0)
+                    } else {
+                        format!("{v:.0} px")
+                    };
+                    let slider = enzui_widgets::slider::enz_slider(*min as f32..=*max as f32, value, move |v| {
+                        message(Message::Config(plugin.clone(), key.clone(), json!(v.round() as i64)))
+                    })
+                    .step(1.0)
+                    .step_marks(false)
+                    .value_format(format)
+                    .aria_label(label)
+                    .id(control_id.into())
+                    .enabled(enabled)
+                    .into_element();
+                    row().label_min_width(150.0).enabled(enabled)
+                        .control(self.slider_control(slider, format(value), None))
+                        .into_element()
+                }
                 SettingKind::Integer { min, max, .. } => crate::settings_app::settings_row(label)
                     .control(
                         enz_stepper(current.as_i64().unwrap_or(*min) as i32, move |v| {
@@ -1235,8 +1274,7 @@ impl SettingsApp {
                     .size(enzui_widgets::text_field::TextFieldSize::Sm)
                     .enabled(enabled)
                     .into_element();
-                    crate::settings_app::settings_row(label)
-                        .control(field)
+                    row().control(field)
                         .enabled(enabled)
                         .into_element()
                 }
@@ -1278,7 +1316,7 @@ impl SettingsApp {
                 .enabled(enabled)
                 .into_element(),
             );
-            details = details.push(self.plugin_config_rows(record, package, enabled, false));
+            details = details.push(self.plugin_config_rows(record, package, enabled, None));
         } else {
             details=details.push(enz_text(tr("shell-package-is-missing-or-invalid-disable-or-remove-it-no-unverified-program-wil")).into_element());
         }

@@ -148,6 +148,10 @@ pub(super) fn tab_of(page: Category, route: &str) -> Option<&'static str> {
 /// Sections that open as a page of their own, with a way back to the page they
 /// belong to.
 const SUBPAGES: &[&str] = &[
+    "dock/position",
+    "dock/material",
+    "dock/visibility",
+    "dock/show_running",
     "ai/accounts",
     "ai/chat",
     "ai/writing-tools",
@@ -170,6 +174,7 @@ const SUBPAGES: &[&str] = &[
 /// The subpage that `route` was opened from, for one below another.
 fn parent_of(route: &str) -> Option<&'static str> {
     match route {
+        route if route.starts_with("dock/") => Some("dock/enabled"),
         "ai/models" | "ai/permissions" | "ai/assistant-window" => Some("ai/chat"),
         "ai/activity" => Some("ai/permissions"),
         "ai/tools" | "ai/connected" => Some("ai/advanced"),
@@ -255,7 +260,7 @@ impl SettingsApp {
 
     /// Selects the tab or subpage that holds `route` without moving the page.
     pub(super) fn select_tab(&mut self, route: &str) {
-        self.navigation.selected = tab_of(self.page, route).or_else(|| subpage_of(route));
+        self.navigation.selected = subpage_of(route).or_else(|| tab_of(self.page, route));
     }
 
     /// Shows `route`: the top of its tab for a tab's first section, so the tabs

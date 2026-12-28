@@ -215,6 +215,9 @@ impl Store {
             }
             record.config[key] = value;
             if id == super::super::applications::DOCK_PLUGIN {
+                if key == "margin" && record.config["style"] == "desktop" && record.is_bundled_dock() {
+                    record.config["style"] = "island".into();
+                }
                 let follow = match key {
                     "icon_size" => Some(crate::dock::FOLLOW_DESKTOP_ICON_SIZE),
                     "highlight_radius" => Some(crate::dock::FOLLOW_DOCK_HIGHLIGHT),

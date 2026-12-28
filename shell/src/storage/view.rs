@@ -607,7 +607,13 @@ impl SettingsApp {
         line = line
             .push(self.key(way.as_ref()))
             .push(self.folder_icon(way.as_ref(), 18.0))
-            .push(container(self.text(slice.name.clone(), 13.0)).width(Length::Fill));
+            .push(
+                enz_text(slice.name.clone())
+                    .size_px(self.text_px(13.0))
+                    .single_line_elided()
+                    .width(Length::Fill)
+                    .into_element(),
+            );
         if slice.way.is_none() && slice.count > 0 {
             line = line.push(self.quiet(format!("({})", slice.count), 12.0));
         }
@@ -1183,8 +1189,11 @@ impl SettingsApp {
                     row![
                         self.key(Some(&way)),
                         self.folder_icon(Some(&way), 18.0),
-                        container(self.text(state.node(&way).name.clone(), 13.0))
-                            .width(Length::Fill),
+                        enz_text(state.node(&way).name.clone())
+                            .size_px(self.text_px(13.0))
+                            .single_line_elided()
+                            .width(Length::Fill)
+                            .into_element(),
                         self.quiet(state.node(&way[..2]).name.clone(), 12.0),
                         self.quiet(size_label(state.size(&way)), 13.0),
                         enz_icon("chevron-right").size(16.0).into_element(),

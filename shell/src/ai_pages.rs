@@ -184,13 +184,22 @@ impl SettingsApp {
         if !state.enabled {
             return body.push(self.section_card_for("ai/models", rows).into_element());
         }
-        if let Some(inference) = state.inference() {
+        rows = rows.push(self.sub_heading(tr("ai-space-models")));
+        let inference = state.inference();
+        if let Some(inference) = inference {
             if inference.models.len() > 1 {
                 rows = rows.push(self.default_model_row(inference));
             }
             rows = self.installed_model_rows(rows, &inference.models, false);
         }
-        rows = self.available_model_rows(rows, false, "local-ai-model-fetch");
+        if inference.is_none_or(|inference| inference.models.is_empty())
+            && !state.offers.iter().any(|offer| !offer.speech && offer.added)
+        {
+            rows = rows.push(self.caption_row_text(tr("ai-space-empty").to_owned()));
+        }
+        rows = self.available_model_rows(rows, false, "local-ai-model-fetch", Some(true));
+        rows = rows.push(self.sub_heading(tr("shell-available")));
+        rows = self.available_model_rows(rows, false, "local-ai-model-fetch", Some(false));
         rows = self.catalog_retry_row(rows);
         let body = body.push(
             self.section_card_for("ai/models", rows)
@@ -198,7 +207,7 @@ impl SettingsApp {
                 .into_element(),
         );
         let mut more = column![].spacing(2);
-        if let Some(inference) = state.inference() {
+        if let Some(inference) = inference {
             more = more.push(self.context_row(inference));
         }
         if self.model_import_offered() {

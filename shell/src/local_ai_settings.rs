@@ -1678,6 +1678,7 @@ impl SettingsApp {
         mut rows: iced::widget::Column<'a, ParentMessage>,
         speech: bool,
         id_prefix: &str,
+        added: Option<bool>,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
         let live = !state.model_busy() && self.controls_live();
@@ -1691,6 +1692,7 @@ impl SettingsApp {
         for offer in state.offers.iter().filter(|offer| {
             offer.speech == speech
                 && !(speech && offer.streaming)
+                && added.is_none_or(|added| offer.added == added)
                 && (!offer.added || registered.is_none_or(|models| !models.contains(&offer.id)))
         }) {
             let current = state

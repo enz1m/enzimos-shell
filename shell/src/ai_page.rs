@@ -1152,7 +1152,7 @@ impl SettingsApp {
             if independent {
                 rows = rows.push(self.feature_rows(service));
             } else if needs_model {
-                rows = self.available_model_rows(rows, false, "writing-model-fetch");
+                rows = self.available_model_rows(rows, false, "writing-model-fetch", None);
             }
         }
         if let Some(error) = &state.writing_error {
@@ -1357,7 +1357,7 @@ impl SettingsApp {
             rows = rows.push(self.caption_row_text(tr("ai-dictation-languages").to_owned()));
         }
         if state.enabled {
-            let more = |rows| self.available_model_rows(rows, true, "local-ai-model-fetch");
+            let more = |rows| self.available_model_rows(rows, true, "local-ai-model-fetch", None);
             // Without a model, choosing one means downloading it.
             rows = if chosen {
                 more(rows)

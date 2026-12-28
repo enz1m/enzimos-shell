@@ -71,6 +71,8 @@ DEFAULT_TYPES = {
     "inode/directory": "dev.enzim.Files.desktop",
     "text/plain": "dev.enzim.Text.desktop",
     "text/markdown": "dev.enzim.Text.desktop",
+    # GIO reports this type for newly created empty documents, even .txt and .md.
+    "application/x-zerosize": "dev.enzim.Text.desktop",
     # Match the Photos group in Settings' default app choices.
     "image/jpeg": "dev.enzim.Photos.desktop",
     "image/png": "dev.enzim.Photos.desktop",

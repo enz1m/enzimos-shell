@@ -38,6 +38,35 @@ pub struct SshKey {
     pub kind: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blocking {
+    pub failures: u8,
+    pub seconds: u32,
+}
+
+impl Blocking {
+    pub const NEW: Self = Self {
+        failures: 5,
+        seconds: 600,
+    };
+
+    pub fn limit(self) -> String {
+        if self.failures == 0 {
+            tr("shell-off").into()
+        } else {
+            tr!("shell-ssh-failures", "count" => self.failures.to_string())
+        }
+    }
+
+    pub fn duration(self) -> &'static str {
+        tr(match self.seconds {
+            3600 => "shell-ssh-hour",
+            86400 => "shell-ssh-day",
+            _ => "shell-ssh-ten-minutes",
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SshSetup {
     pub enabled: bool,
@@ -50,6 +79,7 @@ pub struct SshSetup {
     pub endpoint: Endpoint,
     pub keys: Vec<SshKey>,
     pub forwarding: bool,
+    pub blocking: Option<Blocking>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +151,7 @@ pub struct Overview {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Ssh(SshRequest),
+    ClearBlocks,
     DisconnectSsh,
     Share(SharingRequest),
     StopSharing,
@@ -133,6 +164,7 @@ pub struct SshRequest {
     pub enabled: bool,
     pub autostart: bool,
     pub forwarding: bool,
+    pub blocking: Option<Blocking>,
     /// Allow the ordinary account’s password as an explicit alternative to keys.
     pub allow_password: bool,
     /// Explicit local addresses, including the primary endpoint.
@@ -175,18 +207,26 @@ pub struct Review {
 impl Change {
     fn configuration(&self) -> Option<Value> {
         match self {
-            Self::Ssh(request) => Some(json!({
-                "schema": 1,
-                "enabled": request.enabled,
-                "autostart": request.autostart,
-                "allow_password": request.allow_password,
-                "listen_address": request.endpoint.address,
-                "listen_addresses": request.addresses,
-                "port": request.endpoint.port,
-                "allowed_networks": request.endpoint.networks,
-                "public_keys": request.keys,
-                "allow_local_forwarding": request.forwarding,
-            })),
+            Self::ClearBlocks => Some(json!({"schema": 1, "clear_blocks": true})),
+            Self::Ssh(request) => {
+                let mut config = json!({
+                    "schema": 1,
+                    "enabled": request.enabled,
+                    "autostart": request.autostart,
+                    "allow_password": request.allow_password,
+                    "listen_address": request.endpoint.address,
+                    "listen_addresses": request.addresses,
+                    "port": request.endpoint.port,
+                    "allowed_networks": request.endpoint.networks,
+                    "public_keys": request.keys,
+                    "allow_local_forwarding": request.forwarding,
+                });
+                if let Some(policy) = request.blocking {
+                    config["blocking"] =
+                        json!({"failures": policy.failures, "seconds": policy.seconds});
+                }
+                Some(config)
+            }
             Self::Share(request) => Some(json!({
                 "schema": 1,
                 "enabled": true,
@@ -203,7 +243,7 @@ impl Change {
     }
     fn methods(&self) -> (&'static str, &'static str) {
         match self {
-            Self::Ssh(_) => ("Review", "Apply"),
+            Self::Ssh(_) | Self::ClearBlocks => ("Review", "Apply"),
             Self::DisconnectSsh => ("ReviewDisconnect", "Disconnect"),
             Self::Share(_) => ("ReviewDesktop", "ApplyDesktop"),
             Self::StopSharing => ("ReviewStopDesktop", "StopDesktop"),
@@ -256,6 +296,7 @@ fn explain(code: &str) -> String {
                 .into()
         }
         "network-duplicate" => tr("shell-a-network-is-listed-twice").into(),
+        "ssh-port-in-use" => tr("shell-ssh-port-busy").into(),
         "ssh-listen-port" => tr("shell-the-ssh-port-must-be-between-22-and-65535").into(),
         "desktop-listen-port" => tr("shell-the-sharing-port-must-be-between-1024-and-65535").into(),
         "remote-owner-mismatch" | "another-account-has-remote-connections" => {
@@ -404,6 +445,13 @@ fn ssh_setup(value: &Value) -> Option<SshSetup> {
                 })
             })
             .collect(),
+        blocking: match value.get("blocking") {
+            None => None,
+            Some(policy) => Some(Blocking {
+                failures: policy["failures"].as_u64()?.try_into().ok()?,
+                seconds: policy["seconds"].as_u64()?.try_into().ok()?,
+            }),
+        },
         forwarding: value["allow_local_forwarding"].as_bool().unwrap_or(false),
     })
 }
@@ -464,6 +512,22 @@ fn tcp_listens_on(table: &str, port: u16) -> bool {
                 .and_then(|(_, hex)| u16::from_str_radix(hex, 16).ok())
                 == Some(port)
     })
+}
+
+pub fn suggested_ssh_port(system_server: bool) -> String {
+    if !system_server {
+        return "22".into();
+    }
+    let tables = ["/proc/net/tcp", "/proc/net/tcp6"].map(std::fs::read_to_string);
+    (2222..=2232)
+        .find(|port| {
+            !tables
+                .iter()
+                .flatten()
+                .any(|table| tcp_listens_on(table, *port))
+        })
+        .map(|port| port.to_string())
+        .unwrap_or_default()
 }
 
 /// Whether an SSH server other than the managed one runs: a system SSH unit is
@@ -830,6 +894,17 @@ pub fn consequences(change: &Change, plan: &Value) -> Vec<String> {
                 } else {
                     tr("shell-ssh-tunnel-off").into()
                 },
+                match request.blocking {
+                    None => tr("shell-ssh-default-blocks").into(),
+                    Some(policy) if policy.failures == 0 => tr("shell-ssh-blocks-off").into(),
+                    Some(policy) => format!(
+                        "{} {} · {} {}",
+                        tr("shell-ssh-block"),
+                        policy.limit(),
+                        tr("shell-ssh-block-time"),
+                        policy.duration()
+                    ),
+                },
                 if request.autostart {
                     tr("shell-starts-with-the-computer-before-anyone-signs-in").into()
                 } else {
@@ -843,6 +918,10 @@ pub fn consequences(change: &Change, plan: &Value) -> Vec<String> {
         Change::Ssh(_) => vec![
             tr("shell-stops-listening-for-new-connections").into(),
             tr("shell-sessions-already-connected-stay-until-you-disconnect-them").into(),
+        ],
+        Change::ClearBlocks => vec![
+            tr("shell-ssh-clear-detail").into(),
+            tr("shell-sessions-already-connected-stay-connected").into(),
         ],
         Change::DisconnectSsh => {
             let sessions = plan["sessions"].as_array().map_or(0, Vec::len);

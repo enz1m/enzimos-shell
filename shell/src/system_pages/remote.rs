@@ -31,6 +31,7 @@ pub(super) struct Draft {
     key_draft: String,
     autostart: bool,
     forwarding: bool,
+    blocking: Option<remote::Blocking>,
     allow_password: bool,
     control: bool,
     password: SharingPassword,
@@ -122,6 +123,8 @@ pub(in crate::settings_app) enum RemoteMessage {
     KeyReady(u64, Result<keys::SelectedKey, ()>),
     RemoveKey(usize),
     Forwarding(bool),
+    Blocking(remote::Blocking),
+    ClearBlocks,
     Autostart(bool),
     PasswordAuth(bool),
     Control(bool),
@@ -142,7 +145,7 @@ pub(in crate::settings_app) enum RemoteMessage {
 
 fn kind_of(change: &Change) -> Kind {
     match change {
-        Change::Ssh(_) | Change::DisconnectSsh => Kind::Ssh,
+        Change::Ssh(_) | Change::ClearBlocks | Change::DisconnectSsh => Kind::Ssh,
         Change::Share(_) | Change::StopSharing | Change::Unattended(_) => Kind::Sharing,
     }
 }
@@ -272,9 +275,7 @@ impl SettingsApp {
     }
 
     fn remote_admitted(&self) -> bool {
-        !self.closing
-            && self.page == Category::Remote
-            && self.system.backend.writes_allowed
+        !self.closing && self.page == Category::Remote && self.system.backend.writes_allowed
     }
 
     fn remote_draft(&self, kind: Kind) -> Draft {
@@ -285,26 +286,17 @@ impl SettingsApp {
             .as_ref()
             .and_then(Option::as_ref);
         let first = overview.and_then(|o| o.addresses.first());
-        let selected_addresses = overview
-            .and_then(|o| o.ssh.as_ref().ok()?.setup.as_ref())
-            .map(|ssh| ssh.addresses.clone());
-        let forwarding = overview
-            .and_then(|o| o.ssh.as_ref().ok()?.setup.as_ref())
-            .is_some_and(|ssh| ssh.forwarding);
-        let allow_password = overview
-            .and_then(|o| o.ssh.as_ref().ok()?.setup.as_ref())
-            .is_some_and(|ssh| ssh.allow_password);
+        let ssh = overview.and_then(|o| o.ssh.as_ref().ok());
+        let setup = ssh.and_then(|s| s.setup.as_ref());
         let current = match kind {
-            Kind::Ssh => overview
-                .and_then(|o| o.ssh.as_ref().ok()?.setup.clone())
-                .map(|s| {
-                    (
-                        s.endpoint,
-                        s.keys.into_iter().map(|k| k.key).collect(),
-                        s.autostart,
-                        false,
-                    )
-                }),
+            Kind::Ssh => setup.map(|s| {
+                (
+                    s.endpoint.clone(),
+                    s.keys.iter().map(|k| k.key.clone()).collect(),
+                    s.autostart,
+                    false,
+                )
+            }),
             Kind::Sharing => overview
                 .and_then(|o| o.sharing.as_ref().ok()?.setup.clone())
                 .map(|s| (s.endpoint, Vec::new(), false, !s.view_only)),
@@ -324,15 +316,17 @@ impl SettingsApp {
         match current {
             Some((endpoint, keys, autostart, control)) => Draft {
                 kind,
-                addresses: selected_addresses.unwrap_or_else(|| vec![endpoint.address.clone()]),
+                addresses: setup
+                    .map_or_else(|| vec![endpoint.address.clone()], |s| s.addresses.clone()),
                 address: Some(endpoint.address),
                 networks: endpoint.networks.join(", "),
                 port: endpoint.port.to_string(),
                 keys: if keys.is_empty() { fresh_keys() } else { keys },
                 key_draft: String::new(),
                 autostart,
-                forwarding,
-                allow_password,
+                forwarding: setup.is_some_and(|s| s.forwarding),
+                blocking: setup.and_then(|s| s.blocking),
+                allow_password: setup.is_some_and(|s| s.allow_password),
                 control,
                 password,
                 reveal_password: false,
@@ -343,7 +337,7 @@ impl SettingsApp {
                 addresses: first.map(|a| vec![a.address.clone()]).unwrap_or_default(),
                 networks: first.map(|a| a.network.clone()).unwrap_or_default(),
                 port: if kind == Kind::Ssh {
-                    "22".into()
+                    remote::suggested_ssh_port(ssh.is_some_and(|s| s.system_server))
                 } else {
                     "5900".into()
                 },
@@ -351,6 +345,7 @@ impl SettingsApp {
                 key_draft: String::new(),
                 autostart: false,
                 forwarding: false,
+                blocking: Some(remote::Blocking::NEW),
                 allow_password: false,
                 control: false,
                 password,
@@ -628,6 +623,21 @@ impl SettingsApp {
                 }
                 Task::none()
             }
+            RemoteMessage::Blocking(policy) => {
+                self.menu = None;
+                if let Some(draft) = state.draft.as_mut().filter(|draft| draft.kind == Kind::Ssh) {
+                    draft.blocking = Some(policy);
+                    state.review = None;
+                }
+                Task::none()
+            }
+            RemoteMessage::ClearBlocks => {
+                if !admitted || state.busy() {
+                    return Task::none();
+                }
+                state.draft = None;
+                self.remote_start_review(Change::ClearBlocks)
+            }
             RemoteMessage::Forwarding(on) => {
                 if let Some(draft) = state.draft.as_mut().filter(|draft| draft.kind == Kind::Ssh) {
                     draft.forwarding = on;
@@ -696,6 +706,7 @@ impl SettingsApp {
                         enabled: true,
                         autostart: draft.autostart,
                         forwarding: draft.forwarding,
+                        blocking: draft.blocking,
                         allow_password: draft.allow_password,
                         addresses: draft.addresses.clone(),
                         endpoint,
@@ -728,6 +739,7 @@ impl SettingsApp {
                             enabled: false,
                             autostart: false,
                             forwarding: setup.forwarding,
+                            blocking: setup.blocking,
                             allow_password: setup.allow_password,
                             addresses: setup.addresses,
                             endpoint: setup.endpoint,

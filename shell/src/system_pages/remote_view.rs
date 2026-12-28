@@ -77,6 +77,7 @@ impl SettingsApp {
                 let verb = match &review.change {
                     Change::Ssh(request) if request.enabled => tr("shell-turn-on-ssh"),
                     Change::Ssh(_) => tr("shell-turn-off-ssh"),
+                    Change::ClearBlocks => tr("shell-ssh-clear"),
                     Change::DisconnectSsh => tr("shell-disconnect"),
                     Change::Share(_) => tr("shell-start-sharing"),
                     Change::StopSharing => tr("shell-stop-sharing"),
@@ -362,7 +363,9 @@ impl SettingsApp {
                         form_row(tr("shell-ssh-tunnel"))
                             .subtitle(tr("shell-ssh-tunnel-detail"))
                             .id_prefix("remote-ssh-forwarding")
-                            .switch(draft.forwarding, |on| message(RemoteMessage::Forwarding(on)))
+                            .switch(draft.forwarding, |on| {
+                                message(RemoteMessage::Forwarding(on))
+                            })
                             .enabled(editable)
                             .into_element(),
                     )
@@ -374,6 +377,57 @@ impl SettingsApp {
                             .enabled(editable)
                             .into_element(),
                     );
+                let policy = draft.blocking.unwrap_or(remote::Blocking::NEW);
+                let menu = "remote-ssh-limit";
+                fields = fields.push(
+                    form_row(tr("shell-ssh-block"))
+                        .subtitle(tr("shell-ssh-block-detail"))
+                        .subtitle_wrap(true)
+                        .id_prefix(menu)
+                        .value_menu(
+                            draft.blocking.map_or_else(
+                                || tr("shell-default-short").into(),
+                                remote::Blocking::limit,
+                            ),
+                            self.menu.as_deref() == Some(menu),
+                            Parent::Menu(menu.into(), true),
+                            Parent::Menu(menu.into(), false),
+                            [0, 3, 5, 10]
+                                .into_iter()
+                                .map(|failures| {
+                                    let next = remote::Blocking { failures, ..policy };
+                                    (next.limit(), message(RemoteMessage::Blocking(next)))
+                                })
+                                .collect(),
+                        )
+                        .enabled(editable)
+                        .into_element(),
+                );
+                if draft.blocking.is_some() && policy.failures != 0 {
+                    let menu = "remote-ssh-duration";
+                    fields = fields.push(
+                        form_row(tr("shell-ssh-block-time"))
+                            .id_prefix(menu)
+                            .value_menu(
+                                policy.duration().to_owned(),
+                                self.menu.as_deref() == Some(menu),
+                                Parent::Menu(menu.into(), true),
+                                Parent::Menu(menu.into(), false),
+                                [600, 3600, 86400]
+                                    .into_iter()
+                                    .map(|seconds| {
+                                        let next = remote::Blocking { seconds, ..policy };
+                                        (
+                                            next.duration().to_owned(),
+                                            message(RemoteMessage::Blocking(next)),
+                                        )
+                                    })
+                                    .collect(),
+                            )
+                            .enabled(editable)
+                            .into_element(),
+                    );
+                }
             }
             Kind::Sharing => {
                 fields = fields.push(
@@ -631,6 +685,21 @@ impl SettingsApp {
                             tr("shell-only-until-the-computer-restarts")
                         },
                     ));
+                }
+                if ssh.listening {
+                    ssh_rows = ssh_rows.push(
+                        crate::settings_app::settings_row(tr("shell-ssh-blocks"))
+                            .subtitle(tr("shell-ssh-clear-detail"))
+                            .subtitle_wrap(true)
+                            .icon("shield")
+                            .control(small(
+                                tr("shell-ssh-clear"),
+                                RemoteMessage::ClearBlocks,
+                                "remote-ssh-clear",
+                                idle && draft_open(Kind::Ssh).is_none(),
+                            ))
+                            .into_element(),
+                    );
                 }
                 if !ssh.sessions.is_empty() {
                     let sessions = ssh.sessions.join(", ");

@@ -205,7 +205,11 @@ impl SettingsApp {
     pub(super) fn leave_subpage(&mut self) -> Task<Message> {
         let parent = self.subpage().and_then(parent_of);
         let opened_here = self.navigation.back.back().is_some_and(|entry| {
-            entry.page == self.page && entry.section.and_then(subpage_of) == parent
+            let previous = entry.section.and_then(|route| match parent {
+                Some("dock/enabled") => subpage_of(route).or_else(|| tab_of(entry.page, route)),
+                _ => subpage_of(route),
+            });
+            entry.page == self.page && previous == parent
         });
         match parent {
             _ if opened_here => self.navigate_history(false),

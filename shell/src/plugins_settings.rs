@@ -682,14 +682,7 @@ impl SettingsApp {
                 let Some((record, _)) = self.plugins.dock() else {
                     return Task::none();
                 };
-                // Editing the gap also switches Automatic to Floating in the same transaction.
-                let (field, value) = if key == "island" && self.plugins.config(record, "style") == "desktop" {
-                    let position = self.plugins.dock_position(record, self.settings.bar);
-                    ("margin", json!(position.desktop_gap(self.settings.effective_metrics())))
-                } else {
-                    ("style", json!(key))
-                };
-                let change = Message::Config(record.id().to_owned(), field.into(), value);
+                let change = Message::Config(record.id().to_owned(), "style".into(), json!(key));
                 Task::batch([
                     iced::widget::operation::focus(format!("dock-shape-{key}")),
                     self.plugin_settings_message(change),

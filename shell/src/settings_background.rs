@@ -141,6 +141,11 @@ pub(super) fn launch_intent(page: Option<&str>, plugin: Option<&str>) -> Applica
                 Some(id) => format!("{URI_SCHEME}{route}?plugin={id}"),
                 None => format!("{URI_SCHEME}{route}"),
             };
+            if route == "apps/permissions"
+                && let Some(id) = launch_app()
+            {
+                uri = format!("{URI_SCHEME}{route}?app={id}");
+            }
             if route.starts_with("backups/")
                 && let Some(id) = launch_share()
             {
@@ -151,6 +156,12 @@ pub(super) fn launch_intent(page: Option<&str>, plugin: Option<&str>) -> Applica
         }
         None => ApplicationIntent::Activate,
     }
+}
+
+pub(super) fn launch_app() -> Option<String> {
+    std::env::var("ENZUI_SETTINGS_APP")
+        .ok()
+        .filter(|id| enzimos_shell::web_apps::validate_flatpak_app_id(id))
 }
 
 /// `ENZUI_SETTINGS_SHARE`: a Files network location to set up for backups.
@@ -338,6 +349,11 @@ impl SettingsApp {
                 }
                 Target::Page(page) => self.update(Message::Page(page)),
             });
+            if let Some(id) = uri.strip_prefix("enzimos-settings:apps/permissions?app=")
+                && enzimos_shell::web_apps::validate_flatpak_app_id(id)
+            {
+                tasks.push(self.request_permissions(id.to_owned()));
+            }
             if let Some(id) = opened_share(uri) {
                 tasks.push(self.update(super::system_pages::backups::share_for(id)));
             }

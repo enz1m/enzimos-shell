@@ -7562,3 +7562,7 @@ dock-hide = Masquer le Dock
 dock-app-buttons = Applications et boutons
 dock-pinned-open = Applications épinglées et ouvertes
 dock-buttons = Boutons
+shell-access-changed = { $app } a de nouvelles autorisations
+shell-access-batch = Apps avec de nouvelles autorisations : { $count }
+shell-access-waiting = Une mise à jour demande de nouvelles autorisations.
+shell-find-network-devices = Rechercher des appareils sur votre réseau

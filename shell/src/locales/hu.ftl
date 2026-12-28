@@ -7562,3 +7562,7 @@ dock-hide = Dokkoló elrejtése
 dock-app-buttons = Alkalmazások és gombok
 dock-pinned-open = Rögzített és megnyitott alkalmazások
 dock-buttons = Gombok
+shell-access-changed = A(z) { $app } új engedélyeket kapott
+shell-access-batch = Új engedélyeket kapott alkalmazások: { $count }
+shell-access-waiting = Egy frissítés új engedélyeket kér.
+shell-find-network-devices = Eszközök keresése a hálózaton

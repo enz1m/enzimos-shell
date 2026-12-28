@@ -450,14 +450,15 @@ impl Compositor {
     }
     /// Opens Settings where it was last closed.
     pub async fn launch_settings(&self, root: &std::path::Path) -> Result<(), String> {
-        self.launch_settings_target(root, None, None).await
+        self.launch_settings_target(root, None, None, None).await
     }
     pub async fn launch_settings_page(
         &self,
         root: &std::path::Path,
         page: &str,
     ) -> Result<(), String> {
-        self.launch_settings_target(root, Some(page), None).await
+        self.launch_settings_target(root, Some(page), None, None)
+            .await
     }
     pub async fn launch_settings_plugin(
         &self,
@@ -465,7 +466,15 @@ impl Compositor {
         id: &str,
     ) -> Result<(), String> {
         crate::bar_layout::Item::new(format!("plugin:{id}/entry"), true)?;
-        self.launch_settings_target(root, Some("plugins/installed"), Some(id))
+        self.launch_settings_target(root, Some("plugins/installed"), Some(id), None)
+            .await
+    }
+    pub async fn launch_app_permissions(
+        &self,
+        root: &std::path::Path,
+        id: &str,
+    ) -> Result<(), String> {
+        self.launch_settings_target(root, Some("apps/permissions"), None, Some(id))
             .await
     }
     async fn launch_settings_target(
@@ -473,6 +482,7 @@ impl Compositor {
         root: &std::path::Path,
         page: Option<&str>,
         plugin: Option<&str>,
+        app: Option<&str>,
     ) -> Result<(), String> {
         if page.is_some_and(|page| !crate::settings_catalog::valid_route(page)) {
             return Err(tr("shell-unknown-settings-page").into());
@@ -501,6 +511,7 @@ impl Compositor {
         let mut child = command
             .process_group(0)
             .env(crate::native_helper::CHILD_ROLE, "settings")
+            .env("ENZUI_SETTINGS_APP", app.unwrap_or(""))
             .env("ENZUI_SETTINGS_PLUGIN", plugin.unwrap_or(""))
             .env("ENZUI_HYPR_CONTROL_BIN", &self.executable)
             .env("ENZUI_DESKTOP_ROOT", root)

@@ -926,6 +926,12 @@ impl SettingsApp {
                 if std::mem::take(&mut self.system.reread) {
                     return self.read_system(true);
                 }
+                if panel == Panel::Apps {
+                    return Task::batch([
+                        self.resume_permissions(),
+                        self.read_page_left_waiting(panel),
+                    ]);
+                }
                 if panel == Panel::Safety {
                     let resume = self.backup_share_resume();
                     let lists = if refused {

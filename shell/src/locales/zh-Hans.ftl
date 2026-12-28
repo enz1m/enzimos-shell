@@ -7592,3 +7592,7 @@ dock-hide = 隐藏程序坞
 dock-app-buttons = 应用和按钮
 dock-pinned-open = 固定和打开的应用
 dock-buttons = 按钮
+shell-access-changed = { $app } 已获得新权限
+shell-access-batch = 有 { $count } 个应用获得了新权限
+shell-access-waiting = 更新请求新权限。
+shell-find-network-devices = 查找网络中的设备

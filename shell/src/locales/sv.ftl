@@ -7562,3 +7562,7 @@ dock-hide = Dölj dockan
 dock-app-buttons = Appar och knappar
 dock-pinned-open = Fästa och öppna appar
 dock-buttons = Knappar
+shell-access-changed = { $app } har nya behörigheter
+shell-access-batch = Appar med nya behörigheter: { $count }
+shell-access-waiting = En uppdatering ber om nya behörigheter.
+shell-find-network-devices = Hitta enheter i ditt nätverk

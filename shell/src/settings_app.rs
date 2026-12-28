@@ -327,7 +327,12 @@ struct SettingsApp {
 impl SettingsApp {
     pub(super) fn new(store: Store) -> (Self, Task<Message>) {
         let mut app = Self::model(store);
-        let task = app.window_boot();
+        let mut task = app.window_boot();
+        if std::env::var("ENZUI_SETTINGS_PAGE").as_deref() == Ok("apps/permissions")
+            && let Some(id) = background::launch_app()
+        {
+            task = Task::batch([task, app.request_permissions(id)]);
+        }
         (app, task)
     }
     pub(super) fn model(store: Store) -> Self {

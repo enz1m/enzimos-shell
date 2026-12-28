@@ -7592,3 +7592,7 @@ dock-hide = Dock を隠す
 dock-app-buttons = アプリとボタン
 dock-pinned-open = 固定したアプリと開いているアプリ
 dock-buttons = ボタン
+shell-access-changed = { $app } に新しい権限が付与されました
+shell-access-batch = 新しい権限が付与されたアプリは { $count } 件です
+shell-access-waiting = 更新で新しい権限が求められています。
+shell-find-network-devices = ネットワーク上のデバイスを探す

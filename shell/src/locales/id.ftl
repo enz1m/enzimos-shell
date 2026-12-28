@@ -7592,3 +7592,7 @@ dock-hide = Sembunyikan Dock
 dock-app-buttons = Aplikasi dan tombol
 dock-pinned-open = Aplikasi tersemat dan terbuka
 dock-buttons = Tombol
+shell-access-changed = { $app } mendapat izin baru
+shell-access-batch = Aplikasi dengan izin baru: { $count }
+shell-access-waiting = Pembaruan meminta izin baru.
+shell-find-network-devices = Menemukan perangkat di jaringan Anda

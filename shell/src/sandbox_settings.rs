@@ -11,6 +11,7 @@ use iced::{Element, Task, widget::column};
 #[derive(Default)]
 pub(super) struct State {
     open: Option<String>,
+    requested: Option<String>,
     generation: u64,
     snapshot: Option<Result<Snapshot, String>>,
     portals: Option<Result<Portals, String>>,
@@ -106,7 +107,26 @@ fn label(entry: &Entry) -> String {
 }
 
 impl SettingsApp {
+    pub(super) fn request_permissions(&mut self, id: String) -> Task<ParentMessage> {
+        self.sandbox.requested = Some(id);
+        self.resume_permissions()
+    }
+
+    pub(super) fn resume_permissions(&mut self) -> Task<ParentMessage> {
+        if self.sandbox.requested.is_some()
+            && self
+                .reading(enzimos_shell::system_settings::Panel::Apps)
+                .is_some()
+            && let Some(id) = self.sandbox.requested.take()
+            && self.sandbox_open() != Some(&id)
+        {
+            return self.sandbox_message(Message::Toggle(id));
+        }
+        Task::none()
+    }
+
     pub(super) fn sandbox_leave(&mut self) {
+        self.sandbox.requested = None;
         if let Some(app) = self.sandbox.open.clone() {
             let _ = self.sandbox_message(Message::Toggle(app));
         }
@@ -607,6 +627,9 @@ impl SettingsApp {
                         entry.value,
                         entry.detail.as_deref().unwrap_or("")
                     ),
+                    Category::SystemBus if entry.value == "org.freedesktop.Avahi" => {
+                        tr("shell-find-network-devices").to_owned()
+                    }
                     Category::SessionBus | Category::SystemBus | Category::Persistent => {
                         entry.value.clone()
                     }

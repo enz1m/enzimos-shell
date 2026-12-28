@@ -848,6 +848,10 @@ impl SettingsApp {
                 };
                 Task::batch([agent, preview])
             }
+            Message::SavedNotificationCount(generation, count) => {
+                self.saved_notifications = count.map(|n| (generation, n));
+                Task::none()
+            }
             Message::FilesChanged if !self.busy && !self.reading => self.read_files(),
             Message::FilesChanged => Task::none(),
             Message::AssistantAi(ai) => {

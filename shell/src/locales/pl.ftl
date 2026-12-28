@@ -7638,3 +7638,4 @@ shell-backup-drive-too-small = Ten dysk jest za mały na kopie zapasowe. Użyj w
 game-split-lock-info = Tryb gry wyłącza ochronę Linuksa przed dzielonymi blokadami. Powtarzające się blokady mogą spowolnić wszystkie aplikacje.
 compose-example = Pozwala wpisywać litery z akcentami i symbole. Naciśnij Compose, a następnie ' i e, aby wpisać é.
 desktop-version = Wersja środowiska graficznego
+notifications-saved-count = Zapisano { $count }

@@ -132,6 +132,7 @@ enum Message {
     Wallpaper(wallpaper_settings::Message),
     System(system_pages::Message),
     WallpaperFrame,
+    SavedNotificationCount(u64, Option<usize>),
     PreviewNotification,
     PreviewAlertSound,
     PreviewNotificationSent(Result<(), String>),
@@ -312,6 +313,7 @@ struct SettingsApp {
     layout_preview: bool,
     // Retain the drag host's measured rows across bar-editor views.
     layout_drag: enzui_widgets::drag_drop_host::DragHostChannel,
+    saved_notifications: Option<(u64, usize)>,
     preview_notification_busy: bool,
     login_sharing: login_sharing::LoginSharing,
     dev_tools_launch: dev_tools::DevToolsLaunch,
@@ -441,6 +443,7 @@ impl SettingsApp {
             pending: VecDeque::new(),
             layout_preview,
             layout_drag: Default::default(),
+            saved_notifications: None,
             preview_notification_busy: false,
             login_sharing: Default::default(),
             dev_tools_launch: Default::default(),

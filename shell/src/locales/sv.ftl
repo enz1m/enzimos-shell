@@ -7553,3 +7553,4 @@ shell-backup-drive-too-small = Enheten är för liten för säkerhetskopior. Anv
 game-split-lock-info = Spelläget stänger av Linux skydd mot delade lås. Upprepade lås kan göra alla appar långsammare.
 compose-example = Används för att skriva accenter och symboler. Tryck på Compose, sedan ' och e för att skriva é.
 desktop-version = Skrivbordsversion
+notifications-saved-count = Sparade: { $count }

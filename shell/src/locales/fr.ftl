@@ -7553,3 +7553,4 @@ shell-backup-drive-too-small = Ce disque est trop petit pour les sauvegardes. Ut
 game-split-lock-info = Le mode jeu désactive la protection Linux contre les verrous fractionnés. Des verrous répétés peuvent ralentir toutes les applications.
 compose-example = Permet de saisir des accents et des symboles. Appuyez sur Compose, puis sur ' et e pour écrire é.
 desktop-version = Version du bureau
+notifications-saved-count = En mémoire : { $count }

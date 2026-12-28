@@ -321,9 +321,24 @@ impl SettingsApp {
             return self.page_link_row(key);
         }
         let entry = enzimos_shell::settings_catalog::find(key).expect("Registered action setting");
+        let mut row = crate::settings_app::settings_row(entry.title());
+        if key == "notifications/clear"
+            && self.settings.notifications.policy.history
+            && let Some((generation, count)) = self.saved_notifications
+            && count > 0
+            && generation == self.settings.notifications.policy.history_generation
+        {
+            row = row.suffix(
+                enzui_widgets::text::enz_text(enzimos_shell::i18n::count(
+                    "notifications-saved-count", count,
+                ))
+                    .muted_on(self.tokens().palette.surface)
+                    .into_element(),
+            );
+        }
         self.mark_setting(
             key,
-            crate::settings_app::settings_row(entry.title())
+            row
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .id_prefix(self.scoped(format!("control-{key}")))
                 .control(

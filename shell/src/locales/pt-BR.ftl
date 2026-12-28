@@ -7553,3 +7553,4 @@ shell-backup-drive-too-small = Esta unidade é pequena demais para backups. Use 
 game-split-lock-info = O modo de jogo desativa a proteção do Linux contra bloqueios divididos. Bloqueios repetidos podem deixar todos os apps lentos.
 compose-example = Permite digitar acentos e símbolos. Pressione Compose, depois ' e a tecla e para digitar é.
 desktop-version = Versão da área de trabalho
+notifications-saved-count = Total salvo: { $count }

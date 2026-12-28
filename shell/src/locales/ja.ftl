@@ -7583,3 +7583,4 @@ shell-backup-drive-too-small = このドライブはバックアップには容�
 game-split-lock-info = ゲームモードでは Linux のスプリットロック対策が無効になります。ロックが繰り返されると全アプリの動作が遅くなることがあります。
 compose-example = アクセント付き文字や記号を入力できます。Compose、'、e の順に押すと é を入力できます。
 desktop-version = デスクトップのバージョン
+notifications-saved-count = { $count } 件保存済み

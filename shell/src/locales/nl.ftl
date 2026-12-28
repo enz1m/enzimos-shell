@@ -7553,3 +7553,4 @@ shell-backup-drive-too-small = Deze schijf is te klein voor reservekopieën. Geb
 game-split-lock-info = De spelmodus schakelt de Linux-beveiliging tegen split locks uit. Herhaalde blokkeringen kunnen alle apps vertragen.
 compose-example = Hiermee typ je accenten en symbolen. Druk op Compose, dan op ' en e om é te typen.
 desktop-version = Desktopversie
+notifications-saved-count = { $count } opgeslagen

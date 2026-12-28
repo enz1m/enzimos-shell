@@ -7583,3 +7583,4 @@ shell-backup-drive-too-small = Drive ini terlalu kecil untuk pencadangan. Gunaka
 game-split-lock-info = Mode gim menonaktifkan perlindungan Linux terhadap split lock. Penguncian berulang dapat memperlambat semua aplikasi.
 compose-example = Untuk mengetik aksen dan simbol. Tekan Compose, lalu ' dan e untuk mengetik é.
 desktop-version = Versi desktop
+notifications-saved-count = { $count } tersimpan

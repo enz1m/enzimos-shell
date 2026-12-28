@@ -7632,3 +7632,4 @@ shell-backup-drive-too-small = На этом диске слишком мало 
 game-split-lock-info = Игровой режим отключает защиту Linux от разделённых блокировок. Частые блокировки могут замедлить все приложения.
 compose-example = Позволяет вводить буквы с диакритикой и символы. Нажмите Compose, затем ' и e, чтобы ввести é.
 desktop-version = Версия рабочего стола
+notifications-saved-count = Сохранено: { $count }

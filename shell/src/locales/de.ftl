@@ -7553,3 +7553,4 @@ shell-backup-drive-too-small = Dieses Laufwerk ist zu klein für Backups. Verwen
 game-split-lock-info = Der Spielmodus deaktiviert den Split-Lock-Schutz von Linux. Wiederholte Sperren können alle Apps verlangsamen.
 compose-example = Zum Eingeben von Akzenten und Symbolen. Drücke Compose, dann ' und e für é.
 desktop-version = Desktop-Version
+notifications-saved-count = { $count } gespeichert

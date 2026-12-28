@@ -7583,3 +7583,4 @@ shell-backup-drive-too-small = 此驱动器容量太小，无法用于备份。�
 game-split-lock-info = 游戏模式会关闭 Linux 的分离锁保护。反复锁定可能会拖慢所有应用。
 compose-example = 可输入带重音的字母和符号。依次按 Compose、' 和 e 即可输入 é。
 desktop-version = 桌面版本
+notifications-saved-count = 已保存 { $count } 条

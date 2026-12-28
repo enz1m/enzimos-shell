@@ -7602,3 +7602,4 @@ shell-backup-drive-too-small = এই ড্রাইভটি ব্যাক�
 game-split-lock-info = গেম মোড Linux-এর স্প্লিট লক সুরক্ষা বন্ধ করে। বারবার লক হলে সব অ্যাপ ধীর হতে পারে।
 compose-example = স্বরচিহ্ন ও বিশেষ প্রতীক লিখতে সাহায্য করে। é লিখতে Compose, তারপর ' এবং e চাপুন।
 desktop-version = ডেস্কটপের সংস্করণ
+notifications-saved-count = { $count }টি সংরক্ষিত

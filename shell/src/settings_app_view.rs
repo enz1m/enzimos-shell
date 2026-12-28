@@ -85,6 +85,27 @@ impl SettingsApp {
             window::open_events().map(Message::Opened),
             self.shortcut_capture_subscription(),
             self.search_subscription(),
+            if self.page == Page::Notifications && self.settings.notifications.policy.history {
+                let generation = self.settings.notifications.policy.history_generation;
+                Subscription::run_with(
+                    (self.store.path().to_owned(), generation, self.files_read_at),
+                    |(path, generation, _)| {
+                        let path = path.clone();
+                        let generation = *generation;
+                        iced::futures::stream::once(async move {
+                            let count = tokio::task::spawn_blocking(move || {
+                                let now = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH).ok()?;
+                                let store = Store::at(path).ok()?;
+                                Some(store.read_notification_history(now.as_millis() as u64).ok()?.len())
+                            }).await.ok().flatten();
+                            Message::SavedNotificationCount(generation, count)
+                        })
+                    },
+                )
+            } else {
+                Subscription::none()
+            },
             if self.page == Page::Keyboard {
                 enzimos_shell::shortcut_map::key_labels_subscription().map(|labels| {
                     Message::Shortcuts(shortcuts_settings::Message::KeyLabels(labels))

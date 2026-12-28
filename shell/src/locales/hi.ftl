@@ -7602,3 +7602,4 @@ shell-backup-drive-too-small = यह ड्राइव बैकअप के 
 game-split-lock-info = गेम मोड Linux की स्प्लिट लॉक सुरक्षा बंद करता है। बार-बार लॉक लगने से सभी ऐप धीमे हो सकते हैं।
 compose-example = इससे उच्चारण चिह्न और प्रतीक टाइप कर सकते हैं। é लिखने के लिए Compose, फिर ' और e दबाएँ।
 desktop-version = डेस्कटॉप संस्करण
+notifications-saved-count = सहेजी गई सूचनाएँ: { $count }

@@ -7553,3 +7553,4 @@ shell-backup-drive-too-small = Questa unità è troppo piccola per i backup. Usa
 game-split-lock-info = La modalità gioco disattiva la protezione Linux dai blocchi divisi. Blocchi ripetuti possono rallentare tutte le app.
 compose-example = Consente di digitare accenti e simboli. Premi Compose, poi ' ed e per scrivere é.
 desktop-version = Versione del desktop
+notifications-saved-count = In memoria: { $count }

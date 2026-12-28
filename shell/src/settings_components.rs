@@ -379,13 +379,21 @@ impl SettingsApp {
         let entry = enzimos_shell::settings_catalog::find(key).expect("Registered choice setting");
         let current = current.into();
         let menu = self.scoped(key.into());
-        let width = value_menu_width(
-            std::iter::once(current.as_str())
-                .chain(choices.iter().map(|(label, _)| label.as_str())),
-        );
+        let row = crate::settings_app::settings_row(entry.title());
+        let (row, width) = if key == "windows/compose_key" {
+            let size = enzui_theme::text_scale::effective().apply_px(13.0);
+            let width = current.chars().count() as f32 * size * 0.56 + 66.0;
+            (row.suffix(self.setting_info("compose-example")), width)
+        } else {
+            let width = value_menu_width(
+                std::iter::once(current.as_str())
+                    .chain(choices.iter().map(|(label, _)| label.as_str())),
+            );
+            (row, width)
+        };
         self.mark_setting(
             key,
-            crate::settings_app::settings_row(entry.title())
+            row
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .subtitle(note.into())
                 .subtitle_wrap(true)

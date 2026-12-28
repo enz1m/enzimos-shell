@@ -7636,3 +7636,4 @@ shell-backup-drives-look-alike = Dwa dyski wyglądają tak samo. Odłącz ten, k
 shell-backup-drive-in-use = W użyciu. Zamknij otwarte pliki i odmontuj dysk.
 shell-backup-drive-too-small = Ten dysk jest za mały na kopie zapasowe. Użyj większego dysku.
 game-split-lock-info = Tryb gry wyłącza ochronę Linuksa przed dzielonymi blokadami. Powtarzające się blokady mogą spowolnić wszystkie aplikacje.
+compose-example = Pozwala wpisywać litery z akcentami i symbole. Naciśnij Compose, a następnie ' i e, aby wpisać é.

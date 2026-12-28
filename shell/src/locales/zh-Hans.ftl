@@ -7581,3 +7581,4 @@ shell-backup-drives-look-alike = 两个驱动器看起来相同。请拔下要�
 shell-backup-drive-in-use = 正在使用。请关闭打开的文件并卸载驱动器。
 shell-backup-drive-too-small = 此驱动器容量太小，无法用于备份。请使用容量更大的驱动器。
 game-split-lock-info = 游戏模式会关闭 Linux 的分离锁保护。反复锁定可能会拖慢所有应用。
+compose-example = 可输入带重音的字母和符号。依次按 Compose、' 和 e 即可输入 é。

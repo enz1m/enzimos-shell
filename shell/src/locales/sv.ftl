@@ -7551,3 +7551,4 @@ shell-backup-drives-look-alike = Två enheter ser likadana ut. Koppla ur den du 
 shell-backup-drive-in-use = Används. Stäng öppna filer och avmontera enheten.
 shell-backup-drive-too-small = Enheten är för liten för säkerhetskopior. Använd en större enhet.
 game-split-lock-info = Spelläget stänger av Linux skydd mot delade lås. Upprepade lås kan göra alla appar långsammare.
+compose-example = Används för att skriva accenter och symboler. Tryck på Compose, sedan ' och e för att skriva é.

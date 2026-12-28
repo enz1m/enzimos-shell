@@ -7551,3 +7551,4 @@ shell-backup-drives-look-alike = Deux disques se ressemblent. Débranchez celui 
 shell-backup-drive-in-use = En cours d’utilisation. Fermez les fichiers ouverts et démontez le disque.
 shell-backup-drive-too-small = Ce disque est trop petit pour les sauvegardes. Utilisez un disque plus grand.
 game-split-lock-info = Le mode jeu désactive la protection Linux contre les verrous fractionnés. Des verrous répétés peuvent ralentir toutes les applications.
+compose-example = Permet de saisir des accents et des symboles. Appuyez sur Compose, puis sur ' et e pour écrire é.

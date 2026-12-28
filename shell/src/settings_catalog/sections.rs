@@ -99,6 +99,26 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Shell,
+        label: "shell-position",
+        route: "dock/position",
+    },
+    Section {
+        category: Category::Shell,
+        label: "dock-background",
+        route: "dock/material",
+    },
+    Section {
+        category: Category::Shell,
+        label: "dock-hide",
+        route: "dock/visibility",
+    },
+    Section {
+        category: Category::Shell,
+        label: "dock-app-buttons",
+        route: "dock/show_running",
+    },
+    Section {
+        category: Category::Shell,
         label: "shell-quick-controls",
         route: "controls/network",
     },

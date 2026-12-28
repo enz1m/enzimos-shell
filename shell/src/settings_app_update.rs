@@ -933,7 +933,16 @@ impl SettingsApp {
                     None => Task::batch([numeric, close]),
                 }
             }
-            Message::Window(command) => self.chrome.run_command(command),
+            Message::Restored => {
+                self.minimized = false;
+                Task::none()
+            }
+            Message::Window(command) => {
+                if matches!(command, WindowCommand::Minimize) {
+                    self.minimized = true;
+                }
+                self.chrome.run_command(command)
+            }
             Message::WindowState(event) => self.chrome.update(event).map(Message::WindowState),
             Message::LockFontOpen(open) => self.lock_font_open(open),
             Message::LightBarTarget(target) => {

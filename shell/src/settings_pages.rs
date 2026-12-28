@@ -682,22 +682,11 @@ impl SettingsApp {
         )
     }
 
-    fn dock_card(&self) -> Option<Element<'_, Message>> {
-        let card = self
-            .section_card_for("dock/enabled", self.dock_settings()?)
-            .title(tr("shell-dock"));
-        Some(if self.dock_route_shown("visibility") {
-            card.description(tr("shell-dock-visibility-description"))
-                .into_element()
-        } else {
-            card.into_element()
-        })
-    }
     fn shell_page<'a>(&'a self, body: Column<'a, Message>, enabled: bool) -> Column<'a, Message> {
         let tab = self.tab(Category::Shell).unwrap_or_default();
         let content = match tab {
             "shell/bar" => Some(self.bar_settings(enabled)),
-            "dock/enabled" => self.dock_card(),
+            "dock/enabled" => self.dock_settings(),
             "controls/network" => Some(
                 self.section_card_for("controls/network", self.control_editor())
                     .title(tr("shell-quick-controls"))
@@ -1104,7 +1093,7 @@ impl SettingsApp {
     ) -> Column<'a, Message> {
         let subpage = self
             .subpage()
-            .filter(|_| page == self.page)
+            .filter(|_| page == self.page && page != Category::Shell)
             .and_then(settings_catalog::find_section);
         let title = enz_text(subpage.map_or_else(|| page.title(), |section| tr(section.label)))
             .size(TextSize::Title1)

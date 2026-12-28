@@ -2,7 +2,7 @@
   "format": 1,
   "id": "app-dock",
   "name": "App dock",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Optional application dock with grouped windows, folder favorites and desktop shortcuts.",
   "permissions": [
     "shell.bar",
@@ -130,7 +130,7 @@
       "kind": "integer",
       "default": 24,
       "min": 12,
-      "max": 64
+      "max": 96
     },
     {
       "key": "follow_desktop_icon_size",
@@ -144,7 +144,7 @@
       "kind": "integer",
       "default": 4,
       "min": 0,
-      "max": 24
+      "max": 32
     },
     {
       "key": "radius",
@@ -174,7 +174,7 @@
       "kind": "integer",
       "default": 8,
       "min": 0,
-      "max": 24
+      "max": 48
     },
     {
       "key": "show_running",

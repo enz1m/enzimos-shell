@@ -43,7 +43,8 @@ def import_image(request):
         if original.format not in ("PNG", "JPEG", "WEBP") or max(original.size) > 8192 or original.width * original.height > MAX_PIXELS:
             raise ValueError("Use PNG, JPEG or WebP up to 16 megapixels and 8192 px per edge")
         image = ImageOps.exif_transpose(original)
-        image.thumbnail((4096, 4096), Image.Resampling.LANCZOS)
+        max_edge = 256 if request.get("avatar") is True else 4096
+        image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
         image = image.convert("RGBA")
         image.info.clear()
         encoded = io.BytesIO()

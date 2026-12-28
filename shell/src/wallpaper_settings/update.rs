@@ -165,7 +165,13 @@ impl SettingsApp {
         self.wallpaper.cancel = Some(cancel);
         self.wallpaper.busy = true;
         self.error = None;
-        let input = serde_json::to_vec(&serde_json::json!({"source":source,"cache":cache,"expected_sha256":self.wallpaper.expected_digest.take()})).unwrap_or_default();
+        let input = serde_json::to_vec(&serde_json::json!({
+            "source": source,
+            "cache": cache,
+            "expected_sha256": self.wallpaper.expected_digest.take(),
+            "avatar": matches!(self.image_purpose, super::super::ImagePurpose::Avatar(_)),
+        }))
+        .unwrap_or_default();
         Task::perform(
             async move {
                 let (success, output) = run_child(

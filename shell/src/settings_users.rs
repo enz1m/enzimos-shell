@@ -346,7 +346,9 @@ impl SettingsApp {
             Message::Loaded(result) => {
                 let mutation = self.users.pending.is_some();
                 if mutation && let Err(error) = &result {
-                    self.error = Some(error.clone());
+                    if self.closing || self.page != Category::Users || self.users.data.is_none() {
+                        self.error = Some(error.clone());
+                    }
                     self.closing = false;
                 }
                 self.users.busy = false;

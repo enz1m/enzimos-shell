@@ -20,7 +20,6 @@ mod plugin_notifications;
 mod plugin_panel;
 mod quick_search;
 mod region;
-mod search_clipboard;
 mod shell_accessibility;
 mod shell_activity;
 mod shell_capture;

@@ -32,22 +32,7 @@ impl Shell {
     }
     pub(super) fn search_failure(&self) -> Option<&str> {
         let state = &self.search;
-        state
-            .model
-            .error
-            .as_deref()
-            .or(state.file_error.as_deref())
-            .or_else(|| {
-                if state.model.category == Some(Category::Clipboard) {
-                    state
-                        .clipboard
-                        .error
-                        .as_deref()
-                        .or(state.clipboard.notice.as_deref())
-                } else {
-                    None
-                }
-            })
+        state.model.error.as_deref().or(state.file_error.as_deref())
     }
     pub(super) fn search_expanded(&self) -> bool {
         !self.search.model.query.trim().is_empty()
@@ -345,17 +330,7 @@ impl Shell {
         } else {
             Subscription::none()
         };
-        Subscription::batch([
-            keys,
-            presses,
-            bar_presses,
-            ime,
-            height_frames,
-            self.search
-                .clipboard
-                .subscription()
-                .map(|event| message(Message::Clipboard(event))),
-        ])
+        Subscription::batch([keys, presses, bar_presses, ime, height_frames])
     }
     pub(crate) fn warm_search(&mut self) -> Task<ShellMessage> {
         let bar_epoch = self.bar_applied_epoch;

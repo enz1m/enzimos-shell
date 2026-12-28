@@ -282,7 +282,6 @@ impl SettingsApp {
                 Category::Calculator => tr("shell-sums-and-unit-conversions"),
                 Category::Files => tr("shell-file-names-in-the-folders-you-choose-below"),
                 Category::InApps => tr("shell-messages-events-and-more-from-apps-that-offer-them"),
-                Category::Clipboard => tr("shell-text-and-images-you-copied-recently"),
                 Category::Web => tr("shell-searches-the-web-only-when-you-open-a-web-result"),
             };
             sources = sources.push(self.dependent(p.enabled, || {
@@ -316,34 +315,18 @@ impl SettingsApp {
     }
     pub(super) fn quick_search_privacy_rows(&self) -> Column<'_, ParentMessage> {
         let p = &self.settings.quick_search;
-        let clipboard_on = p.enabled && p.categories.contains(&Category::Clipboard);
         column![
-                    self.switch_setting("quick-search/recent", p.recent, |v| change(
-                        Change::Recent(v)
-                    )),
-                    self.dependent(p.recent, || self.action_setting(
-                        "quick-search/clear-usage",
-                        enzimos_shell::i18n::tr("shell-clear"),
-                        "trash-2",
-                        ButtonKind::QuietDestructive,
-                        change(Change::ClearUsage),
-                    )),
-                    self.dependent(clipboard_on, || self.number_setting(
-                        "quick-search/clipboard-retention",
-                        p.clipboard_minutes.into(),
-                        1,
-                        1440,
-                        " min",
-                        |v| change(Change::ClipboardMinutes(v as u16))
-                    )),
-                    self.dependent(clipboard_on, || self.action_setting(
-                        "quick-search/clear-clipboard",
-                        enzimos_shell::i18n::tr("shell-clear"),
-                        "trash-2",
-                        ButtonKind::QuietDestructive,
-                        change(Change::ClearClipboard)
-                    )),
-                ]
+            self.switch_setting("quick-search/recent", p.recent, |v| change(Change::Recent(
+                v
+            ))),
+            self.dependent(p.recent, || self.action_setting(
+                "quick-search/clear-usage",
+                enzimos_shell::i18n::tr("shell-clear"),
+                "trash-2",
+                ButtonKind::QuietDestructive,
+                change(Change::ClearUsage),
+            )),
+        ]
         .spacing(2)
     }
     pub(super) fn quick_search_settings(&self) -> Element<'_, ParentMessage> {

@@ -2,9 +2,7 @@
 const HEIGHT_SETTLE: Duration = Duration::from_millis(60);
 use super::{
     model::Message,
-    support::{
-        clipboard_connection, elsewhere_chord, focus_if_unfocused, message, perform, source_chord,
-    },
+    support::{elsewhere_chord, focus_if_unfocused, message, perform, source_chord},
 };
 use crate::{Message as ShellMessage, Shell, notification_panel};
 use enzimos_shell::i18n::tr;
@@ -97,7 +95,6 @@ impl Shell {
                 }
                 self.search.presentation = Some(Arc::new(AtomicBool::new(true)));
                 self.search.action_busy = false;
-                self.search.copy_epoch = None;
                 self.search.feedback = None;
                 self.search.alias = None;
                 self.search.preedit = None;
@@ -636,17 +633,6 @@ impl Shell {
                             })
                         })
                     }
-                    Target::Clipboard(id) => {
-                        match self.search.clipboard.copy(id) {
-                            Ok(()) => {
-                                self.search.action_busy = true;
-                                self.search.copy_epoch = Some(self.search.epoch);
-                                self.search.feedback = Some(tr("shell-copying").into());
-                            }
-                            Err(error) => self.search.feedback = Some(error),
-                        }
-                        Task::none()
-                    }
                     Target::Desktop(action) => match action {
                         DesktopAction::Light(value) => {
                             self.search_preference_action(SettingChange::Light(value))
@@ -670,6 +656,10 @@ impl Shell {
                                     enzimos_shell::shortcuts::Event::OpenNotifications,
                                 )),
                             ])
+                        }
+                        DesktopAction::Clipboard => {
+                            let close = self.close_search();
+                            Task::batch([close, self.toggle_clipboard_panel()])
                         }
                         DesktopAction::ControlCenter => {
                             let close = self.close_search();
@@ -868,33 +858,6 @@ impl Shell {
             Message::Activated(generation, desktop_id, query, started) => {
                 self.search_activated(generation, desktop_id, query, started)
             }
-            Message::ClipboardTarget(epoch, result)
-                if self.search.clipboard.enabled && epoch == self.search.clipboard.epoch =>
-            {
-                match result {
-                    Ok(target) => self.search.clipboard.target = Some(target),
-                    Err(error) => self.search.clipboard.error = Some(error),
-                }
-                Task::none()
-            }
-            Message::Clipboard(event) => {
-                let mut focus = Task::none();
-                if let Some(result) = self.search.clipboard.message(event)
-                    && self.search.copy_epoch == Some(self.search.epoch)
-                {
-                    self.search.copy_epoch = None;
-                    self.search.action_busy = false;
-                    focus = iced::widget::operation::focus("quick-search-input");
-                    self.search.feedback = Some(match result {
-                        Ok(()) => {
-                            tr("shell-copied-to-clipboard-paste-explicitly-in-your-app").into()
-                        }
-                        Err(error) => error,
-                    });
-                }
-                self.search_recompute();
-                focus
-            }
             Message::Refresh if self.search.preedit.is_none() => {
                 self.search.apps_ready = false;
                 self.search.apps_generation = self.search.apps_generation.saturating_add(1);
@@ -905,15 +868,9 @@ impl Shell {
                 self.search.model.set_category(self.search.model.category);
                 self.search.feedback = None;
                 self.search_recompute();
-                let clipboard = self
-                    .search
-                    .clipboard
-                    .retry()
-                    .map_or_else(Task::none, clipboard_connection);
                 Task::batch([
                     self.search_scan_apps(false),
                     self.search_index(),
-                    clipboard,
                     iced::widget::operation::focus("quick-search-input"),
                 ])
             }
@@ -989,12 +946,7 @@ impl Shell {
                 let ticket = self.search.model.ticket(&item);
                 self.search_message(Message::Activate(ticket))
             }
-            Message::Tick => {
-                if self.search.clipboard.expire() {
-                    self.search_recompute();
-                }
-                Task::none()
-            }
+            Message::Tick => Task::none(),
             Message::HeightDue(epoch) => {
                 if self.search.showing
                     && epoch == self.search.height_epoch

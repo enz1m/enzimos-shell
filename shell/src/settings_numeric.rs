@@ -68,9 +68,6 @@ impl Spec {
             Change::FullscreenPadding(_) => settings.sidebar_behavior.fullscreen_padding.into(),
             Change::Compositor(key, _) => settings.compositor.value(key),
             Change::Search(SearchChange::Rows(_)) => settings.quick_search.rows.into(),
-            Change::Search(SearchChange::ClipboardMinutes(_)) => {
-                settings.quick_search.clipboard_minutes.into()
-            }
             Change::Notification(NotificationChange::Duration(_)) => {
                 (settings.notifications.policy.toast_ms / 1000) as i32
             }
@@ -140,9 +137,6 @@ impl Spec {
             Change::Search(SearchChange::Rows(_)) => {
                 Change::Search(SearchChange::Rows(value as u8))
             }
-            Change::Search(SearchChange::ClipboardMinutes(_)) => {
-                Change::Search(SearchChange::ClipboardMinutes(value as u16))
-            }
             Change::Notification(NotificationChange::Duration(_)) => {
                 Change::Notification(NotificationChange::Duration(value as u32 * 1000))
             }
@@ -194,9 +188,7 @@ impl Spec {
     pub(super) fn has_slider(&self) -> bool {
         !matches!(
             self.template,
-            Change::Search(SearchChange::ClipboardMinutes(_))
-                | Change::Clipboard(_)
-                | Change::Notification(NotificationChange::HistoryMinutes(_))
+            Change::Clipboard(_) | Change::Notification(NotificationChange::HistoryMinutes(_))
         )
     }
 }

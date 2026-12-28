@@ -548,11 +548,6 @@ impl Shell {
             && (state.tag.is_none() || !model.query.trim().is_empty())
         {
             tr("shell-type-at-least-two-characters-to-search-file-names").into()
-        } else if model.category == Some(Category::Clipboard) && !state.clipboard.enabled {
-            tr("shell-clipboard-history-is-off-enable-it-in-settings").into()
-        } else if model.category == Some(Category::Clipboard) && state.clipboard.entries.is_empty()
-        {
-            tr("shell-clipboard-history-is-empty-copy-text-or-an-image-in-an-app").into()
         } else {
             tr("shell-no-matches").into()
         }

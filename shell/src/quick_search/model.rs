@@ -1,4 +1,3 @@
-use crate::search_clipboard;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::{
     search::{
@@ -90,12 +89,10 @@ pub(crate) struct State {
     pub(super) file_index: Option<Arc<files::Index>>,
     pub(super) file_read: Option<Instant>,
     pub(super) file_error: Option<String>,
-    pub clipboard: search_clipboard::State,
     pub(super) action_busy: bool,
     /// Results chosen while shown and what was typed for them, recorded as used
     /// once the card is parked.
     pub(super) pending_uses: Vec<(String, String)>,
-    pub(super) copy_epoch: Option<u64>,
     pub(super) alias: Option<(String, String)>,
     pub(super) alias_draft: String,
     pub(super) last_query_us: u128,
@@ -227,8 +224,6 @@ pub(crate) enum Message {
     BarPressed,
     /// Whether the press a compositor command reported landed in Search.
     OutsideCheck(u64, Instant),
-    ClipboardTarget(u64, Result<enzimos_shell::clipboard::session::Target, String>),
-    Clipboard(search_clipboard::Message),
     Done(u64, Result<(), String>),
     /// An app, window or Settings page chosen in a Search that has closed.
     Opened(Result<(), String>),

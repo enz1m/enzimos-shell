@@ -1,6 +1,6 @@
 use super::{
     model::{FileKey, Message},
-    support::{clipboard_connection, perform},
+    support::perform,
 };
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::i18n::tr;
@@ -59,12 +59,6 @@ impl Shell {
                 self.search_note(tr("shell-preference-saved"));
             }
         }
-        let clipboard = self.search.clipboard.configure(
-            preferences.shows(Category::Clipboard),
-            preferences.clipboard_generation,
-            preferences.clipboard_minutes,
-        );
-        let clipboard = clipboard.map_or_else(Task::none, clipboard_connection);
         let key = preferences.shows(Category::Files).then(|| FileKey {
             revision: self.search.file_revision,
             roots: preferences.search_folders(),
@@ -126,7 +120,6 @@ impl Shell {
         self.search_recompute();
         Task::batch([
             close,
-            clipboard,
             self.launcher_read_places(),
             self.search_scan_apps(false),
             self.search_read_windows(),
@@ -405,6 +398,13 @@ impl Shell {
                 DesktopAction::Dnd(!dnd),
             ),
             (
+                "clipboard",
+                tr("shell-clipboard-history"),
+                "Super + V",
+                "clipboard",
+                DesktopAction::Clipboard,
+            ),
+            (
                 "notifications",
                 tr("shell-notification-center-2"),
                 tr("shell-read-notifications-and-history"),
@@ -476,8 +476,7 @@ impl Shell {
                 .apps
                 .iter()
                 .chain(state.windows.iter())
-                .chain(commands.iter())
-                .chain(state.clipboard.entries.iter().map(|entry| &entry.item)),
+                .chain(commands.iter()),
             query,
             category,
             &state.preferences,

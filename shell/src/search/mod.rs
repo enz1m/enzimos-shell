@@ -56,6 +56,7 @@ pub struct WindowTarget {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesktopAction {
+    Clipboard,
     Light(bool),
     Tiling(bool),
     Dnd(bool),
@@ -81,7 +82,6 @@ pub enum Target {
     Web(String),
     /// A question for the Assistant.
     Ask(String),
-    Clipboard(u64),
     /// One of an app's own results, opened by that app.
     Provider {
         provider: Box<providers::Declaration>,
@@ -791,7 +791,7 @@ fn rank_bounded<'a>(
                     .and_then(|icon| EVERYDAY_APPS.iter().position(|app| *app == icon))
                     .unwrap_or(EVERYDAY_APPS.len()),
                 (
-                    if item.category == Category::Clipboard || item.settings_rank.is_some() {
+                    if item.settings_rank.is_some() {
                         ordinal
                     } else {
                         0

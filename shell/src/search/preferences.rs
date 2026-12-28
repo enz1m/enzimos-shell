@@ -12,18 +12,16 @@ pub enum Category {
     Files,
     /// Results from inside apps, through their search providers.
     InApps,
-    Clipboard,
     Web,
 }
 impl Category {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Apps,
         Self::Windows,
         Self::Actions,
         Self::Calculator,
         Self::Files,
         Self::InApps,
-        Self::Clipboard,
         Self::Web,
     ];
     pub fn key(self) -> &'static str {
@@ -34,7 +32,6 @@ impl Category {
             Self::Calculator => "calculator",
             Self::Files => "files",
             Self::InApps => "in_apps",
-            Self::Clipboard => "clipboard",
             Self::Web => "web",
         }
     }
@@ -46,7 +43,6 @@ impl Category {
             Self::Calculator => tr("shell-calculator"),
             Self::Files => tr("shell-files"),
             Self::InApps => tr("shell-in-apps"),
-            Self::Clipboard => tr("shell-clipboard"),
             Self::Web => tr("shell-web"),
         }
     }
@@ -82,8 +78,6 @@ pub struct Preferences {
     pub places: Vec<String>,
     pub places_hidden: Vec<String>,
     pub aliases: BTreeMap<String, String>,
-    pub clipboard_minutes: u16,
-    pub clipboard_generation: u64,
     pub web_provider: WebProvider,
     /// Search providers (by desktop entry ID) the person switched on or off;
     /// the rest follow [`Preferences::provider_on`]'s default.
@@ -128,8 +122,6 @@ impl Default for Preferences {
             places: Vec::new(),
             places_hidden: Vec::new(),
             aliases: BTreeMap::new(),
-            clipboard_minutes: 30,
-            clipboard_generation: 0,
             web_provider: WebProvider::default(),
             provider_choices: BTreeMap::new(),
             sources: SOURCES,
@@ -184,8 +176,6 @@ pub enum Change {
     /// A folder shown beside the apps or not.
     Place(String, bool),
     Alias(String, Option<String>),
-    ClipboardMinutes(u16),
-    ClearClipboard,
     WebProvider(WebProvider),
     /// A search provider (desktop entry ID) on or off.
     Provider(String, bool),
@@ -271,7 +261,14 @@ impl Preferences {
         let Some(value) = value else {
             return Ok(Self::default());
         };
-        let mut result: Self = serde_json::from_value(value.clone())
+        let mut value = value.clone();
+        if let Some(categories) = value
+            .get_mut("categories")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            categories.retain(|source| source != "clipboard");
+        }
+        let mut result: Self = serde_json::from_value(value)
             .map_err(|_| tr("shell-invalid-quick-search-preferences"))?;
         // The older sources schema predates app-provided results.
         if result.sources < 1
@@ -293,7 +290,6 @@ impl Preferences {
     }
     pub fn validate(&self) -> Result<(), String> {
         if !(4..=12).contains(&self.rows)
-            || !(1..=1440).contains(&self.clipboard_minutes)
             || self.categories.len() > Category::ALL.len()
             || self.provider_choices.len() > 64
             || self.provider_choices.keys().any(|key| !provider_key(key))
@@ -461,13 +457,6 @@ impl Preferences {
                     next.aliases.remove(&key);
                 }
             }
-            Change::ClipboardMinutes(value) => next.clipboard_minutes = *value,
-            Change::ClearClipboard => {
-                next.clipboard_generation = next
-                    .clipboard_generation
-                    .checked_add(1)
-                    .ok_or_else(|| tr("shell-clipboard-generations-exhausted"))?;
-            }
             Change::WebProvider(value) => next.web_provider = *value,
             Change::Provider(key, on) => {
                 if !provider_key(key) {
@@ -495,6 +484,8 @@ impl Preferences {
         let object = document["quick_search"]
             .as_object_mut()
             .ok_or_else(|| tr("shell-invalid-quick-search-preferences"))?;
+        object.remove("clipboard_minutes");
+        object.remove("clipboard_generation");
         for (key, value) in encoded
             .as_object()
             .ok_or_else(|| tr("shell-invalid-quick-search-preferences"))?

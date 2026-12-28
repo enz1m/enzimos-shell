@@ -816,13 +816,6 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Search,
-        "quick-search/clipboard",
-        "shell-search-clipboard-history",
-        "shell-sources",
-        "shell-copied-text-images-clipboard-privacy"
-    ),
-    entry!(
-        Search,
         "quick-search/web",
         "shell-browser-search",
         "shell-sources",
@@ -869,20 +862,6 @@ pub static ENTRIES: &[Entry] = &[
         "shell-clear-search-ranking",
         "shell-ranking-privacy",
         "shell-forget-usage-history"
-    ),
-    entry!(
-        Search,
-        "quick-search/clipboard-retention",
-        "shell-clipboard-retention",
-        "shell-ranking-privacy",
-        "shell-expiry-minutes-history-copied"
-    ),
-    entry!(
-        Search,
-        "quick-search/clear-clipboard",
-        "shell-clear-clipboard-history",
-        "shell-ranking-privacy",
-        "shell-erase-copied-text-images"
     ),
     entry!(
         Search,

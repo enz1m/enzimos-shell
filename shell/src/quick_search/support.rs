@@ -1,6 +1,5 @@
 use super::model::Message;
 use crate::Message as ShellMessage;
-use enzimos_shell::i18n::tr;
 use enzimos_shell::search::Category;
 use iced::Task;
 
@@ -23,18 +22,6 @@ pub(super) fn perform<T: Send + 'static>(
 ) -> Task<ShellMessage> {
     Task::perform(future, move |value| message(map(value)))
 }
-pub(super) fn clipboard_connection(epoch: u64) -> Task<ShellMessage> {
-    perform(
-        async move {
-            tokio::task::spawn_blocking(enzimos_shell::clipboard::session::Target::from_environment)
-                .await
-                .map_err(|_| tr("shell-clipboard-scope-check-stopped").to_owned())
-                .and_then(|value| value)
-        },
-        move |value| Message::ClipboardTarget(epoch, value),
-    )
-}
-
 pub(crate) fn source_chord(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
@@ -49,9 +36,13 @@ pub(crate) fn source_chord(
         return None;
     }
     let digit = value.as_bytes()[0];
-    (b'0'..=b'8')
-        .contains(&digit)
-        .then(|| (digit != b'0').then(|| Category::ALL[usize::from(digit - b'1')]))
+    if digit == b'0' {
+        return Some(None);
+    }
+    Category::ALL
+        .get(usize::from(digit.checked_sub(b'1')?))
+        .copied()
+        .map(Some)
 }
 
 /// The keys that take what is typed elsewhere: to the Assistant or the web.

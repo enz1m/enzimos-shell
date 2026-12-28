@@ -1595,11 +1595,7 @@ impl Shell {
     fn settings_maintenance(&mut self) -> Task<Message> {
         let native = self.clipboard_native_sync();
         let expired = self.clipboard_expire() | self.clipboard_forget();
-        let search_expired = self.search.clipboard.expire();
-        if search_expired {
-            self.search_recompute();
-        }
-        if expired || search_expired {
+        if expired {
             self.quiet = false;
             self.redraw_only = None;
         }

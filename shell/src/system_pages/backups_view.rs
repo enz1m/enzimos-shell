@@ -98,6 +98,12 @@ impl SettingsApp {
                     tr!("shell-backup-copy-failed", "drive" => where_, "server" => safety.remote.server_name().to_owned()),
                     Some((tr("shell-check"), BadgeTone::Warning)),
                 ),
+                "completed" if safety.points_error.is_some() => (
+                    "shield-alert",
+                    tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
+                    next,
+                    Some((tr("shell-check"), BadgeTone::Warning)),
+                ),
                 "completed" => (
                     "shield-check",
                     tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),

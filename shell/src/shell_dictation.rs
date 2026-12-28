@@ -114,6 +114,7 @@ impl Surface {
 pub(super) enum Event {
     State(Status),
     Level(u8),
+    Reposition,
     Placed(Surface, BarEdge, Result<ControlGeometry, String>),
     Reveal(window::Id),
     BeginWave(u64),
@@ -270,6 +271,7 @@ impl Shell {
                 self.quiet = !self.dictation.wave || !self.tokens().motion.reduced_motion;
                 Task::none()
             }
+            Event::Reposition => self.place_dictation(),
             Event::Placed(kind, bar, geometry) => {
                 self.dictation.placing = false;
                 if self.dictation.status.surface() != Some(kind) {
@@ -282,6 +284,12 @@ impl Shell {
                         return Task::none();
                     }
                 };
+                // prepare_overlay also resizes and centres an existing prompt.
+                if kind == Surface::Permission
+                    && let Some(id) = self.dictation.permission
+                {
+                    return crate::resize_chrome(id, Size::new(geometry.width, geometry.height));
+                }
                 let (id, open) = window::open(window_settings(
                     kind.class(),
                     geometry.width,
@@ -400,15 +408,14 @@ impl Shell {
         Task::batch([timer, close, indicator, self.place_dictation()])
     }
 
-    pub(super) fn place_dictation(&mut self) -> Task<Message> {
+    fn place_dictation(&mut self) -> Task<Message> {
         let Some(kind) = self.dictation.status.surface() else {
             return Task::none();
         };
-        let exists = match kind {
-            Surface::Indicator => self.dictation.indicator.is_some(),
-            Surface::Permission => self.dictation.permission.is_some(),
-        };
-        if exists || self.dictation.placing || (kind == Surface::Indicator && !self.bar_ready) {
+        if self.dictation.placing
+            || (kind == Surface::Indicator
+                && (!self.bar_ready || self.dictation.indicator.is_some()))
+        {
             return Task::none();
         }
         self.dictation.placing = true;
@@ -446,6 +453,9 @@ impl Shell {
             return Task::none();
         }
         self.dictation.permission = None;
+        if self.dictation.status == Status::DownloadSpeech {
+            return self.dictation_state(Status::Idle);
+        }
         let answer = self.dictation.permission_answer.take().unwrap_or(false);
         if self.dictation.status != Status::Permission {
             return Task::none();

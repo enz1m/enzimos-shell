@@ -327,7 +327,8 @@ impl Shell {
                             self.settings_shortcut(),
                             self.sync_secondary_bars(),
                             self.notification_geometry_changed(),
-                            self.place_dictation(),
+                            // Measure after this update publishes the new text scale.
+                            Task::done(Message::Dictation(crate::shell_dictation::Event::Reposition)),
                             Task::done(Message::WarmControls),
                         ]))
                     }

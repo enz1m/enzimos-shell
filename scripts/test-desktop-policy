@@ -302,6 +302,13 @@ blocker.at = { x = 0, y = 0 }; blocker.size = { x = 1440, y = 900 }
 windows = { blocker, game }
 enzui_desktop_cascade(game)
 assert(game.at.x == 0 and game.at.y == 0, "an output-covering game keeps its placement")
+game.borderless_fullscreen = false
+for _, mode in ipairs({1, 2}) do
+    game.fullscreen = mode
+    enzui_desktop_cascade(game)
+    assert(game.at.x == 0 and game.at.y == 0, "maximized and fullscreen windows keep their placement")
+end
+game.fullscreen = 0
 assert(enzui_set_desktop_modes(false, { [1] = true }) == "ok")
 local tiled = window('0x46'); tiled.workspace = { id = 1 }; tiled.monitor = screen; tiled.at = { x = 620, y = 290 }
 windows = { blocker, tiled }

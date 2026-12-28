@@ -393,6 +393,7 @@ end
 -- Wrap the cascade to the work-area corner once it reaches the opposite edge.
 local CASCADE = 40
 function enzui_desktop_cascade(window)
+    if window and window.fullscreen and window.fullscreen ~= 0 then return end
     if not (window and regular(window) and window.floating and not window.borderless_fullscreen and window.at and window.size) then return end
     local id = workspace_of(window)
     if id == nil or enzui_desktop_tiling_at(id) then return end

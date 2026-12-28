@@ -9,12 +9,13 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 26 then
+if enzui_panel_policy_installed ~= 27 then
     local function consent_window(window)
         return window and (window.class == "dev.enzim.AssistantPanel"
             or window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent")
     end
     local function place_consent(prompt, panel)
+        if prompt.fullscreen and prompt.fullscreen ~= 0 then return false end
         local m = panel.monitor
         local x, y, width, height = enzui_app_work_area(m, m.reserved)
         -- Reserve the whole surface so expanding the panel cannot cover a decision.
@@ -238,7 +239,7 @@ if enzui_panel_policy_installed ~= 26 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 26
+    enzui_panel_policy_installed = 27
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it, and a

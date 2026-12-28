@@ -1,5 +1,6 @@
 use super::*;
 use crate::settings_app::row_form::{OpenForm, RowForm, form_row};
+use crate::settings_app::storage::DriveSpace;
 use enzimos_shell::disks::{Disk, FILESYSTEMS, size_text, valid_label};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
@@ -55,6 +56,8 @@ impl Form {
 
 #[derive(Default)]
 pub(super) struct Disks {
+    space: DriveSpace,
+    checking: std::collections::HashSet<String>,
     disks: Option<Result<Vec<Disk>, String>>,
     loading: bool,
     epoch: u64,
@@ -74,6 +77,7 @@ pub(super) struct Disks {
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum DisksMessage {
     Read(u64, Result<Vec<Disk>, String>),
+    Space(u64, String, Option<(u64, u64)>),
     Open(Form),
     Fs(String),
     Label(String),
@@ -163,9 +167,49 @@ impl SettingsApp {
         let state = &mut self.system.disks;
         match message {
             DisksMessage::Read(epoch, result) => {
+                if epoch != state.epoch {
+                    return Task::none();
+                }
+                state.loading = false;
+                state.disks = Some(result);
+                let mut tasks = Vec::new();
+                for disk in state.disks.iter().flatten().flatten().filter(|d| !d.system) {
+                    let [part] = disk.partitions.as_slice() else {
+                        continue;
+                    };
+                    let Some(path) = part.mounts.first().cloned() else {
+                        continue;
+                    };
+                    let id = disk.path.clone();
+                    if !state.checking.insert(id.clone()) {
+                        continue;
+                    }
+                    tasks.push(Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || {
+                                let fs = rustix::fs::statvfs(path).ok()?;
+                                (fs.f_blocks > 0).then_some((
+                                    fs.f_blocks * fs.f_frsize,
+                                    fs.f_bavail * fs.f_frsize,
+                                ))
+                            })
+                            .await
+                            .ok()
+                            .flatten()
+                        },
+                        move |space| wrap(DisksMessage::Space(epoch, id, space)),
+                    ));
+                }
+                Task::batch(tasks)
+            }
+            DisksMessage::Space(epoch, id, space) => {
+                state.checking.remove(&id);
                 if epoch == state.epoch {
-                    state.loading = false;
-                    state.disks = Some(result);
+                    if let Some(space) = space {
+                        state.space.insert(id, space);
+                    } else {
+                        state.space.remove(&id);
+                    }
                 }
                 Task::none()
             }
@@ -606,12 +650,22 @@ impl SettingsApp {
         &'a self,
         body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {
-        let body = if self.offers(enzimos_shell::platform::Feature::Disks) {
-            self.disks_page(body)
-        } else {
+        if self.offers(enzimos_shell::platform::Feature::Disks) && self.storage.drive.is_some() {
+            return self.disks_page(body);
+        }
+        let drives = self
+            .system
+            .disks
+            .disks
+            .as_ref()
+            .and_then(|d| d.as_ref().ok());
+        let body =
+            body.push(self.storage_view(drives.map(Vec::as_slice), &self.system.disks.space));
+        if self.storage.inside() {
             body
-        };
-        self.storage_cards(body)
+        } else {
+            self.storage_cards(body)
+        }
     }
     fn disks_page<'a>(
         &'a self,
@@ -667,6 +721,14 @@ impl SettingsApp {
                 .into_element()
         };
         for (disk_index, disk) in disks.iter().enumerate() {
+            if self
+                .storage
+                .drive
+                .as_ref()
+                .is_some_and(|id| *id != disk.path && disks.iter().any(|d| d.path == *id))
+            {
+                continue;
+            }
             let locked = disk.system || disk.read_only;
             let mut rows = column![self.disk_bar(disk)].spacing(6);
             let mut list = column![].spacing(2);

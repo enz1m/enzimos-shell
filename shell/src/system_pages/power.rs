@@ -430,35 +430,6 @@ impl SettingsApp {
             ))
             .into_element()
     }
-    fn personal_storage_card(&self) -> Element<'_, Parent> {
-        let busy = self.system.reading_storage;
-        let mut storage = column![
-            self.mark_setting(
-                "about/storage",
-                crate::settings_app::settings_row(tr("shell-personal-folder-sizes"))
-                    .icon("hard-drive")
-                    .action(
-                        if busy { tr("shell-calculating-storage") } else { tr("shell-calculate-storage") },
-                        Parent::System(Message::ReadHomeStorage)
-                    )
-                    .enabled(!busy && self.controls_live())
-                    .into_element()
-            )
-        ].spacing(2);
-        match &self.system.home_storage {
-            Some(Ok(rows)) => {
-                for (label, size) in rows {
-                    storage = storage.push(self.property_row(label.clone(), bytes(*size)));
-                }
-            }
-            Some(Err(message)) => storage = storage.push(self.caption_row(message.clone())),
-            None => {}
-        }
-        self.section_card_for("about/storage", storage)
-            .title(tr("shell-personal-storage"))
-            .description(tr("shell-personal-storage-description"))
-            .into_element()
-    }
     /// What the Storage & Memory page shows under the disks.
     pub(super) fn storage_cards<'a>(
         &'a self,
@@ -468,8 +439,7 @@ impl SettingsApp {
             Some(Reading::Power(power)) => Some(power),
             _ => None,
         };
-        body.push(self.personal_storage_card())
-            .push(self.tmp_storage_card(power.as_ref()))
+        body.push(self.tmp_storage_card(power.as_ref()))
             .push(self.memory_card(power.as_ref()))
     }
     fn memory_card<'a>(&'a self, power: Option<&Power>) -> Element<'a, Parent> {

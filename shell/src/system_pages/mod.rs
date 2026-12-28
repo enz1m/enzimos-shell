@@ -117,8 +117,6 @@ pub(super) struct State {
     screen_reader: accessibility::ScreenReader,
     microphone: sound::Microphone,
     about_details: bool,
-    home_storage: Option<Result<Vec<(String, u64)>, String>>,
-    reading_storage: bool,
 }
 
 pub(super) struct ParentalEdit {
@@ -224,8 +222,6 @@ impl State {
             servers: servers::Servers::default(),
             screen_reader: accessibility::ScreenReader::default(),
             about_details: false,
-            home_storage: None,
-            reading_storage: false,
         }
     }
 }
@@ -271,8 +267,6 @@ pub(super) enum Message {
     Backups(backups::BackupsMessage),
     LayoutQuery(Option<String>),
     AboutDetails(bool),
-    ReadHomeStorage,
-    HomeStorageRead(Result<Vec<(String, u64)>, String>),
     SetLayouts(Vec<String>),
     UseLayoutsAtSignIn,
     SignInSaved(Result<(), String>),
@@ -625,7 +619,11 @@ impl SettingsApp {
             return Task::batch([space, files, self.read_panel(force)]);
         }
         if self.page == Category::Disks {
-            return Task::batch([self.disks_read(force), self.read_panel(force)]);
+            return Task::batch([
+                self.storage_load(),
+                self.disks_read(force),
+                self.read_panel(force),
+            ]);
         }
         if self.page == Category::Ai {
             return Task::batch([
@@ -1248,21 +1246,6 @@ impl SettingsApp {
             Message::Fingerprint(message) => self.fingerprint_message(message),
             Message::Face(message) => self.face_message(message),
             Message::BackupSpace(message) => self.backup_space_message(message),
-            Message::ReadHomeStorage => {
-                if self.system.reading_storage {
-                    return Task::none();
-                }
-                self.system.reading_storage = true;
-                let backend = self.system.backend.clone();
-                Task::perform(async move { backend.home_storage().await }, |result| {
-                    Parent::System(Message::HomeStorageRead(result))
-                })
-            }
-            Message::HomeStorageRead(result) => {
-                self.system.home_storage = Some(result);
-                self.system.reading_storage = false;
-                Task::none()
-            }
             Message::AboutDetails(open) => {
                 self.system.about_details = open;
                 Task::none()

@@ -60,6 +60,12 @@ impl SettingsApp {
     }
     pub(super) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.storage.running() {
+                iced::time::every(std::time::Duration::from_millis(150))
+                    .map(|_| Message::Storage(super::storage::Step::Tick))
+            } else {
+                Subscription::none()
+            },
             if self.minimized {
                 window::events().filter_map(|(_, event)| {
                     matches!(event, window::Event::Focused).then_some(Message::Restored)
@@ -414,7 +420,10 @@ impl SettingsApp {
                         .aria_label(tr("shell-navigation-back"))
                         .tooltip("")
                         .id(navigation::BACK_BUTTON.into())
-                        .enabled(self.navigation.can_go_back() && !self.closing)
+                        .enabled(
+                            (self.navigation.can_go_back() || self.storage.inside())
+                                && !self.closing,
+                        )
                         .into_element(),
                     )
                     .leading(

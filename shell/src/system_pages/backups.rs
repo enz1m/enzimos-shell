@@ -160,7 +160,7 @@ fn send(message: BackupsMessage) -> Parent {
     Parent::System(Message::Backups(message))
 }
 
-pub(super) fn when(text: &str, now: chrono::DateTime<chrono::Local>) -> String {
+pub(in crate::settings_app) fn when(text: &str, now: chrono::DateTime<chrono::Local>) -> String {
     use chrono::TimeZone;
     let parsed = chrono::DateTime::parse_from_rfc3339(text)
         .map(|time| time.with_timezone(&chrono::Local))

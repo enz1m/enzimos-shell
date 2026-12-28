@@ -140,6 +140,12 @@ impl SettingsApp {
             _ => Task::none(),
         };
         let task = match message {
+            Message::Storage(step) => self.storage_update(step),
+            Message::NavigateBack | Message::HistoryButton(false)
+                if self.page == Page::Disks && self.storage.inside() =>
+            {
+                self.storage_update(storage::Step::Back)
+            }
             Message::FileChooser(message) => self.file_chooser_message(message),
             Message::Startup(message) => self.startup_message(message),
             Message::Center(event) => self.center_event(event),

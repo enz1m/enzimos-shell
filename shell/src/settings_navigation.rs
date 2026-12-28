@@ -336,6 +336,7 @@ impl SettingsApp {
 
     /// A failed change is reported on the page it was made on.
     pub(super) fn leave_page_error(&mut self, target: Category) {
+        self.storage.leave();
         if target != self.page {
             self.error = None;
         }

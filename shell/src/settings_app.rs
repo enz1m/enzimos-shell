@@ -72,6 +72,7 @@ mod settings_file_chooser;
 mod settings_startup;
 #[path = "shortcuts_settings.rs"]
 mod shortcuts_settings;
+mod storage;
 mod system_pages;
 #[path = "theme_preview.rs"]
 mod theme_preview;
@@ -124,6 +125,7 @@ const SEARCH_FIELD: &str = "settings-find";
 
 #[derive(Clone, Debug)]
 enum Message {
+    Storage(storage::Step),
     FileChooser(settings_file_chooser::Message),
     Startup(settings_startup::Message),
     Controls(control_editor::Message),
@@ -245,6 +247,7 @@ struct SettingsApp {
     controls: control_editor::State,
     wallpaper: wallpaper_settings::State,
     system: system_pages::State,
+    storage: storage::State,
     agent: settings_app_center::Agent,
     process: enzui_agent_app::AgentProcess<Message>,
     file_chooser: settings_file_chooser::State,
@@ -397,6 +400,7 @@ impl SettingsApp {
             theme_editor_generation: 0,
             wallpaper: wallpaper_settings::State::for_environment(),
             system: system_pages::State::for_environment(),
+            storage: storage::State::default(),
             agent: settings_app_center::Agent::start(),
             process: enzui_agent_app::AgentProcess::desktop(None),
             file_chooser: settings_file_chooser::State::default(),

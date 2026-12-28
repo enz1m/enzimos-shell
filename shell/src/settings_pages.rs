@@ -1099,7 +1099,23 @@ impl SettingsApp {
             .size(TextSize::Title1)
             .heading(enzui_core::semantics::HeadingLevel::Page)
             .into_element();
-        body = body.push(if subpage.is_some() {
+        body = body.push(if page == Category::Disks && self.storage.inside() {
+            row![
+                enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                    "navigation.back",
+                    Message::Storage(super::storage::Step::Back)
+                )
+                .aria_label(tr!("shell-back-to", "page" => page.title().to_owned()))
+                .into_element(),
+                enz_text(self.storage.title())
+                    .size(TextSize::Title1)
+                    .heading(enzui_core::semantics::HeadingLevel::Page)
+                    .into_element(),
+            ]
+            .align_y(iced::Alignment::Center)
+            .spacing(6)
+            .into()
+        } else if subpage.is_some() {
             row![
                 enzui_widgets::toolbar_icon::enz_toolbar_icon(
                     "navigation.back",

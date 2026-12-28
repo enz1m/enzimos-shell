@@ -386,10 +386,18 @@ impl SettingsApp {
             LockLayout::Corner => (190.0, 38.0, 265.0, false, 475.0, 133.0),
         };
         let time = if stacked { "09\n41" } else { "09:41" };
-        let (paths, fw, _) = enzimos_shell::lock_fonts::outlines(p.font_family(), p.weight, time)
+        let (paths, fw, fh) = enzimos_shell::lock_fonts::outlines(p.font_family(), p.weight, time)
             .or_else(|| enzimos_shell::lock_fonts::outlines("Fredoka", 600, time))
             .expect("bundled clock font");
-        let scale = w / fw;
+        let clock_bottom = match p.layout {
+            LockLayout::Centered | LockLayout::Stacked => uy - 21.0,
+            LockLayout::Split | LockLayout::Corner => 232.0,
+        };
+        let medium = ClockSize::Medium.factor().sqrt();
+        let large = ClockSize::Large.factor().sqrt();
+        let scale = (w / fw / medium).min((clock_bottom - cy) / fh / large)
+            * p.size.factor().sqrt();
+        let w = fw * scale;
         let opacity = match p.material() {
             LockMaterial::Simple => "1",
             LockMaterial::Glass => ".48",

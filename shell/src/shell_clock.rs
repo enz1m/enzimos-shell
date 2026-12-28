@@ -391,7 +391,6 @@ impl Shell {
                 let reason = match failure {
                     Failure::Closed => "shell-open-calendar-to-see-events",
                     Failure::Unavailable => "shell-events-need-the-enzui-mcp-center",
-                    Failure::BrokerUnavailable => "shell-the-mcp-center-did-not-answer",
                     _ => "shell-events-could-not-be-read",
                 };
                 let (label, action, id) = match failure {

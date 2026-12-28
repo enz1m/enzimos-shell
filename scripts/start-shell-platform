@@ -1262,26 +1262,26 @@ def installed_terminal():
 
 
 def enroll(config_home, kind, identity, name, folder):
-    """Gives one component its own MCP Center identity, once per account.
-
-    Enrolled the first time the account logs in with the broker installed, so
-    no identity is baked into an image or shared. An existing credential file
-    is never replaced: a revocation in Settings stays revoked. Failure only
-    leaves the component unregistered."""
+    """Enrolls a component on first login and repairs missing registrations in the background.
+    An existing credential file is never replaced, and revoked registrations stay revoked."""
     center = shutil.which("enzui-center", path="/usr/bin:/usr/local/bin")
     if center is None:
         return
     directory = config_home / "enzui" / folder
     target = directory / f"{identity}.credential.json"
     try:
-        if target.exists() or target.is_symlink():
+        if target.is_symlink():
             return
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = directory.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             return
-        subprocess.run([center, "enroll", kind, "--id", identity, "--name", name, "--output", str(target)],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        args = [center, "enroll", kind, "--id", identity, "--output", str(target)]
+        detached = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if target.exists():
+            subprocess.Popen([*args, "--repair"], **detached)
+        else:
+            subprocess.run([*args, "--name", name], **detached, timeout=15)
     except (OSError, subprocess.SubprocessError):
         pass
 

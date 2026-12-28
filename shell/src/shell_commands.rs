@@ -154,11 +154,7 @@ impl Shell {
                     .is_some_and(|snapshot| snapshot.tiling),
             )),
             Command::FocusDock => self.dock_focus_keyboard(),
-            Command::Dock => self.dock_save(enzimos_shell::dock::Change::Enabled(
-                !self
-                    .dock_owner()
-                    .is_some_and(|owner| owner.preferences.enabled),
-            )),
+            Command::Dock => self.toggle_dock(),
             Command::Notifications => {
                 self.notification_message(crate::notification_panel::Message::Shortcut(
                     enzimos_shell::shortcuts::Event::OpenNotifications,

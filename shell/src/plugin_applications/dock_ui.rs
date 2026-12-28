@@ -3121,7 +3121,15 @@ impl Shell {
             })
     }
 
-    fn dock_enable_from_search(&mut self, item: enzimos_shell::search::Item) -> Task<Message> {
+    pub(crate) fn toggle_dock(&mut self) -> Task<Message> {
+        if let Some(owner) = self.dock_owner() {
+            return self.dock_save(Change::Enabled(!owner.preferences.enabled));
+        }
+        // The bundled Dock starts disabled, so it has no live owner to save through.
+        self.dock_enable(None)
+    }
+
+    fn dock_enable(&mut self, item: Option<enzimos_shell::search::Item>) -> Task<Message> {
         if !self.dock_can_offer_opt_in() {
             return Task::none();
         }
@@ -3133,19 +3141,24 @@ impl Shell {
         else {
             return Task::none();
         };
-        let id = item
-            .dock_pin_id(|id| {
+        let pin = item.map(|item| {
+            item.dock_pin_id(|id| {
                 offer.config()["pins"]
                     .as_array()
                     .is_some_and(|pins| pins.iter().any(|pin| pin == id))
             })
-            .to_owned();
+            .to_owned()
+        });
         self.dock.search_saving = true;
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
                     let store = enzimos_shell::plugins::store::Store::for_settings(settings)?;
-                    store.enable_dock_and_pin(&offer, id).map(|_| ())
+                    match pin {
+                        Some(id) => store.enable_dock_and_pin(&offer, id),
+                        None => store.enable_dock(offer.digest(), true),
+                    }
+                    .map(|_| ())
                 })
                 .await
                 .map_err(|_| tr("shell-application-surface-writer-stopped").to_owned())?
@@ -3279,7 +3292,7 @@ impl Shell {
                 let pinned = self.dock.preferences.pins.iter().any(|pin| pin == id);
                 self.dock_save(Change::Pin(id.to_owned(), !pinned))
             }
-            Some("enable-and-pin") => self.dock_enable_from_search(item),
+            Some("enable-and-pin") => self.dock_enable(Some(item)),
             Some("open") => {
                 let ticket = self.search.model.ticket(&item);
                 self.search_message(crate::quick_search::Message::Activate(ticket))

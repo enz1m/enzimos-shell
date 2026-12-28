@@ -1125,7 +1125,7 @@ pub static ENTRIES: &[Entry] = &[
     entry!(
         Shell,
         "plugins/install",
-        "shell-local-package",
+        "plugin-install-file",
         "shell-plugins",
         "shell-package-review-permissions-extension"
     ),

@@ -17,7 +17,6 @@ use enzui_widgets::{
     keyed_row::keyed_column,
     stepper::enz_stepper,
     text::enz_text,
-    text_field::enz_text_field,
     toggle::enz_toggle,
 };
 use iced::{
@@ -183,7 +182,6 @@ pub(super) struct State {
     store: Option<Store>,
     data: Option<Data>,
     selected: Option<String>,
-    path: String,
     review: Option<Review>,
     review_generation: u64,
     review_busy: bool,
@@ -312,8 +310,7 @@ impl State {
 pub(super) enum Message {
     Read(Result<Data, String>),
     Saved(Result<Data, String>),
-    Path(String),
-    Review,
+    Review(PathBuf),
     ReviewInstalled(String, String),
     Reviewed(u64, Result<Arc<Package>, String>),
     Grant(Permission, bool),
@@ -469,22 +466,8 @@ impl SettingsApp {
                     }
                 }
             }
-            Message::Path(path) => {
-                if path.len() <= 4096 {
-                    self.plugins.path = path;
-                    self.plugins.review = None;
-                    self.plugins.review_generation = self.plugins.review_generation.wrapping_add(1);
-                }
-                Task::none()
-            }
-            Message::Review => {
-                if self.plugins.review_busy {
-                    return Task::none();
-                }
-                let path = PathBuf::from(&self.plugins.path);
-                if !path.is_absolute() {
-                    self.plugins.error =
-                        Some(tr("shell-choose-an-absolute-local-enzplugin-file-path").into());
+            Message::Review(path) => {
+                if self.plugins.review_busy || !path.is_absolute() {
                     return Task::none();
                 }
                 self.plugins.review = None;
@@ -758,7 +741,7 @@ impl SettingsApp {
         }
         if !configured {
             list = list.push(
-                enz_text(enzimos_shell::i18n::tr("shell-no-plugin-catalogue-is-set-up-to-use-one-enrol-its-reviewed-root-in-config-e"))
+                enz_text(tr("shell-no-plugin-catalogue-is-configured"))
                     .muted_on(palette.surface)
                     .into_element(),
             );
@@ -826,42 +809,28 @@ impl SettingsApp {
     pub(super) fn plugins_view(&self) -> Element<'_, AppMessage> {
         let palette = self.tokens().palette;
         let enabled = !self.closing;
-        let mut body = column![
-            enz_text(tr(
-                "shell-install-local-packages-only-after-reviewing-their-requested-permissions-plug"
-            ))
-            .muted_on(palette.surface)
-            .into_element()
-        ]
-        .spacing(16)
-        .width(Length::Fill);
+        let mut body = column![].spacing(16).width(Length::Fill);
         if !runtime_available() {
-            body=body.push(enz_text(tr("shell-activation-requires-a-fresh-managed-desktop-with-delegated-plugin-isolation")).into_element());
+            body = body.push(enz_text(tr("plugin-session-unavailable")).wrap(true).into_element());
         }
-        body = body
-            .push(
-                self.mark_setting(
-                    "plugins/install",
-                    enz_text_field(
-                        enzimos_shell::i18n::current().text("shell-local-package"),
-                        enzimos_shell::i18n::current()
-                            .text("shell-absolute-path-to-a-enzplugin-file"),
-                        &self.plugins.path,
-                        |v| message(Message::Path(v)),
+        body = body.push(self.mark_setting(
+            "plugins/install",
+            super::settings_row(tr("plugin-install-file"))
+                .subtitle(tr("plugin-review-permissions"))
+                .subtitle_wrap(true)
+                .icon("package")
+                .control(
+                    enz_button(
+                        tr("shell-choose-file"),
+                        AppMessage::FileChooser(super::settings_file_chooser::Message::OpenPlugin),
                     )
-                    .id_prefix("plugin-package-path")
-                    .enabled(enabled)
-                    .id("plugin-local-package".into())
-                    .into_element(),
-                ),
-            )
-            .push(
-                enz_button(tr("shell-review-package"), message(Message::Review))
-                    .icon("shield-check")
                     .id("plugin-review-package".into())
-                    .enabled(enabled && !self.plugins.review_busy)
+                    .kind(ButtonKind::Secondary)
+                    .enabled(enabled && !self.plugins.review_busy && !self.file_chooser.pending())
                     .into_element(),
-            );
+                )
+                .into_element(),
+        ));
         if let Some(data) = &self.plugins.data
             && !data.discovered.is_empty()
         {
@@ -902,10 +871,11 @@ impl SettingsApp {
         if let Some(review) = &self.plugins.review {
             let manifest = review.package.manifest();
             let mut details = column![
-                enz_text(format!("{} • {}", manifest.name, manifest.version))
+                enz_text(format!("{} · {}", manifest.name,
+                    tr!("shell-version-number", "arg0" => manifest.version.clone())))
                     .size_px(enzui_theme::text_scale::effective().apply_px(20.0))
                     .into_element(),
-                enz_text(format!("{} • {}", manifest.id, manifest.description))
+                enz_text(manifest.description.clone())
                     .muted_on(palette.surface)
                     .into_element()
             ]
@@ -940,22 +910,21 @@ impl SettingsApp {
                 );
             }
             details = details.push(
-                column![
+                row![
                     enz_button(
-                        tr("shell-install-apply-and-enable"),
+                        tr("plugin-install-on"),
                         message(Message::Install(true))
                     )
+                    .kind(ButtonKind::Primary)
                     .id("plugins-install-enable".into())
-                    .icon("download")
                     .enabled(enabled && runtime_available())
                     .into_element(),
                     enz_button(
-                        tr("shell-install-apply-disabled"),
+                        tr("plugin-install-off"),
                         message(Message::Install(false))
                     )
                     .id("plugins-install-disabled".into())
                     .kind(ButtonKind::Secondary)
-                    .icon("download")
                     .enabled(enabled)
                     .into_element(),
                     enz_button(
@@ -967,7 +936,7 @@ impl SettingsApp {
                     .enabled(enabled)
                     .into_element()
                 ]
-                .spacing(8),
+                .spacing(8).wrap(),
             );
             body = body.push(
                 container(details)

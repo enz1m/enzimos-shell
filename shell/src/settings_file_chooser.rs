@@ -18,6 +18,7 @@ pub(super) struct State {
 enum Purpose {
     #[default]
     Vpn,
+    Plugin,
     SshKey,
     Model,
     ModelFolder,
@@ -30,6 +31,7 @@ impl Purpose {
     fn allowed_on(self, page: super::Page) -> bool {
         page == match self {
             Self::Vpn | Self::Certificate(_) => super::Page::Network,
+            Self::Plugin => super::Page::Shell,
             Self::SshKey => super::Page::Remote,
             Self::Model | Self::ModelFolder => super::Page::Ai,
             Self::Phone => super::Page::Phone,
@@ -45,6 +47,7 @@ impl Purpose {
 #[derive(Clone, Debug)]
 pub(super) enum Message {
     OpenVpn,
+    OpenPlugin,
     OpenSshKey,
     OpenModel,
     OpenModelFolder,
@@ -125,6 +128,7 @@ impl SettingsApp {
                 }
             }
             Message::OpenVpn
+            | Message::OpenPlugin
             | Message::OpenSshKey
             | Message::OpenModel
             | Message::OpenModelFolder
@@ -133,6 +137,7 @@ impl SettingsApp {
             | Message::OpenImage(_)
             | Message::OpenCertificate(_) => {
                 let purpose = match message {
+                    Message::OpenPlugin => Purpose::Plugin,
                     Message::OpenSshKey => Purpose::SshKey,
                     Message::OpenModel => Purpose::Model,
                     Message::OpenModelFolder => Purpose::ModelFolder,
@@ -210,6 +215,13 @@ impl SettingsApp {
                     ))
                 } else if purpose == Purpose::Phone {
                     ChooserOptions::new().title(tr("shell-phone-send-files"))
+                } else if purpose == Purpose::Plugin {
+                    ChooserOptions::new()
+                        .title(tr("shell-review-package"))
+                        .filter(FileFilter::extensions(
+                            format!("{} (.enzplugin)", tr("shell-plugins")),
+                            ["enzplugin"],
+                        ))
                 } else if purpose == Purpose::SshKey {
                     ChooserOptions::new()
                         .title(tr("shell-ssh-select-key-file"))
@@ -283,6 +295,11 @@ impl SettingsApp {
                         }
                         if let [path] = paths.as_slice() {
                             match self.file_chooser.purpose {
+                                Purpose::Plugin => {
+                                    return self.plugin_settings_message(
+                                        super::plugins_settings::Message::Review(path.clone()),
+                                    );
+                                }
                                 Purpose::SshKey => return self.remote_key_file(path.clone()),
                                 Purpose::Model | Purpose::ModelFolder => {
                                     return self.local_ai_add_model(path.clone());

@@ -241,7 +241,9 @@ impl Shell {
                 self.clock_panel.clocks = clocks;
                 self.refit_calendar_panel(before)
             }
-            ClockMessage::OpenCalendar => self.open_desktop_app(CALENDAR),
+            ClockMessage::OpenCalendar => {
+                Task::batch([self.close_notifications(), self.open_desktop_app(CALENDAR)])
+            }
         }
     }
 

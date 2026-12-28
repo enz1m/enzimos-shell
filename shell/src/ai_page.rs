@@ -1100,59 +1100,59 @@ impl SettingsApp {
 
     fn writing_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
         let state = &self.local_ai;
-        let mut rows = column![
-            self.mark_setting(
-                "ai/writing-tools",
-                settings_row(tr("writing-enabled"))
-                    .switch(state.writing.enabled, |enabled| send(
-                        Message::WritingEnabled(enabled)
-                    ))
-                    .enabled(self.controls_live())
-                    .into_element()
-            ),
-            self.mark_setting(
+        let needs_model = matches!(
+            service.availability,
+            Availability::NotInstalled | Availability::Downloading(_)
+        );
+        let writing = if needs_model {
+            let title = match service.availability {
+                Availability::NotInstalled => tr("shell-set-up").to_owned(),
+                _ => availability_text(&service.availability),
+            };
+            settings_row(title)
+                .subtitle(tr("writing-needs-model"))
+                .subtitle_wrap(true)
+                .icon("download")
+        } else {
+            settings_row(tr("writing-enabled"))
+                .switch(state.writing.enabled, |enabled| send(Message::WritingEnabled(enabled)))
+                .enabled(self.controls_live())
+        };
+        let writing = self.mark_setting("ai/writing-tools", writing.into_element());
+        let mut rows = column![].spacing(2);
+        if needs_model {
+            rows = rows.push(self.mark_setting("ai/writing-shortcut", writing));
+        } else {
+            rows = rows.push(writing).push(self.mark_setting(
                 "ai/writing-shortcut",
                 settings_row(tr("writing-shortcut"))
                     .control(
                         enz_button(
                             tr("writing-shortcut-edit"),
-                            ParentMessage::Reveal("keyboard/shortcut-writing-tools")
+                            ParentMessage::Reveal("keyboard/shortcut-writing-tools"),
                         )
                         .kind(ButtonKind::Secondary)
                         .enabled(self.controls_live())
                         .id("writing-shortcut-edit".into())
-                        .into_element()
+                        .into_element(),
                     )
                     .into_element(),
-            ),
-        ]
-        .spacing(2);
+            ));
+        }
         let independent = state
             .control
             .as_ref()
             .is_some_and(|snapshot| snapshot.independent_writing);
-        if !independent {
+        if !independent && !needs_model {
             rows = rows.push(self.writing_model_row());
         }
         if let Some(row) = self.service_unavailable_row(service) {
             rows = rows.push(row);
-        } else {
-            if state.enabled {
-                if independent {
-                    rows = rows.push(self.feature_rows(service));
-                } else if matches!(
-                    service.availability,
-                    Availability::NotInstalled | Availability::Downloading(_)
-                ) {
-                    rows = rows.push(
-                        settings_row(tr("ai-status-no-model"))
-                            .subtitle(tr("writing-needs-model"))
-                            .subtitle_wrap(true)
-                            .icon("download")
-                            .into_element(),
-                    );
-                    rows = self.available_model_rows(rows, false, "writing-model-fetch");
-                }
+        } else if state.enabled {
+            if independent {
+                rows = rows.push(self.feature_rows(service));
+            } else if needs_model {
+                rows = self.available_model_rows(rows, false, "writing-model-fetch");
             }
         }
         if let Some(error) = &state.writing_error {

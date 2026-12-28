@@ -25,10 +25,11 @@ impl Scene<'_> {
         border: Option<(iced::Color, f32)>,
     ) {
         let [x, y, width, height] = bounds;
-        let (stroke, thickness) = border.map_or_else(|| ("none".into(), 0.0), |(c, w)| (css(c), w));
+        let (stroke, thickness, alpha) =
+            border.map_or_else(|| ("none".into(), 0.0, 1.0), |(c, w)| (css(c), w, c.a));
         let _ = write!(
             self.body,
-            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{}" stroke="{stroke}" stroke-width="{thickness}"/>"#,
+            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{}" stroke="{stroke}" stroke-width="{thickness}" stroke-opacity="{alpha}"/>"#,
             css(color)
         );
     }
@@ -59,14 +60,21 @@ impl Scene<'_> {
                 enzimos_shell::theme_palette::rgb(settings.compositor.border_custom)
             }
         };
+        let mut border = if active {
+            focused
+        } else {
+            enzimos_shell::theme_palette::rgb(0x55585d)
+        };
+        border.a = f32::from(if active {
+            settings.compositor.border_opacity
+        } else {
+            settings.compositor.border_inactive_opacity
+        }) / 100.0;
         self.rect(
             bounds,
             radius,
             p.background,
-            Some((
-                if active { focused } else { p.control_border },
-                f32::from(settings.compositor.border_size).max(0.5),
-            )),
+            Some((border, f32::from(settings.compositor.border_size))),
         );
         let inset = (radius * 0.3).max(4.0);
         let sidebar = (width * 0.28).min(84.0);

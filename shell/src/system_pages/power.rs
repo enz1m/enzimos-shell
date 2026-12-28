@@ -384,6 +384,7 @@ impl SettingsApp {
         rows = rows.push(crate::settings_app::settings_row(tr("shell-help-older-windows-games-run-smoothly"))
             .icon("cpu")
             .subtitle(tr("shell-turns-off-a-safeguard-that-can-slow-some-windows-games-a-misbehaving-program"))
+            .suffix(self.setting_info("game-split-lock-info"))
             .id_prefix("game-mode-splitlock").switch(prefs.disable_splitlock, |on| Self::request(Request::GameModeOption(OptionKey::SplitLock, u8::from(on)))).enabled(writes).into_element());
         let choices = [
             (tr("shell-off"), 0),

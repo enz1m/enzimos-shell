@@ -7580,3 +7580,4 @@ shell-drive-has-several-volumes = このドライブには複数のボリュー�
 shell-backup-drives-look-alike = 同じように見えるドライブが2台あります。残したい方を取り外してください。
 shell-backup-drive-in-use = 使用中です。開いているファイルを閉じ、ドライブをアンマウントしてください。
 shell-backup-drive-too-small = このドライブはバックアップには容量が足りません。より大きなドライブを使ってください。
+game-split-lock-info = ゲームモードでは Linux のスプリットロック対策が無効になります。ロックが繰り返されると全アプリの動作が遅くなることがあります。

@@ -7550,3 +7550,4 @@ shell-drive-has-several-volumes = Den här enheten har mer än en volym. Formate
 shell-backup-drives-look-alike = Två enheter ser likadana ut. Koppla ur den du vill behålla.
 shell-backup-drive-in-use = Används. Stäng öppna filer och avmontera enheten.
 shell-backup-drive-too-small = Enheten är för liten för säkerhetskopior. Använd en större enhet.
+game-split-lock-info = Spelläget stänger av Linux skydd mot delade lås. Upprepade lås kan göra alla appar långsammare.

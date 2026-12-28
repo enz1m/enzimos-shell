@@ -7550,3 +7550,4 @@ shell-drive-has-several-volumes = Ce disque contient plusieurs volumes. Formatez
 shell-backup-drives-look-alike = Deux disques se ressemblent. Débranchez celui que vous voulez conserver.
 shell-backup-drive-in-use = En cours d’utilisation. Fermez les fichiers ouverts et démontez le disque.
 shell-backup-drive-too-small = Ce disque est trop petit pour les sauvegardes. Utilisez un disque plus grand.
+game-split-lock-info = Le mode jeu désactive la protection Linux contre les verrous fractionnés. Des verrous répétés peuvent ralentir toutes les applications.

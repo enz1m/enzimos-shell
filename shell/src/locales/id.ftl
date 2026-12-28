@@ -7580,3 +7580,4 @@ shell-drive-has-several-volumes = Drive ini memiliki lebih dari satu volume. For
 shell-backup-drives-look-alike = Dua drive terlihat sama. Cabut drive yang ingin Anda pertahankan.
 shell-backup-drive-in-use = Sedang digunakan. Tutup berkas yang terbuka dan lepas kaitan drive.
 shell-backup-drive-too-small = Drive ini terlalu kecil untuk pencadangan. Gunakan drive yang lebih besar.
+game-split-lock-info = Mode gim menonaktifkan perlindungan Linux terhadap split lock. Penguncian berulang dapat memperlambat semua aplikasi.

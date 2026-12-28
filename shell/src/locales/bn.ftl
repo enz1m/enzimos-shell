@@ -7599,3 +7599,4 @@ shell-drive-has-several-volumes = এই ড্রাইভে একাধি�
 shell-backup-drives-look-alike = দুটি ড্রাইভ একই রকম দেখাচ্ছে। যেটি রাখতে চান সেটি খুলে নিন।
 shell-backup-drive-in-use = ব্যবহৃত হচ্ছে। খোলা ফাইল বন্ধ করে ড্রাইভটি আনমাউন্ট করুন।
 shell-backup-drive-too-small = এই ড্রাইভটি ব্যাকআপের জন্য খুব ছোট। বড় ড্রাইভ ব্যবহার করুন।
+game-split-lock-info = গেম মোড Linux-এর স্প্লিট লক সুরক্ষা বন্ধ করে। বারবার লক হলে সব অ্যাপ ধীর হতে পারে।

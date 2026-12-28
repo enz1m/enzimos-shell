@@ -7550,3 +7550,4 @@ shell-drive-has-several-volumes = Dit station heeft meer dan één volume. Forma
 shell-backup-drives-look-alike = Twee schijven zien er hetzelfde uit. Koppel de schijf los die je wilt behouden.
 shell-backup-drive-in-use = In gebruik. Sluit geopende bestanden en koppel de schijf af.
 shell-backup-drive-too-small = Deze schijf is te klein voor reservekopieën. Gebruik een grotere schijf.
+game-split-lock-info = De spelmodus schakelt de Linux-beveiliging tegen split locks uit. Herhaalde blokkeringen kunnen alle apps vertragen.

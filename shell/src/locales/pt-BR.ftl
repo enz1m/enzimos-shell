@@ -7550,3 +7550,4 @@ shell-drive-has-several-volumes = Esta unidade tem mais de um volume. Formate-a 
 shell-backup-drives-look-alike = Duas unidades parecem iguais. Desconecte a que deseja manter.
 shell-backup-drive-in-use = Em uso. Feche os arquivos abertos e desmonte a unidade.
 shell-backup-drive-too-small = Esta unidade é pequena demais para backups. Use uma unidade maior.
+game-split-lock-info = O modo de jogo desativa a proteção do Linux contra bloqueios divididos. Bloqueios repetidos podem deixar todos os apps lentos.

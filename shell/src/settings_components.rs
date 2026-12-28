@@ -338,6 +338,25 @@ impl SettingsApp {
                 .into_element(),
         )
     }
+    pub(super) fn setting_info<'a>(&self, key: &'static str) -> Element<'a, Message> {
+        let id = self.scoped(key.into());
+        let open = self.menu.as_ref() == Some(&id);
+        let trigger = enzui_widgets::toolbar_icon::enz_toolbar_icon(
+            "info", Message::Menu(id.clone(), !open),
+        )
+        .aria_label(tr("shell-details"))
+        .tooltip("")
+        .id(id.clone().into())
+        .into_element();
+        let text = open.then(|| {
+            enzui_widgets::text::enz_text(tr(key)).wrap(true).into_element()
+        });
+        enzui_widgets::popover::enz_popover(trigger, text, move || Message::Menu(id.clone(), false))
+            .width(300.0)
+            .label(tr("shell-details"))
+            .into_element()
+    }
+
     pub(super) fn choice_setting<'a>(
         &self,
         key: &'static str,

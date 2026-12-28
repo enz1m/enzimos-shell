@@ -7682,3 +7682,4 @@ shell-drive-has-several-volumes = This drive has more than one volume. Format it
 shell-backup-drives-look-alike = Two drives look the same. Unplug the one you want to keep.
 shell-backup-drive-in-use = In use. Close open files and unmount the drive.
 shell-backup-drive-too-small = This drive is too small for backups. Use a larger drive.
+game-split-lock-info = Game Mode disables Linux split lock mitigation. Repeated locks can slow down all apps.

@@ -3,7 +3,8 @@
 
 use enzimos_shell::i18n::tr;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 pub const RETIRED_ASSISTANT_DESKTOP_ID: &str = "dev.enzim.Assistant.desktop";
 
@@ -612,28 +613,51 @@ pub fn read(terminal: &str) -> Choices {
                 ..e.app.clone()
             })
             .collect();
-        apps.sort_by_key(|a| a.name.to_lowercase());
         let current = if kind == Kind::Terminal {
             // D-Bus-activated Settings can lack the session's terminal environment variable.
+            let session_terminal = std::env::var("ENZUI_TERMINAL")
+                .ok()
+                .filter(|program| !program.is_empty())
+                .unwrap_or_else(|| INSTALLED_TERMINAL.to_owned());
+            let native_id = "dev.enzim.Terminal.desktop";
+            if !apps.iter().any(|app| app.id == native_id)
+                && let Some(native) = [session_terminal.as_str(), INSTALLED_TERMINAL]
+                    .into_iter()
+                    .find(|program| {
+                        let path = Path::new(program);
+                        path.is_absolute()
+                            && path.ends_with("enzim-terminal")
+                            && crate::desktop_preferences::valid_terminal(program)
+                            && path.metadata().is_ok_and(|metadata| {
+                                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                            })
+                    })
+                && !apps.iter().any(|app| app.program.as_deref() == Some(native))
+            {
+                apps.push(App {
+                    id: native_id.to_owned(),
+                    name: Kind::Terminal.label().to_owned(),
+                    program: Some(native.to_owned()),
+                    icon: crate::icon_theme::lookup("dev.enzim.Terminal", 32),
+                });
+            }
             let program = if terminal.is_empty() {
-                std::env::var("ENZUI_TERMINAL")
-                    .ok()
-                    .filter(|program| !program.is_empty())
-                    .unwrap_or_else(|| INSTALLED_TERMINAL.to_owned())
+                session_terminal.as_str()
             } else {
-                terminal.to_owned()
+                terminal
             };
-            let base = program.rsplit('/').next().unwrap_or_default().to_owned();
+            let base = program.rsplit('/').next();
             apps.iter()
                 .find(|a| {
-                    a.program.as_deref().is_some_and(|p| {
-                        p == program || p.rsplit('/').next() == Some(base.as_str())
-                    })
+                    a.program
+                        .as_deref()
+                        .is_some_and(|p| p == program || p.rsplit('/').next() == base)
                 })
                 .map(|a| a.id.clone())
         } else {
             query(kind.types()[0])
         };
+        apps.sort_by_key(|a| a.name.to_lowercase());
         if let Some(current) = current {
             choices.current.insert(kind, current);
         }

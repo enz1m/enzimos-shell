@@ -436,7 +436,7 @@ impl Dialog {
                 Edit::Scaling,
             ),
         );
-        if choice.pages == Pages::Range {
+        if self.measuring || choice.pages == Pages::Range {
             let range = enz_text_field("", "1-3, 5", &choice.page_ranges, move |value| {
                 Message::PrintEdit(window, Edit::Range(value))
             })
@@ -452,7 +452,7 @@ impl Dialog {
                     .extend((!choice.saves_pdf() || self.measuring).then_some(scaling))
                     .spacing(12),
             );
-        } else if !choice.saves_pdf() || self.measuring {
+        } else if !choice.saves_pdf() {
             fields = fields.push(scaling);
         }
         fields.into()

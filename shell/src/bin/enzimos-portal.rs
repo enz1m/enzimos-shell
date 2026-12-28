@@ -1901,12 +1901,13 @@ impl App {
                         } else {
                             460.0
                         };
-                        let multiple = request
-                            .printers
-                            .as_ref()
-                            .is_ok_and(|queues| queues.len() > 1);
+                        let measure_options = request.preparing
+                            || request
+                                .printers
+                                .as_ref()
+                                .is_ok_and(|queues| queues.len() > 1);
                         let mut dialog = portal_print::Dialog::new(request, reply);
-                        dialog.measuring = multiple;
+                        dialog.measuring = measure_options;
                         let height = self.measurer().map_or(476.0, |measurer| {
                             let (content, footer) = dialog.parts(window::Id::unique(), self.tokens());
                             measurer.dialog_height(content, footer, width, BODY_PADDING, PRINT_SPACING, titlebar_height())

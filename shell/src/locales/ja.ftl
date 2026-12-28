@@ -7582,3 +7582,4 @@ shell-backup-drive-in-use = 使用中です。開いているファイルを閉�
 shell-backup-drive-too-small = このドライブはバックアップには容量が足りません。より大きなドライブを使ってください。
 game-split-lock-info = ゲームモードでは Linux のスプリットロック対策が無効になります。ロックが繰り返されると全アプリの動作が遅くなることがあります。
 compose-example = アクセント付き文字や記号を入力できます。Compose、'、e の順に押すと é を入力できます。
+desktop-version = デスクトップのバージョン

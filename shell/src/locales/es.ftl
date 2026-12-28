@@ -7551,3 +7551,4 @@ shell-backup-drive-in-use = En uso. Cierra los archivos abiertos y desmonta la u
 shell-backup-drive-too-small = Esta unidad es demasiado pequeña para las copias de seguridad. Usa una más grande.
 game-split-lock-info = El modo de juego desactiva la protección de Linux contra bloqueos divididos. Si se repiten, pueden ralentizar todas las aplicaciones.
 compose-example = Permite escribir acentos y símbolos. Pulsa Compose, luego ' y e para escribir é.
+desktop-version = Versión del escritorio

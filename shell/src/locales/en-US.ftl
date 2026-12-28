@@ -7684,3 +7684,4 @@ shell-backup-drive-in-use = In use. Close open files and unmount the drive.
 shell-backup-drive-too-small = This drive is too small for backups. Use a larger drive.
 game-split-lock-info = Game Mode disables Linux split lock mitigation. Repeated locks can slow down all apps.
 compose-example = Types accents and symbols. Press it, then ' and e for é.
+desktop-version = Desktop version

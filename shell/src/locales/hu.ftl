@@ -7552,3 +7552,4 @@ shell-backup-drive-in-use = Használatban. Zárja be a megnyitott fájlokat, és
 shell-backup-drive-too-small = Ez a meghajtó túl kicsi a biztonsági mentésekhez. Használjon nagyobbat.
 game-split-lock-info = A játékmód kikapcsolja a Linux osztott zárolás elleni védelmét. Az ismételt zárolás minden alkalmazást lassíthat.
 compose-example = Ékezetes betűk és szimbólumok bevitelére szolgál. Az é beírásához nyomd meg a Compose, majd a ' és az e billentyűt.
+desktop-version = Az asztali környezet verziója

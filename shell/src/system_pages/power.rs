@@ -1141,6 +1141,10 @@ impl SettingsApp {
         ]
         .spacing(2);
         let mut system = system;
+        let desktop = about.enzimos.as_ref()
+            .and_then(|state| state.packages.iter().find(|(name, _)| name == "enzimos-desktop-runtime"))
+            .map_or(env!("CARGO_PKG_VERSION"), |(_, version)| version.as_str());
+        system = system.push(self.property_row(tr("desktop-version"), desktop.to_owned()));
         if !about.os.as_deref().is_some_and(enzimos_shell::brand::is_enzimos) {
             system = system.push(self.property_row(
                 enzimos_shell::i18n::tr("shell-desktop"),

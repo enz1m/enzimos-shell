@@ -227,7 +227,7 @@ async fn set(Setting { setting, value }: Setting) -> Result<Value> {
             let action = if brightness {
                 Action::Brightness(percent)
             } else {
-                Action::Volume(percent)
+                Action::Volume(percent, false)
             };
             controls.apply(&action).await.map_err(|_| UNAVAILABLE)?;
             Ok(json!({"setting":setting, "percent":percent}))

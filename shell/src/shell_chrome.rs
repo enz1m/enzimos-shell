@@ -1115,7 +1115,8 @@ impl Shell {
                 if !self.control_placing && value.is_finite() && self.system.audio.is_some() {
                     let value = value.round().clamp(0.0, 100.0) as u8;
                     self.volume_draft = Some(value);
-                    self.enqueue_system(Action::Volume(value))
+                    let unmute = self.system.audio.is_some_and(|audio| audio.muted);
+                    self.enqueue_system(Action::Volume(value, unmute))
                 } else {
                     Task::none()
                 }
@@ -1426,7 +1427,7 @@ impl Shell {
                     snapshot.microphone = self.system.microphone;
                 }
                 if !self.system_queue.volume_pending()
-                    && pending.iter().any(|a| matches!(a, Action::Volume(_)))
+                    && pending.iter().any(|a| matches!(a, Action::Volume(..)))
                 {
                     self.volume_draft = None;
                 }

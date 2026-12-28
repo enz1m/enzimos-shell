@@ -52,7 +52,7 @@ impl Shell {
                 let muted = self.system.audio.as_ref().is_some_and(|a| a.muted);
                 Task::batch([
                     unmute,
-                    self.enqueue_system(Action::Volume(next)),
+                    self.enqueue_system(Action::Volume(next, false)),
                     self.show_osd(Level::Volume, next, muted),
                 ])
             }

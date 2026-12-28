@@ -159,7 +159,7 @@ impl SystemSettings {
                 .await
                 .map(drop)
             }
-            Request::OutputVolume(v) => run.apply(&Action::Volume(*v)).await,
+            Request::OutputVolume(v) => run.apply(&Action::Volume(*v, false)).await,
             Request::OutputMute(m) => run.apply(&Action::Mute(*m)).await,
             Request::InputVolume(v) if *v <= 100 => run
                 .run(

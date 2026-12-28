@@ -1023,6 +1023,7 @@ pub fn view<'a, Message: Clone + 'a>(
             info.title,
             format!("control-{}-value", info.action.key()),
             enabled,
+            false,
             &p,
         );
         return value_row(icon, level, None, &p, height);
@@ -1260,6 +1261,7 @@ fn volume_row<'a, Message: Clone + 'a>(
             tr("shell-output-volume"),
             "control-volume-value".to_owned(),
             enabled,
+            muted,
             &p,
         )
     } else {
@@ -1296,9 +1298,15 @@ fn pill_level<'a, Message: Clone + 'a>(
     label: &str,
     id: String,
     enabled: bool,
+    muted: bool,
     p: &enzui_theme::Palette,
 ) -> Element<'a, Message> {
     let percent = value.value;
+    let mut tokens = pill_slider(p);
+    if muted {
+        tokens.fill = p.text_muted_on(p.surface_alt);
+        tokens.fill_hover = tokens.fill;
+    }
     row![
         container(
             enz_slider(
@@ -1313,7 +1321,7 @@ fn pill_level<'a, Message: Clone + 'a>(
             .track_height(20.0)
             .thumb_width(20.0)
             .thumb_height(20.0)
-            .tokens(pill_slider(p))
+            .tokens(tokens)
             .enabled(enabled)
             .id(id.into())
             .into_element()

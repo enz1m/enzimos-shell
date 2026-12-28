@@ -126,7 +126,7 @@ impl SystemSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    Volume(u8),
+    Volume(u8, bool),
     Mute(bool),
     MicrophoneMute(bool),
     AudioDevice(crate::audio_devices::Device),
@@ -165,7 +165,7 @@ pub enum Lane {
 impl Action {
     pub fn lane(&self) -> Lane {
         match self {
-            Self::AudioDevice(_) | Self::Volume(_) | Self::Mute(_) | Self::MicrophoneMute(_) => {
+            Self::AudioDevice(_) | Self::Volume(..) | Self::Mute(_) | Self::MicrophoneMute(_) => {
                 Lane::Audio
             }
             Self::Brightness(_) => Lane::Brightness,
@@ -199,7 +199,7 @@ impl ActionQueue {
         self.active
             .iter()
             .chain(&self.pending)
-            .any(|action| matches!(action, Action::Volume(_)))
+            .any(|action| matches!(action, Action::Volume(..)))
     }
 
     /// One in flight per feature. Keep the latest value of each slider or
@@ -233,11 +233,14 @@ impl ActionQueue {
 fn independent_controls_do_not_wait_for_a_busy_lane() {
     let mut q = ActionQueue::default();
     assert!(q.start(Action::Wifi(true)).is_some());
-    assert!(q.start(Action::Volume(10)).is_some());
-    assert!(q.start(Action::Volume(20)).is_none());
-    assert!(q.start(Action::Volume(30)).is_none());
+    assert!(q.start(Action::Volume(10, false)).is_some());
+    assert!(q.start(Action::Volume(20, false)).is_none());
+    assert!(q.start(Action::Volume(30, false)).is_none());
     assert!(q.start(Action::Brightness(50)).is_some());
-    assert!(matches!(q.finish(Lane::Audio), Some(Action::Volume(30))));
+    assert!(matches!(
+        q.finish(Lane::Audio),
+        Some(Action::Volume(30, false))
+    ));
     assert!(q.busy(Lane::Network));
 }
 
@@ -744,42 +747,49 @@ impl SystemControls {
                     .map(drop)
             }
         };
-        match action {
-            Action::Volume(value) if *value <= 100 && self.pulse_only() => {
-                pulse("volume", Kind::Output, format!("{value}%")).await?;
-            }
-            Action::Mute(value) if self.pulse_only() => {
-                pulse("mute", Kind::Output, u8::from(*value).to_string()).await?;
-            }
-            Action::MicrophoneMute(value) if self.pulse_only() => {
-                pulse("mute", Kind::Input, u8::from(*value).to_string()).await?;
-            }
-            Action::AudioDevice(device) if self.pulse_only() => {
-                self.pulse_set_default(device).await?;
-            }
-            Action::Volume(value) if *value <= 100 => {
-                self.run(
-                    "wpctl",
-                    &[
-                        "set-volume",
-                        "--limit",
-                        "1.0",
-                        "@DEFAULT_AUDIO_SINK@",
-                        &format!("{value}%"),
-                    ],
-                )
-                .await?;
-            }
-            Action::Mute(value) => {
+        let mute_output = |muted| async move {
+            if self.pulse_only() {
+                pulse("mute", Kind::Output, u8::from(muted).to_string()).await
+            } else {
                 self.run(
                     "wpctl",
                     &[
                         "set-mute",
                         "@DEFAULT_AUDIO_SINK@",
-                        if *value { "1" } else { "0" },
+                        if muted { "1" } else { "0" },
                     ],
                 )
-                .await?;
+                .await
+                .map(drop)
+            }
+        };
+        match action {
+            Action::Volume(value, unmute) if *value <= 100 => {
+                if self.pulse_only() {
+                    pulse("volume", Kind::Output, format!("{value}%")).await?;
+                } else {
+                    self.run(
+                        "wpctl",
+                        &[
+                            "set-volume",
+                            "--limit",
+                            "1.0",
+                            "@DEFAULT_AUDIO_SINK@",
+                            &format!("{value}%"),
+                        ],
+                    )
+                    .await?;
+                }
+                if *unmute {
+                    mute_output(false).await?;
+                }
+            }
+            Action::Mute(value) => mute_output(*value).await?,
+            Action::MicrophoneMute(value) if self.pulse_only() => {
+                pulse("mute", Kind::Input, u8::from(*value).to_string()).await?;
+            }
+            Action::AudioDevice(device) if self.pulse_only() => {
+                self.pulse_set_default(device).await?;
             }
             Action::MicrophoneMute(value) => {
                 self.run(
@@ -807,7 +817,8 @@ impl SystemControls {
                     {
                         return Err(error);
                     }
-                    self.run("pactl", &["set-default-source", &device.name]).await?;
+                    self.run("pactl", &["set-default-source", &device.name])
+                        .await?;
                 }
                 let selected = self
                     .run("wpctl", &["inspect", device.kind.default_target()])

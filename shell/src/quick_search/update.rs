@@ -325,15 +325,6 @@ impl Shell {
             }
             Message::Query(query) if self.search.showing && self.search.alias.is_none() => {
                 let from = self.search_paint_height();
-                self.search.height_motion = None;
-                self.search.height_hold = Some(from);
-                self.search.height_epoch = self.search.height_epoch.wrapping_add(1);
-                let height_epoch = self.search.height_epoch;
-                let settle = if self.search.blank_apps() {
-                    Duration::from_millis(240)
-                } else {
-                    HEIGHT_SETTLE
-                };
                 self.search.feedback = None;
                 if self.search.model.query.trim().is_empty() {
                     self.launcher_rewind();
@@ -342,18 +333,37 @@ impl Shell {
                 let refresh = self.refresh_overview_search();
                 let providers = self.search_ask_providers();
                 self.search_recompute();
-                Task::batch([
-                    self.search_results_top(),
-                    providers,
-                    refresh,
+                let to = self.search_surface_size().height;
+                let height_motion = self.search_height_motion_enabled();
+                let resize = if height_motion
+                    && self
+                        .search
+                        .height_motion
+                        .is_some_and(|motion| motion.to == to)
+                {
+                    Task::none()
+                } else if !height_motion || to >= from {
+                    self.animate_search_height(from, to);
+                    Task::none()
+                } else {
+                    self.search.height_motion = None;
+                    self.search.height_hold = Some(from);
+                    self.search.height_epoch = self.search.height_epoch.wrapping_add(1);
+                    let height_epoch = self.search.height_epoch;
+                    let settle = if self.search.blank_apps() {
+                        Duration::from_millis(240)
+                    } else {
+                        HEIGHT_SETTLE
+                    };
                     Task::perform(
                         async move {
                             tokio::time::sleep(settle).await;
                             height_epoch
                         },
                         |epoch| message(Message::HeightDue(epoch)),
-                    ),
-                ])
+                    )
+                };
+                Task::batch([self.search_results_top(), providers, refresh, resize])
             }
             Message::Category(category) if self.search.showing => {
                 if self.search.alias.is_some()

@@ -34,7 +34,7 @@ dofile(path)
 local rule=rules["desktop-panel"]
 assert(rule.match.class=="^dev[.]enzim[.]Desktop$" and rule.no_xdg_drags)
 assert(rule.suppress_event=="maximize fullscreen")
-local keyboard={"SUPER + Q","ALT + F4","SUPER + V","SUPER + F","SUPER + M"}
+local keyboard={"SUPER + Q","ALT + F4","SUPER + ALT + V","SUPER + F","SUPER + M"}
 for i=1,9 do table.insert(keyboard,"SUPER + SHIFT + code:"..(i+9)) end
 for _,key in ipairs(keyboard)do call(key) end
 assert(#dispatched==0)

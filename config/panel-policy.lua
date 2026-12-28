@@ -143,7 +143,7 @@ if enzui_panel_policy_installed ~= 26 then
     -- A close request, so apps can ask about unsaved work; never a kill.
     bind("SUPER + Q", focused(hl.dsp.window.close()))
     bind("ALT + F4", focused(hl.dsp.window.close()))
-    bind("SUPER + V", focused(hl.dsp.window.float({action="toggle"})))
+    bind("SUPER + ALT + V", focused(hl.dsp.window.float({action="toggle"})))
     bind("SUPER + F", focused(hl.dsp.window.fullscreen()))
     bind("SUPER + M", focused(hl.dsp.window.fullscreen({mode="maximized"})))
     enzui_snap_saved = enzui_snap_saved or {}

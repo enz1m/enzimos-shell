@@ -40,7 +40,7 @@ pub const ACTIONS: &[Action] = actions![
     "notifications", "Show notifications", "System", "SUPER + N";
     "settings", "Open Settings", "System", "SUPER + code:59";
     "emoji", "Emoji picker", "System", "SUPER + code:60";
-    "clipboard", "Open clipboard history", "System", "";
+    "clipboard", "Open clipboard history", "System", "SUPER + V";
     "assistant", "Assistant", "System", "SUPER + SHIFT + SPACE";
     "writing-tools", "Writing Tools", "System", "SUPER + SHIFT + code:25";
     "sidebar", "Show the sidebar", "System", "SUPER + SHIFT + B";
@@ -48,7 +48,7 @@ pub const ACTIONS: &[Action] = actions![
     "brightness-down", "Decrease brightness", "System", "XF86MonBrightnessDown";
     "window-close", "Close window", "Windows", "SUPER + Q";
     "window-close-alternative", "Close window (second shortcut)", "Windows", "ALT + F4";
-    "window-float", "Float or tile window", "Windows", "SUPER + V";
+    "window-float", "Float or tile window", "Windows", "SUPER + ALT + V";
     "window-fullscreen", "Fullscreen", "Windows", "SUPER + F";
     "window-maximize", "Maximize", "Windows", "SUPER + M";
     "window-maximize-up", "Maximize (second shortcut)", "Windows", "SUPER + Up";
@@ -109,6 +109,8 @@ pub const ACTIONS: &[Action] = actions![
 ];
 
 const NEW_DEFAULTS: &[&str] = &[
+    "clipboard",
+    "window-float",
     "launcher",
     "terminal-alias",
     "shortcuts",

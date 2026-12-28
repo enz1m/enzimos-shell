@@ -1304,7 +1304,7 @@ fn pill_level<'a, Message: Clone + 'a>(
     let percent = value.value;
     let mut tokens = pill_slider(p);
     if muted {
-        tokens.fill = p.text_muted_on(p.surface_alt);
+        tokens.fill = blend(tokens.track, p.text, 0.22);
         tokens.fill_hover = tokens.fill;
     }
     row![

@@ -143,7 +143,14 @@ if enzui_panel_policy_installed ~= 26 then
     -- A close request, so apps can ask about unsaved work; never a kill.
     bind("SUPER + Q", focused(hl.dsp.window.close()))
     bind("ALT + F4", focused(hl.dsp.window.close()))
-    bind("SUPER + ALT + V", focused(hl.dsp.window.float({action="toggle"})))
+    bind("SUPER + ALT + V", focused(function()
+        local window = hl.get_active_window()
+        local result = hl.dispatch(hl.dsp.window.float({window=window, action="toggle"}))
+        if enzui_reflow_output_windows and window.floating and window.monitor then
+            enzui_reflow_output_windows(window.monitor, window)
+        end
+        return result
+    end))
     bind("SUPER + F", focused(hl.dsp.window.fullscreen()))
     bind("SUPER + M", focused(hl.dsp.window.fullscreen({mode="maximized"})))
     enzui_snap_saved = enzui_snap_saved or {}

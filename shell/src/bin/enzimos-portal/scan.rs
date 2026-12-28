@@ -8,6 +8,7 @@ type Reply = (String, oneshot::Sender<desktop_portal::scan::Answer>);
 #[derive(Clone, Debug)]
 pub(super) enum Action {
     Search,
+    AddScanner,
     Found(Result<Vec<Device>, String>),
     Select(usize),
     Source(usize),
@@ -168,7 +169,24 @@ impl Dialog {
                 if !self.devices.is_empty() {
                     return self.update(window, Select(0));
                 }
-                self.status = tr("shell-scan-none-found").into();
+            }
+            AddScanner => {
+                return Task::perform(
+                    tokio::task::spawn_blocking(|| {
+                        use enzui_core::activation::{ApplicationIntent, dbus::ApplicationService};
+                        ApplicationService::activate_installed(
+                            enzimos_shell::settings_agent::APP_ID,
+                            &ApplicationIntent::Open(vec![
+                                "enzimos-settings:printers/scanners".into(),
+                            ]),
+                            None,
+                        )
+                    }),
+                    move |result| match result {
+                        Ok(Ok(())) => Message::Cancel(window),
+                        _ => Message::Scan(window, Opened(false)),
+                    },
+                );
             }
             Select(i) | Source(i) => {
                 let source = if matches!(a, Source(_)) {
@@ -338,6 +356,7 @@ impl Dialog {
         let button = |label: &'static str, action, enabled| {
             styled(label, action, enabled, ButtonKind::Secondary)
         };
+        let empty = self.devices.is_empty() && self.pages.is_empty() && self.job.is_none();
         let mut controls = column![].spacing(12);
         if self.paths.is_empty() {
             if !self.devices.is_empty() {
@@ -447,6 +466,9 @@ impl Dialog {
                     .icon("refresh-cw")
                     .into_element(),
             );
+            if empty {
+                controls = controls.push(button(tr("shell-scan-add-scanner"), AddScanner, true));
+            }
             if self.pages.len() >= scanner::MAX_PAGES {
                 controls = controls.push(enz_text(tr("shell-scan-page-limit")).into_element());
             }
@@ -509,6 +531,22 @@ impl Dialog {
                 .height(Length::Fill)
                 .content_fit(iced::ContentFit::Contain)
                 .into(),
+            None if empty => column![
+                enz_text(tr("shell-scan-empty-title"))
+                    .size(TextSize::Headline)
+                    .into_element(),
+                enz_text(if self.status.is_empty() {
+                    tr("shell-scan-empty-detail")
+                } else {
+                    self.status.as_str()
+                })
+                .size(TextSize::Footnote)
+                .wrap(true)
+                .into_element()
+            ]
+            .align_x(Alignment::Center)
+            .spacing(6)
+            .into(),
             None => column![
                 enz_text(tr("shell-scan-no-preview"))
                     .size(TextSize::Headline)
@@ -604,7 +642,7 @@ impl Dialog {
             row![preview, container(enzui_widgets::scrollable(controls)).width(300)]
                 .spacing(22)
                 .height(Length::Fill),
-            enz_text(&self.status)
+            enz_text(if empty { "" } else { self.status.as_str() })
                 .size(TextSize::Callout)
                 .into_element(),
             footer

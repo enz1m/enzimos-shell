@@ -70,8 +70,9 @@ impl Shell {
         } else if self.search.writing() {
             let note = self.search.feedback.as_ref();
             chrome() + self.search_writing_height() + note.map_or(0.0, |_| super::launcher::NOTICE)
-        } else if self.search.blank_apps() {
-            // As tall as the launcher if that is enough: typing moves nothing.
+        } else if self.search.blank_apps()
+            && (self.search.model.query.trim().is_empty() || self.search.listed() > 0)
+        {
             let launcher = self.launcher_height();
             if launcher < ENOUGH_FOR_RESULTS {
                 LEAST_RESULTS
@@ -148,9 +149,6 @@ impl Shell {
         self.search.preferences.animations && !self.tokens().motion.reduced_motion
     }
     pub(super) fn search_paint_height(&self) -> f32 {
-        if !self.search_height_motion_enabled() {
-            return self.search_surface_size().height;
-        }
         if let Some(held) = self.search.height_hold {
             return held;
         }
@@ -161,7 +159,6 @@ impl Shell {
     }
     pub(super) fn animate_search_height(&mut self, from: f32, to: f32) {
         self.search.height_hold = None;
-        self.search.height_due = None;
         self.search.height_motion = if self.search.visible
             && self.search_height_motion_enabled()
             && (from - to).abs() > 1.0
@@ -448,7 +445,6 @@ impl Shell {
         self.search.surface_size = None;
         self.search.height_motion = None;
         self.search.height_hold = None;
-        self.search.height_due = None;
         let discard = self
             .search
             .window
@@ -475,7 +471,6 @@ impl Shell {
         self.search.preparing = false;
         self.search.height_motion = None;
         self.search.height_hold = None;
-        self.search.height_due = None;
         if let Some(id) = self.search.window {
             self.pending_surface_focus.remove(&id);
         }

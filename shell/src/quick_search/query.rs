@@ -28,7 +28,6 @@ impl Shell {
         if !preferences.animations || self.tokens().motion.reduced_motion {
             self.search.height_motion = None;
             self.search.height_hold = None;
-            self.search.height_due = None;
         }
         if let Some(change) = self.search.pending_desktop.clone() {
             let mut test = self.desired_settings.clone();

@@ -68,7 +68,6 @@ pub(crate) struct State {
     pub(super) surface_size: Option<iced::Size>,
     pub(super) height_motion: Option<HeightMotion>,
     pub(super) height_hold: Option<f32>,
-    pub(super) height_due: Option<Instant>,
     pub(super) height_epoch: u64,
     pub(super) layout_busy: bool,
     pub(super) layout_revision: u64,

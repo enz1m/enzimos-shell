@@ -325,16 +325,14 @@ impl Shell {
             }
             Message::Query(query) if self.search.showing && self.search.alias.is_none() => {
                 let from = self.search_paint_height();
-                // Keep the initial hold deadline across keystrokes so continuous typing cannot
-                // postpone resizing.
-                let resizing = self.search.height_motion.is_some();
-                let wait = if resizing || self.search.height_due.is_some() {
-                    None
+                self.search.height_motion = None;
+                self.search.height_hold = Some(from);
+                self.search.height_epoch = self.search.height_epoch.wrapping_add(1);
+                let height_epoch = self.search.height_epoch;
+                let settle = if self.search.blank_apps() {
+                    Duration::from_millis(240)
                 } else {
-                    self.search.height_hold = Some(from);
-                    self.search.height_due = Some(Instant::now() + HEIGHT_SETTLE);
-                    self.search.height_epoch = self.search.height_epoch.wrapping_add(1);
-                    Some(self.search.height_epoch)
+                    HEIGHT_SETTLE
                 };
                 self.search.feedback = None;
                 if self.search.model.query.trim().is_empty() {
@@ -344,22 +342,17 @@ impl Shell {
                 let refresh = self.refresh_overview_search();
                 let providers = self.search_ask_providers();
                 self.search_recompute();
-                if resizing {
-                    self.animate_search_height(from, self.search_surface_size().height);
-                }
                 Task::batch([
                     self.search_results_top(),
                     providers,
                     refresh,
-                    wait.map_or_else(Task::none, |height_epoch| {
-                        Task::perform(
-                            async move {
-                                tokio::time::sleep(HEIGHT_SETTLE).await;
-                                height_epoch
-                            },
-                            |epoch| message(Message::HeightDue(epoch)),
-                        )
-                    }),
+                    Task::perform(
+                        async move {
+                            tokio::time::sleep(settle).await;
+                            height_epoch
+                        },
+                        |epoch| message(Message::HeightDue(epoch)),
+                    ),
                 ])
             }
             Message::Category(category) if self.search.showing => {
@@ -992,29 +985,17 @@ impl Shell {
                 }
                 Task::none()
             }
-            Message::HeightDue(epoch)
+            Message::HeightDue(epoch) => {
                 if self.search.showing
                     && epoch == self.search.height_epoch
-                    && self.search.height_due.is_some() =>
-            {
-                self.search.height_due = Some(Instant::now() - Duration::from_millis(1));
-                self.search_message(Message::HeightFrame)
-            }
-            Message::HeightDue(_) => Task::none(),
-            Message::HeightFrame => {
-                self.redraw_only = self.search.window;
-                if self
-                    .search
-                    .height_due
-                    .is_some_and(|due| Instant::now() >= due)
+                    && let Some(from) = self.search.height_hold
                 {
-                    let from = self
-                        .search
-                        .height_hold
-                        .take()
-                        .unwrap_or_else(|| self.search_surface_size().height);
                     self.animate_search_height(from, self.search_surface_size().height);
                 }
+                Task::none()
+            }
+            Message::HeightFrame => {
+                self.redraw_only = self.search.window;
                 if self
                     .search
                     .height_motion

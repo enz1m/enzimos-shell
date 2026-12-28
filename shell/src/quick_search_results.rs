@@ -167,7 +167,7 @@ impl State {
         .then(|| tr("shell-indexing-chosen-folders"))
     }
     /// How many of the results are shown in the list, above the foot.
-    fn listed(&self) -> usize {
+    pub(super) fn listed(&self) -> usize {
         self.model
             .results
             .iter()
@@ -642,7 +642,7 @@ impl Shell {
         .into()
     }
     /// The room the list has in the panel, above the foot and a message.
-    pub(super) fn results_room(&self) -> f32 {
+    pub(super) fn results_room(&self, height: f32) -> f32 {
         let join = self.search.island.map_or(0.0, |island| {
             island.attachment.join(f32::from(self.metrics.radius))
         });
@@ -652,13 +652,7 @@ impl Shell {
             .or(self.search.feedback.as_deref())
             .map_or(0.0, |_| launcher::NOTICE);
         let around = self.search_filters_height() + self.search_back_height();
-        (self.search_surface_size().height
-            - join
-            - super::geometry::chrome()
-            - around
-            - foot
-            - note)
-            .max(0.0)
+        (height - join - super::geometry::chrome() - around - foot - note).max(0.0)
     }
     pub(super) fn search_reveal_selected(&mut self) -> iced::Task<ShellMessage> {
         let model = &self.search.model;

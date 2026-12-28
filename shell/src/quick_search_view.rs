@@ -44,6 +44,11 @@ impl Shell {
             .unwrap_or_else(|| self.search_window_extent());
         let paint_height = self.search_paint_height();
         let launcher = state.launcher_shown();
+        let layout_height = if state.blank_apps() && !launcher && !state.writing() {
+            paint_height
+        } else {
+            self.search_surface_size().height
+        };
         let active = if launcher {
             state
                 .launcher
@@ -113,7 +118,7 @@ impl Shell {
             } else {
                 column![
                     self.search_filters(),
-                    self.search_results(self.results_room())
+                    self.search_results(self.results_room(layout_height))
                 ]
                 .width(Length::Fill)
             };
@@ -238,9 +243,7 @@ impl Shell {
             + 0.0722 * palette.surface_elevated.b
             > 0.5;
         let card_radius = f32::from(self.metrics.radius);
-        // Keep the content at its final layout while the card's height moves.
-        let settled =
-            self.search_surface_size().height - join - 2.0 * CARD_OUTER_PADDING - CARD_PADDING.y();
+        let settled = layout_height - join - 2.0 * CARD_OUTER_PADDING - CARD_PADDING.y();
         let content: Element<'_, ShellMessage> =
             enzimos_shell::natural_height::natural_height(content, settled).into();
         let card = container(content)

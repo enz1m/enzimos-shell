@@ -359,6 +359,14 @@ impl SettingsApp {
                             .into_element(),
                     )
                     .push(
+                        form_row(tr("shell-ssh-tunnel"))
+                            .subtitle(tr("shell-ssh-tunnel-detail"))
+                            .id_prefix("remote-ssh-forwarding")
+                            .switch(draft.forwarding, |on| message(RemoteMessage::Forwarding(on)))
+                            .enabled(editable)
+                            .into_element(),
+                    )
+                    .push(
                         form_row(tr("shell-start-with-the-computer"))
                             .subtitle(tr("shell-listen-from-startup-before-anyone-signs-in-here"))
                             .id_prefix("control-remote-ssh-autostart")

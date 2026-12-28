@@ -132,6 +132,7 @@ pub enum Change {
 pub struct SshRequest {
     pub enabled: bool,
     pub autostart: bool,
+    pub forwarding: bool,
     /// Allow the ordinary account’s password as an explicit alternative to keys.
     pub allow_password: bool,
     /// Explicit local addresses, including the primary endpoint.
@@ -184,7 +185,7 @@ impl Change {
                 "port": request.endpoint.port,
                 "allowed_networks": request.endpoint.networks,
                 "public_keys": request.keys,
-                "allow_local_forwarding": false,
+                "allow_local_forwarding": request.forwarding,
             })),
             Self::Share(request) => Some(json!({
                 "schema": 1,
@@ -823,6 +824,11 @@ pub fn consequences(change: &Change, plan: &Value) -> Vec<String> {
                     tr("shell-ssh-password-review").into()
                 } else {
                     tr!("shell-ssh-key-review", "count" => request.keys.len())
+                },
+                if request.forwarding {
+                    tr("shell-ssh-tunnel-detail").into()
+                } else {
+                    tr("shell-ssh-tunnel-off").into()
                 },
                 if request.autostart {
                     tr("shell-starts-with-the-computer-before-anyone-signs-in").into()

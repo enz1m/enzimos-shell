@@ -30,6 +30,7 @@ pub(super) struct Draft {
     keys: Vec<String>,
     key_draft: String,
     autostart: bool,
+    forwarding: bool,
     allow_password: bool,
     control: bool,
     password: SharingPassword,
@@ -120,6 +121,7 @@ pub(in crate::settings_app) enum RemoteMessage {
     GenerateKey,
     KeyReady(u64, Result<keys::SelectedKey, ()>),
     RemoveKey(usize),
+    Forwarding(bool),
     Autostart(bool),
     PasswordAuth(bool),
     Control(bool),
@@ -286,6 +288,9 @@ impl SettingsApp {
         let selected_addresses = overview
             .and_then(|o| o.ssh.as_ref().ok()?.setup.as_ref())
             .map(|ssh| ssh.addresses.clone());
+        let forwarding = overview
+            .and_then(|o| o.ssh.as_ref().ok()?.setup.as_ref())
+            .is_some_and(|ssh| ssh.forwarding);
         let allow_password = overview
             .and_then(|o| o.ssh.as_ref().ok()?.setup.as_ref())
             .is_some_and(|ssh| ssh.allow_password);
@@ -326,6 +331,7 @@ impl SettingsApp {
                 keys: if keys.is_empty() { fresh_keys() } else { keys },
                 key_draft: String::new(),
                 autostart,
+                forwarding,
                 allow_password,
                 control,
                 password,
@@ -344,6 +350,7 @@ impl SettingsApp {
                 keys: fresh_keys(),
                 key_draft: String::new(),
                 autostart: false,
+                forwarding: false,
                 allow_password: false,
                 control: false,
                 password,
@@ -621,6 +628,13 @@ impl SettingsApp {
                 }
                 Task::none()
             }
+            RemoteMessage::Forwarding(on) => {
+                if let Some(draft) = state.draft.as_mut().filter(|draft| draft.kind == Kind::Ssh) {
+                    draft.forwarding = on;
+                    state.review = None;
+                }
+                Task::none()
+            }
             RemoteMessage::Autostart(on) => {
                 if let Some(draft) = state.draft.as_mut() {
                     draft.autostart = on;
@@ -681,6 +695,7 @@ impl SettingsApp {
                     Kind::Ssh => Change::Ssh(SshRequest {
                         enabled: true,
                         autostart: draft.autostart,
+                        forwarding: draft.forwarding,
                         allow_password: draft.allow_password,
                         addresses: draft.addresses.clone(),
                         endpoint,
@@ -712,6 +727,7 @@ impl SettingsApp {
                         Change::Ssh(SshRequest {
                             enabled: false,
                             autostart: false,
+                            forwarding: setup.forwarding,
                             allow_password: setup.allow_password,
                             addresses: setup.addresses,
                             endpoint: setup.endpoint,

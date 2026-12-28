@@ -550,7 +550,10 @@ fn entry_row<'a>(
 ) -> Element<'a, ShellMessage> {
     let id = entry.id;
     let title = title(entry);
-    let when = format!("{}, {}", kind(entry), age(entry));
+    let when = match entry.look {
+        Look::Text | Look::Code => format!("{}, {}", detail_line(entry), age(entry)),
+        _ => format!("{}, {}", kind(entry), age(entry)),
+    };
     let mut label = format!("{title}. {when}");
     let mut line = row![
         glyph(entry, 28.0, backdrop),

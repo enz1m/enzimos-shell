@@ -689,7 +689,7 @@ impl SettingsApp {
                 if ssh.listening {
                     ssh_rows = ssh_rows.push(
                         crate::settings_app::settings_row(tr("shell-ssh-blocks"))
-                            .subtitle(tr("shell-ssh-clear-detail"))
+                            .subtitle(tr("shell-ssh-blocks-detail"))
                             .subtitle_wrap(true)
                             .icon("shield")
                             .control(small(

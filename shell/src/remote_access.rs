@@ -919,10 +919,7 @@ pub fn consequences(change: &Change, plan: &Value) -> Vec<String> {
             tr("shell-stops-listening-for-new-connections").into(),
             tr("shell-sessions-already-connected-stay-until-you-disconnect-them").into(),
         ],
-        Change::ClearBlocks => vec![
-            tr("shell-ssh-clear-detail").into(),
-            tr("shell-sessions-already-connected-stay-connected").into(),
-        ],
+        Change::ClearBlocks => vec![tr("shell-ssh-clear-detail").into()],
         Change::DisconnectSsh => {
             let sessions = plan["sessions"].as_array().map_or(0, Vec::len);
             vec![

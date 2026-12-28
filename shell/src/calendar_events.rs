@@ -22,6 +22,7 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
     Unavailable,
+    BrokerUnavailable,
     /// Waiting for the person to answer the Center's consent prompt.
     Permission,
     /// The person refused ("Never allow"): asking again only adds prompts.
@@ -125,7 +126,7 @@ impl Client {
             None
         })
         .await
-        .map_err(|_| Failure::Other(tr("shell-the-mcp-center-did-not-answer").into()))?
+        .map_err(|_| Failure::BrokerUnavailable)?
         .ok_or(Failure::Unavailable)?;
         if let Some(error) = reply.get("error") {
             return Err(Failure::Other(
@@ -168,6 +169,8 @@ pub fn parse(result: &Value) -> Result<Vec<Event>, Failure> {
             Failure::Denied
         } else if text.contains("permission_required") {
             Failure::Permission
+        } else if text.contains("broker_unavailable") {
+            Failure::BrokerUnavailable
         } else if text.contains("app_unavailable")
             || text.contains("not running")
             || text.contains("unknown_app")

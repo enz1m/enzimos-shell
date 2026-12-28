@@ -31,6 +31,7 @@ pub(crate) enum ClockMessage {
     Events(Date, Result<Vec<Event>, Failure>),
     Clocks(u64, Vec<WorldTime>),
     OpenCalendar,
+    Retry,
 }
 
 /// Moves the clock when a new time zone is set and when the computer wakes,
@@ -187,7 +188,10 @@ impl Shell {
                     .expect("connected")
                     .events(&date.to_string())
                     .await;
-                if matches!(result, Err(Failure::Unavailable)) {
+                if matches!(
+                    result,
+                    Err(Failure::Unavailable | Failure::BrokerUnavailable)
+                ) {
                     *guard = None;
                 }
                 result
@@ -241,6 +245,7 @@ impl Shell {
                 self.clock_panel.clocks = clocks;
                 self.refit_calendar_panel(before)
             }
+            ClockMessage::Retry => self.clock_fetch(),
             ClockMessage::OpenCalendar => {
                 Task::batch([self.close_notifications(), self.open_desktop_app(CALENDAR)])
             }
@@ -382,25 +387,33 @@ impl Shell {
             Some(Err(Failure::Denied)) => {
                 events.push(note(tr("shell-calendar-access-is-off-for-the-clock")))
             }
-            // The note may wrap; the action keeps its full name on its own line.
-            Some(Err(failure)) => events.push(
-                column![
-                    note(tr(match failure {
-                        Failure::Closed => "shell-open-calendar-to-see-events",
-                        Failure::Unavailable => "shell-events-need-the-enzui-mcp-center",
-                        _ => "shell-events-could-not-be-read",
-                    })),
-                    enz_button(
-                        tr("shell-open-calendar"),
-                        Message::Clock(ClockMessage::OpenCalendar)
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id("clock-open-calendar".into())
-                    .into_element(),
-                ]
-                .spacing(6),
-            ),
+            Some(Err(failure)) => {
+                let reason = match failure {
+                    Failure::Closed => "shell-open-calendar-to-see-events",
+                    Failure::Unavailable => "shell-events-need-the-enzui-mcp-center",
+                    Failure::BrokerUnavailable => "shell-the-mcp-center-did-not-answer",
+                    _ => "shell-events-could-not-be-read",
+                };
+                let (label, action, id) = match failure {
+                    Failure::Closed | Failure::Unavailable => (
+                        "shell-open-calendar",
+                        ClockMessage::OpenCalendar,
+                        "clock-open-calendar",
+                    ),
+                    _ => ("shell-try-again", ClockMessage::Retry, "clock-retry"),
+                };
+                events.push(
+                    column![
+                        note(tr(reason)),
+                        enz_button(tr(label), Message::Clock(action))
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .id(id.into())
+                            .into_element(),
+                    ]
+                    .spacing(6),
+                )
+            }
         };
         let mut content = column![calendar, events].spacing(12).width(Length::Fill);
         if !self.clock_panel.clocks.is_empty() {

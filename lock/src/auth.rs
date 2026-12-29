@@ -176,6 +176,7 @@ fn service() -> &'static CStr {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Check {
     InitialLockout(crate::faillock::Lockout),
+    LockoutRefresh(std::time::Instant, Option<crate::faillock::Lockout>),
     Accepted,
     Refused,
     /// Too many failed attempts; PAM refuses every password until the lockout ends.

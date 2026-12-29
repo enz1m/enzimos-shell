@@ -385,7 +385,7 @@ fn wait(
 /// How long a lock with nothing moving may sleep: until the clock shows a new
 /// minute or the prompt's idle timeout fades it, whichever comes first.
 /// Input, frames and the compositor wake it sooner.
-fn rest(ui: &ui::Ui, now: Instant) -> Duration {
+fn rest(ui: &ui::Ui, now: Instant, refresh: Option<Instant>) -> Duration {
     use chrono::Timelike as _;
     let clock = chrono::Local::now();
     let into_minute = Duration::from_secs(u64::from(clock.second()))
@@ -396,13 +396,7 @@ fn rest(ui: &ui::Ui, now: Instant) -> Duration {
         .map(|at| (at + ui::PROMPT_IDLE).saturating_duration_since(now))
         .filter(|left| !left.is_zero())
         .map_or(minute, |left| left + Duration::from_millis(20));
-    let hint = ui
-        .error
-        .as_ref()
-        .filter(|_| ui.password_locked)
-        .map_or(minute, |(_, at)| {
-            (*at + Duration::from_secs(10)).saturating_duration_since(now)
-        });
+    let hint = refresh.map_or(minute, |due| due.saturating_duration_since(now));
     minute.min(prompt).min(hint).max(Duration::from_millis(5))
 }
 
@@ -935,6 +929,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         });
     }
     let (auth_rx, auth_wake) = greeter_session::ringing(auth_rx);
+    let mut refresh = None;
     let (finger_tx, finger_rx) = mpsc::channel::<fingerprint::Report>();
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut finger_wake = (mode == Mode::Lock
@@ -1407,19 +1402,36 @@ pub fn run(mode: Mode) -> Result<(), String> {
             let mut drained = [0_u8; 64];
             while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
         }
-        if ui.password_locked
-            && ui
-                .error
-                .as_ref()
-                .is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(10))
-        {
+        // Refresh only an existing notice. The status-only PAM service reads the
+        // tally without submitting a password or extending the lockout.
+        if ui.password_locked && ui.error.is_none() {
             ui.password_locked = false;
-            redraw = true;
-            ui.error = None;
+            refresh = None;
+        }
+        if refresh.is_some_and(|due| Instant::now() >= due) {
+            refresh = None;
+            if let Some((_, at)) = ui.error.as_ref() {
+                let at = *at;
+                let tx = auth_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(auth::Check::LockoutRefresh(at, auth::lockout()));
+                });
+            }
         }
         while let Ok(checked) = auth_rx.try_recv() {
             redraw = true;
-            if let auth::Check::InitialLockout(lockout) = checked {
+            if let auth::Check::LockoutRefresh(at, status) = checked {
+                // A reply for an earlier attempt must never replace a new error.
+                if !ui.password_locked || ui.error.as_ref().map(|(_, t)| *t) != Some(at) {
+                    continue;
+                }
+                if let Some(lockout) = status {
+                    ui.error = Some((faillock::message(lockout), at));
+                } else {
+                    ui.error = None;
+                    ui.password_locked = false;
+                }
+            } else if let auth::Check::InitialLockout(lockout) = checked {
                 if ui.phase == ui::Phase::Idle && ui.password.is_empty() && ui.error.is_none() {
                     ui.error = Some((faillock::message(lockout), Instant::now()));
                     ui.password_locked = true;
@@ -1438,6 +1450,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 ui.fail(message);
                 ui.password_locked = matches!(checked, auth::Check::LockedOut(_));
             }
+            refresh = ui.password_locked.then(|| Instant::now() + Duration::from_secs(10));
         }
         let now = Instant::now();
         if let Some((code, due)) = state.held
@@ -2010,7 +2023,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         {
             Duration::from_millis(250)
         } else {
-            rest(&ui, Instant::now())
+            rest(&ui, Instant::now(), refresh)
         };
         let wakes = live
             .as_ref()

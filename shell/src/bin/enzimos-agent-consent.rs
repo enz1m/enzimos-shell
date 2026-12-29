@@ -90,12 +90,7 @@ fn resolve_icon(id: &str, size: u32, fallback: IconSource) -> IconSource {
     if id.contains('/') {
         return fallback;
     }
-    icon_theme::lookup(id, size)
-        .or_else(|| match id {
-            "dev.enzim.Assistant" => icon_theme::lookup("enzui-assistant", size),
-            _ => None,
-        })
-        .map_or(fallback, |path| icon_theme::source(&path))
+    icon_theme::lookup(id, size).map_or(fallback, |path| icon_theme::source(&path))
 }
 
 impl Dialog {

@@ -557,6 +557,13 @@ impl Shell {
                 self.remove_app.target = None;
                 Task::none()
             }
+            window::Event::Rescaled(_) => {
+                // The app check can finish before the window knows its scale.
+                self.remove_app.window.map_or_else(Task::none, |id| {
+                    let size = iced::Size::new(system_dialog::WIDTH, self.remove_app.height);
+                    crate::resize_chrome(id, size)
+                })
+            }
             window::Event::Focused => {
                 // An administrator prompt can go ahead of this one and hand the focus back.
                 self.remove_app.gate = ArmGate::default();

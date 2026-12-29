@@ -86,7 +86,7 @@ impl SettingsApp {
             };
             let next = match (&safety.next_run, safety.schedule_enabled) {
                 (Some(next), true) => {
-                    tr!("shell-next-backup-2", "arg0" => when(next, now).to_lowercase())
+                    tr!("shell-next-backup-2", "arg0" => when_inside(next, now))
                 }
                 (_, false) => tr("shell-automatic-backups-are-off").into(),
                 _ => String::new(),
@@ -94,19 +94,19 @@ impl SettingsApp {
             match last.state.as_str() {
                 "completed" if safety.copy_failed && !safety.share_only() => (
                     "shield-alert",
-                    tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
+                    tr!("shell-last-backup", "arg0" => when_inside(&last.time, now)),
                     tr!("shell-backup-copy-failed", "drive" => where_, "server" => safety.remote.server_name().to_owned()),
                     Some((tr("shell-check"), BadgeTone::Warning)),
                 ),
-                "completed" if safety.points_error.is_some() => (
+                "completed" if safety.points_error.is_some() && !safety.points_busy => (
                     "shield-alert",
-                    tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
+                    tr!("shell-last-backup", "arg0" => when_inside(&last.time, now)),
                     next,
                     Some((tr("shell-check"), BadgeTone::Warning)),
                 ),
                 "completed" => (
                     "shield-check",
-                    tr!("shell-last-backup", "arg0" => when(&last.time, now).to_lowercase()),
+                    tr!("shell-last-backup", "arg0" => when_inside(&last.time, now)),
                     tr!("shell-kept-on", "arg0" => where_, "arg1" => next),
                     Some((tr("shell-protected"), BadgeTone::Success)),
                 ),
@@ -118,7 +118,7 @@ impl SettingsApp {
                 ),
                 _ => (
                     "shield-x",
-                    tr!("shell-the-last-backup-failed", "arg0" => when(&last.time, now).to_lowercase()),
+                    tr!("shell-the-last-backup-failed", "arg0" => when_inside(&last.time, now)),
                     tr!("shell-back-up-again-or-check", "arg0" => where_, "arg1" => next),
                     Some((tr("shell-failed"), BadgeTone::Error)),
                 ),

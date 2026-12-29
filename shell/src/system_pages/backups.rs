@@ -160,9 +160,9 @@ fn send(message: BackupsMessage) -> Parent {
     Parent::System(Message::Backups(message))
 }
 
-pub(in crate::settings_app) fn when(text: &str, now: chrono::DateTime<chrono::Local>) -> String {
+fn moment(text: &str) -> Option<chrono::DateTime<chrono::Local>> {
     use chrono::TimeZone;
-    let parsed = chrono::DateTime::parse_from_rfc3339(text)
+    chrono::DateTime::parse_from_rfc3339(text)
         .map(|time| time.with_timezone(&chrono::Local))
         .ok()
         .or_else(|| {
@@ -170,13 +170,21 @@ pub(in crate::settings_app) fn when(text: &str, now: chrono::DateTime<chrono::Lo
                 .or_else(|_| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M"))
                 .ok()?;
             chrono::Local.from_local_datetime(&naive).earliest()
-        });
-    let Some(time) = parsed else {
+        })
+}
+
+/// Whether a time this many minutes ago is told as "2 hours ago" and not as a date.
+fn relative(minutes: i64) -> bool {
+    (-60 * 24..60 * 48).contains(&minutes)
+}
+
+pub(in crate::settings_app) fn when(text: &str, now: chrono::DateTime<chrono::Local>) -> String {
+    let Some(time) = moment(text) else {
         return text.to_owned();
     };
     let minutes = (now - time).num_minutes();
     match minutes {
-        m if !(-60 * 24..60 * 48).contains(&m) => format!(
+        m if !relative(m) => format!(
             "{}, {}",
             i18n::date(time.date_naive(), false),
             i18n::time(&time, true)
@@ -187,6 +195,20 @@ pub(in crate::settings_app) fn when(text: &str, now: chrono::DateTime<chrono::Lo
         m if m < 60 => i18n::count("relative-past-minutes", m),
         m if m < 60 * 24 => i18n::count("relative-past-hours", m / 60),
         _ => tr!("relative-yesterday", "time" => i18n::time(&time, true)),
+    }
+}
+
+/// `when` inside a sentence: relative words lose their capital, a date keeps
+/// the capital of its month.
+pub(in crate::settings_app) fn when_inside(
+    text: &str,
+    now: chrono::DateTime<chrono::Local>,
+) -> String {
+    let shown = when(text, now);
+    if moment(text).is_some_and(|time| relative((now - time).num_minutes())) {
+        shown.to_lowercase()
+    } else {
+        shown
     }
 }
 

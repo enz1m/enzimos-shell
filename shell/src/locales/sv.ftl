@@ -7588,3 +7588,4 @@ shell-accent-indigo = Indigo
 shell-accent-pink = Rosa
 shell-accent-amber = Bärnsten
 shell-accent-slate = Skiffergrå
+shell-password-locked = Lösenordet är tillfälligt spärrat

@@ -7588,3 +7588,4 @@ shell-accent-indigo = Indaco
 shell-accent-pink = Rosa
 shell-accent-amber = Ambra
 shell-accent-slate = Ardesia
+shell-password-locked = Password temporaneamente bloccata

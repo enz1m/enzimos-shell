@@ -7673,3 +7673,4 @@ shell-accent-indigo = Indygo
 shell-accent-pink = Różowy
 shell-accent-amber = Bursztynowy
 shell-accent-slate = Łupkowy
+shell-password-locked = Hasło tymczasowo zablokowane

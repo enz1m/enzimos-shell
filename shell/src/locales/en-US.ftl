@@ -7720,3 +7720,4 @@ shell-accent-indigo = Indigo
 shell-accent-pink = Pink
 shell-accent-amber = Amber
 shell-accent-slate = Slate
+shell-password-locked = Password temporarily locked

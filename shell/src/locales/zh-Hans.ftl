@@ -7618,3 +7618,4 @@ shell-accent-indigo = 靛蓝色
 shell-accent-pink = 粉色
 shell-accent-amber = 琥珀色
 shell-accent-slate = 石板灰
+shell-password-locked = 密码暂时锁定

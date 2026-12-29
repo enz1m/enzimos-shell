@@ -7587,3 +7587,4 @@ shell-accent-indigo = Índigo
 shell-accent-pink = Rosa
 shell-accent-amber = Ámbar
 shell-accent-slate = Pizarra
+shell-password-locked = Contraseña bloqueada temporalmente

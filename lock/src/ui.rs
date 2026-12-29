@@ -174,6 +174,7 @@ pub(crate) struct Ui {
     pub phase: Phase,
     pub visible_until: Option<Instant>,
     pub password: String,
+    pub password_locked: bool,
     pub error: Option<(String, Instant)>,
     /// What the fingerprint reader asks for, while it waits beside the password.
     pub fingerprint: Option<String>,
@@ -316,6 +317,7 @@ impl Ui {
             phase: Phase::Idle,
             visible_until: None,
             password: String::new(),
+            password_locked: false,
             error: None,
             fingerprint: None,
             fingerprint_mismatch: None,
@@ -373,7 +375,7 @@ impl Ui {
             return targets;
         }
         let mut targets = vec![Target::Field];
-        if self.question().1 && self.phase == Phase::Idle {
+        if self.question().1 && self.phase == Phase::Idle && !self.showing_lockout() {
             targets.push(Target::Visibility);
         }
         if self
@@ -477,7 +479,11 @@ impl Ui {
                 }
             }
             Message::Visibility => {
-                if self.phase == Phase::Idle && !self.choosing() && self.question().1 {
+                if self.phase == Phase::Idle
+                    && !self.choosing()
+                    && self.question().1
+                    && !self.showing_lockout()
+                {
                     self.visible_until = self
                         .visible_until
                         .is_none()
@@ -628,7 +634,14 @@ impl Ui {
         };
         Some((reader, waiting))
     }
+    fn showing_lockout(&self) -> bool {
+        self.password_locked && self.error.is_some() && self.password.is_empty()
+    }
+
     pub(crate) fn question(&self) -> (String, bool) {
+        if self.showing_lockout() {
+            return (tr("shell-password-locked").to_owned(), true);
+        }
         match &self.greeter {
             Some(Greeter {
                 fingerprint_waiting: true,
@@ -1408,7 +1421,7 @@ impl Ui {
                 .into()
             });
         }
-        if secret {
+        if secret && !self.showing_lockout() {
             let focused = ring(Target::Visibility);
             let name = if self.visible_until.is_some() {
                 "eye-off"
@@ -1427,7 +1440,9 @@ impl Ui {
                 alpha,
             ));
         }
-        field_row = field_row.push(arrow);
+        if !self.showing_lockout() {
+            field_row = field_row.push(arrow);
+        }
         let failed = self.error.is_some()
             || self
                 .fingerprint_mismatch
@@ -1890,6 +1905,18 @@ fn card_line<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lockout_notice_keeps_password_input_private_and_ready() {
+        let mut ui = Ui::new(String::new(), true);
+        ui.fail(tr("shell-too-many-attempts-try-again-later").into());
+        ui.password_locked = true;
+        assert!(ui.question().1 && ui.showing_lockout());
+        assert!(!ui.targets().contains(&Target::Visibility));
+        ui.local(Message::Osk(Osk::Text("a".into())));
+        assert!(ui.answer_ready() && ui.question().1);
+        assert!(ui.visible_until.is_none() && !ui.showing_lockout());
+    }
 
     #[test]
     fn switching_users_or_hiding_the_lock_discards_unsubmitted_answers() {

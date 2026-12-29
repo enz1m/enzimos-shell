@@ -7588,3 +7588,4 @@ shell-accent-indigo = Índigo
 shell-accent-pink = Rosa
 shell-accent-amber = Âmbar
 shell-accent-slate = Cinza-ardósia
+shell-password-locked = Senha temporariamente bloqueada

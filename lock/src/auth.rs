@@ -175,10 +175,43 @@ fn service() -> &'static CStr {
 /// How a password check ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Check {
+    InitialLockout(crate::faillock::Lockout),
     Accepted,
     Refused,
     /// Too many failed attempts; PAM refuses every password until the lockout ends.
     LockedOut(crate::faillock::Lockout),
+}
+
+pub(crate) fn lockout() -> Option<crate::faillock::Lockout> {
+    if !std::path::Path::new("/etc/pam.d/enzimos-lock-status").is_file() {
+        return None;
+    }
+    let (user, _) = account()?;
+    let data = Conversation {
+        password: CString::default(),
+        notices: Default::default(),
+    };
+    let conv = PamConv {
+        conv: conversation,
+        appdata_ptr: &data as *const Conversation as *mut c_void,
+    };
+    let mut handle = std::ptr::null_mut();
+    // SAFETY: the account and conversation live through pam_end on this thread.
+    unsafe {
+        if pam_start(
+            c"enzimos-lock-status".as_ptr(),
+            user.as_ptr(),
+            &conv,
+            &mut handle,
+        ) != PAM_SUCCESS
+            || handle.is_null()
+        {
+            return None;
+        }
+        let status = pam_authenticate(handle, 0);
+        pam_end(handle, status);
+    }
+    data.notices.into_inner().lockout()
 }
 
 // Checks the current user's password. Blocking; run it off the UI thread.
@@ -240,7 +273,7 @@ pub(crate) fn check(password: &str) -> Check {
     match (status == PAM_SUCCESS, lockout) {
         (true, _) => Check::Accepted,
         (false, Some(lockout)) => Check::LockedOut(lockout),
-        (false, None) => Check::Refused,
+        (false, None) => self::lockout().map_or(Check::Refused, Check::LockedOut),
     }
 }
 

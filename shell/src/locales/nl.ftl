@@ -7588,3 +7588,4 @@ shell-accent-indigo = Indigo
 shell-accent-pink = Roze
 shell-accent-amber = Amber
 shell-accent-slate = Leigrijs
+shell-password-locked = Wachtwoord tijdelijk geblokkeerd

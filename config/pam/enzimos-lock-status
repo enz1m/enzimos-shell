@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Status only. Never authenticate or record a failure.
+auth requisite pam_faillock.so preauth
+auth required pam_deny.so

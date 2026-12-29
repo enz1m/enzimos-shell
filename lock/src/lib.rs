@@ -396,7 +396,14 @@ fn rest(ui: &ui::Ui, now: Instant) -> Duration {
         .map(|at| (at + ui::PROMPT_IDLE).saturating_duration_since(now))
         .filter(|left| !left.is_zero())
         .map_or(minute, |left| left + Duration::from_millis(20));
-    minute.min(prompt).max(Duration::from_millis(5))
+    let hint = ui
+        .error
+        .as_ref()
+        .filter(|_| ui.password_locked)
+        .map_or(minute, |(_, at)| {
+            (*at + Duration::from_secs(10)).saturating_duration_since(now)
+        });
+    minute.min(prompt).min(hint).max(Duration::from_millis(5))
 }
 
 /// Space or Enter can wake a dismissed prompt without submitting an empty answer.
@@ -919,6 +926,14 @@ pub fn run(mode: Mode) -> Result<(), String> {
         reveal_from + Duration::from_secs(3600)
     };
     let (auth_tx, auth_rx) = mpsc::channel::<auth::Check>();
+    if mode == Mode::Lock {
+        let tx = auth_tx.clone();
+        std::thread::spawn(move || {
+            if let Some(lockout) = auth::lockout() {
+                let _ = tx.send(auth::Check::InitialLockout(lockout));
+            }
+        });
+    }
     let (auth_rx, auth_wake) = greeter_session::ringing(auth_rx);
     let (finger_tx, finger_rx) = mpsc::channel::<fingerprint::Report>();
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1392,9 +1407,24 @@ pub fn run(mode: Mode) -> Result<(), String> {
             let mut drained = [0_u8; 64];
             while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
         }
-        let answered = auth_rx.try_recv();
-        if let Ok(checked) = answered {
-            if checked == auth::Check::Accepted {
+        if ui.password_locked
+            && ui
+                .error
+                .as_ref()
+                .is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(10))
+        {
+            ui.password_locked = false;
+            redraw = true;
+            ui.error = None;
+        }
+        while let Ok(checked) = auth_rx.try_recv() {
+            redraw = true;
+            if let auth::Check::InitialLockout(lockout) = checked {
+                if ui.phase == ui::Phase::Idle && ui.password.is_empty() && ui.error.is_none() {
+                    ui.error = Some((faillock::message(lockout), Instant::now()));
+                    ui.password_locked = true;
+                }
+            } else if checked == auth::Check::Accepted {
                 if waiting_for_password.load(std::sync::atomic::Ordering::Acquire) {
                     fingerprint::password_used_for_keyring();
                 }
@@ -1406,6 +1436,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     _ => tr("shell-incorrect-password-try-again").into(),
                 };
                 ui.fail(message);
+                ui.password_locked = matches!(checked, auth::Check::LockedOut(_));
             }
         }
         let now = Instant::now();
@@ -1554,7 +1585,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
         let dt = now.saturating_duration_since(last).as_secs_f32().min(0.1);
         last = now;
-        dirty |= answered.is_ok() || changed;
+        dirty |= changed;
         let animating = ui.tick(now, dt)
             || std::mem::take(&mut controls_moving)
             || !revealed

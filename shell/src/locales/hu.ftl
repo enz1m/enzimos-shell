@@ -7588,3 +7588,4 @@ shell-accent-indigo = Indigó
 shell-accent-pink = Rózsaszín
 shell-accent-amber = Borostyán
 shell-accent-slate = Palaszürke
+shell-password-locked = A jelszó átmenetileg zárolva

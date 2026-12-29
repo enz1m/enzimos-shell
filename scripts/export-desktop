@@ -470,6 +470,8 @@ def main():
         track(target, "desktop")
     copy(ROOT / "config/pam/enzimos-lock", at("/etc/pam.d/enzimos-lock"), 0o644)
     track(at("/etc/pam.d/enzimos-lock"), "lock")
+    copy(ROOT / "config/pam/enzimos-lock-status", at("/etc/pam.d/enzimos-lock-status"), 0o644)
+    track(at("/etc/pam.d/enzimos-lock-status"), "lock")
     copy(ROOT / "config/pam/enzimos-fingerprint", at("/etc/pam.d/enzimos-fingerprint"), 0o644)
     track(at("/etc/pam.d/enzimos-fingerprint"), "lock")
     copy(ROOT / "config/pam/enzimos-face", at("/etc/pam.d/enzimos-face"), 0o644)

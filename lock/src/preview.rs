@@ -113,6 +113,7 @@ impl Preview {
                     Ok("locked-out") => {
                         ui.last_input = Some(Instant::now());
                         let lockout = crate::faillock::Lockout { minutes: Some(10) };
+                        ui.password_locked = true;
                         ui.error = Some((crate::faillock::message(lockout), Instant::now()));
                     }
                     _ => {}

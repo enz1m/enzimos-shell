@@ -7618,3 +7618,4 @@ shell-accent-indigo = インディゴ
 shell-accent-pink = ピンク
 shell-accent-amber = アンバー
 shell-accent-slate = スレート
+shell-password-locked = パスワードは一時的にロックされています

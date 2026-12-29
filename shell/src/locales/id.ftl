@@ -7618,3 +7618,4 @@ shell-accent-indigo = Nila
 shell-accent-pink = Merah muda
 shell-accent-amber = Kuning ambar
 shell-accent-slate = Abu-abu batu
+shell-password-locked = Kata sandi dikunci sementara

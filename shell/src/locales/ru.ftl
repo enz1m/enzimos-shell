@@ -7667,3 +7667,4 @@ shell-accent-indigo = Индиго
 shell-accent-pink = Розовый
 shell-accent-amber = Янтарный
 shell-accent-slate = Серо-синий
+shell-password-locked = Пароль временно заблокирован

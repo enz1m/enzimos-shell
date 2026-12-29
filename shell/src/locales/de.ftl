@@ -7588,3 +7588,4 @@ shell-accent-indigo = Indigo
 shell-accent-pink = Rosa
 shell-accent-amber = Bernstein
 shell-accent-slate = Schiefergrau
+shell-password-locked = Passwort vorübergehend gesperrt

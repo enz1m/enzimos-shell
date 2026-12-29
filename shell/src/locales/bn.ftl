@@ -7637,3 +7637,4 @@ shell-accent-indigo = নীলচে বেগুনি
 shell-accent-pink = গোলাপি
 shell-accent-amber = অ্যাম্বার
 shell-accent-slate = স্লেট ধূসর
+shell-password-locked = পাসওয়ার্ড সাময়িকভাবে লক করা হয়েছে

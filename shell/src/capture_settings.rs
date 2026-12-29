@@ -144,7 +144,11 @@ impl SettingsApp {
         body.push(
             self.section_card_for("capture/format", self.capture_image_rows())
                 .title(tr("shell-images"))
-                .description(tr("shell-press-print-to-choose-an-area-a-window-or-the-whole-screen-saved-in-pictures"))
+                .description(tr(if self.settings.capture.save_screenshots {
+                    "shell-screenshot-save-description"
+                } else {
+                    "shell-screenshot-clipboard-description"
+                }))
                 .into_element(),
         )
         .push(

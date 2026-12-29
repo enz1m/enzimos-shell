@@ -25,7 +25,7 @@ use crate::{Message as ShellMessage, Shell};
 pub(super) const MAX_FILES: usize = 3;
 const MAX_TEXT: usize = 4096;
 const MAX_FILE: usize = 5 * 1024 * 1024;
-const MAX_IMAGE: usize = 128 * 1024;
+const MAX_IMAGE: usize = 192 * 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Attachment {
@@ -309,10 +309,11 @@ fn image_payload(bytes: &[u8]) -> Result<Payload, &'static str> {
     limits.max_alloc = Some(80 * 1024 * 1024);
     reader.limits(limits);
     let decoded = reader.decode().map_err(|_| invalid)?;
-    for edge in [768, 512, 384] {
+    for (edge, quality) in [(1536, 75), (1536, 55), (1024, 75), (768, 75), (512, 75)] {
+        let edge = edge.min(decoded.width().max(decoded.height()));
         let rgb = decoded.thumbnail(edge, edge).to_rgb8();
         let mut encoded = Vec::new();
-        raster::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 75)
+        raster::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
             .encode_image(&rgb)
             .map_err(|_| invalid)?;
         let jpeg = STANDARD.encode(&encoded);

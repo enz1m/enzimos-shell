@@ -909,19 +909,57 @@ async fn icon_gone(
     shown
 }
 
+/// The control group that holds the user's apps.
+fn apps_cgroup() -> Option<PathBuf> {
+    let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let path = own.lines().find_map(|line| line.strip_prefix("0::/"))?;
+    let (manager, _) = path.split_once(".service/")?;
+    Some(PathBuf::from(format!(
+        "/sys/fs/cgroup/{manager}.service/app.slice"
+    )))
+    .filter(|apps| apps.is_dir())
+}
+
+/// Whether the agent broker started the app, without its window, for a tool call.
+fn runs_for_agent(apps: &Path, app_id: &str) -> bool {
+    apps.join("app-enzimos\\x2dagent\\x2dflatpak.slice")
+        .join(format!("enzimos-agent-flatpak@{app_id}.service"))
+        .is_dir()
+}
+
+/// Waits while the app runs only for an agent, and tells whether it quit with
+/// the agent's work. Once the person has opened its window and closed it again,
+/// it is an ordinary background app.
+async fn agent_done(
+    connection: &zbus::Connection,
+    app_id: &str,
+    changes: &mut tokio::sync::watch::Receiver<u64>,
+) -> bool {
+    // Nothing announces the end of the agent's unit.
+    const RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
+    let Some(apps) = apps_cgroup().filter(|_| valid_app_id(app_id)) else {
+        return false;
+    };
+    if !runs_for_agent(&apps, app_id) {
+        return false;
+    }
+    let mut opened = false;
+    while runs_for_agent(&apps, app_id) {
+        if let Some(mapped) = mapped_apps(connection).await {
+            let open = mapped.iter().any(|app| app == app_id);
+            if opened && !open {
+                return false;
+            }
+            opened |= open;
+        }
+        let _ = tokio::time::timeout(RECHECK, next(changes)).await;
+    }
+    has_quit(app_id)
+}
+
 /// Whether no sandbox of the app is left.
 fn has_quit(app_id: &str) -> bool {
-    let Some(apps) = std::fs::read_to_string("/proc/self/cgroup")
-        .ok()
-        .and_then(|own| {
-            let path = own.lines().find_map(|line| line.strip_prefix("0::/"))?;
-            let (manager, _) = path.split_once(".service/")?;
-            Some(PathBuf::from(format!(
-                "/sys/fs/cgroup/{manager}.service/app.slice"
-            )))
-        })
-        .filter(|apps| apps.is_dir())
-    else {
+    let Some(apps) = apps_cgroup() else {
         return false;
     };
     let sandbox = format!("app-flatpak-{}-", app_id.replace('-', "\\x2d"));
@@ -1054,7 +1092,10 @@ impl Background {
         }
         let settled = tokio::select! {
             () = cancel.notified() => true,
-            settled = settles(connection, app_id) => settled,
+            settled = async {
+                agent_done(connection, app_id, &mut changes).await
+                    || settles(connection, app_id).await
+            } => settled,
         };
         let result = loop {
             if settled {

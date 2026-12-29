@@ -275,3 +275,114 @@ if hl.on and enzui_prompt_panels_installed ~= 2 then
     end)
     enzui_prompt_panels_installed = 2
 end
+
+-- One system prompt takes input at a time: the one shown first. Later ones stay behind it and
+-- come forward, oldest first, once it is answered.
+local waiting_tag = "enzui-prompt-waiting"
+if hl.on and enzui_prompt_order_installed ~= 1 then
+    local prompts = {
+        ["dev.enzim.AgentConsent"] = true, ["dev.enzim.Authentication"] = true,
+        ["dev.enzim.DriveUnlock"] = true, ["dev.enzim.KeyringPrompt"] = true,
+        ["dev.enzim.NetworkSecrets"] = true, ["dev.enzim.Pinentry"] = true,
+        ["dev.enzim.PortalAccess"] = true, ["dev.enzim.RemoveApp"] = true,
+        ["dev.enzim.SharePicker"] = true,
+    }
+    -- These stay open while the action they started asks for an administrator.
+    local authenticates = { ["dev.enzim.DriveUnlock"] = true, ["dev.enzim.RemoveApp"] = true }
+    local queue, reopening, closed = {}, nil, {}
+
+    local function waits(window)
+        for _, tag in ipairs(window.tags or {}) do
+            if tag == waiting_tag then return true end
+        end
+        return false
+    end
+    local function order(closing)
+        local shown, leaving = {}, {}
+        if closing and closing.address then closed[closing.address] = true end
+        for _, window in ipairs(hl.get_windows()) do
+            -- A prompt held back by a fullscreen app is hidden and takes its turn when it is shown.
+            if window.address and prompts[window.class] and window.mapped then
+                -- A closing window still counts as mapped while the next one gets the focus.
+                if closed[window.address] then
+                    leaving[window.address] = true
+                elseif not window.hidden then
+                    shown[window.address] = window
+                end
+            end
+        end
+        closed = leaving
+        local first = queue[1]
+        if closing and first and first.address == closing.address and next(shown) then
+            -- A prompt that needs another height closes and opens again; it keeps its turn.
+            local turn = { class = first.class, pid = first.pid }
+            reopening = turn
+            hl.timer(function()
+                if reopening == turn then
+                    reopening = nil
+                    order()
+                end
+            end, { timeout = 300, type = "oneshot" })
+        end
+        local kept, known = {}, {}
+        for _, entry in ipairs(queue) do
+            if shown[entry.address] then
+                table.insert(kept, entry)
+                known[entry.address] = true
+            end
+        end
+        queue = kept
+        local added = {}
+        for address, window in pairs(shown) do
+            if not known[address] then
+                table.insert(added, { address = address, class = window.class, pid = window.pid,
+                    waits = waits(window), opened = tonumber(window.stable_id or "0", 16) })
+            end
+        end
+        -- After a reload the queue is empty and the waiting tags are still set.
+        table.sort(added, function(a, b)
+            if a.waits ~= b.waits then return b.waits end
+            return a.opened < b.opened
+        end)
+        for _, entry in ipairs(added) do
+            local again = reopening and reopening.class == entry.class and reopening.pid == entry.pid
+            if again then reopening = nil end
+            local ahead = again or (entry.class == "dev.enzim.Authentication"
+                and queue[1] and authenticates[queue[1].class])
+            table.insert(queue, ahead and 1 or #queue + 1, entry)
+        end
+        local front = not reopening and queue[1] and queue[1].address
+        for _, entry in ipairs(queue) do
+            local window = shown[entry.address]
+            if entry.address ~= front and not waits(window) then
+                hl.dispatch(hl.dsp.window.tag({ window = window, tag = "+" .. waiting_tag }))
+            end
+        end
+        if front then
+            local window = shown[front]
+            local promoted = waits(window)
+            if promoted then
+                hl.dispatch(hl.dsp.window.tag({ window = window, tag = "-" .. waiting_tag }))
+            end
+            if promoted or #queue > 1 then
+                hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = window }))
+            end
+            if promoted then hl.dispatch(hl.dsp.focus({ window = window })) end
+        end
+    end
+    -- The early event comes before a new window is focused.
+    for _, event in ipairs({ "window.open_early", "window.open", "window.active" }) do
+        hl.on(event, function(window)
+            if window and prompts[window.class] then
+                if event == "window.open_early" then closed[window.address or ""] = nil end
+                order()
+            end
+        end)
+    end
+    hl.on("window.close", function(window)
+        if window and prompts[window.class] then order(window) end
+    end)
+    -- A reload drops the queue and its timer, but not the tags.
+    hl.on("config.reloaded", function() order() end)
+    enzui_prompt_order_installed = 1
+end

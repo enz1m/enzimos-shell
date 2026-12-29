@@ -175,6 +175,13 @@ hl.window_rule({
     decorate = false, stay_focused = true, dim_around = true,
 })
 
+-- A prompt behind another one (panel-policy.lua). The last matching rule wins, so this follows
+-- the rules of the prompts.
+hl.window_rule({
+    name = "desktop-prompt-waiting", match = { tag = "enzui-prompt-waiting" },
+    stay_focused = false, no_focus = true, dim_around = false,
+})
+
 -- The recorder's controls: pinned above everything, and captures show what lies beneath them.
 hl.window_rule({
     name = "desktop-recorder-controls", match = { class = "^dev[.]enzim[.]Studio[.]Control$" },

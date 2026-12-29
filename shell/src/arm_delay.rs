@@ -14,6 +14,7 @@ pub const ARM_DELAY: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ArmGate {
     shown_at: Option<Instant>,
+    was_focused: bool,
 }
 
 impl ArmGate {
@@ -22,11 +23,11 @@ impl ArmGate {
         self.shown_at.get_or_insert(now);
     }
 
-    /// Restarts the delay when keyboard focus arrives before the gate is armed, since a
-    /// window usually opens before the compositor maps and focuses it. Returns whether the
-    /// delay restarted.
+    /// Restarts the delay when keyboard focus arrives for the first time or before the gate
+    /// is armed: a window can wait behind another prompt long after it was shown. Returns
+    /// whether the delay restarted.
     pub fn focused(&mut self, now: Instant) -> bool {
-        let restart = !self.armed_at(now);
+        let restart = !std::mem::replace(&mut self.was_focused, true) || !self.armed_at(now);
         if restart {
             self.shown_at = Some(now);
         }

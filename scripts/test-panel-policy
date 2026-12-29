@@ -224,6 +224,74 @@ panel_events["window.open"](center)
 assert(closes(center) == 2)
 print("A system prompt closes transient panels, and a panel opened over a prompt closes again.")
 
+local function shown_prompt(address, class, pid)
+    return {class="dev.enzim."..class,address=address,pid=pid,mapped=true,tags={}}
+end
+local function waits(window) return window.tags[1]=="enzui-prompt-waiting" end
+local open_prompts, focused_prompt, turn_over = {}, nil, nil
+function hl.get_windows() return open_prompts end
+function hl.dsp.window.alter_zorder() return {kind="zorder"} end
+function hl.dsp.focus(args) return function() focused_prompt=args.window; return {ok=true} end end
+local timer = hl.timer
+hl.timer = function(callback) turn_over=callback; return {} end
+local function open_prompt(window)
+    table.insert(open_prompts,window)
+    panel_events["window.open_early"](window)
+    panel_events["window.open"](window)
+end
+local function close_prompt(window)
+    panel_events["window.close"](window)
+    for _,other in ipairs(open_prompts) do if other~=window then panel_events["window.active"](other) end end
+    for i,other in ipairs(open_prompts) do if other==window then table.remove(open_prompts,i);break end end
+end
+local consent, background = shown_prompt("0xa","AgentConsent",1), shown_prompt("0xb","PortalAccess",2)
+open_prompt(consent);open_prompt(background)
+assert(not waits(consent) and waits(background) and not focused_prompt)
+close_prompt(consent)
+assert(waits(background))
+local taller = shown_prompt("0xc","AgentConsent",1)
+open_prompt(taller);turn_over()
+assert(not waits(taller) and waits(background))
+close_prompt(taller);turn_over()
+assert(not waits(background) and focused_prompt==background)
+close_prompt(background)
+local remove, administrator = shown_prompt("0xd","RemoveApp",3), shown_prompt("0xe","Authentication",4)
+open_prompt(remove);open_prompt(administrator)
+assert(waits(remove) and not waits(administrator))
+close_prompt(administrator);turn_over()
+assert(not waits(remove))
+close_prompt(remove)
+local held = shown_prompt("0xf","AgentConsent",1)
+held.hidden = true
+background.address = "0x10"
+open_prompt(held);open_prompt(background)
+assert(not waits(held) and not waits(background))
+held.hidden = false
+panel_events["window.active"](held)
+assert(waits(held) and not waits(background))
+close_prompt(held);close_prompt(background)
+local function reload()
+    enzui_prompt_order_installed=nil
+    local on = hl.on
+    hl.on = function(event,callback) panel_events[event]=callback end
+    dofile(path)
+    hl.on = on
+    panel_events["config.reloaded"]()
+end
+local third = shown_prompt("0x13","NetworkSecrets",6)
+consent.address, background.address = "0x11", "0x12"
+consent.stable_id, background.stable_id, third.stable_id = "9", "a", "10"
+consent.tags, background.tags = {}, {}
+open_prompt(consent);open_prompt(background);open_prompt(third)
+open_prompts = {third,background,consent}
+reload()
+assert(not waits(consent) and waits(background) and waits(third))
+close_prompt(consent)
+reload()
+assert(not waits(background) and waits(third) and focused_prompt==background)
+hl.timer = timer
+print("The first system prompt keeps the input; later ones wait, and an administrator prompt goes ahead of the action that asked for it.")
+
 function hl.get_windows() return {panel,trigger,external_panel,app} end
 dofile(config .. "fullscreen-policy.lua")
 assert(not enzui_fullscreen_chrome_hidden(panel) and #app.tags==0)

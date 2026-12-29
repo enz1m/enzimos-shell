@@ -319,7 +319,7 @@ pub(crate) enum TurnEvent {
     Finished(Result<String, TurnError>),
 }
 
-/// How long a turn may take. An agent program can work for hours, and waits
+/// How long a turn may stay silent. An agent program can work for hours, and waits
 /// for the user's answers as long as they need.
 pub(super) fn turn_limit(provider: Option<&str>) -> Duration {
     let agent = provider.is_some_and(|id| enzimos_shell::agent_accounts::name(id).is_some());
@@ -404,7 +404,11 @@ pub(super) fn turn(
                             None => tr("shell-the-turn-failed").into(),
                         });
                     }
-                    let read = line(&mut reader);
+                    let read = async {
+                        tokio::time::timeout(limit, line(&mut reader))
+                            .await
+                            .unwrap_or_else(|_| Err(tr("shell-assistant-provider-timeout").into()))
+                    };
                     tokio::pin!(read);
                     let next = if let Some((_, deadline)) = &pending {
                         tokio::select! {
@@ -431,9 +435,7 @@ pub(super) fn turn(
             let result = tokio::select! {
                 biased;
                 _ = cancelled => Ok("cancelled".to_owned()),
-                result = tokio::time::timeout(limit, exchange) => {
-                    result.unwrap_or_else(|_| Err(tr("shell-assistant-provider-timeout").into()))
-                },
+                result = exchange => result,
             };
             let _ = output.send(TurnEvent::Finished(result)).await;
         },

@@ -7599,3 +7599,6 @@ shell-record-av1 = Nagyon kis fájlok. Újabb eszközökön a legjobb.
 shell-record-low = A szöveg kissé homályos lehet.
 shell-record-standard = Éles szöveg, közepes fájlméret.
 shell-record-high = A legjobb kép, nagyobb fájlok.
+shell-task-manager = Feladatkezelő
+shell-search-mac-name = { $name } Macen
+shell-search-windows-name = { $name } Windows alatt

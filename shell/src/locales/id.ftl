@@ -7629,3 +7629,6 @@ shell-record-av1 = Berkas sangat kecil. Terbaik di perangkat baru.
 shell-record-low = Teks bisa agak buram.
 shell-record-standard = Teks tajam dengan ukuran berkas sedang.
 shell-record-high = Gambar terbaik, berkas lebih besar.
+shell-task-manager = Pengelola Tugas
+shell-search-mac-name = { $name } di Mac
+shell-search-windows-name = { $name } di Windows

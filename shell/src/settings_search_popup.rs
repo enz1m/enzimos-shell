@@ -55,6 +55,7 @@ pub(super) const TAB_STOPS: &str = "settings-find-tab-stops";
 
 #[derive(Clone, Debug)]
 pub(super) enum Message {
+    Launched(Result<(), String>),
     Press,
     Shown(bool),
     Hover(usize, Point),
@@ -140,6 +141,19 @@ impl KeyedProvider<()> for Rows {
     }
 }
 
+fn result_icon<'a>(entry: &SearchGroup) -> Element<'a, Parent> {
+    let icon = match entry.destination {
+        SearchDestination::External(app) => {
+            if let Some(path) = enzimos_shell::icon_theme::lookup(app.id(), 48) {
+                return enzimos_shell::app_icons::icon(&path, 16.0).into_element(16.0);
+            }
+            app.icon()
+        }
+        _ => entry.category.icon(),
+    };
+    enz_icon(icon).size(16.0).into_element()
+}
+
 fn row_id(destination: SearchDestination) -> String {
     format!("settings-find-{}", destination.id())
 }
@@ -200,6 +214,7 @@ impl SettingsApp {
     fn recent_entry(&self, id: &str) -> Option<SearchGroup> {
         let destination = SearchDestination::from_id(id)?;
         let (category, title) = match destination {
+            SearchDestination::External(_) => return None,
             SearchDestination::Page(page) => (page, page.title()),
             SearchDestination::Section(route) => {
                 let section = settings_catalog::find_section(route)?;
@@ -357,12 +372,26 @@ impl SettingsApp {
                     window::invalidate(window::Invalidation::none()),
                 ])
             }
+            Message::Launched(result) => {
+                if let Err(error) = result {
+                    self.error = Some(error);
+                }
+                Task::none()
+            }
             Message::Open(index) => {
                 let popup = &self.search_popup;
                 let Some(entry) = popup.entries.get(index.unwrap_or(popup.marked)) else {
                     return Task::none();
                 };
                 let open = match entry.destination {
+                    SearchDestination::External(app) => {
+                        self.close_search();
+                        return if app == settings_catalog::Shortcut::Settings {
+                            Task::none()
+                        } else {
+                            Task::perform(app.open(), |result| send(Message::Launched(result)))
+                        };
+                    }
                     SearchDestination::Page(page) => Parent::Page(page),
                     SearchDestination::Section(route) => Parent::RevealSection(route),
                 };
@@ -506,7 +535,13 @@ impl SettingsApp {
         }
         if marked.is_some() || self.typing() {
             // A collapsed field shows its popup before it reports it as open.
-            let detail = popup.open && marked.is_some() && self.search_detail_shown();
+            let detail = popup.open
+                && marked.is_some()
+                && self.search_detail_shown()
+                && popup
+                    .entries
+                    .iter()
+                    .any(|entry| !matches!(entry.destination, SearchDestination::External(_)));
             field = field
                 .results_width(if detail { WIDTH } else { NARROW_WIDTH })
                 .results(self.search_popup_view(detail));
@@ -545,7 +580,13 @@ impl SettingsApp {
         }
         row![
             container(self.search_list(height))
-                .width(LIST_WIDTH)
+                .width(if settings_catalog::familiar(&self.filter).is_some_and(|alias| {
+                    alias.destination == SearchDestination::Page(Page::Apps)
+                }) {
+                    NARROW_WIDTH
+                } else {
+                    LIST_WIDTH
+                })
                 .height(height)
                 .padding(Padding::ZERO.right(6.0)),
             container(space().width(1.0).height(Length::Fill))
@@ -610,6 +651,7 @@ impl SettingsApp {
         };
         let marked = index == popup.marked;
         let place = match entry.destination {
+            SearchDestination::External(_) => tr("shell-app"),
             SearchDestination::Page(page) => page.group().title(),
             SearchDestination::Section(_) => entry.category.title(),
         };
@@ -619,7 +661,11 @@ impl SettingsApp {
             .map(|control| control.title())
             .find(|title| *title != entry.title);
         let place = found.map_or_else(|| place.to_owned(), |found| format!("{place} · {found}"));
+        let place = settings_catalog::familiar(&self.filter)
+            .filter(|alias| alias.destination == entry.destination)
+            .map_or(place, settings_catalog::Alias::origin);
         let label = match entry.destination {
+            SearchDestination::External(_) => entry.title.to_owned(),
             SearchDestination::Page(_) => {
                 tr!("shell-search-open-page", "page" => entry.title.to_owned())
             }
@@ -642,12 +688,9 @@ impl SettingsApp {
         .spacing(1)
         .width(Length::Fill);
         let removable = marked && !self.typing();
-        let content = row![
-            enz_icon(entry.category.icon()).size(16.0).into_element(),
-            text
-        ]
-        .align_y(Alignment::Center)
-        .spacing(10);
+        let content = row![result_icon(entry), text]
+            .align_y(Alignment::Center)
+            .spacing(10);
         let mut tokens = PressableTokens::from_palette(&palette);
         tokens.row_chip_selected_bg = enzui_widgets::sidebar_row::selected_tint(&palette);
         let button = enz_pressable(content.into(), send(Message::Open(Some(index))))
@@ -704,13 +747,19 @@ impl SettingsApp {
         let rows = self.search_detail_rows(entry);
         self.search_popup.building.set(false);
         let footer = row![
-            enz_icon(entry.category.icon()).size(16.0).into_element(),
-            enz_text(entry.category.title())
-                .size_px(self.text_px(12.0))
-                .muted_on(palette.surface)
-                .single_line_elided()
-                .width(Length::Fill)
-                .into_element(),
+            result_icon(entry),
+            enz_text(
+                if matches!(entry.destination, SearchDestination::External(_)) {
+                    entry.title
+                } else {
+                    entry.category.title()
+                }
+            )
+            .size_px(self.text_px(12.0))
+            .muted_on(palette.surface)
+            .single_line_elided()
+            .width(Length::Fill)
+            .into_element(),
             enz_button(tr("shell-open"), send(Message::Open(None)))
                 .kind(ButtonKind::Primary)
                 .size(enzui_widgets::button::ButtonSize::Sm)
@@ -742,6 +791,32 @@ impl SettingsApp {
 
     fn search_detail_rows(&self, entry: &SearchGroup) -> Column<'_, Parent> {
         let shared = match entry.destination {
+            SearchDestination::External(app) => {
+                use settings_catalog::Shortcut;
+                let description = tr(match app {
+                    Shortcut::Tasks => "shell-processes-and-resources",
+                    Shortcut::Files => "shell-folders-and-documents",
+                    Shortcut::Settings => "shell-desktop-and-appearance",
+                    Shortcut::Overview => "shell-super-key-overview",
+                    Shortcut::Launcher => "shell-apps",
+                });
+                return column![
+                    row![
+                        result_icon(entry),
+                        enz_text(entry.title)
+                            .size_px(self.text_px(17.0))
+                            .into_element()
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                    enz_text(description).wrap(true).into_element(),
+                    settings_catalog::familiar(&self.filter).map(|alias| enz_text(alias.origin())
+                        .muted_on(self.tokens().palette.surface)
+                        .into_element()),
+                ]
+                .spacing(10)
+                .padding(10);
+            }
             SearchDestination::Section(route) => self.section_rows(route),
             SearchDestination::Page(page) => self.page_rows(page),
         };
@@ -770,6 +845,7 @@ impl SettingsApp {
             return rows.extend(link_rows(links));
         }
         let section = match entry.destination {
+            SearchDestination::External(_) => None,
             SearchDestination::Section(route) => settings_catalog::find_section(route),
             SearchDestination::Page(page) => {
                 let sections = self.sections(page);

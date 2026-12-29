@@ -7629,3 +7629,6 @@ shell-record-av1 = 文件很小，更适合新设备。
 shell-record-low = 文字可能稍显模糊。
 shell-record-standard = 文字清晰，文件大小适中。
 shell-record-high = 画质最佳，文件更大。
+shell-task-manager = 任务管理器
+shell-search-mac-name = Mac 上的 { $name }
+shell-search-windows-name = Windows 中的 { $name }

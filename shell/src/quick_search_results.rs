@@ -380,11 +380,14 @@ impl Shell {
             .full_width()
             .announce(false)
             .into_element();
-        let kind = if item.is_installed_app() {
-            tr("shell-app")
-        } else {
-            item.subtitle.as_str()
-        };
+        let kind = self.known_as(item).unwrap_or_else(|| {
+            if item.is_installed_app() {
+                tr("shell-app")
+            } else {
+                item.subtitle.as_str()
+            }
+            .to_owned()
+        });
         let mut words = column![title].spacing(3).width(Length::Fill);
         if !kind.is_empty() {
             words = words.push(
@@ -423,6 +426,18 @@ impl Shell {
         )
     }
 
+    fn known_as(&self, item: &Item) -> Option<String> {
+        use enzimos_shell::settings_catalog::{SearchDestination, familiar};
+        let alias = familiar(&self.search.model.query)?;
+        let SearchDestination::External(app) = alias.destination else {
+            return None;
+        };
+        let Target::App(target) = item.target.as_ref()? else {
+            return None;
+        };
+        (app.id() == target.desktop_id()).then(|| alias.origin())
+    }
+
     fn search_row<'a>(&'a self, index: usize, item: &'a Item) -> Element<'a, ShellMessage> {
         let palette = self.window_tokens(self.search.window).palette;
         let selected = self.search.model.selected.as_ref() == Some(&item.id);
@@ -434,9 +449,10 @@ impl Shell {
             .announce(false)
             .into_element();
         let mut words = column![title].width(Length::Fill);
-        if !item.is_installed_app() && !item.subtitle.is_empty() {
+        let why = self.known_as(item);
+        if why.is_some() || (!item.is_installed_app() && !item.subtitle.is_empty()) {
             words = words.push(
-                enz_text(&item.subtitle)
+                enz_text(why.unwrap_or_else(|| item.subtitle.clone()))
                     .size_px(scaled(11.5))
                     .color(palette.text_muted)
                     .single_line_elided()

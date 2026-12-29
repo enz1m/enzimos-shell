@@ -7599,3 +7599,6 @@ shell-record-av1 = Arquivos bem pequenos. Melhor em aparelhos recentes.
 shell-record-low = O texto pode ficar desfocado.
 shell-record-standard = Texto nítido com tamanho moderado.
 shell-record-high = Melhor imagem, arquivos maiores.
+shell-task-manager = Gerenciador de tarefas
+shell-search-mac-name = { $name } no Mac
+shell-search-windows-name = { $name } no Windows

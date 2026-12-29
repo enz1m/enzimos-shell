@@ -34,7 +34,7 @@ pub enum AppTarget {
 }
 
 impl AppTarget {
-    pub(crate) fn desktop_id(&self) -> String {
+    pub fn desktop_id(&self) -> String {
         match self {
             Self::Prepared(id) if id == "enzimos-settings" => "dev.enzim.Settings".into(),
             Self::Prepared(id) => crate::catalog::desktop_id(id).unwrap_or(id).into(),
@@ -56,6 +56,8 @@ pub struct WindowTarget {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesktopAction {
+    Overview,
+    Launcher,
     Clipboard,
     Light(bool),
     Tiling(bool),
@@ -703,6 +705,11 @@ fn rank_bounded<'a>(
     let can_subsequence =
         !prepared_tokens.is_empty() && prepared_tokens.iter().all(|token| token.chars.len() >= 2);
     let mut text_chars = Vec::new();
+    let familiar =
+        crate::settings_catalog::familiar(&query).and_then(|alias| match alias.destination {
+            crate::settings_catalog::SearchDestination::External(app) => Some(app.id()),
+            _ => None,
+        });
     let alias = preferences.aliases.get(&query);
     let pick = preferences
         .picks
@@ -720,6 +727,11 @@ fn rank_bounded<'a>(
             .map_or(0, |pick| pick.times);
         let score = if alias == Some(&item.id) {
             0
+        } else if let Some(id) = familiar
+            && let Some(Target::App(target)) = &item.target
+            && target.desktop_id() == id
+        {
+            1
         } else if item.is_installed_app() && !query.is_empty() {
             match app_score(item, &query, &prepared_tokens, picked, &mut text_chars) {
                 Some(score) => score,

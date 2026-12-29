@@ -219,6 +219,7 @@ pub(super) fn opened(uri: &str) -> Option<(Target, Option<String>)> {
         None => match SearchDestination::from_id(route) {
             Some(SearchDestination::Page(page)) => Target::Page(page),
             Some(SearchDestination::Section(route)) => Target::Section(route),
+            Some(SearchDestination::External(_)) => return None,
             None => Target::Entry(settings_catalog::former_section(route)?.route),
         },
     };
@@ -241,6 +242,7 @@ fn search_provider() -> SearchProvider {
                 .ok()?
                 .icon(group.category.icon());
             Some(match group.destination {
+                SearchDestination::External(_) => return None,
                 SearchDestination::Page(_) => result,
                 SearchDestination::Section(_) => result.subtitle(group.category.title()),
             })
@@ -277,6 +279,7 @@ impl SettingsApp {
                     Some(SearchDestination::Section(route)) => {
                         self.update(Message::RevealSection(route))
                     }
+                    Some(SearchDestination::External(_)) => Task::none(),
                     None => settings_catalog::find(&id).map_or_else(Task::none, |entry| {
                         self.update(Message::Reveal(entry.route))
                     }),

@@ -286,7 +286,30 @@ impl Shell {
         .into_iter()
         .take(limit)
         {
+            let alias = settings_catalog::familiar(query)
+                .filter(|alias| alias.destination == group.destination);
+            if let SearchDestination::External(app) = group.destination {
+                let action = match app {
+                    settings_catalog::Shortcut::Overview => DesktopAction::Overview,
+                    settings_catalog::Shortcut::Launcher => DesktopAction::Launcher,
+                    _ => continue,
+                };
+                items.push(
+                    Item::new(
+                        format!("action:{}", app.id()),
+                        Category::Actions,
+                        app.title(),
+                        alias.map_or_else(String::new, settings_catalog::Alias::origin),
+                        tr("shell-open"),
+                        app.icon(),
+                        Some(Target::Desktop(action)),
+                    )
+                    .search_terms(query),
+                );
+                continue;
+            }
             let (subtitle, target) = match group.destination {
+                SearchDestination::External(_) => continue,
                 SearchDestination::Page(page) => {
                     (tr("shell-settings").into(), Target::Settings(page.page()))
                 }
@@ -295,11 +318,15 @@ impl Shell {
                     Target::SettingsSection(route),
                 ),
             };
-            let found_by: Vec<&str> = group
+            let subtitle = alias.map_or(subtitle, settings_catalog::Alias::origin);
+            let mut found_by: Vec<&str> = group
                 .controls
                 .iter()
                 .flat_map(|entry| [entry.title(), entry.keywords()])
                 .collect();
+            if alias.is_some() {
+                found_by.push(query);
+            }
             items.push(
                 Item::new(
                     format!("setting:{}", group.destination.id()),

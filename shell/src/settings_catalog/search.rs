@@ -7,6 +7,7 @@ pub const DESKTOP_GROUP_LIMIT: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchDestination {
+    External(super::Shortcut),
     Page(Category),
     Section(&'static str),
 }
@@ -43,6 +44,7 @@ impl SearchDestination {
 
     pub fn id(self) -> String {
         match self {
+            Self::External(app) => format!("app/{}", app.id()),
             Self::Page(page) => page.page().to_owned(),
             Self::Section(route) => format!("section/{route}"),
         }
@@ -50,6 +52,7 @@ impl SearchDestination {
 
     pub fn route(self) -> &'static str {
         match self {
+            Self::External(app) => app.id(),
             Self::Page(page) => page.page(),
             Self::Section(route) => route,
         }
@@ -311,6 +314,22 @@ pub fn section_entries(section: Section) -> impl Iterator<Item = Entry> {
 }
 
 pub fn search_groups(
+    query: &str,
+    visible: impl Fn(Category, Option<Entry>) -> bool,
+) -> Vec<SearchGroup> {
+    let mut groups = matching_groups(query, &visible);
+    if let Some(alias) = super::familiar(query)
+        && let Some(group) = alias.group()
+        && (matches!(group.destination, SearchDestination::External(_))
+            || visible(group.category, find(group.destination.route())))
+    {
+        groups.retain(|other| other.destination != group.destination);
+        groups.insert(0, group);
+    }
+    groups
+}
+
+fn matching_groups(
     query: &str,
     visible: impl Fn(Category, Option<Entry>) -> bool,
 ) -> Vec<SearchGroup> {

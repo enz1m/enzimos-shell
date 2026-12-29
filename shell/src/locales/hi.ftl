@@ -7648,3 +7648,6 @@ shell-record-av1 = बहुत छोटी फ़ाइलें। नए ड
 shell-record-low = टेक्स्ट थोड़ा धुंधला दिख सकता है।
 shell-record-standard = मध्यम आकार की फ़ाइल में साफ़ टेक्स्ट।
 shell-record-high = सबसे अच्छी तस्वीर, बड़ी फ़ाइलें।
+shell-task-manager = कार्य प्रबंधक
+shell-search-mac-name = Mac पर { $name }
+shell-search-windows-name = Windows में { $name }

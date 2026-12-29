@@ -7629,3 +7629,6 @@ shell-record-av1 = 非常に小さなファイルです。新しい端末向き�
 shell-record-low = 文字が少しぼやけることがあります。
 shell-record-standard = 適度なサイズで文字も鮮明です。
 shell-record-high = 最高画質でファイルは大きくなります。
+shell-task-manager = タスクマネージャー
+shell-search-mac-name = Mac の { $name }
+shell-search-windows-name = Windows の { $name }

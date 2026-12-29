@@ -1,6 +1,8 @@
 use enzimos_shell::i18n::tr;
 mod category;
 mod entries;
+mod familiar;
+pub use familiar::{Alias, Shortcut, familiar};
 mod search;
 mod sections;
 

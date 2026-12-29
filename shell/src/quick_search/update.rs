@@ -661,6 +661,13 @@ impl Shell {
                             let close = self.close_search();
                             Task::batch([close, self.toggle_clipboard_panel()])
                         }
+                        DesktopAction::Overview => {
+                            let close = self.close_search();
+                            Task::batch([close, self.update(ShellMessage::ToggleOverview)])
+                        }
+                        DesktopAction::Launcher => {
+                            self.search_message(Message::Query(String::new()))
+                        }
                         DesktopAction::ControlCenter => {
                             let close = self.close_search();
                             Task::batch([close, self.update(ShellMessage::ToggleControls)])

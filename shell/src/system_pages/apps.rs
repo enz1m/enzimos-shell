@@ -15,10 +15,8 @@ impl SettingsApp {
     ) -> iced::widget::Column<'a, Parent> {
         let route = "apps/defaults";
         let Some(Reading::Apps(apps)) = self.reading(Panel::Apps) else {
-            return self.push_background_card(
-                body.push(self.loading_card(route, tr("shell-default-apps")))
-                    .push(self.loading_card("apps/startup", tr("shell-startup-apps"))),
-            );
+            let body = body.push(self.loading_card(route, tr("shell-default-apps")));
+            return self.push_background_card(self.push_startup_cards(body, None));
         };
         let mut rows = column![].spacing(2);
         for (index, kind) in Kind::ALL.into_iter().enumerate() {
@@ -34,9 +32,8 @@ impl SettingsApp {
                 .title(tr("shell-default-apps"))
                 .description(tr("shell-which-app-opens-links-and-files-apps-can-still-offer-to-open-other-things"))
                 .into_element(),
-        )
-        .push(self.startup_card(&apps.startup));
-        self.push_background_card(body)
+        );
+        self.push_background_card(self.push_startup_cards(body, Some(&apps.startup)))
     }
     fn loading_card<'a>(&'a self, route: &'static str, title: &'static str) -> Element<'a, Parent> {
         self.section_card_for(route, column![self.mark_setting(route, self.loading_row())])
@@ -175,7 +172,7 @@ impl SettingsApp {
         Self::with_app_icon(icon, row)
     }
     /// A settings row led by an app's own icon, aligned with glyph rows.
-    pub(super) fn with_app_icon<'a>(
+    pub(in crate::settings_app) fn with_app_icon<'a>(
         icon: Element<'a, Parent>,
         row: enzui_widgets::preferences_row::EnzPreferencesRow<'a, Parent>,
     ) -> Element<'a, Parent> {
@@ -189,75 +186,6 @@ impl SettingsApp {
         .padding([0.0, 10.0])
         .align_y(iced::Alignment::Center)
         .into()
-    }
-    fn startup_card<'a>(
-        &'a self,
-        inventory: &enzimos_shell::startup_apps::Inventory,
-    ) -> Element<'a, Parent> {
-        let route = "apps/startup";
-        let mut rows = column![].spacing(2);
-        if let Some(error) = &inventory.error {
-            rows = rows.push(self.info_row(
-                "triangle-alert",
-                tr("shell-some-startup-settings-could-not-be-read"),
-                error.clone(),
-            ));
-        }
-        for app in &inventory.apps {
-            let id = app.id.clone();
-            let review = app.review.clone();
-            let request = move |enabled| {
-                Self::request(Request::StartupApp {
-                    id: id.clone(),
-                    review: review.clone(),
-                    enabled,
-                    adding: false,
-                })
-            };
-            let row = crate::settings_app::settings_row(app.name.clone())
-                .subtitle(app.reason.clone().unwrap_or_default())
-                .icon("app-window")
-                .id_prefix(format!("startup-{}", app.id))
-                .switch(app.enabled, request)
-                .enabled(self.controls_live() && (app.enabled || app.can_enable))
-                .into_element();
-            rows = rows.push(row);
-        }
-        if inventory.apps.is_empty() {
-            rows = rows.push(self.info_row(
-                "app-window",
-                tr("shell-no-startup-apps"),
-                tr("shell-no-startup-apps-detail"),
-            ));
-        }
-        if !inventory.candidates.is_empty() {
-            let picker = enz_button(
-                tr("shell-choose-an-app"),
-                Parent::Startup(super::super::settings_startup::Message::Open(
-                    inventory.candidates.clone(),
-                )),
-            )
-            .kind(ButtonKind::Secondary)
-            .size(ButtonSize::Sm)
-            .id("startup-add-app".into())
-            .enabled(self.controls_live() && !self.system.busy)
-            .into_element();
-            rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-add-an-application"))
-                    .subtitle(tr("shell-add-startup-app-detail"))
-                    .icon("plus")
-                    .control(picker)
-                    .into_element(),
-            );
-        }
-        let restore =
-            self.switch_setting("windows/restore_apps", self.settings.restore_apps, |on| {
-                Parent::Change(enzimos_shell::settings::Change::RestoreApps(on))
-            });
-        self.section_card_for(route, column![self.mark_setting(route, rows), restore].spacing(2))
-            .title(tr("shell-startup-apps"))
-            .description(tr("shell-startup-apps-description"))
-            .into_element()
     }
     fn screen_time_card<'a>(
         &'a self,

@@ -2719,6 +2719,66 @@ shell-clear-activity-detail = Удаляет этот список. Запомн
 shell-which-agent-used-which-app-function-and-how-it-ended-arguments-and-results-a = Какой агент какую функцию приложения использовал и чем это закончилось. Аргументы и результаты никогда не сохраняются.
 shell-default-apps = Приложения по умолчанию
 shell-startup-apps = Запуск приложений
+shell-service-local-ai = Локальный ИИ
+shell-service-printers = Принтеры
+shell-service-bluetooth-detail = Наушники, мыши и клавиатуры
+shell-service-local-ai-detail = Ассистент и поиск фотографий без интернета
+shell-service-phone-link-detail = Уведомления и файлы с телефона
+shell-service-printers-detail = Печать и сканирование
+shell-service-voice-typing-detail = Набор текста голосом
+shell-service-bluetooth-loss = Перестанет работать: { $devices }.
+shell-service-printers-loss = Не будет печатать, пока вы не включите это снова: { $devices }.
+shell-service-phone-link-loss = Не будет подключаться, пока вы не включите это снова: { $devices }.
+shell-service-protected-sign-in = Это нужно для входа, поэтому изменить это нельзя.
+shell-service-protected-network = Это нужно сети, поэтому изменить это нельзя.
+shell-service-protected-updates = Это нужно обновлениям, поэтому изменить это нельзя.
+shell-service-protected-recovery = Это нужно для восстановления, поэтому изменить это нельзя.
+shell-service-protected-system = Это нужно системе, поэтому изменить это нельзя.
+shell-service-held = Что-то ещё на этом компьютере удерживает службу включённой, поэтому ничего не изменилось.
+shell-service-change-failed = Не удалось изменить службу.
+shell-service-no-password = Ничего не изменилось. Пароль не был введён.
+shell-service-printing-off-detail = Включите, чтобы видеть и добавлять принтеры.
+shell-services-could-not-be-read = Не удалось прочитать службы
+shell-system-services = Системные службы
+shell-system-services-detail = Части системы, которые можно отключить.
+shell-your-services = Ваши службы
+shell-your-services-detail = Службы, которые вы добавили на этот компьютер.
+shell-service-keep-on = Оставить включённым
+shell-service-show-details = Показать подробности
+shell-service-next-at = Следующий запуск: { $time }
+shell-service-stopped-itself-at = Служба остановилась сама: { $time }.
+shell-service-stopped-itself = Служба остановилась сама.
+shell-service-starts-computer = Запускается вместе с компьютером
+shell-service-only-you = Только для вас
+shell-service-starts-sign-in = Запускается при входе
+shell-service-starts-schedule = Работает по расписанию
+shell-service-starts-needed = Запускается при необходимости
+shell-service-starts-never = Не запускается сама
+shell-service-memory = Использует { $size } памяти
+shell-service-run-now = Запустить сейчас
+shell-service-start-again = Запустить снова
+shell-startup-apps-click = Нажмите на приложения, которые должны открываться при входе.
+shell-services-changed =
+    { $count ->
+        [one] Изменена { $count } служба
+        [few] Изменены { $count } службы
+        [many] Изменено { $count } служб
+       *[other] Изменены { $count } службы
+    }
+shell-services-more-off =
+    { $count ->
+        [one] Ещё { $count } отключённая
+        [few] Ещё { $count } отключённые
+        [many] Ещё { $count } отключённых
+       *[other] Ещё { $count } отключённые
+    }
+shell-service-phones =
+    { $count ->
+        [one] { $count } телефон
+        [few] { $count } телефона
+        [many] { $count } телефонов
+       *[other] { $count } телефона
+    }
 shell-parental-controls = Родительский контроль
 shell-screen-time = Экранное время
 shell-none-installed = Ничего не установлено
@@ -2733,13 +2793,6 @@ shell-plain-text-and-notes = Обычный текст и примечания
 shell-super-return-opens-it = Super+Return открывает его
 shell-which-app-opens-links-and-files-apps-can-still-offer-to-open-other-things = Какое приложение открывает ссылки и файлы. Приложения по-прежнему могут предлагать открыть другие вещи.
 shell-some-startup-settings-could-not-be-read = Некоторые настройки запуска не удалось прочитать
-shell-no-startup-apps = Нет автозапускаемых приложений
-shell-no-startup-apps-detail = Приложения, которые вы добавляете, откроются при следующем входе в систему.
-shell-choose-an-app = Выберите приложение…
-shell-add-startup-app = Добавить приложение для запуска
-shell-add-an-application = Добавить заявку
-shell-add-startup-app-detail = Он откроется при следующем входе в систему, а не сейчас.
-shell-startup-apps-description = Приложения, которые открываются автоматически при входе в систему.
 shell-nothing-recorded-today-yet = Сегодня еще ничего не записано
 shell-time-is-added-each-minute-the-desktop-is-unlocked = Время добавляется каждую минуту разблокировки рабочего стола.
 shell-today = Сегодня
@@ -3076,7 +3129,6 @@ shell-paired-devices-reconnect-when-they-are-nearby-and-switched-on = Они с�
 shell-printing-is-not-installed = Печать не установлена
 shell-install-cups-to-print-and-add-printers = Установите CUPS для печати и добавления принтеров.
 shell-the-printing-service-is-not-running = Служба печати не запущена
-shell-start-cups-cups-service-to-see-and-add-printers = Запустите CUPS (cups.service), чтобы увидеть и добавить принтеры.
 shell-no-printers = Нет принтеров
 shell-search-to-add-a-printer-on-this-network = Найдите, чтобы добавить принтер в эту сеть.
 shell-not-responding-check-that-it-is-on-and-on-this-network = Не отвечает. Убедитесь, что он включен и находится в этой сети.
@@ -4411,7 +4463,7 @@ shell-game-gaming-performance-gamemode-priority-split-lock-screensaver-awake = �
 shell-raise-game-priority = Приоритет игры
 shell-gaming-game-priority-renice-scheduler = планировщик игр с приоритетом игр
 shell-default-app-browser-web-mail-email-music-video-photos-files-folder-text-edit = по умолчанию приложение браузер веб-почта электронная почта музыка видео фотографии файлы папка текстовый редактор терминал открыт с обработчиком mime
-shell-startup-autostart-login-launch-start-apps-automatically-session = запуск автозапуск вход в систему запуск запуск приложений автоматически сеанс
+shell-startup-autostart-login-launch-start-apps-automatically-session = запуск автозапуск вход в систему запуск запуск приложений автоматически сеанс services systemd daemon docker
 shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation = фоновый запуск работа без окон изящный принудительный выход остановка активация агента автозапуск
 shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen = flatpak разрешение конфиденциальность камера микрофон уведомления фоновый скриншот песочница разрешить отзыв
 shell-location-services = Службы определения местоположения

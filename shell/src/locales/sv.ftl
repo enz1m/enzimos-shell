@@ -2715,6 +2715,60 @@ shell-clear-activity-detail = Tar bort den här listan. Sparade behörigheter fi
 shell-which-agent-used-which-app-function-and-how-it-ended-arguments-and-results-a = Vilken agent som använde vilken appfunktion och hur det slutade. Argument och resultat sparas aldrig.
 shell-default-apps = Standardappar
 shell-startup-apps = Autostartappar
+shell-service-local-ai = Lokal AI
+shell-service-printers = Skrivare
+shell-service-bluetooth-detail = Hörlurar, möss och tangentbord
+shell-service-local-ai-detail = Assistent och fotosökning utan internet
+shell-service-phone-link-detail = Aviseringar och filer från din telefon
+shell-service-printers-detail = Utskrift och skanning
+shell-service-voice-typing-detail = Skriv genom att tala
+shell-service-bluetooth-loss = { $devices } slutar fungera.
+shell-service-printers-loss = { $devices } skriver inte ut förrän du slår på detta igen.
+shell-service-phone-link-loss = { $devices } är inte ansluten förrän du slår på detta igen.
+shell-service-protected-sign-in = Detta behövs för att logga in och kan inte ändras.
+shell-service-protected-network = Nätverket behöver detta, så det kan inte ändras.
+shell-service-protected-updates = Uppdateringar behöver detta, så det kan inte ändras.
+shell-service-protected-recovery = Återställning behöver detta, så det kan inte ändras.
+shell-service-protected-system = Systemet behöver detta, så det kan inte ändras.
+shell-service-held = Något annat på datorn håller tjänsten igång, så inget ändrades.
+shell-service-change-failed = Tjänsten kunde inte ändras.
+shell-service-no-password = Inget ändrades. Lösenordet angavs inte.
+shell-service-printing-off-detail = Slå på för att se och lägga till skrivare.
+shell-services-could-not-be-read = Tjänsterna kunde inte läsas
+shell-system-services = Systemtjänster
+shell-system-services-detail = Delar av systemet som du kan stänga av.
+shell-your-services = Dina tjänster
+shell-your-services-detail = Tjänster som du har lagt till på datorn.
+shell-service-keep-on = Låt vara på
+shell-service-show-details = Visa detaljer
+shell-service-next-at = Nästa gång: { $time }
+shell-service-stopped-itself-at = Den stannade av sig själv: { $time }.
+shell-service-stopped-itself = Den stannade av sig själv.
+shell-service-starts-computer = Startar med datorn
+shell-service-only-you = Endast för dig
+shell-service-starts-sign-in = Startar när du loggar in
+shell-service-starts-schedule = Körs enligt schema
+shell-service-starts-needed = Startar när något behöver den
+shell-service-starts-never = Startar inte av sig själv
+shell-service-memory = Använder { $size } minne
+shell-service-run-now = Kör nu
+shell-service-start-again = Starta igen
+shell-startup-apps-click = Klicka på apparna som ska öppnas när du loggar in.
+shell-services-changed =
+    { $count ->
+        [one] Du har ändrat 1 tjänst
+       *[other] Du har ändrat { $count } tjänster
+    }
+shell-services-more-off =
+    { $count ->
+        [one] 1 till som är av
+       *[other] { $count } till som är av
+    }
+shell-service-phones =
+    { $count ->
+        [one] 1 telefon
+       *[other] { $count } telefoner
+    }
 shell-parental-controls = Föräldrakontroll
 shell-screen-time = Skärmtid
 shell-none-installed = Inga installerade
@@ -2729,13 +2783,6 @@ shell-plain-text-and-notes = Oformaterad text och anteckningar
 shell-super-return-opens-it = Super+Retur öppnar den
 shell-which-app-opens-links-and-files-apps-can-still-offer-to-open-other-things = Vilken app som öppnar länkar och filer. Appar kan fortfarande erbjuda att öppna andra saker.
 shell-some-startup-settings-could-not-be-read = Vissa autostartinställningar kunde inte läsas
-shell-no-startup-apps = Inga autostartappar
-shell-no-startup-apps-detail = Appar du lägger till öppnas nästa gång du loggar in.
-shell-choose-an-app = Välj en app…
-shell-add-startup-app = Lägg till autostartapp
-shell-add-an-application = Lägg till ett program
-shell-add-startup-app-detail = Den öppnas nästa gång du loggar in, inte nu.
-shell-startup-apps-description = Appar som öppnas av sig själva när du loggar in.
 shell-nothing-recorded-today-yet = Inget registrerat i dag än
 shell-time-is-added-each-minute-the-desktop-is-unlocked = Tid läggs till varje minut som skrivbordet är upplåst.
 shell-today = I dag
@@ -3072,7 +3119,6 @@ shell-paired-devices-reconnect-when-they-are-nearby-and-switched-on = De anslute
 shell-printing-is-not-installed = Utskrift är inte installerad
 shell-install-cups-to-print-and-add-printers = Installera CUPS för att skriva ut och lägga till skrivare.
 shell-the-printing-service-is-not-running = Utskriftstjänsten körs inte
-shell-start-cups-cups-service-to-see-and-add-printers = Starta CUPS (cups.service) för att se och lägga till skrivare.
 shell-no-printers = Inga skrivare
 shell-search-to-add-a-printer-on-this-network = Sök för att lägga till en skrivare i det här nätverket.
 shell-not-responding-check-that-it-is-on-and-on-this-network = Svarar inte. Kontrollera att den är på och ansluten till det här nätverket
@@ -4394,7 +4440,7 @@ shell-game-gaming-performance-gamemode-priority-split-lock-screensaver-awake = s
 shell-raise-game-priority = Spelprioritet
 shell-gaming-game-priority-renice-scheduler = spel prioritet renice schemaläggare gaming game priority scheduler
 shell-default-app-browser-web-mail-email-music-video-photos-files-folder-text-edit = standardapp webbläsare webb e-post musik video foton filer mapp textredigerare terminal öppna med hanterare mime default app browser web mail email music photos files folder text editor open with handler
-shell-startup-autostart-login-launch-start-apps-automatically-session = autostart start inloggning starta appar automatiskt session startup autostart login launch start apps automatically
+shell-startup-autostart-login-launch-start-apps-automatically-session = autostart start inloggning starta appar automatiskt session startup autostart login launch start apps automatically services systemd daemon docker
 shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation = bakgrund körs fönsterlös arbete avsluta tvångsavsluta stoppa agentaktivering autostart background running windowless work graceful force quit stop agent activation
 shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen = flatpak behörighet integritet kamera mikrofon aviseringar bakgrund skärmbild sandlåda tillåt återkalla permission privacy camera microphone notifications background screenshot sandbox allow revoke
 shell-location-services = Platstjänster

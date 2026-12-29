@@ -11,6 +11,7 @@ const MAX_ENTRY: usize = 256 * 1024;
 pub struct App {
     pub id: String,
     pub name: String,
+    pub icon: Option<PathBuf>,
     pub command: String,
     pub enabled: bool,
     pub reason: Option<String>,
@@ -23,6 +24,7 @@ pub struct App {
 pub struct Candidate {
     pub id: String,
     pub name: String,
+    pub icon: Option<PathBuf>,
     pub review: Review,
 }
 
@@ -132,6 +134,7 @@ impl Store {
                     let review = self.review(&id, &source_path, &source_text)?;
                     Ok(Some(App {
                         id,
+                        icon: entry.icon(),
                         name: entry.name,
                         can_enable: !entry.command.is_empty(),
                         command: entry.command,
@@ -180,6 +183,7 @@ impl Store {
                 if let Ok(review) = self.review(&id, &path, &text) {
                     inventory.candidates.push(Candidate {
                         id,
+                        icon: entry.icon(),
                         name: entry.name,
                         review,
                     });
@@ -369,6 +373,11 @@ impl Entry {
             no_display: fields.get("NoDisplay").is_some_and(|v| v == "true"),
             fields,
         })
+    }
+
+    fn icon(&self) -> Option<PathBuf> {
+        let icon = self.fields.get("Icon").filter(|icon| !icon.is_empty())?;
+        crate::icon_theme::lookup(icon, 48)
     }
 
     fn visible_app(&self) -> bool {
@@ -582,13 +591,14 @@ pub fn read() -> Inventory {
 #[must_use]
 pub fn demo() -> Inventory {
     let review = |id: &str| Review {
-        source: PathBuf::from(format!("/usr/share/applications/{id}")),
+        source: PathBuf::from(format!("/usr/share/applications/{id}.desktop")),
         digest: [0; 32],
         destination_digest: None,
     };
     let app = |id: &str, name: &str, enabled| App {
-        id: id.into(),
+        id: format!("{id}.desktop"),
         name: name.into(),
+        icon: crate::icon_theme::lookup(id, 48),
         command: String::new(),
         enabled,
         reason: None,
@@ -598,18 +608,21 @@ pub fn demo() -> Inventory {
     };
     Inventory {
         apps: vec![
-            app("org.keepassxc.KeePassXC.desktop", "KeePassXC", true),
-            app(
-                "com.nextcloud.desktopclient.nextcloud.desktop",
-                "Nextcloud",
-                false,
-            ),
+            app("dev.enzim.Calendar", "Calendar", true),
+            app("dev.enzim.Mail", "Mail", true),
         ],
-        candidates: vec![Candidate {
-            id: "org.mozilla.Thunderbird.desktop".into(),
-            name: "Thunderbird".into(),
-            review: review("org.mozilla.Thunderbird.desktop"),
-        }],
+        candidates: ["Browser", "Files", "Messages", "Music", "Photos", "Text"]
+            .into_iter()
+            .map(|name| {
+                let id = format!("dev.enzim.{name}");
+                Candidate {
+                    id: format!("{id}.desktop"),
+                    name: name.into(),
+                    icon: crate::icon_theme::lookup(&id, 48),
+                    review: review(&id),
+                }
+            })
+            .collect(),
         error: None,
     }
 }

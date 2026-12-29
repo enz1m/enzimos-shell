@@ -632,6 +632,9 @@ impl SettingsApp {
                 self.read_panel(force),
             ]);
         }
+        if self.page == Category::Apps {
+            return Task::batch([self.services_read(force), self.read_panel(force)]);
+        }
         if self.page == Category::PrivacySecurity {
             return Task::batch([self.read_disk_unlock(force), self.read_panel(force)]);
         }
@@ -1589,7 +1592,7 @@ impl SettingsApp {
             .muted_on(self.tokens().palette.surface)
             .into_element()
     }
-    fn loading_row<'a>(&self) -> Element<'a, Parent> {
+    pub(super) fn loading_row<'a>(&self) -> Element<'a, Parent> {
         crate::settings_app::settings_row(tr("shell-checking"))
             .enabled(false)
             .into_element()

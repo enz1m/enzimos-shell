@@ -392,6 +392,7 @@ impl Reading {
                     startup.apps.push(crate::startup_apps::App {
                         id: candidate.id,
                         name: candidate.name,
+                        icon: candidate.icon,
                         command: String::new(),
                         enabled: *enabled,
                         reason: None,

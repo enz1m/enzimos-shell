@@ -2715,6 +2715,60 @@ shell-clear-activity-detail = Entfernt diese Liste. Gespeicherte Berechtigungen 
 shell-which-agent-used-which-app-function-and-how-it-ended-arguments-and-results-a = Welcher Agent welche App-Funktion verwendet hat und wie es ausging. Argumente und Ergebnisse werden nie gespeichert.
 shell-default-apps = Standard-Apps
 shell-startup-apps = Autostart-Apps
+shell-service-local-ai = Lokale KI
+shell-service-printers = Drucker
+shell-service-bluetooth-detail = Kopfhörer, Mäuse und Tastaturen
+shell-service-local-ai-detail = Assistent und Fotosuche ohne Internet
+shell-service-phone-link-detail = Benachrichtigungen und Dateien von deinem Telefon
+shell-service-printers-detail = Drucken und Scannen
+shell-service-voice-typing-detail = Durch Sprechen tippen
+shell-service-bluetooth-loss = { $devices } funktioniert dann nicht mehr.
+shell-service-printers-loss = { $devices } druckt erst wieder, wenn du dies einschaltest.
+shell-service-phone-link-loss = { $devices } ist erst wieder verbunden, wenn du dies einschaltest.
+shell-service-protected-sign-in = Dies wird zum Anmelden benötigt und kann nicht geändert werden.
+shell-service-protected-network = Das Netzwerk benötigt dies, daher kann es nicht geändert werden.
+shell-service-protected-updates = Updates benötigen dies, daher kann es nicht geändert werden.
+shell-service-protected-recovery = Die Wiederherstellung benötigt dies, daher kann es nicht geändert werden.
+shell-service-protected-system = Das System benötigt dies, daher kann es nicht geändert werden.
+shell-service-held = Etwas anderes auf diesem Computer hält diesen Dienst eingeschaltet, daher wurde nichts geändert.
+shell-service-change-failed = Der Dienst konnte nicht geändert werden.
+shell-service-no-password = Nichts wurde geändert. Das Passwort wurde nicht eingegeben.
+shell-service-printing-off-detail = Schalte ihn ein, um Drucker zu sehen und hinzuzufügen.
+shell-services-could-not-be-read = Dienste konnten nicht gelesen werden
+shell-system-services = Systemdienste
+shell-system-services-detail = Teile des Systems, die du ausschalten kannst.
+shell-your-services = Deine Dienste
+shell-your-services-detail = Dienste, die du auf diesem Computer hinzugefügt hast.
+shell-service-keep-on = Eingeschaltet lassen
+shell-service-show-details = Details anzeigen
+shell-service-next-at = Nächster Lauf: { $time }
+shell-service-stopped-itself-at = Er wurde von selbst beendet: { $time }.
+shell-service-stopped-itself = Er wurde von selbst beendet.
+shell-service-starts-computer = Startet mit dem Computer
+shell-service-only-you = Nur für Sie
+shell-service-starts-sign-in = Startet, wenn du dich anmeldest
+shell-service-starts-schedule = Läuft nach Zeitplan
+shell-service-starts-needed = Startet, wenn er gebraucht wird
+shell-service-starts-never = Startet nicht von selbst
+shell-service-memory = Belegt { $size } Speicher
+shell-service-run-now = Jetzt ausführen
+shell-service-start-again = Erneut starten
+shell-startup-apps-click = Klicke auf die Apps, die beim Anmelden geöffnet werden sollen.
+shell-services-changed =
+    { $count ->
+        [one] Du hast 1 Dienst geändert
+       *[other] Du hast { $count } Dienste geändert
+    }
+shell-services-more-off =
+    { $count ->
+        [one] 1 weiterer ist ausgeschaltet
+       *[other] { $count } weitere sind ausgeschaltet
+    }
+shell-service-phones =
+    { $count ->
+        [one] 1 Telefon
+       *[other] { $count } Telefone
+    }
 shell-parental-controls = Jugendschutz
 shell-screen-time = Bildschirmzeit
 shell-none-installed = Keine installiert
@@ -2729,13 +2783,6 @@ shell-plain-text-and-notes = Reiner Text und Notizen
 shell-super-return-opens-it = Super+Eingabe öffnet es
 shell-which-app-opens-links-and-files-apps-can-still-offer-to-open-other-things = Welche App Links und Dateien öffnet. Apps können weiterhin anbieten, andere Dinge zu öffnen.
 shell-some-startup-settings-could-not-be-read = Einige Autostart-Einstellungen konnten nicht gelesen werden
-shell-no-startup-apps = Keine Autostart-Apps
-shell-no-startup-apps-detail = Hinzugefügte Apps werden bei Ihrer nächsten Anmeldung geöffnet.
-shell-choose-an-app = App auswählen …
-shell-add-startup-app = Autostart-App hinzufügen
-shell-add-an-application = Anwendung hinzufügen
-shell-add-startup-app-detail = Sie wird bei Ihrer nächsten Anmeldung geöffnet, nicht jetzt.
-shell-startup-apps-description = Apps, die sich bei der Anmeldung von selbst öffnen.
 shell-nothing-recorded-today-yet = Heute wurde noch nichts erfasst
 shell-time-is-added-each-minute-the-desktop-is-unlocked = Für jede Minute, in der der Desktop entsperrt ist, wird Zeit hinzugefügt.
 shell-today = Heute
@@ -3072,7 +3119,6 @@ shell-paired-devices-reconnect-when-they-are-nearby-and-switched-on = Sie verbin
 shell-printing-is-not-installed = Drucken ist nicht installiert
 shell-install-cups-to-print-and-add-printers = Installieren Sie CUPS, um zu drucken und Drucker hinzuzufügen.
 shell-the-printing-service-is-not-running = Der Druckdienst läuft nicht
-shell-start-cups-cups-service-to-see-and-add-printers = Starten Sie CUPS (cups.service), um Drucker anzuzeigen und hinzuzufügen.
 shell-no-printers = Keine Drucker
 shell-search-to-add-a-printer-on-this-network = Suchen Sie, um einen Drucker in diesem Netzwerk hinzuzufügen.
 shell-not-responding-check-that-it-is-on-and-on-this-network = Reagiert nicht. Prüfen Sie, ob er eingeschaltet und in diesem Netzwerk ist
@@ -4394,7 +4440,7 @@ shell-game-gaming-performance-gamemode-priority-split-lock-screensaver-awake = s
 shell-raise-game-priority = Spielpriorität
 shell-gaming-game-priority-renice-scheduler = spielen spiel priorität renice scheduler gaming game priority
 shell-default-app-browser-web-mail-email-music-video-photos-files-folder-text-edit = standard app browser web e-mail mail musik video fotos dateien ordner texteditor terminal öffnen mit handler mime default email music photos files folder text editor open with
-shell-startup-autostart-login-launch-start-apps-automatically-session = autostart anmeldung starten apps automatisch starten sitzung startup login launch start apps automatically session
+shell-startup-autostart-login-launch-start-apps-automatically-session = autostart anmeldung starten apps automatisch starten sitzung startup login launch start apps automatically session services systemd daemon docker
 shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation = hintergrund laufend ohne fenster arbeit sanft sofort beenden stoppen agent aktivierung autostart background running windowless work graceful force quit stop activation
 shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen = flatpak berechtigung datenschutz kamera mikrofon benachrichtigungen hintergrund bildschirmfoto sandbox erlauben widerrufen permission privacy camera microphone notifications background screenshot allow revoke
 shell-location-services = Ortungsdienste

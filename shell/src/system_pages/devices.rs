@@ -329,11 +329,7 @@ impl SettingsApp {
             }) => {
                 rows = rows.push(self.mark_setting(
                     route,
-                    self.info_row(
-                        "printer",
-                        tr("shell-the-printing-service-is-not-running"),
-                        tr("shell-start-cups-cups-service-to-see-and-add-printers"),
-                    ),
+                    self.printing_off_row(),
                 ));
             }
             Some(p) if p.printers.is_empty() => {

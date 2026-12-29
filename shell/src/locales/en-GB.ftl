@@ -441,3 +441,53 @@ shell-storage-accounts = Other accounts
 shell-storage-other-hint = Other is files only the system can read and space the disk needs for itself.
 shell-updates-wait-until-it-is-ready = Updates will resume automatically in a few minutes.
 shell-updates-recovery-try-again = Try again in a few minutes.
+shell-service-local-ai = Local AI
+shell-service-printers = Printers
+shell-service-bluetooth-detail = Headphones, mice and keyboards
+shell-service-local-ai-detail = Assistant and photo search without internet
+shell-service-phone-link-detail = Notifications and files from your phone
+shell-service-printers-detail = Printing and scanning
+shell-service-voice-typing-detail = Type by speaking
+shell-service-bluetooth-loss = { $devices } will stop working.
+shell-service-printers-loss = { $devices } will not print until you turn this on again.
+shell-service-phone-link-loss = { $devices } will not be connected until you turn this on again.
+shell-service-protected-sign-in = This is needed to sign in, so it can't be changed.
+shell-service-protected-network = The network needs this, so it can't be changed.
+shell-service-protected-updates = Updates need this, so it can't be changed.
+shell-service-protected-recovery = Recovery needs this, so it can't be changed.
+shell-service-protected-system = The system needs this, so it can't be changed.
+shell-service-held = Something else on this computer keeps this service on, so nothing was changed.
+shell-service-change-failed = The service could not be changed.
+shell-service-no-password = Nothing was changed. The password was not entered.
+shell-service-printing-off-detail = Turn it on to see and add printers.
+shell-services-could-not-be-read = Services could not be read
+shell-system-services = System services
+shell-system-services-detail = Parts of the system you can turn off.
+shell-your-services = Your services
+shell-your-services-detail = Services you added to this computer.
+shell-service-keep-on = Keep on
+shell-service-show-details = Show details
+shell-service-next-at = Next at { $time }
+shell-service-stopped-itself-at = It stopped by itself at { $time }.
+shell-service-stopped-itself = It stopped by itself.
+shell-service-starts-computer = Starts with the computer
+shell-service-only-you = Only for you
+shell-service-starts-sign-in = Starts when you sign in
+shell-service-starts-schedule = Runs on a schedule
+shell-service-starts-needed = Starts when something needs it
+shell-service-starts-never = Doesn't start by itself
+shell-service-memory = Uses { $size } of memory
+shell-service-run-now = Run now
+shell-service-start-again = Start again
+shell-startup-apps-click = Click the apps that should open when you sign in.
+shell-services-changed =
+    { $count ->
+        [one] You changed 1 service
+       *[other] You changed { $count } services
+    }
+shell-services-more-off = { $count } more that are off
+shell-service-phones =
+    { $count ->
+        [one] 1 phone
+       *[other] { $count } phones
+    }

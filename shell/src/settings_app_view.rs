@@ -288,13 +288,10 @@ impl SettingsApp {
             Providers,
             ThemeColor,
             Assistant,
-            Startup,
             Background,
             RecoveryKey,
         }
-        let (dialog, label, open) = if let Some(dialog) = self.startup_dialog() {
-            (Some(dialog), tr("shell-add-startup-app"), Open::Startup)
-        } else if let Some(dialog) = self.background_details_dialog() {
+        let (dialog, label, open) = if let Some(dialog) = self.background_details_dialog() {
             (
                 Some(dialog),
                 tr("shell-background-activity"),
@@ -331,7 +328,6 @@ impl SettingsApp {
                 }
                 Open::ThemeColor => Message::ThemeEdit(theme_settings::Edit::Host(event)),
                 Open::Assistant => Message::Assistant(assistant_settings::Message::Host(event)),
-                Open::Startup => Message::Startup(settings_startup::Message::Host(event)),
                 Open::Background => {
                     Message::Background(background_settings::Message::DetailHost(event))
                 }

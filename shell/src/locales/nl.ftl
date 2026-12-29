@@ -2715,6 +2715,60 @@ shell-clear-activity-detail = Verwijdert deze lijst. Onthouden machtigingen blij
 shell-which-agent-used-which-app-function-and-how-it-ended-arguments-and-results-a = Welke agent welke app-functie gebruikte, en hoe het afliep. Argumenten en resultaten worden nooit bewaard.
 shell-default-apps = Standaardapps
 shell-startup-apps = Opstartapps
+shell-service-local-ai = Lokale AI
+shell-service-printers = Printers
+shell-service-bluetooth-detail = Koptelefoons, muizen en toetsenborden
+shell-service-local-ai-detail = Assistent en foto's zoeken zonder internet
+shell-service-phone-link-detail = Meldingen en bestanden van je telefoon
+shell-service-printers-detail = Printen en scannen
+shell-service-voice-typing-detail = Typ door te spreken
+shell-service-bluetooth-loss = { $devices } werkt dan niet meer.
+shell-service-printers-loss = { $devices } print pas weer als je dit inschakelt.
+shell-service-phone-link-loss = { $devices } is pas weer verbonden als je dit inschakelt.
+shell-service-protected-sign-in = Dit is nodig om in te loggen en kan niet worden gewijzigd.
+shell-service-protected-network = Het netwerk heeft dit nodig, dus het kan niet worden gewijzigd.
+shell-service-protected-updates = Updates hebben dit nodig, dus het kan niet worden gewijzigd.
+shell-service-protected-recovery = Herstel heeft dit nodig, dus het kan niet worden gewijzigd.
+shell-service-protected-system = Het systeem heeft dit nodig, dus het kan niet worden gewijzigd.
+shell-service-held = Iets anders op deze computer houdt deze service aan, dus er is niets gewijzigd.
+shell-service-change-failed = De service kon niet worden gewijzigd.
+shell-service-no-password = Er is niets gewijzigd. Het wachtwoord is niet ingevoerd.
+shell-service-printing-off-detail = Schakel dit in om printers te zien en toe te voegen.
+shell-services-could-not-be-read = Services konden niet worden gelezen
+shell-system-services = Systeemservices
+shell-system-services-detail = Delen van het systeem die je kunt uitschakelen.
+shell-your-services = Jouw services
+shell-your-services-detail = Services die je aan deze computer hebt toegevoegd.
+shell-service-keep-on = Aan laten
+shell-service-show-details = Details tonen
+shell-service-next-at = Volgende keer: { $time }
+shell-service-stopped-itself-at = De service is vanzelf gestopt: { $time }.
+shell-service-stopped-itself = De service is vanzelf gestopt.
+shell-service-starts-computer = Start met de computer
+shell-service-only-you = Alleen voor jou
+shell-service-starts-sign-in = Start wanneer je inlogt
+shell-service-starts-schedule = Draait volgens een schema
+shell-service-starts-needed = Start wanneer iets dit nodig heeft
+shell-service-starts-never = Start niet vanzelf
+shell-service-memory = Gebruikt { $size } geheugen
+shell-service-run-now = Nu uitvoeren
+shell-service-start-again = Opnieuw starten
+shell-startup-apps-click = Klik op de apps die moeten openen wanneer je inlogt.
+shell-services-changed =
+    { $count ->
+        [one] Je hebt 1 service gewijzigd
+       *[other] Je hebt { $count } services gewijzigd
+    }
+shell-services-more-off =
+    { $count ->
+        [one] Nog 1 die uit staat
+       *[other] Nog { $count } die uit staan
+    }
+shell-service-phones =
+    { $count ->
+        [one] 1 telefoon
+       *[other] { $count } telefoons
+    }
 shell-parental-controls = Ouderlijk toezicht
 shell-screen-time = Schermtijd
 shell-none-installed = Geen geïnstalleerd
@@ -2729,13 +2783,6 @@ shell-plain-text-and-notes = Platte tekst en notities
 shell-super-return-opens-it = Super+Return opent het
 shell-which-app-opens-links-and-files-apps-can-still-offer-to-open-other-things = Welke app koppelingen en bestanden opent. Apps kunnen nog steeds aanbieden om andere dingen te openen.
 shell-some-startup-settings-could-not-be-read = Sommige opstartinstellingen konden niet worden gelezen
-shell-no-startup-apps = Geen opstartapps
-shell-no-startup-apps-detail = Apps die u toevoegt, worden geopend wanneer u zich de volgende keer aanmeldt.
-shell-choose-an-app = Een app kiezen…
-shell-add-startup-app = Opstartapp toevoegen
-shell-add-an-application = Een toepassing toevoegen
-shell-add-startup-app-detail = Wordt geopend wanneer u zich de volgende keer aanmeldt, niet nu.
-shell-startup-apps-description = Apps die vanzelf openen wanneer u zich aanmeldt.
 shell-nothing-recorded-today-yet = Vandaag nog niets vastgelegd
 shell-time-is-added-each-minute-the-desktop-is-unlocked = Elke minuut dat het bureaublad ontgrendeld is, wordt tijd toegevoegd.
 shell-today = Vandaag
@@ -3072,7 +3119,6 @@ shell-paired-devices-reconnect-when-they-are-nearby-and-switched-on = Ze maken v
 shell-printing-is-not-installed = Afdrukken is niet geïnstalleerd
 shell-install-cups-to-print-and-add-printers = Installeer CUPS om af te drukken en printers toe te voegen.
 shell-the-printing-service-is-not-running = De afdrukdienst draait niet
-shell-start-cups-cups-service-to-see-and-add-printers = Start CUPS (cups.service) om printers te zien en toe te voegen.
 shell-no-printers = Geen printers
 shell-search-to-add-a-printer-on-this-network = Zoek om een printer op dit netwerk toe te voegen.
 shell-not-responding-check-that-it-is-on-and-on-this-network = Reageert niet. Controleer of hij aan staat en op dit netwerk is aangesloten
@@ -4394,7 +4440,7 @@ shell-game-gaming-performance-gamemode-priority-split-lock-screensaver-awake = g
 shell-raise-game-priority = Gameprioriteit
 shell-gaming-game-priority-renice-scheduler = gamen game prioriteit renice planner gaming priority scheduler
 shell-default-app-browser-web-mail-email-music-video-photos-files-folder-text-edit = standaardapp browser web mail e-mail muziek video foto’s bestanden map teksteditor terminal openen met handler mime default app email music photos files folder text editor open with
-shell-startup-autostart-login-launch-start-apps-automatically-session = opstarten autostart aanmelden starten apps automatisch sessie startup login launch start automatically session
+shell-startup-autostart-login-launch-start-apps-automatically-session = opstarten autostart aanmelden starten apps automatisch sessie startup login launch start automatically session services systemd daemon docker
 shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation = achtergrond actief zonder venster werk netjes geforceerd afsluiten stoppen agent activering autostart background running windowless graceful force quit stop activation
 shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen = flatpak machtiging privacy camera microfoon meldingen achtergrond schermafbeelding sandbox toestaan intrekken permission microphone notifications background screenshot allow revoke
 shell-location-services = Locatievoorzieningen

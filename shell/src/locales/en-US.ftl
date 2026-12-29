@@ -2716,6 +2716,56 @@ shell-clear-activity-detail = Removes this list. Remembered permissions stay.
 shell-which-agent-used-which-app-function-and-how-it-ended-arguments-and-results-a = Which agent used which app function, and how it ended. Arguments and results are never kept.
 shell-default-apps = Default apps
 shell-startup-apps = Startup apps
+shell-service-local-ai = Local AI
+shell-service-printers = Printers
+shell-service-bluetooth-detail = Headphones, mice and keyboards
+shell-service-local-ai-detail = Assistant and photo search without internet
+shell-service-phone-link-detail = Notifications and files from your phone
+shell-service-printers-detail = Printing and scanning
+shell-service-voice-typing-detail = Type by speaking
+shell-service-bluetooth-loss = { $devices } will stop working.
+shell-service-printers-loss = { $devices } will not print until you turn this on again.
+shell-service-phone-link-loss = { $devices } will not be connected until you turn this on again.
+shell-service-protected-sign-in = This is needed to sign in, so it can't be changed.
+shell-service-protected-network = The network needs this, so it can't be changed.
+shell-service-protected-updates = Updates need this, so it can't be changed.
+shell-service-protected-recovery = Recovery needs this, so it can't be changed.
+shell-service-protected-system = The system needs this, so it can't be changed.
+shell-service-held = Something else on this computer keeps this service on, so nothing was changed.
+shell-service-change-failed = The service could not be changed.
+shell-service-no-password = Nothing was changed. The password was not entered.
+shell-service-printing-off-detail = Turn it on to see and add printers.
+shell-services-could-not-be-read = Services could not be read
+shell-system-services = System services
+shell-system-services-detail = Parts of the system you can turn off.
+shell-your-services = Your services
+shell-your-services-detail = Services you added to this computer.
+shell-service-keep-on = Keep on
+shell-service-show-details = Show details
+shell-service-next-at = Next at { $time }
+shell-service-stopped-itself-at = It stopped by itself at { $time }.
+shell-service-stopped-itself = It stopped by itself.
+shell-service-starts-computer = Starts with the computer
+shell-service-only-you = Only for you
+shell-service-starts-sign-in = Starts when you sign in
+shell-service-starts-schedule = Runs on a schedule
+shell-service-starts-needed = Starts when something needs it
+shell-service-starts-never = Doesn't start by itself
+shell-service-memory = Uses { $size } of memory
+shell-service-run-now = Run now
+shell-service-start-again = Start again
+shell-startup-apps-click = Click the apps that should open when you sign in.
+shell-services-changed =
+    { $count ->
+        [one] You changed 1 service
+       *[other] You changed { $count } services
+    }
+shell-services-more-off = { $count } more that are off
+shell-service-phones =
+    { $count ->
+        [one] 1 phone
+       *[other] { $count } phones
+    }
 shell-parental-controls = Parental controls
 shell-screen-time = Screen time
 shell-none-installed = None installed
@@ -2730,13 +2780,6 @@ shell-plain-text-and-notes = Plain text and notes
 shell-super-return-opens-it = Super+Return opens it
 shell-which-app-opens-links-and-files-apps-can-still-offer-to-open-other-things = Which app opens links and files. Apps can still offer to open other things.
 shell-some-startup-settings-could-not-be-read = Some startup settings could not be read
-shell-no-startup-apps = No startup apps
-shell-no-startup-apps-detail = Apps you add open the next time you sign in.
-shell-choose-an-app = Choose an app…
-shell-add-startup-app = Add startup app
-shell-add-an-application = Add an application
-shell-add-startup-app-detail = It opens the next time you sign in, not now.
-shell-startup-apps-description = Apps that open by themselves when you sign in.
 shell-nothing-recorded-today-yet = Nothing recorded today yet
 shell-time-is-added-each-minute-the-desktop-is-unlocked = Time is added each minute the desktop is unlocked.
 shell-today = Today
@@ -3074,7 +3117,6 @@ shell-paired-devices-reconnect-when-they-are-nearby-and-switched-on = They recon
 shell-printing-is-not-installed = Printing is not installed
 shell-install-cups-to-print-and-add-printers = Install CUPS to print and add printers.
 shell-the-printing-service-is-not-running = The printing service is not running
-shell-start-cups-cups-service-to-see-and-add-printers = Start CUPS (cups.service) to see and add printers.
 shell-no-printers = No printers
 shell-search-to-add-a-printer-on-this-network = Search to add a printer on this network.
 shell-not-responding-check-that-it-is-on-and-on-this-network = Not responding. Check that it is on and on this network
@@ -4412,7 +4454,7 @@ shell-game-gaming-performance-gamemode-priority-split-lock-screensaver-awake = g
 shell-raise-game-priority = Game priority
 shell-gaming-game-priority-renice-scheduler = gaming game priority renice scheduler
 shell-default-app-browser-web-mail-email-music-video-photos-files-folder-text-edit = default app browser web mail email music video photos files folder text editor terminal open with handler mime
-shell-startup-autostart-login-launch-start-apps-automatically-session = startup autostart login launch start apps automatically session
+shell-startup-autostart-login-launch-start-apps-automatically-session = startup autostart login launch start apps automatically session services systemd daemon docker
 shell-background-running-windowless-work-graceful-force-quit-stop-agent-activation = background running windowless work graceful force quit stop agent activation autostart
 shell-flatpak-permission-privacy-camera-microphone-notifications-background-screen = flatpak permission privacy camera microphone notifications background screenshot sandbox allow revoke
 shell-location-services = Location services

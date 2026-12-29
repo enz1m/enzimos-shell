@@ -154,6 +154,8 @@ async fn follow(mut output: iced::futures::channel::mpsc::Sender<()>) {
                     }
                     if tracker.job.is_some() { RUNNING } else { IDLE }
                 }
+                // A backup that is finishing can keep the drive too busy to answer in time.
+                Err(_) if tracker.job.is_some() => RUNNING,
                 Err(_) => UNAVAILABLE,
             },
             None => UNAVAILABLE,

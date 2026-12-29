@@ -515,12 +515,7 @@ impl SettingsApp {
             }));
         }
         if let Some(bytes) = review.download_bytes.filter(|b| *b > 0) {
-            let cached = review.operation == Operation::Install
-                && matches!(
-                    review.installed,
-                    enzimos_shell::developer_tools::Space::Known(_)
-                );
-            lines = lines.push(self.caption(if cached { tr!("shell-uses-of-packages-already-downloaded-and-verified", "arg0" => size_text(bytes)) } else { tr!("shell-downloads-2", "arg0" => size_text(bytes)) }));
+            lines = lines.push(self.caption(tr!("shell-downloads-2", "arg0" => size_text(bytes))));
             if review.operation == Operation::Download
                 && let Some(free) = review.cache_free_bytes.filter(|free| bytes > *free)
             {

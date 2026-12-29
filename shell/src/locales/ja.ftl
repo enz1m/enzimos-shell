@@ -4626,7 +4626,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = 直近�
 shell-also-installs = { $arg0 } もインストールします
 shell-keeps-still-needed-or-installed-before = { $arg0 } を保持します — まだ必要か、以前にインストールされています
 shell-also-caches = { $arg0 } もキャッシュします
-shell-uses-of-packages-already-downloaded-and-verified = すでにダウンロードされ検証されているパッケージの { $arg0 } を使用します
 shell-downloads-2 = ダウンロード { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = { $arg0 } のみが無料でダウンロードできます。まずスペースを解放してください。
 shell-needs-on-the-system-drive = システムドライブに{ $arg0 }が必要です

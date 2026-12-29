@@ -4628,7 +4628,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = শে�
 shell-also-installs = এছাড়াও { $arg0 } ইনস্টল করে
 shell-keeps-still-needed-or-installed-before = { $arg0 } রাখে — এখনও প্রয়োজন বা আগে ইনস্টল করা হয়েছে
 shell-also-caches = এছাড়াও ক্যাশে { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = ইতিমধ্যে ডাউনলোড এবং যাচাইকৃত প্যাকেজগুলির { $arg0 } ব্যবহার করে৷
 shell-downloads-2 = ডাউনলোড { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = ডাউনলোডের জন্য শুধুমাত্র { $arg0 } বিনামূল্যে। প্রথমে জায়গা খালি করুন।
 shell-needs-on-the-system-drive = সিস্টেম ড্রাইভে { $arg0 } প্রয়োজন

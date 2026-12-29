@@ -4627,7 +4627,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = Die let
 shell-also-installs = Installiert auch { $arg0 }
 shell-keeps-still-needed-or-installed-before = Behält { $arg0 } – noch benötigt oder zuvor installiert
 shell-also-caches = Speichert auch { $arg0 } zwischen
-shell-uses-of-packages-already-downloaded-and-verified = Verwendet { $arg0 } bereits heruntergeladener und überprüfter Pakete
 shell-downloads-2 = Lädt { $arg0 } herunter
 shell-only-is-free-for-the-download-free-up-space-first = Für den Download sind nur { $arg0 } frei. Geben Sie zuerst Speicherplatz frei.
 shell-needs-on-the-system-drive = Benötigt { $arg0 } auf dem Systemlaufwerk

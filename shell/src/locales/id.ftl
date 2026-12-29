@@ -4626,7 +4626,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = { $arg0
 shell-also-installs = Juga menginstal { $arg0 }
 shell-keeps-still-needed-or-installed-before = Menyimpan { $arg0 } — masih diperlukan atau diinstal sebelumnya
 shell-also-caches = Juga menyimpan cache { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = Menggunakan { $arg0 } paket yang sudah diunduh dan diverifikasi
 shell-downloads-2 = Unduh { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = Hanya { $arg0 } yang gratis untuk diunduh. Kosongkan ruang terlebih dahulu.
 shell-needs-on-the-system-drive = Membutuhkan { $arg0 } pada drive sistem

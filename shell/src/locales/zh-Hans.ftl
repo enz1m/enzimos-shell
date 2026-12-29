@@ -4626,7 +4626,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = 最近 
 shell-also-installs = 还安装 { $arg0 }
 shell-keeps-still-needed-or-installed-before = 保留 { $arg0 } — 仍然需要或之前安装
 shell-also-caches = 还缓存 { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = 使用已下载并验证的软件包的 { $arg0 }
 shell-downloads-2 = 下载{ $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = 只有 { $arg0 } 可以免费下载。先释放空间。
 shell-needs-on-the-system-drive = 系统驱动器上需要 { $arg0 }

@@ -4628,7 +4628,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = पि�
 shell-also-installs = { $arg0 } भी स्थापित करता है
 shell-keeps-still-needed-or-installed-before = { $arg0 } रखता है - अभी भी आवश्यक है या पहले स्थापित किया गया है
 shell-also-caches = इसके अलावा कैश { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = पहले से डाउनलोड और सत्यापित पैकेजों में से { $arg0 } का उपयोग करता है
 shell-downloads-2 = डाउनलोड { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = डाउनलोड के लिए केवल { $arg0 } निःशुल्क है। पहले जगह खाली करो.
 shell-needs-on-the-system-drive = सिस्टम ड्राइव पर { $arg0 } की आवश्यकता है

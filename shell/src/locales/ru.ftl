@@ -4650,7 +4650,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = Пос�
 shell-also-installs = Также устанавливает { $arg0 }
 shell-keeps-still-needed-or-installed-before = Сохраняет { $arg0 } — он все еще необходим или установлен ранее.
 shell-also-caches = Также кэширует { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = Использует { $arg0 } уже загруженных и проверенных пакетов.
 shell-downloads-2 = Загрузки { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = Только { $arg0 } можно загрузить бесплатно. Сначала освободите место.
 shell-needs-on-the-system-drive = Требуется { $arg0 } на системном диске

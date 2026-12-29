@@ -4627,7 +4627,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = De sena
 shell-also-installs = Installerar även { $arg0 }
 shell-keeps-still-needed-or-installed-before = Behåller { $arg0 } – behövs fortfarande eller installerades tidigare
 shell-also-caches = Cachar även { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = Använder { $arg0 } av paket som redan hämtats och verifierats
 shell-downloads-2 = Hämtar { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = Bara { $arg0 } är ledigt för hämtningen. Frigör utrymme först.
 shell-needs-on-the-system-drive = Kräver { $arg0 } på systemenheten

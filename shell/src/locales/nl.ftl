@@ -4627,7 +4627,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = De laat
 shell-also-installs = Installeert ook { $arg0 }
 shell-keeps-still-needed-or-installed-before = Behoudt { $arg0 } — nog nodig of eerder geïnstalleerd
 shell-also-caches = Cachet ook { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = Gebruikt { $arg0 } aan pakketten die al zijn gedownload en geverifieerd
 shell-downloads-2 = Downloadt { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = Er is maar { $arg0 } vrij voor de download. Maak eerst ruimte vrij.
 shell-needs-on-the-system-drive = Vereist { $arg0 } op het systeemstation

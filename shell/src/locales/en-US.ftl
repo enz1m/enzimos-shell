@@ -4641,7 +4641,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = The las
 shell-also-installs = Also installs { $arg0 }
 shell-keeps-still-needed-or-installed-before = Keeps { $arg0 } — still needed or installed before
 shell-also-caches = Also caches { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = Uses { $arg0 } of packages already downloaded and verified
 shell-downloads-2 = Downloads { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = Only { $arg0 } is free for the download. Free up space first.
 shell-needs-on-the-system-drive = Needs { $arg0 } on the system drive

@@ -111,6 +111,7 @@ fn explain(code: &str) -> String {
         "extension-not-installed" => {
             tr("shell-the-developer-extension-is-not-installed-on-this-system").into()
         }
+        "restart-required" => tr("shell-live-failed-restart-first").into(),
         "extension-needs-compatible-os-update" => {
             tr("shell-developer-tools-need-a-newer-system").into()
         }

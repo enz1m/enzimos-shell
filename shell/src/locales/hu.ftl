@@ -4615,7 +4615,6 @@ shell-the-last-this-backend-does-not-report-the-current-cleanup-policy = Az utol
 shell-also-installs = Ezt is telepíti: { $arg0 }
 shell-keeps-still-needed-or-installed-before = Megtartja: { $arg0 } — még szükséges, vagy korábban lett telepítve
 shell-also-caches = Ezt is gyorsítótárazza: { $arg0 }
-shell-uses-of-packages-already-downloaded-and-verified = { $arg0 } már letöltött és ellenőrzött csomagot használ
 shell-downloads-2 = Letölti: { $arg0 }
 shell-only-is-free-for-the-download-free-up-space-first = Csak { $arg0 } szabad a letöltéshez. Először szabadítson fel helyet.
 shell-needs-on-the-system-drive = { $arg0 } szükséges a rendszermeghajtón

@@ -80,7 +80,7 @@ impl App {
             Some(watch)
         });
         i18n::initialize();
-        system_dialog::follow_mode(&mut self.themes);
+        system_dialog::follow_appearance(&mut self.themes);
         let count = ask.fields.len();
         let mut dialog = Dialog {
             ask,

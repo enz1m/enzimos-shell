@@ -223,7 +223,7 @@ impl App {
         let Some(request) = self.queue.first().cloned() else {
             return Task::none();
         };
-        system_dialog::follow_mode(&mut self.themes);
+        system_dialog::follow_appearance(&mut self.themes);
         let mut dialog = Dialog::new(request);
         dialog.height = system_dialog::height(self.measured(&dialog), 360.0);
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));

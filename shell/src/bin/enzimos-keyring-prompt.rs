@@ -229,7 +229,7 @@ impl App {
             return Task::none();
         };
         i18n::initialize();
-        system_dialog::follow_mode(&mut self.themes);
+        system_dialog::follow_appearance(&mut self.themes);
         let mut dialog = Dialog::new(id, kind, label, login, app);
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         dialog.height = height;

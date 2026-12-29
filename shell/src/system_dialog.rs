@@ -17,6 +17,7 @@
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
 use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
 use enzui_theme::font_source::{DesktopFontBackend, FontPreferenceEvent, SettingsFileFontBackend};
+use enzui_theme::text_scale::TextScale;
 use enzui_theme::{EnzTheme, EnzThemeMode, Palette, WeightRung};
 use enzui_widgets::icon::enz_icon;
 use enzui_widgets::text::{TextSize, TextTone, enz_text};
@@ -39,15 +40,6 @@ const MIN_HEIGHT: f32 = 120.0;
 const MAX_HEIGHT: f32 = 640.0;
 /// The gap a tall prompt keeps from the edges of the usable screen.
 const SCREEN_MARGIN: f32 = 16.0;
-
-/// The colour mode for the desktop's light setting.
-pub fn theme_mode(light: bool) -> EnzThemeMode {
-    if light {
-        EnzThemeMode::Light
-    } else {
-        EnzThemeMode::Dark
-    }
-}
 
 /// The desktop's theme, already loaded, and its feeds. A prompt is measured
 /// before it opens, so it can't wait for the feeds to deliver the text size.
@@ -79,48 +71,55 @@ fn load_themes() -> (
         themes.update(ThemeEvent::Loaded(theme)),
         themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
     ]);
-    follow_mode(&mut themes);
+    follow_appearance(&mut themes);
     (themes, boot, loaded)
 }
 
-fn desktop_mode() -> EnzThemeMode {
-    let light = crate::settings::Store::from_environment()
-        .and_then(|s| s.load().ok())
-        .is_some_and(|s| s.light);
-    theme_mode(light)
+fn desktop_appearance() -> (EnzThemeMode, TextScale) {
+    let settings = crate::settings::Store::from_environment()
+        .and_then(|store| store.load().ok())
+        .unwrap_or_default();
+    let scale = TextScale::from_backend(settings.effective_metrics().text_scale());
+    let mode = if settings.light {
+        EnzThemeMode::Light
+    } else {
+        EnzThemeMode::Dark
+    };
+    (mode, scale)
 }
 
-/// Takes the desktop's light or dark setting, which the theme's own feeds don't carry.
-pub fn follow_mode(themes: &mut ThemeIntegration) {
-    themes.set_mode_override(Some(desktop_mode()));
+/// Apply desktop preferences before measuring the prompt, without querying the portal itself.
+pub fn follow_appearance(themes: &mut ThemeIntegration) {
+    let (mode, scale) = desktop_appearance();
+    themes.set_mode_override(Some(mode));
+    themes.set_user_text_scale(Some(scale));
 }
 
-/// Changes to the desktop's theme, and to its light or dark setting while a
-/// prompt is `open`. Pass them to [`change_theme`].
+/// Watch the theme and, while a prompt is open, desktop mode and text size.
 pub fn theme_changes(themes: &ThemeIntegration, open: bool) -> iced::Subscription<ThemeEvent> {
     iced::Subscription::batch([
         themes.subscription(),
         if open {
-            iced::Subscription::run(mode_changes)
+            iced::Subscription::run(appearance_changes)
         } else {
             iced::Subscription::none()
         },
     ])
 }
 
-fn mode_changes() -> impl iced::futures::Stream<Item = ThemeEvent> {
+fn appearance_changes() -> impl iced::futures::Stream<Item = ThemeEvent> {
     iced::stream::channel(1, async move |mut output| {
         use iced::futures::SinkExt;
         let mut shown = None;
         loop {
-            let mode = desktop_mode();
-            if shown.replace(mode) != Some(mode) {
+            let (mode, scale) = desktop_appearance();
+            if shown.replace((mode, scale)) != Some((mode, scale)) {
                 let theme = match mode {
                     EnzThemeMode::Light => EnzTheme::light(),
                     EnzThemeMode::Dark => EnzTheme::dark(),
                 };
                 if output
-                    .send(ThemeEvent::OsChanged(Box::new(theme)))
+                    .send(ThemeEvent::OsChanged(Box::new(theme.with_text_scale(scale))))
                     .await
                     .is_err()
                 {
@@ -132,11 +131,12 @@ fn mode_changes() -> impl iced::futures::Stream<Item = ThemeEvent> {
     })
 }
 
-/// Applies a change from [`theme_changes`]. The desktop's light or dark
-/// setting wins over the one in the theme file.
+/// Applies a change from [`theme_changes`]. Desktop preferences
+/// take precedence over the theme file.
 pub fn change_theme(themes: &mut ThemeIntegration, event: ThemeEvent) -> iced::Task<ThemeEvent> {
     if let ThemeEvent::OsChanged(theme) = &event {
         themes.set_mode_override(Some(theme.mode()));
+        themes.set_user_text_scale(Some(theme.text_scale()));
     }
     themes.update(event)
 }

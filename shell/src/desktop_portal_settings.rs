@@ -510,7 +510,10 @@ pub(super) async fn follow(
             }
             std::mem::replace(&mut *active, preferences.clone())
         };
-        if previous.light != preferences.light || previous.language != preferences.language {
+        if previous.light != preferences.light
+            || previous.language != preferences.language
+            || previous.text_scale != preferences.text_scale
+        {
             let _ = events.send(super::Event::Appearance {
                 light: preferences.light,
             });

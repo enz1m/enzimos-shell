@@ -1830,9 +1830,9 @@ impl App {
             }
             Message::Portal(Incoming(event)) => {
                 match event.lock().ok().and_then(|mut e| e.take()) {
-                    Some(Event::Appearance { light }) => {
+                    Some(Event::Appearance { .. }) => {
                         i18n::initialize();
-                        self.themes.set_mode_override(Some(system_dialog::theme_mode(light)));
+                        system_dialog::follow_appearance(&mut self.themes);
                     }
                     Some(Event::Begin(request, reply)) => {
                         i18n::initialize();
@@ -2900,7 +2900,8 @@ impl App {
         }
         let Some(dialog) = self.dialogs.get(&window) else { return Space::new().into() };
         let title = dialog.title();
-        let base = enz_app_shell_sized(move |width| self.chooser_content(window, dialog, width < 560.0))
+        let compact_width = self.themes.text_scale().apply_px(560.0);
+        let base = enz_app_shell_sized(move |width| self.chooser_content(window, dialog, width < compact_width))
             .layout(ShellLayout::TitlebarSidebarContent)
             .breakpoints(self.tokens().breakpoints)
             .state(dialog.nav)

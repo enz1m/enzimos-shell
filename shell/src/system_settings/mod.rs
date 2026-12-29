@@ -1174,7 +1174,7 @@ fn recovery_wait_message(job: enzimos::RecoveryJob) -> String {
             return tr("shell-recovery-environment-not-updated-no-space").into();
         }
     };
-    format!("{title}. {}", tr("shell-updates-wait-until-it-is-ready"))
+    format!("{title}. {}", tr("shell-updates-recovery-try-again"))
 }
 
 fn recovery_update_message() -> String {

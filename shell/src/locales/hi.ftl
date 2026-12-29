@@ -7633,3 +7633,7 @@ shell-storage-title = जगह का उपयोग
 shell-storage-accounts = अन्य खाते
 shell-storage-other-hint = “अन्य” में वे फ़ाइलें शामिल हैं जिन्हें केवल सिस्टम पढ़ सकता है और वह जगह जो डिस्क को अपने लिए चाहिए।
 shell-find-printers = प्रिंटर खोजें
+shell-accent-indigo = नील
+shell-accent-pink = गुलाबी
+shell-accent-amber = अंबर
+shell-accent-slate = स्लेटी

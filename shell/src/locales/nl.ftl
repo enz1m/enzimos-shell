@@ -7584,3 +7584,7 @@ shell-storage-title = Wat neemt ruimte in
 shell-storage-accounts = Andere accounts
 shell-storage-other-hint = ‘Overig’ omvat bestanden die alleen het systeem kan lezen en ruimte die de schijf zelf nodig heeft.
 shell-find-printers = Printers zoeken
+shell-accent-indigo = Indigo
+shell-accent-pink = Roze
+shell-accent-amber = Amber
+shell-accent-slate = Leigrijs

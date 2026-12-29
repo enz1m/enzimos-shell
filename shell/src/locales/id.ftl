@@ -7614,3 +7614,7 @@ shell-storage-title = Penggunaan ruang
 shell-storage-accounts = Akun lain
 shell-storage-other-hint = Lainnya mencakup berkas yang hanya dapat dibaca oleh sistem dan ruang yang dibutuhkan oleh disk itu sendiri.
 shell-find-printers = Cari printer
+shell-accent-indigo = Nila
+shell-accent-pink = Merah muda
+shell-accent-amber = Kuning ambar
+shell-accent-slate = Abu-abu batu

@@ -7584,3 +7584,7 @@ shell-storage-title = Vad tar plats
 shell-storage-accounts = Andra konton
 shell-storage-other-hint = Annat omfattar filer som bara systemet kan läsa och utrymme som disken själv behöver.
 shell-find-printers = Hitta skrivare
+shell-accent-indigo = Indigo
+shell-accent-pink = Rosa
+shell-accent-amber = Bärnsten
+shell-accent-slate = Skiffergrå

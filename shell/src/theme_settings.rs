@@ -239,7 +239,24 @@ impl SettingsApp {
         let live = self.controls_live();
         let current = scheme.seed;
         let mut swatches = row![].spacing(10).align_y(Alignment::Center);
+        let mut chosen = match current {
+            Seed::Wallpaper(_) => tr("shell-from-wallpaper"),
+            _ => tr("shell-custom"),
+        };
         for (name, hex) in PRESETS {
+            let label = match name {
+                "Blue" => tr("shell-light-bar-blue"),
+                "Indigo" => tr("shell-accent-indigo"),
+                "Purple" => tr("shell-light-bar-purple"),
+                "Pink" => tr("shell-accent-pink"),
+                "Red" => tr("shell-light-bar-red"),
+                "Orange" => tr("shell-light-bar-orange"),
+                "Amber" => tr("shell-accent-amber"),
+                "Green" => tr("shell-light-bar-green"),
+                "Teal" => tr("shell-light-bar-teal"),
+                "Slate" => tr("shell-accent-slate"),
+                _ => name,
+            };
             let color = theme_palette::rgb(hex);
             let seed = if hex == 0x0a84ff {
                 Seed::Default
@@ -247,6 +264,9 @@ impl SettingsApp {
                 Seed::Color(color)
             };
             let selected = current == seed || (hex == 0x0a84ff && current == Seed::Color(color));
+            if selected {
+                chosen = label;
+            }
             swatches = swatches.push(
                 enz_color_swatch(
                     color,
@@ -261,7 +281,7 @@ impl SettingsApp {
                 .size(30.0)
                 .radius(15.0)
                 .selected(selected)
-                .aria_label(name)
+                .aria_label(label)
                 .id_prefix(format!("appearance-color-{}", name.to_lowercase()))
                 .enabled(live)
                 .into_element(),
@@ -317,6 +337,7 @@ impl SettingsApp {
         let body = column![
             crate::settings_app::settings_row(enzimos_shell::i18n::tr("shell-color"))
                 .icon("palette")
+                .control(enz_text(chosen).tone(TextTone::Muted).into_element())
                 .into_element(),
             container(swatches.wrap().vertical_spacing(10)).padding(under_row_title()),
         ];

@@ -7716,3 +7716,7 @@ shell-storage-title = What takes up space
 shell-storage-accounts = Other accounts
 shell-storage-other-hint = Other is files only the system can read and space the disk needs for itself.
 shell-find-printers = Find printers
+shell-accent-indigo = Indigo
+shell-accent-pink = Pink
+shell-accent-amber = Amber
+shell-accent-slate = Slate

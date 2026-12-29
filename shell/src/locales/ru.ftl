@@ -7663,3 +7663,7 @@ shell-storage-title = Что занимает место
 shell-storage-accounts = Другие учётные записи
 shell-storage-other-hint = В категорию «Другой» входят файлы, доступные для чтения только системе, и место, необходимое самому диску.
 shell-find-printers = Найти принтеры
+shell-accent-indigo = Индиго
+shell-accent-pink = Розовый
+shell-accent-amber = Янтарный
+shell-accent-slate = Серо-синий

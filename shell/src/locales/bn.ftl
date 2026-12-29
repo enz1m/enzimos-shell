@@ -7633,3 +7633,7 @@ shell-storage-title = কী জায়গা নিচ্ছে
 shell-storage-accounts = অন্য অ্যাকাউন্ট
 shell-storage-other-hint = “অন্যান্য” বলতে শুধু সিস্টেম পড়তে পারে এমন ফাইল এবং ডিস্কের নিজের প্রয়োজনীয় জায়গা বোঝায়।
 shell-find-printers = প্রিন্টার খুঁজুন
+shell-accent-indigo = নীলচে বেগুনি
+shell-accent-pink = গোলাপি
+shell-accent-amber = অ্যাম্বার
+shell-accent-slate = স্লেট ধূসর

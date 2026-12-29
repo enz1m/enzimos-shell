@@ -7669,3 +7669,7 @@ shell-storage-title = Co zajmuje miejsce
 shell-storage-accounts = Inne konta
 shell-storage-other-hint = „Inna” obejmuje pliki dostępne do odczytu tylko dla systemu oraz miejsce potrzebne samemu dyskowi.
 shell-find-printers = Znajdź drukarki
+shell-accent-indigo = Indygo
+shell-accent-pink = Różowy
+shell-accent-amber = Bursztynowy
+shell-accent-slate = Łupkowy

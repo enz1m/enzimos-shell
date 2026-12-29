@@ -7584,3 +7584,7 @@ shell-storage-title = Mi foglal helyet
 shell-storage-accounts = Más fiókok
 shell-storage-other-hint = Az „Egyéb” a csak a rendszer által olvasható fájlokat és a lemez saját működéséhez szükséges helyet jelöli.
 shell-find-printers = Nyomtatók keresése
+shell-accent-indigo = Indigó
+shell-accent-pink = Rózsaszín
+shell-accent-amber = Borostyán
+shell-accent-slate = Palaszürke

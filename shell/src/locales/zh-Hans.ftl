@@ -7614,3 +7614,7 @@ shell-storage-title = 空间占用情况
 shell-storage-accounts = 其他账户
 shell-storage-other-hint = “其他”包括只有系统能读取的文件和磁盘自身所需的空间。
 shell-find-printers = 查找打印机
+shell-accent-indigo = 靛蓝色
+shell-accent-pink = 粉色
+shell-accent-amber = 琥珀色
+shell-accent-slate = 石板灰

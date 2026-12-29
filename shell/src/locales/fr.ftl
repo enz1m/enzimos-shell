@@ -7584,3 +7584,7 @@ shell-storage-title = Utilisation de l’espace
 shell-storage-accounts = Autres comptes
 shell-storage-other-hint = « Autre » regroupe les fichiers que seul le système peut lire et l’espace nécessaire au disque lui-même.
 shell-find-printers = Rechercher des imprimantes
+shell-accent-indigo = Indigo
+shell-accent-pink = Rose
+shell-accent-amber = Ambre
+shell-accent-slate = Ardoise

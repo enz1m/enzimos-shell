@@ -7614,3 +7614,7 @@ shell-storage-title = 容量の内訳
 shell-storage-accounts = 他のアカウント
 shell-storage-other-hint = 「その他」にはシステムだけが読めるファイルとディスク自体に必要な領域が含まれます。
 shell-find-printers = プリンターを探す
+shell-accent-indigo = インディゴ
+shell-accent-pink = ピンク
+shell-accent-amber = アンバー
+shell-accent-slate = スレート

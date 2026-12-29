@@ -111,6 +111,12 @@ fn explain(code: &str) -> String {
         "extension-not-installed" => {
             tr("shell-the-developer-extension-is-not-installed-on-this-system").into()
         }
+        "extension-needs-compatible-os-update" => {
+            tr("shell-developer-tools-need-a-newer-system").into()
+        }
+        "repositories-unavailable" | "package-download-failed" => {
+            tr("shell-developer-tools-could-not-be-downloaded").into()
+        }
         "extension-download-not-supported" => {
             tr("shell-this-developer-extension-does-not-support-download-only-acquisition").into()
         }
@@ -618,6 +624,9 @@ fn parse_progress(review: &Review, status: &Value) -> Result<Progress, String> {
                 .expect("state matched a string literal above")
                 .into(),
         )),
+        "downloading" if review.operation == Operation::Install => {
+            Ok(Progress::State("downloading".into()))
+        }
         "committing" | "configuring" if !download => Ok(Progress::State(
             status["state"]
                 .as_str()
@@ -679,6 +688,20 @@ mod tests {
         reply["plan"]["installed_packages_changed"] = json!(false);
         reply["plan"]["automatically_installs"] = json!(false);
         reply
+    }
+
+    #[test]
+    fn an_installation_reports_its_download() {
+        let review = parse_review(
+            Operation::Install,
+            "containers",
+            &install_reply("containers"),
+        )
+        .unwrap();
+        assert_eq!(
+            parse_progress(&review, &json!({"state": "downloading", "progress": null})),
+            Ok(Progress::State("downloading".into()))
+        );
     }
 
     struct Provider {

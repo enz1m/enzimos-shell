@@ -5,6 +5,7 @@
     reason = "This command writes its result or probe protocol to stdout; diagnostics use stderr."
 )]
 
+use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::system_dialog::{self, Note, Refit};
 use enzimos_shell::tr;
@@ -22,7 +23,9 @@ enum Message {
     Submit,
     Done(Result<(String, std::path::PathBuf), String>),
     Cancel,
-    Opened,
+    Opened(window::Id),
+    Focused(window::Id),
+    Armed,
     Closed(window::Id),
     Theme(Box<ThemeEvent>),
 }
@@ -37,6 +40,8 @@ struct App {
     themes: ThemeIntegration,
     window: window::Id,
     height: f32,
+    // Holds back only the Unlock button; typing and Enter work at once.
+    gate: ArmGate,
 }
 
 impl App {
@@ -52,6 +57,7 @@ impl App {
             themes,
             window: window::Id::unique(),
             height: 0.0,
+            gate: ArmGate::default(),
         };
         let open = app.open();
         let boot = boot.map(|event| Message::Theme(Box::new(event)));
@@ -64,18 +70,32 @@ impl App {
             self.height,
         ));
         self.window = window;
-        open.map(|_| Message::Opened)
+        self.gate = ArmGate::default();
+        open.map(Message::Opened)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Opened => {
+            Message::Opened(window) => {
                 if !std::mem::replace(&mut self.announced, true)
                     && std::env::var_os("ENZUI_DRIVE_READY").is_some()
                 {
                     println!("ready");
                 }
-                return iced::widget::operation::focus("drive-passphrase");
+                let focus = iced::widget::operation::focus("drive-passphrase");
+                if window != self.window {
+                    return focus;
+                }
+                self.gate.shown(std::time::Instant::now());
+                return Task::batch([focus, ArmGate::wake(Message::Armed)]);
             }
+            Message::Focused(window) if window == self.window => {
+                // An administrator prompt can go ahead of this one and hand the focus back.
+                self.gate = ArmGate::default();
+                self.gate.focused(std::time::Instant::now());
+                return ArmGate::wake(Message::Armed);
+            }
+            Message::Focused(_) => {}
+            Message::Armed => {}
             Message::Passphrase(text) => {
                 self.passphrase = SecretText::new(text.expose_secret().chars().take(512).collect());
             }
@@ -172,7 +192,7 @@ impl App {
                     )
                     .kind(ButtonKind::Accent)
                     .id("drive-unlock-submit".into())
-                    .enabled(ready)
+                    .enabled(ready && self.gate.armed())
                     .into_element(),
                 ],
             ),
@@ -183,6 +203,9 @@ impl App {
             system_dialog::theme_changes(&self.themes, true)
                 .map(|event| Message::Theme(Box::new(event))),
             window::close_requests().map(Message::Closed),
+            window::events().filter_map(|(id, event)| {
+                matches!(event, window::Event::Focused).then_some(Message::Focused(id))
+            }),
             iced::keyboard::listen().filter_map(|event| match event {
                 iced::keyboard::Event::KeyPressed {
                     key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),

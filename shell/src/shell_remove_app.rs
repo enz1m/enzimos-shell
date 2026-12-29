@@ -3,6 +3,7 @@
 use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::{
     app_icons,
+    arm_delay::ArmGate,
     search::Item,
     system_dialog,
     web_apps::{self, AppKind, WebAppInfo},
@@ -70,6 +71,8 @@ enum Phase {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
+    Shown(window::Id),
+    Armed,
     Inspected(u64, Result<InspectResult, String>),
     SelectDelete(bool),
     Cancel,
@@ -87,6 +90,7 @@ pub(crate) struct State {
     target: Option<TargetKind>,
     phase: Option<Phase>,
     height: f32,
+    gate: ArmGate,
 }
 
 impl State {
@@ -511,7 +515,8 @@ impl Shell {
         } else {
             let (id, open) = window::open(system_dialog::window_settings(APP_ID, height));
             self.remove_app.window = Some(id);
-            open.discard()
+            self.remove_app.gate = ArmGate::default();
+            open.map(|id| msg(Message::Shown(id)))
         };
 
         let inspect_task = Task::perform(
@@ -552,12 +557,22 @@ impl Shell {
                 self.remove_app.target = None;
                 Task::none()
             }
+            window::Event::Focused => {
+                // An administrator prompt can go ahead of this one and hand the focus back.
+                self.remove_app.gate = ArmGate::default();
+                self.remove_app.gate.focused(Instant::now());
+                ArmGate::wake(msg(Message::Armed))
+            }
             _ => Task::none(),
         }
     }
 
     pub(crate) fn remove_app_message(&mut self, event: Message) -> Task<ShellMessage> {
         match event {
+            Message::Shown(id) if self.remove_app.owns(id) => {
+                self.remove_app.gate.shown(Instant::now());
+                ArmGate::wake(msg(Message::Armed))
+            }
             Message::Inspected(serial, result) if serial == self.remove_app.serial => {
                 match result {
                     Ok(info) => {
@@ -575,7 +590,13 @@ impl Shell {
                         self.remove_app.phase = Some(Phase::Error { message });
                     }
                 }
-                self.refit_remove_app_dialog()
+                // The Remove button only appears now.
+                self.remove_app.gate = ArmGate::default();
+                self.remove_app.gate.shown(Instant::now());
+                Task::batch([
+                    self.refit_remove_app_dialog(),
+                    ArmGate::wake(msg(Message::Armed)),
+                ])
             }
             Message::SelectDelete(delete) => {
                 if let Some(Phase::Ready {
@@ -836,6 +857,7 @@ impl Shell {
                         enzui_widgets::keyboard_capture::keyboard_precapture(
                             enz_button(confirm_label, msg(Message::Confirm))
                                 .kind(ButtonKind::Destructive)
+                                .enabled(self.remove_app.gate.armed())
                                 .id("remove-app-confirm".into())
                                 .into_element(),
                             |key, _| {

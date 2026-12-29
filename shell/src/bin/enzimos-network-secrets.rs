@@ -1,5 +1,6 @@
 //! NetworkManager secret-agent dialog; see enzimos_shell::network_secrets.
 
+use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::network_secrets::{Ask, Command, Event, Kind};
 use enzimos_shell::system_dialog::{self, Note};
@@ -34,7 +35,9 @@ enum Message {
     Submit,
     Cancel,
     Closed(window::Id),
+    Shown(window::Id),
     Focused(window::Id),
+    Armed,
     Escape,
     Theme(Box<ThemeEvent>),
 }
@@ -47,6 +50,8 @@ struct Dialog {
     sent: bool,
     // The first field is focused once; later window focus keeps the user's field.
     focused: bool,
+    // Holds back only the Connect button; typing and Enter work at once.
+    gate: ArmGate,
     settings: Option<enzui_core::file_tree_watch::DirectoryWatchService>,
 }
 
@@ -89,6 +94,7 @@ impl App {
             revealed: false,
             sent: false,
             focused: false,
+            gate: ArmGate::default(),
             settings,
         };
         let height = system_dialog::height(self.measured(&dialog), 320.0);
@@ -98,7 +104,7 @@ impl App {
         ));
         dialog.window = window;
         self.current = Some(dialog);
-        open.discard()
+        open.map(Message::Shown)
             .chain(iced::widget::operation::focus(field_id(0)))
     }
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -180,15 +186,25 @@ impl App {
                 }
             }
             Message::Focused(window) => {
-                if let Some(dialog) = self
-                    .current
-                    .as_mut()
-                    .filter(|d| d.window == window && !d.focused)
-                {
-                    dialog.focused = true;
-                    return iced::widget::operation::focus(field_id(0));
+                if let Some(dialog) = self.current.as_mut().filter(|d| d.window == window) {
+                    let focus = if std::mem::replace(&mut dialog.focused, true) {
+                        Task::none()
+                    } else {
+                        iced::widget::operation::focus(field_id(0))
+                    };
+                    if dialog.gate.focused(std::time::Instant::now()) {
+                        return Task::batch([focus, ArmGate::wake(Message::Armed)]);
+                    }
+                    return focus;
                 }
             }
+            Message::Shown(window) => {
+                if let Some(dialog) = self.current.as_mut().filter(|d| d.window == window) {
+                    dialog.gate.shown(std::time::Instant::now());
+                    return ArmGate::wake(Message::Armed);
+                }
+            }
+            Message::Armed => {}
         }
         Task::none()
     }
@@ -298,7 +314,7 @@ impl App {
                         Message::Submit,
                     )
                     .kind(ButtonKind::Accent)
-                    .enabled(ready)
+                    .enabled(ready && dialog.gate.armed())
                     .into_element(),
                 ],
             ),

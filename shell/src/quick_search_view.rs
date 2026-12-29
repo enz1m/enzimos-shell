@@ -285,6 +285,8 @@ impl Shell {
         let id = state.window.unwrap_or(self.panel);
         let epoch = state.epoch;
         let card = iced::widget::mouse_area(card).on_press(message(Message::FocusInput));
+        // An app's menu can reach past the card, into the rest of the window.
+        let menu = self.dock.search_state.is_open();
         let content: Element<'_, ShellMessage> = if let Some(island) = island {
             let body = container(
                 container(card)
@@ -334,10 +336,15 @@ impl Shell {
                     )],
                     minimum: if state.overview { 0.0 } else { 180.0 },
                 }),
+                menu.then(|| message(Message::Dismiss)),
             )
         } else {
             if let Some(input) = self.surface_inputs.get(&id) {
-                input.rectangle(size.width.round() as i32, paint_height.round() as i32);
+                if menu {
+                    input.reset();
+                } else {
+                    input.rectangle(size.width.round() as i32, paint_height.round() as i32);
+                }
             }
             // The fade's layer is clipped to its bounds, so it spans the
             // padding the card's shadow falls into.

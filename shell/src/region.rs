@@ -21,7 +21,7 @@ pub(crate) fn view<'a>(
     expressive: Option<enzui_theme::ExpressiveMotion>,
 ) -> Element<'a, Message> {
     view_fitted(
-        content, visible, direction, hidden, theme, reveal, input, None, None, expressive,
+        content, visible, direction, hidden, theme, reveal, input, None, None, expressive, None,
     )
 }
 
@@ -40,6 +40,7 @@ pub(crate) fn view_fitted<'a>(
     fit: Option<FitHeight>,
     glass: Option<enzui_theme::MaterialStyle>,
     expressive: Option<enzui_theme::ExpressiveMotion>,
+    outside: Option<Message>,
 ) -> Element<'a, Message> {
     let fit = fit.or_else(|| {
         matches!(&hidden, Message::ControlsHidden(_)).then(|| {
@@ -76,11 +77,11 @@ pub(crate) fn view_fitted<'a>(
         .height(Length::Fill)
         .clip(true),
     )
-    .on_press(if reveal.is_island() {
+    .on_press(outside.unwrap_or(if reveal.is_island() {
         Message::RegionInterior
     } else {
         Message::DismissRegions
-    })
+    }))
     .into()
 }
 
@@ -101,15 +102,25 @@ pub(crate) struct Popup {
 }
 
 pub(crate) fn popup(content: Element<'_, Message>, popup: Popup) -> Element<'_, Message> {
-    popup_fitted(content, popup, None)
+    popup_fitted(content, popup, None, None)
 }
 
+/// With `outside` the whole window takes the pointer, and a press beside the
+/// panel sends that message.
 pub(crate) fn popup_fitted<'a>(
     content: Element<'a, Message>,
     popup: Popup,
     fit: Option<FitHeight>,
+    outside: Option<Message>,
 ) -> Element<'a, Message> {
-    popup_with_input(content, popup, fit, (false, false), None)
+    popup_with_input(
+        content,
+        popup,
+        fit,
+        (false, outside.is_some()),
+        None,
+        outside,
+    )
 }
 
 /// A popup in a window with room to spare; `column` lets it join the frame's
@@ -120,7 +131,14 @@ pub(crate) fn popup_in_slot(
     column: Option<enzimos_shell::reveal::Column>,
     shape_input: bool,
 ) -> Element<'_, Message> {
-    popup_with_input(content, popup, None, (shape_input, !shape_input), column)
+    popup_with_input(
+        content,
+        popup,
+        None,
+        (shape_input, !shape_input),
+        column,
+        None,
+    )
 }
 
 fn popup_with_input<'a>(
@@ -129,6 +147,7 @@ fn popup_with_input<'a>(
     fit: Option<FitHeight>,
     (shape_input, open_input): (bool, bool),
     column: Option<enzimos_shell::reveal::Column>,
+    outside: Option<Message>,
 ) -> Element<'a, Message> {
     let mut reveal = enzimos_shell::reveal::Reveal::popup(
         popup.bottom,
@@ -155,5 +174,6 @@ fn popup_with_input<'a>(
         fit,
         popup.glass,
         popup.expressive,
+        outside,
     )
 }

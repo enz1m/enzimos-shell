@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = 自動ローカルモデル
 shell-assistant-vision-fallback = このモデルは画像が表示されません。アシスタントはスクリーンショットのテキスト説明を使用しています。
 shell-assistant-local-limit = ローカル モデルはこのリクエストを完了できませんでした。短いリクエストを試すか、設定 › AIでより大きなモデルを接続してください。
+shell-assistant-local-length = 回答が長さの上限に達しました。続きを表示するには「続けて」と入力してください。
 shell-model-name = 機種名
 shell-model = モデル
 shell-not-chosen = 選ばれなかった

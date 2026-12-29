@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = Modelo local automático
 shell-assistant-vision-fallback = Este modelo no puede ver imágenes. El Asistente está usando la descripción en texto de la captura de pantalla.
 shell-assistant-local-limit = El modelo local no pudo completar esta solicitud. Prueba con una solicitud más corta o conecta un modelo más grande en Ajustes › IA.
+shell-assistant-local-length = La respuesta alcanzó su límite de longitud. Escribe «continúa» para recibir el resto.
 shell-model-name = Nombre del modelo
 shell-model = Modelo
 shell-not-chosen = No elegido

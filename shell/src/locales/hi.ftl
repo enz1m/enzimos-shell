@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = स्वचालित स्थानीय मॉडल
 shell-assistant-vision-fallback = यह मॉडल छवियाँ नहीं देख सकता. असिस्टेंट स्क्रीनशॉट के टेक्स्ट विवरण का उपयोग कर रहा है।
 shell-assistant-local-limit = स्थानीय मॉडल को इस अनुरोध को पूरा करने में परेशानी हुई। छोटा अनुरोध आज़माएं या सेटिंग्स › AI में बड़ा मॉडल कनेक्ट करें।
+shell-assistant-local-length = उत्तर अपनी लंबाई की सीमा तक पहुँच गया। बाकी पाने के लिए “जारी रखें” लिखें।
 shell-model-name = मॉडल नाम
 shell-model = नमूना
 shell-not-chosen = नहीं चुना गया

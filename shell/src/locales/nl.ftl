@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = Automatisch lokaal model
 shell-assistant-vision-fallback = Dit model kan geen afbeeldingen zien. De Assistent gebruikt de tekstbeschrijving van de schermafbeelding.
 shell-assistant-local-limit = Het lokale model kon dit verzoek moeilijk voltooien. Probeer een korter verzoek of koppel een groter model in Instellingen › AI.
+shell-assistant-local-length = Het antwoord heeft de maximale lengte bereikt. Schrijf ‘ga verder’ om de rest te krijgen.
 shell-model-name = Modelnaam
 shell-model = Model
 shell-not-chosen = Niet gekozen

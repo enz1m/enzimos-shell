@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = Model lokal otomatis
 shell-assistant-vision-fallback = Model ini tidak dapat melihat gambar. Asisten menggunakan deskripsi teks dari tangkapan layar.
 shell-assistant-local-limit = Model lokal kesulitan menyelesaikan permintaan ini. Coba permintaan yang lebih pendek atau sambungkan model yang lebih besar di Pengaturan › AI.
+shell-assistant-local-length = Jawaban mencapai batas panjangnya. Tulis “lanjutkan” untuk mendapatkan sisanya.
 shell-model-name = Nama model
 shell-model = Model
 shell-not-chosen = Tidak dipilih

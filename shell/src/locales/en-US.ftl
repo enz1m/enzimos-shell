@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = Automatic local model
 shell-assistant-vision-fallback = This model can’t see images. The Assistant is using the text description of the screenshot.
 shell-assistant-local-limit = The local model had trouble completing this request. Try a shorter request or connect a larger model in Settings › AI.
+shell-assistant-local-length = The answer reached its length limit. Write “continue” to get the rest.
 shell-model-name = Model name
 shell-model = Model
 shell-not-chosen = Not chosen

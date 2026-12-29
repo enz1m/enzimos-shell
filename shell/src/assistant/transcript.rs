@@ -1355,7 +1355,12 @@ impl Transcript {
                 self.push(
                     "note",
                     Body::Note {
-                        text: tr("shell-assistant-local-limit").to_owned(),
+                        text: tr(if event["reason"] == "length" {
+                            "shell-assistant-local-length"
+                        } else {
+                            "shell-assistant-local-limit"
+                        })
+                        .to_owned(),
                         error: false,
                     },
                 );

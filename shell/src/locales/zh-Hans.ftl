@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = 自动本地模型
 shell-assistant-vision-fallback = 该模型看不到图像。助手正在使用屏幕截图的文字描述。
 shell-assistant-local-limit = 本地模型无法完成此请求。请尝试较短的请求，或在设置 › AI中连接较大的模型。
+shell-assistant-local-length = 回答已达到长度上限。输入“继续”即可获取其余内容。
 shell-model-name = 型号名称
 shell-model = 模型
 shell-not-chosen = 未选择

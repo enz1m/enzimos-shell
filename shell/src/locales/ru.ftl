@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = Автоматическая локальная модель
 shell-assistant-vision-fallback = Эта модель не видит изображения. Ассистент использует текстовое описание скриншота.
 shell-assistant-local-limit = Локальной модели не удалось выполнить этот запрос. Попробуйте более короткий запрос или подключите более крупную модель в разделе «Настройки › AI».
+shell-assistant-local-length = Ответ достиг предельной длины. Напишите «продолжай», чтобы получить остальное.
 shell-model-name = Название модели
 shell-model = Модель
 shell-not-chosen = Не выбрано

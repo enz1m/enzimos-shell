@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = Automatikus helyi modell
 shell-assistant-vision-fallback = Ez a modell nem lát képeket. Az Asszisztens a képernyőkép szöveges leírását használja.
 shell-assistant-local-limit = A helyi modellnek nehézséget okozott a kérés teljesítése. Próbálkozzon rövidebb kéréssel, vagy csatlakoztasson nagyobb modellt a Beállítások › MI részben.
+shell-assistant-local-length = A válasz elérte a hosszkorlátot. Írja be, hogy „folytasd”, és megkapja a többit.
 shell-model-name = Modell neve
 shell-model = Modell
 shell-not-chosen = Nincs kiválasztva

@@ -181,6 +181,7 @@ shell-only-providers-approved-in-this-configuration-there-is-no-automatic-fallba
 shell-assistant-automatic-model = স্বয়ংক্রিয় স্থানীয় মডেল
 shell-assistant-vision-fallback = এই মডেল ছবি দেখতে পারে না. সহকারী স্ক্রিনশটের পাঠ্য বিবরণ ব্যবহার করছে।
 shell-assistant-local-limit = স্থানীয় মডেলের এই অনুরোধটি পূরণ করতে সমস্যা হয়েছে। একটি ছোট অনুরোধ চেষ্টা করুন বা সেটিংস › AI-তে একটি বড় মডেল সংযুক্ত করুন।
+shell-assistant-local-length = উত্তরটি দৈর্ঘ্যের সীমায় পৌঁছেছে। বাকিটা পেতে “চালিয়ে যান” লিখুন।
 shell-model-name = মডেলের নাম
 shell-model = মডেল
 shell-not-chosen = নির্বাচিত হয়নি

@@ -173,6 +173,10 @@ pub(super) fn cancelled(error: &zbus::Error) -> bool {
 
 const BUSY: &str = "dev.enzim.AI1.Error.Busy";
 
+pub(in crate::settings_app) fn busy(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::MethodError(name, ..) if name.as_str() == BUSY)
+}
+
 fn install_delay(hint: &str, remaining: Duration) -> Option<Duration> {
     let ms = hint.strip_prefix("retry_after_ms=")?.parse::<u32>().ok()?;
     let delay = Duration::from_millis(u64::from(ms.max(500)));
@@ -180,10 +184,10 @@ fn install_delay(hint: &str, remaining: Duration) -> Option<Duration> {
 }
 
 pub(in crate::settings_app) fn error_message(error: zbus::Error) -> String {
+    if busy(&error) {
+        return enzimos_shell::i18n::tr("ai-service-busy").to_owned();
+    }
     match error {
-        zbus::Error::MethodError(name, ..) if name.as_str() == BUSY => {
-            enzimos_shell::i18n::tr("ai-service-busy").to_owned()
-        }
         zbus::Error::MethodError(_, Some(message), _) if !message.is_empty() => message,
         error => error.to_string(),
     }

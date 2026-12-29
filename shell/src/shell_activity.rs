@@ -134,6 +134,12 @@ impl Shell {
                 self.activity
                     .tray
                     .sync(self.activity.snapshot.as_ref(), &snapshot);
+                if self.activity.tray.failed_download(&snapshot) {
+                    self.activity.tray.downloads_settled(
+                        &snapshot,
+                        &enzimos_shell::local_ai::download::readings(),
+                    );
+                }
                 self.activity.gate.sync(&snapshot, now);
                 let owners: Vec<(u32, Option<String>)> = snapshot
                     .jobs

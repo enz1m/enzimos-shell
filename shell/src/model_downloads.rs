@@ -310,6 +310,25 @@ fn fetch(
     ))
 }
 
+/// Counts a stopped batch as complete once each of its models was fetched after all.
+fn complete_batch() {
+    if let Some(mut batch) = reading(BATCH).filter(Reading::stopped)
+        && fetched_after_all(&batch, &local_ai::download::readings())
+    {
+        batch.phase = Phase::Installed;
+        let _ = batch.persist();
+    }
+}
+
+fn fetched_after_all(batch: &Reading, readings: &[Reading]) -> bool {
+    !batch.members.is_empty()
+        && batch.members.iter().all(|id| {
+            readings
+                .iter()
+                .any(|other| other.model == *id && other.phase == Phase::Installed)
+        })
+}
+
 fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     let choices = verify_choices(ids)?;
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
@@ -329,6 +348,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
             phase: Phase::Queued,
             worker,
             start,
+            members: Vec::new(),
         })
         .collect();
     for state in &pending {
@@ -358,6 +378,9 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
             }
         };
         let _ = state.persist();
+        if state.phase == Phase::Installed {
+            complete_batch();
+        }
         let outcome = match state.phase {
             Phase::Installed => Outcome::Succeeded,
             Phase::Cancelled => Outcome::Cancelled,
@@ -429,15 +452,18 @@ impl Drop for Activity {
 
 /// Installs one model through the AI service, reporting percent done. The
 /// service may still be starting when the job begins, so the first install
-/// waits for it; `reached` stays false when it never answered.
+/// waits for it; `reached` stays false when it never answered. A service busy
+/// with other work is asked again for a few minutes, until `stop`.
 fn install_service_model(
     id: &str,
     select: bool,
     patient: bool,
+    stop: &Stop,
     reached: &mut bool,
     observe: &mut dyn FnMut(u8),
 ) -> Result<(), String> {
-    use super::local_ai_settings::control::Client;
+    use super::local_ai_settings::control::{self, Client};
+    const BUSY_LIMIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -458,11 +484,25 @@ fn install_service_model(
         };
         *reached = true;
         let (updates, mut progress) = tokio::sync::watch::channel(None);
-        let job = client.install(id, select, &updates);
+        let job = async {
+            let asked = std::time::Instant::now();
+            loop {
+                // Once asked, the service can no longer be interrupted.
+                if stop.requested() {
+                    break Err(zbus::Error::Failure("cancelled".into()));
+                }
+                match client.install(id, select, &updates).await {
+                    Err(error) if control::busy(&error) && asked.elapsed() < BUSY_LIMIT => {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    }
+                    result => break result,
+                }
+            }
+        };
         tokio::pin!(job);
         loop {
             tokio::select! {
-                result = &mut job => return result.map_err(super::local_ai_settings::control::error_message),
+                result = &mut job => return result.map_err(control::error_message),
                 Ok(()) = progress.changed() => {
                     let percent = *progress.borrow_and_update();
                     if let Some(percent) = percent {
@@ -491,6 +531,7 @@ fn recommended_worker(only: &[&str]) -> Result<(), String> {
         phase: Phase::Queued,
         worker,
         start,
+        members: Vec::new(),
     };
     // Shown from the start: reading the plan can fetch the catalog first.
     let mut batch = reading(BATCH);
@@ -508,6 +549,7 @@ fn recommended_worker(only: &[&str]) -> Result<(), String> {
     };
     plan.items
         .retain(|item| only.is_empty() || only.contains(&item.service.key()));
+    batch.members = plan.items.iter().map(|item| item.id.clone()).collect();
     let mut total = plan.bytes().max(1);
     batch.phase = Phase::Downloading { done: 0, total };
     let _ = batch.persist();
@@ -562,9 +604,16 @@ fn recommended_worker(only: &[&str]) -> Result<(), String> {
                 }),
             ai_recommended::Source::Service => {
                 let patient = !std::mem::replace(&mut waited, true) || reached;
-                install_service_model(&item.id, true, patient, &mut reached, &mut |percent| {
-                    advance(item.bytes * u64::from(percent) / 100);
-                })
+                install_service_model(
+                    &item.id,
+                    true,
+                    patient,
+                    &stop,
+                    &mut reached,
+                    &mut |percent| {
+                        advance(item.bytes * u64::from(percent) / 100);
+                    },
+                )
             }
         };
         credit(&mut finished, &mut total, item.bytes, result.is_ok());
@@ -729,18 +778,25 @@ fn accelerate(activity: &Activity) {
         if let Some(job) = &job {
             let _ = job.update(status(tr("shell-model-downloading-acceleration"), &title));
         }
-        let result = install_service_model(&id, false, true, &mut reached, &mut |percent| {
-            if let Some(job) = &job {
-                let _ = job.set_progress(
-                    Some(Progress {
-                        done: (finished + bytes * u64::from(percent) / 100).min(total),
-                        total,
-                        unit: Unit::Bytes,
-                    }),
-                    None,
-                );
-            }
-        });
+        let result = install_service_model(
+            &id,
+            false,
+            true,
+            &Stop::default(),
+            &mut reached,
+            &mut |percent| {
+                if let Some(job) = &job {
+                    let _ = job.set_progress(
+                        Some(Progress {
+                            done: (finished + bytes * u64::from(percent) / 100).min(total),
+                            total,
+                            unit: Unit::Bytes,
+                        }),
+                        None,
+                    );
+                }
+            },
+        );
         credit(&mut finished, &mut total, bytes, result.is_ok());
         match result {
             Ok(()) => installed = true,
@@ -868,6 +924,28 @@ fn report_exit(result: Result<(), String>) -> ExitCode {
             let _ = writeln!(std::io::stderr(), "enzimos-settings: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::{BATCH, Phase, Reading, fetched_after_all};
+
+    #[test]
+    fn a_batch_is_complete_only_with_every_model() {
+        let reading = |model: &str, phase, members: &[&str]| Reading {
+            model: model.into(),
+            phase,
+            worker: 9,
+            start: 1,
+            members: members.iter().map(ToString::to_string).collect(),
+        };
+        let batch = reading(BATCH, Phase::Failed("busy".into()), &["text", "ocr"]);
+        let text = reading("text", Phase::Installed, &[]);
+        let missed = reading("ocr", Phase::Failed("busy".into()), &[]);
+        assert!(!fetched_after_all(&batch, &[text.clone(), missed]));
+        let ocr = reading("ocr", Phase::Installed, &[]);
+        assert!(fetched_after_all(&batch, &[text, ocr]));
     }
 }
 

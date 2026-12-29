@@ -6,6 +6,7 @@
 //! with a new state, so a button cannot be pressed twice for one request.
 
 use crate::activity::{Job, Outcome, Reply, Request, Snapshot, State, Unit};
+use crate::{i18n::tr, local_ai::download::Reading};
 use std::collections::HashSet;
 
 /// The most failures kept after the service dropped them.
@@ -250,6 +251,31 @@ impl Tray {
         }
     }
 
+    /// Whether a failed model download is shown.
+    pub fn failed_download(&self, snapshot: &Snapshot) -> bool {
+        self.kept.iter().any(failed_download)
+            || snapshot
+                .jobs
+                .iter()
+                .any(|job| failed_download(job) && !self.dismissed.contains(&self.key(&job.id)))
+    }
+
+    /// Drops the failures of model downloads that were started again since:
+    /// each model keeps only its newest `readings`, so a failure counts while
+    /// one of them still names the worker that failed.
+    pub fn downloads_settled(&mut self, snapshot: &Snapshot, readings: &[Reading]) {
+        let settled = |job: &Job| {
+            failed_download(job)
+                && !readings
+                    .iter()
+                    .any(|reading| reading.worker == job.peer_pid && reading.stopped())
+        };
+        self.kept.retain(|job| !settled(job));
+        for job in snapshot.jobs.iter().filter(|job| settled(job)) {
+            self.dismiss(&job.id);
+        }
+    }
+
     /// Dismisses every finished row among `visible` and the kept failures.
     pub fn clear(&mut self, visible: &[&Job]) {
         let finished: Vec<String> = self
@@ -268,6 +294,12 @@ impl Tray {
     pub fn has_kept(&self) -> bool {
         !self.kept.is_empty()
     }
+}
+
+fn failed_download(job: &Job) -> bool {
+    job.app_id == "dev.enzim.Settings"
+        && job.outcome == Some(Outcome::Failed)
+        && job.work.label == tr("shell-model-download-failed")
 }
 
 /// The meter for one job: step blocks for short staged work, a fraction for
@@ -406,6 +438,45 @@ mod tests {
             jobs,
             received: Instant::now(),
         }
+    }
+
+    #[test]
+    fn a_repeated_model_download_replaces_its_failure() {
+        use crate::local_ai::download::Phase;
+        let reading = |model: &str, worker, phase| Reading {
+            model: model.into(),
+            phase,
+            worker,
+            start: 1,
+            members: Vec::new(),
+        };
+        let failed = || Phase::Failed("busy".into());
+        let mut download = job("1:a", Some(Outcome::Failed));
+        download.work.label = tr("shell-model-download-failed").into();
+        let mut other = job("1:b", Some(Outcome::Failed));
+        other.work.label = "Another failure".into();
+        let failures = snapshot("g1", vec![download, other]);
+        let gone = snapshot("g1", vec![]);
+        let mut tray = Tray::default();
+        tray.sync(None, &failures);
+        tray.sync(Some(&failures), &gone);
+        let first = [
+            reading("recommended", 7, failed()),
+            reading("ocr", 7, failed()),
+        ];
+        tray.downloads_settled(&gone, &first);
+        assert_eq!(tray.rows(&[]).len(), 2);
+        let again = [
+            reading("recommended", 9, Phase::Installed),
+            reading("ocr", 9, Phase::Installed),
+        ];
+        tray.downloads_settled(&gone, &again);
+        let left: Vec<_> = tray
+            .rows(&[])
+            .iter()
+            .map(|row| row.job.id.clone())
+            .collect();
+        assert_eq!(left, ["g1/1:b"]);
     }
 
     #[test]

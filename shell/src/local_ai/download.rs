@@ -22,6 +22,9 @@ pub struct Reading {
     pub phase: Phase,
     pub worker: u32,
     pub start: u64,
+    /// The models a batch fetches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
 }
 
 impl Reading {

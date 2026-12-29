@@ -43,6 +43,15 @@ fn checked_text(checked: Option<u64>) -> String {
     tr!("shell-firmware-last-checked", "arg0" => enzimos_shell::i18n::date(date, false))
 }
 
+fn summary(overview: &Overview, check_failed: bool) -> String {
+    match overview.updates() {
+        0 if check_failed => tr("shell-live-check-failed-title").to_owned(),
+        0 if overview.checked.is_none() => tr("shell-firmware-never-checked").to_owned(),
+        0 => tr("shell-firmware-all-up-to-date").to_owned(),
+        count => tr!("shell-firmware-updates-available", "arg0" => format!("{count}")),
+    }
+}
+
 impl SettingsApp {
     pub(super) fn firmware_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.firmware;
@@ -188,20 +197,15 @@ impl SettingsApp {
                         .id("firmware-check".into())
                         .enabled(!busy)
                         .into_element();
-                let summary = match overview.updates() {
-                    0 => tr("shell-firmware-all-up-to-date").to_owned(),
-                    count => tr!("shell-firmware-updates-available", "arg0" => format!("{count}")),
-                };
-                rows = rows.push(
-                    self.mark_setting(
-                        route,
-                        crate::settings_app::settings_row(summary)
-                            .subtitle(subtitle)
-                            .icon("refresh-cw")
-                            .control(check)
-                            .into_element(),
-                    ),
-                );
+                let current = overview.checked.is_some() && state.check_error.is_none();
+                let summary = summary(overview, state.check_error.is_some());
+                let mut row = crate::settings_app::settings_row(summary.clone())
+                    .icon("refresh-cw")
+                    .control(check);
+                if subtitle != summary {
+                    row = row.subtitle(subtitle);
+                }
+                rows = rows.push(self.mark_setting(route, row.into_element()));
                 for (index, device) in overview
                     .devices
                     .iter()
@@ -229,24 +233,28 @@ impl SettingsApp {
                                 format!("{subtitle} · {}", tr("shell-firmware-needs-charger"));
                         }
                     }
-                    let control: Element<'a, Parent> = match &device.update {
-                        Some(_) if !device.pending_restart => enz_button(
-                            if installing {
-                                tr("shell-firmware-installing")
-                            } else {
-                                tr("shell-firmware-install")
-                            },
-                            wrap(FirmwareMessage::Install(device.id.clone())),
-                        )
-                        .kind(ButtonKind::Primary)
-                        .size(ButtonSize::Sm)
-                        .id(format!("firmware-install-{index}").into())
-                        .enabled(!busy)
-                        .into_element(),
-                        _ if device.pending_restart => {
-                            self.status_badge(tr("shell-firmware-restart"), BadgeTone::Warning)
-                        }
-                        _ => self.status_badge(tr("shell-firmware-current"), BadgeTone::Default),
+                    let control: Option<Element<'a, Parent>> = match &device.update {
+                        Some(_) if !device.pending_restart => Some(
+                            enz_button(
+                                if installing {
+                                    tr("shell-firmware-installing")
+                                } else {
+                                    tr("shell-firmware-install")
+                                },
+                                wrap(FirmwareMessage::Install(device.id.clone())),
+                            )
+                            .kind(ButtonKind::Primary)
+                            .size(ButtonSize::Sm)
+                            .id(format!("firmware-install-{index}").into())
+                            .enabled(!busy)
+                            .into_element(),
+                        ),
+                        _ if device.pending_restart => Some(
+                            self.status_badge(tr("shell-firmware-restart"), BadgeTone::Warning),
+                        ),
+                        _ => current.then(|| {
+                            self.status_badge(tr("shell-firmware-current"), BadgeTone::Default)
+                        }),
                     };
                     if let Some(update) = device
                         .update
@@ -255,11 +263,13 @@ impl SettingsApp {
                     {
                         subtitle = format!("{subtitle}\n{}", update.notes);
                     }
-                    let row = crate::settings_app::settings_row(device.name.clone())
+                    let mut row = crate::settings_app::settings_row(device.name.clone())
                         .subtitle(subtitle)
                         .subtitle_wrap(true)
-                        .icon(if device.internal { "cpu" } else { "usb" })
-                        .control(control);
+                        .icon(if device.internal { "cpu" } else { "usb" });
+                    if let Some(control) = control {
+                        row = row.control(control);
+                    }
                     rows = rows.push(row.into_element());
                 }
                 if overview
@@ -295,5 +305,20 @@ impl SettingsApp {
             .title(tr("shell-device-firmware"))
             .description(tr("shell-device-firmware-description"))
             .into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn firmware_is_current_only_after_a_successful_check() {
+        let mut overview = Overview::default();
+        let current = tr("shell-firmware-all-up-to-date");
+        assert_ne!(summary(&overview, false), current);
+        overview.checked = Some(1);
+        assert_eq!(summary(&overview, false), current);
+        assert_ne!(summary(&overview, true), current);
     }
 }

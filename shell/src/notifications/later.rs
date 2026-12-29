@@ -49,6 +49,7 @@ impl Waiting {
             ),
             draft: Draft {
                 app_name: String::new(),
+                requested_icon: String::new(),
                 desktop_entry: None,
                 replaces: 0,
                 summary: entry.summary,

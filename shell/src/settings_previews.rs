@@ -304,7 +304,7 @@ impl SettingsApp {
                 },
                 text: f32::from(metrics.text),
                 radius: f32::from(metrics.radius),
-                icon: "calendar",
+                icon: None,
                 app_icon: None,
                 source: tr("shell-calendar"),
                 time: Some(tr("shell-now").into()),

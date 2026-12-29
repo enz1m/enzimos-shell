@@ -470,7 +470,10 @@ impl Shell {
                 surface,
                 text,
                 radius: f32::from(self.metrics.radius),
-                icon: &entry.origin.icon,
+                icon: entry
+                    .origin
+                    .is_system()
+                    .then_some(entry.origin.icon.as_str()),
                 app_icon: entry.origin.app_icon.as_deref(),
                 source: &entry.origin.label,
                 time: Some(relative_minutes(entry.received_at.elapsed().as_secs() / 60)),

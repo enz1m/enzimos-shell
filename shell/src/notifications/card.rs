@@ -4,6 +4,7 @@ use super::{payload::Image, preferences::Style};
 use enzui_theme::Palette;
 use enzui_widgets::{
     button::ButtonSize,
+    icon::enz_icon,
     surface::enz_surface,
     text::{TextSize, enz_text},
     text_measure::{MeasureTypography, enz_text_measure_width, enz_text_measure_with},
@@ -97,8 +98,9 @@ pub struct Card<'a, Message> {
     pub surface: Surface,
     pub text: f32,
     pub radius: f32,
-    pub icon: &'a str,
-    /// The sending app's own icon file, drawn in the badge instead of `icon`.
+    /// The desktop's own sign, drawn where an app's icon would be.
+    pub icon: Option<&'a str>,
+    /// The sending app's own icon file, drawn instead of `icon`.
     pub app_icon: Option<&'a std::path::Path>,
     pub source: &'a str,
     pub time: Option<String>,
@@ -371,8 +373,12 @@ fn build<'a, Message: Clone + 'a>(
         .into()
     };
     let mut header = row![].spacing(6).align_y(Alignment::Center);
-    if !titled && let Some(path) = card.app_icon {
-        header = header.push(crate::icon_theme::source(path).into_element(d.header));
+    if !titled {
+        if let Some(path) = card.app_icon {
+            header = header.push(crate::icon_theme::source(path).into_element(d.header));
+        } else if let Some(icon) = card.icon {
+            header = header.push(enz_icon(icon).size(d.header).into_element());
+        }
     }
     header = header.push(meta);
     if !titled {

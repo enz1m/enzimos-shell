@@ -119,6 +119,8 @@ impl Image {
 #[derive(Clone)]
 pub struct Draft {
     pub app_name: String,
+    /// The `app_icon` argument, which only the desktop's own notices may choose.
+    pub requested_icon: String,
     /// The `desktop-entry` hint: a desktop file ID without `.desktop`.
     pub desktop_entry: Option<String>,
     pub replaces: u32,
@@ -284,6 +286,7 @@ impl Draft {
             .transpose()?;
         Ok(Self {
             app_name: text(&app_name, 80, false)?,
+            requested_icon: icon,
             desktop_entry,
             replaces,
             summary: text(&summary, 256, false)?,
@@ -307,6 +310,7 @@ impl Draft {
     }
     pub fn retained_bytes(&self) -> usize {
         self.app_name.len()
+            + self.requested_icon.len()
             + self.summary.len()
             + self.body.len()
             + self

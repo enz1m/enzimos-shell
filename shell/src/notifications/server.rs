@@ -588,6 +588,7 @@ impl Service {
                     self.target.unit(),
                     &self.root,
                     draft.desktop_entry.as_deref().unwrap_or(&draft.app_name),
+                    &draft.requested_icon,
                 )
                 .await
                 {
@@ -631,6 +632,7 @@ impl Service {
                     sender,
                     self.target.unit(),
                     &self.root,
+                    "",
                     "",
                 )
                 .await
@@ -867,9 +869,7 @@ impl Service {
                         settings_draft(UPDATE_ATTENTION, title, body)
                     }
                 });
-                let result = self
-                    .replace_notice(previous, "system-software-update", draft)
-                    .await;
+                let result = self.replace_notice(previous, "download", draft).await;
                 if result.is_ok() {
                     self.update_status = status;
                 }
@@ -885,14 +885,14 @@ impl Service {
                     return Ok(());
                 }
                 let result = self
-                    .replace_notice(LOG_OUT, "system-software-update", Some(update_draft(false)))
+                    .replace_notice(LOG_OUT, "download", Some(update_draft(false)))
                     .await;
                 events
                     .try_send(Event::PostedMaintenance(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::PostAiComponent(component) => {
-                let posted = match Origin::internal("preferences-system") {
+                let posted = match Origin::internal("sparkles") {
                     Ok(origin) => self.post(origin, ai_component_draft(&component)).await,
                     Err(error) => Err(error),
                 };
@@ -906,7 +906,7 @@ impl Service {
             }
             Command::Alarm(notice, clock_24h) => self.alarm(notice, clock_24h).await?,
             Command::PostMesh(notice) => {
-                let posted = match Origin::internal("preferences-system") {
+                let posted = match Origin::internal("network") {
                     Ok(origin) => self.post(origin, mesh_draft(&notice)).await,
                     Err(error) => Err(error),
                 };
@@ -919,7 +919,7 @@ impl Service {
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::PostDrivers(notice) => {
-                let posted = match Origin::internal("preferences-system") {
+                let posted = match Origin::internal("cpu") {
                     Ok(origin) => self.post(origin, drivers_draft(&notice)).await,
                     Err(error) => Err(error),
                 };
@@ -955,7 +955,7 @@ impl Service {
                 if work.is_none() && !self.setup_recovery {
                     return close_signals(&self.connection, closed).await;
                 }
-                let posted = match Origin::internal("system-software-install") {
+                let posted = match Origin::internal("settings") {
                     Ok(origin) => self.post(origin, draft).await,
                     Err(error) => Err(error),
                 };
@@ -1511,6 +1511,7 @@ fn update_draft(restart: bool) -> Draft {
 fn system_draft() -> Draft {
     Draft {
         app_name: "enzimOS".into(),
+        requested_icon: String::new(),
         desktop_entry: None,
         replaces: 0,
         summary: String::new(),

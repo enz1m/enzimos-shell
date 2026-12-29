@@ -26,6 +26,7 @@ impl Dialog {
             .unwrap_or_else(|| tr("shell-fullscreen-prompt-fallback").into());
         Draft {
             app_name: "enzimOS".into(),
+            requested_icon: String::new(),
             desktop_entry: None,
             replaces: 0,
             summary: tr("shell-fullscreen-prompt-title").into(),
@@ -75,7 +76,7 @@ impl Prompts {
         for (id, dialog) in dialogs {
             if let std::collections::btree_map::Entry::Vacant(slot) = self.0.entry(id) {
                 let posted = model.post(
-                    Origin::internal("dialog-password")?,
+                    Origin::internal("key-round")?,
                     dialog.into_draft(),
                     now,
                     wall_ms,

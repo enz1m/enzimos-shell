@@ -556,7 +556,7 @@ impl SettingsApp {
                 },
                 text: 13.0,
                 radius: 18.0,
-                icon: "calendar",
+                icon: None,
                 app_icon: None,
                 source: tr("shell-calendar"),
                 time: Some(tr("shell-now").into()),

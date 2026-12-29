@@ -151,6 +151,7 @@ impl CaptureNotice {
             .collect();
         Draft {
             app_name: "enzimOS".into(),
+            requested_icon: String::new(),
             desktop_entry: None,
             replaces: 0,
             summary: self.summary.into(),

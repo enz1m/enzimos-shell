@@ -82,6 +82,19 @@ fn safe_label(value: &str) -> String {
         .take(80)
         .collect()
 }
+/// The picture for a notice of the system itself: a glyph from our own set, or an installed
+/// theme icon beside the plain "i".
+fn system_picture(requested: &str) -> (&str, Option<PathBuf>) {
+    match enzui_icons::canonical_icon_name(requested) {
+        Some(glyph) => (glyph, None),
+        None => ("info", crate::icon_theme::lookup(requested, 48)),
+    }
+}
+/// The service behind drives, phones and network folders, which has no desktop entry. Only the
+/// installed file, which nobody but root can replace, counts as it.
+fn is_drive_service(executable: &Path, sealed: bool) -> bool {
+    sealed && executable == Path::new("/usr/lib/enzimos-mount/enzimos-mountd")
+}
 // Only root-owned system portal backends in installed sessions may identify sandboxed senders.
 fn portal_backend(pid: u32, executable: &Path, meta: &fs::Metadata) -> bool {
     let system = matches!(
@@ -301,6 +314,11 @@ impl Origin {
         self.sender.is_empty()
     }
 
+    /// Whether the desktop itself sent it, over the bus or not.
+    pub fn is_system(&self) -> bool {
+        self.pid == std::process::id()
+    }
+
     /// Whether the sender is no longer on the bus, so nothing can reach it.
     pub fn is_gone(&self) -> bool {
         self.sender == GONE
@@ -354,10 +372,12 @@ impl Origin {
         unit: &str,
         root: &Path,
         claimed: &str,
+        requested_icon: &str,
     ) -> Result<Self, String> {
         let (pid, uid) = credentials(connection, sender).await?;
         let sender = sender.to_owned();
         let claimed = claimed.to_owned();
+        let requested_icon = requested_icon.to_owned();
         let unit = unit.to_owned();
         let root = root.to_owned();
         tokio::task::spawn_blocking(move || {
@@ -393,13 +413,29 @@ impl Origin {
             let installed = (known.is_none() && !own && !portal)
                 .then(|| crate::search::catalogue::app_for_executable(&executable))
                 .flatten();
-            let (app_icon, desktop) = installed
+            let sealed = meta.uid() == 0 && meta.mode() & 0o022 == 0;
+            let drive_service = is_drive_service(&executable, sealed);
+            let (own_icon, own_picture) = system_picture(&requested_icon);
+            let (mut app_icon, desktop) = installed
                 .as_ref()
                 .map_or((None, None), |(_, icon, desktop)| {
                     (icon.clone(), Some(desktop.clone()))
                 });
             let (label, icon) = match known {
-                _ if own => (tr("shell-system").to_owned(), "info".to_owned()),
+                _ if own => {
+                    app_icon = own_picture;
+                    // Notices about one of our apps carry its icon and its name.
+                    let name = crate::default_apps::name(&requested_icon);
+                    (
+                        name.unwrap_or_else(|| tr("shell-system").to_owned()),
+                        own_icon.to_owned(),
+                    )
+                }
+                _ if drive_service => {
+                    app_icon = crate::icon_theme::lookup(&requested_icon, 48)
+                        .or_else(|| crate::icon_theme::lookup("drive-harddisk", 48));
+                    (tr("shell-devices").to_owned(), "hard-drive".to_owned())
+                }
                 _ if portal => {
                     let name =
                         crate::default_apps::name(&claimed).unwrap_or_else(|| safe_label(&claimed));
@@ -414,7 +450,7 @@ impl Origin {
                 None => match &installed {
                     Some((name, _, _)) => (safe_label(name), "app-window".into()),
                     None => (
-                        command_label(&executable, meta.uid() == 0 && meta.mode() & 0o022 == 0, &claimed),
+                        command_label(&executable, sealed, &claimed),
                         "terminal".into(),
                     ),
                 },
@@ -501,6 +537,18 @@ impl Origin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_installed_drive_service_is_named_as_part_of_the_system() {
+        let service = Path::new("/usr/lib/enzimos-mount/enzimos-mountd");
+        assert!(is_drive_service(service, true));
+        assert!(!is_drive_service(service, false));
+        assert!(!is_drive_service(
+            Path::new("/home/user/enzimos-mountd"),
+            true
+        ));
+        assert_eq!(system_picture("battery-low"), ("battery-low", None));
+        assert_eq!(system_picture("no-such-icon"), ("info", None));
+    }
     #[test]
     fn origin_behaviour() {
         {

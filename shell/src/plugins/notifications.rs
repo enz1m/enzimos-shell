@@ -115,6 +115,7 @@ mod tests {
                     },
                     draft: Draft {
                         app_name: "untrusted caller name".into(),
+                        requested_icon: String::new(),
                         desktop_entry: None,
                         replaces: 0,
                         summary: "🦀".repeat(256),

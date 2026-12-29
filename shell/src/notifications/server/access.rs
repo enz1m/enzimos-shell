@@ -234,10 +234,7 @@ impl Service {
             {
                 draft.replaces = self.active_notice(&action.key).unwrap_or_default();
             }
-            let Ok(posted) = self
-                .post(Origin::internal("system-software-install")?, draft)
-                .await
-            else {
+            let Ok(posted) = self.post(Origin::internal("shield")?, draft).await else {
                 continue;
             };
             close_signals(&self.connection, posted.closed).await?;

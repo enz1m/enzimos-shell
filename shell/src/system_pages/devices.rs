@@ -569,7 +569,7 @@ impl SettingsApp {
                         if forms.printer_search {
                             enzimos_shell::i18n::tr("shell-searching")
                         } else {
-                            enzimos_shell::i18n::tr("shell-search")
+                            enzimos_shell::i18n::tr("shell-find-printers")
                         },
                         form(Form::SearchPrinters)
                     )

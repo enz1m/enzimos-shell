@@ -83,9 +83,7 @@ impl UsbDrive {
     }
 }
 
-/// The device numbers of the disk behind `/dev/NAME` and its partitions, and
-/// the size of the disk.
-fn hardware(device: &str) -> Option<(Vec<String>, Option<u64>)> {
+fn disk_path(device: &str) -> Option<std::path::PathBuf> {
     let path = std::fs::canonicalize(device).ok()?;
     let class = std::path::Path::new("/sys/class/block").join(path.file_name()?);
     let own = std::fs::canonicalize(&class).ok()?;
@@ -94,6 +92,40 @@ fn hardware(device: &str) -> Option<(Vec<String>, Option<u64>)> {
     } else {
         own
     };
+    Some(disk)
+}
+
+pub(super) fn destination_name(uuid: &str) -> Option<String> {
+    if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return None;
+    }
+    let disk = disk_path(&format!("/dev/disk/by-uuid/{uuid}"))?;
+    let size = disk_bytes(&disk).filter(|size| *size > 0)?;
+    let kind = if disk
+        .ancestors()
+        .any(|dir| dir.join("idVendor").exists() && dir.join("bDeviceClass").exists())
+    {
+        tr("shell-disks-usb-drive")
+    } else {
+        tr("shell-drive")
+    };
+    Some(format!(
+        "{kind} ({})",
+        enzui_widgets::file_browser::format_bytes(size)
+    ))
+}
+
+fn disk_bytes(disk: &std::path::Path) -> Option<u64> {
+    std::fs::read_to_string(disk.join("size"))
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(512)
+}
+
+fn hardware(device: &str) -> Option<(Vec<String>, Option<u64>)> {
+    let disk = disk_path(device)?;
     let number = |folder: &std::path::Path| {
         let number = std::fs::read_to_string(folder.join("dev")).ok()?;
         Some(number.trim().to_owned())
@@ -104,9 +136,7 @@ fn hardware(device: &str) -> Option<(Vec<String>, Option<u64>)> {
             devices.extend(number(&entry.path()));
         }
     }
-    let sectors = std::fs::read_to_string(disk.join("size")).ok();
-    let bytes = sectors.and_then(|size| size.trim().parse::<u64>().ok()?.checked_mul(512));
-    Some((devices, bytes))
+    Some((devices, disk_bytes(&disk)))
 }
 
 /// The USB drives with ordinary volumes or without any in a `List` snapshot.

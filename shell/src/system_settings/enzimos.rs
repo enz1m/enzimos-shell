@@ -1319,8 +1319,14 @@ impl Safety {
             next_run: backups.get("next_run").filter(|v| !v.is_null()).map(text),
             destination_label: backups
                 .get("destination_label")
-                .filter(|v| !v.is_null())
-                .map(text),
+                .and_then(Value::as_str)
+                .filter(|label| !label.trim().is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    super::backup_drives::destination_name(
+                        backups.get("destination_uuid")?.as_str()?,
+                    )
+                }),
             destination_free: backups
                 .get("destination_free_bytes")
                 .and_then(Value::as_u64),

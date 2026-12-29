@@ -76,6 +76,22 @@ pub struct SearchGroup {
     pub rank: SearchRank,
 }
 
+/// Moves the settings of Dictation next to the best match. Dictation has no app
+/// of its own to be found by, so its settings stay in sight.
+pub fn with_dictation_near(mut groups: Vec<SearchGroup>) -> Vec<SearchGroup> {
+    let dictation = SearchDestination::Section("ai/voice-typing");
+    if let Some(index) = groups
+        .iter()
+        .position(|group| group.destination == dictation)
+        && index > 1
+    {
+        let mut group = groups.remove(index);
+        group.rank = groups[0].rank;
+        groups.insert(1, group);
+    }
+    groups
+}
+
 fn sections() -> impl Iterator<Item = Section> {
     SECTIONS.iter().copied().chain([
         Section {
@@ -480,4 +496,19 @@ fn matching_groups(
             rank: group.rank,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dictation_settings_stay_near_the_top_for_a_microphone() {
+        let groups = with_dictation_near(search_groups("microphone", |_, _| true));
+        assert_eq!(
+            groups[1].destination,
+            SearchDestination::Section("ai/voice-typing")
+        );
+        assert!(groups[1].rank <= groups[2].rank);
+    }
 }

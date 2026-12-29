@@ -280,11 +280,12 @@ impl Shell {
             Some(_) => search::MAX_RESULTS,
             None => settings_catalog::DESKTOP_GROUP_LIMIT,
         };
-        for group in settings_catalog::search_groups(query, |page, entry| {
+        let groups = settings_catalog::search_groups(query, |page, entry| {
             shows(page.page()) && entry.is_none_or(|entry| shows(entry.route))
-        })
-        .into_iter()
-        .take(limit)
+        });
+        for group in settings_catalog::with_dictation_near(groups)
+            .into_iter()
+            .take(limit)
         {
             let alias = settings_catalog::familiar(query)
                 .filter(|alias| alias.destination == group.destination);
@@ -461,6 +462,21 @@ impl Shell {
                 icon,
                 Some(Target::Desktop(action)),
             ));
+        }
+        if self.system.dictation {
+            items.push(
+                Item::new(
+                    "action:dictation",
+                    Category::Actions,
+                    tr("shell-dictation"),
+                    tr("shell-speak-to-type"),
+                    tr("shell-start"),
+                    "mic",
+                    Some(Target::Desktop(DesktopAction::Dictation)),
+                )
+                .search_terms(tr("shell-dictation-voice-typing-speech-quick-action"))
+                .search_terms("dictation voice typing microphone"),
+            );
         }
         items
     }

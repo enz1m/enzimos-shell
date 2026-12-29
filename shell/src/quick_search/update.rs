@@ -280,8 +280,13 @@ impl Shell {
             }
             Message::Parked(epoch, result) if epoch == self.search.epoch => {
                 let record = self.search_record_uses();
+                let dictate = self.search.dictate.take() == Some(epoch);
                 let Err(error) = result else {
-                    return record;
+                    return if dictate {
+                        Task::batch([record, Task::done(ShellMessage::ToggleDictation)])
+                    } else {
+                        record
+                    };
                 };
                 self.notice = Some(error);
                 if !self.search.showing {
@@ -671,6 +676,11 @@ impl Shell {
                         DesktopAction::ControlCenter => {
                             let close = self.close_search();
                             Task::batch([close, self.update(ShellMessage::ToggleControls)])
+                        }
+                        DesktopAction::Dictation => {
+                            let close = self.close_search();
+                            self.search.dictate = Some(self.search.epoch);
+                            close
                         }
                     },
                     Target::Ask(question) => {

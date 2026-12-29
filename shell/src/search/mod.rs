@@ -64,6 +64,7 @@ pub enum DesktopAction {
     Dnd(bool),
     NotificationCenter,
     ControlCenter,
+    Dictation,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {

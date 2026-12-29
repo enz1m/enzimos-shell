@@ -25,7 +25,7 @@ impl Store {
             let clipboard = self.retire_clipboard_locked()?;
             let dock = self.initialize_applications_locked()?;
             let dock_upgraded = self.upgrade_applications_locked()?;
-            let dock_migrated = self.retire_assistant_pins_locked()?;
+            let dock_migrated = self.retire_pins_locked()?;
             Ok(clipboard || dock || dock_upgraded || dock_migrated)
         })
     }

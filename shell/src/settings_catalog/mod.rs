@@ -10,7 +10,7 @@ pub use category::{Category, Folder, Group};
 pub use entries::ENTRIES;
 pub use search::{
     DESKTOP_GROUP_LIMIT, SearchDestination, SearchGroup, SearchRank, find_section, search_groups,
-    section_of, prepare_search, section_entries,
+    section_of, prepare_search, section_entries, with_dictation_near,
 };
 pub use sections::{SECTIONS, Section};
 

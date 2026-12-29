@@ -216,7 +216,7 @@ impl Preferences {
             Some(value) => serde_json::from_value(value.clone())
                 .map_err(|_| tr("shell-invalid-dock-preferences"))?,
         };
-        result.pins.retain(|id| !retired_assistant_pin(id));
+        result.pins.retain(|id| !retired_pin(id));
         result.validate()?;
         Ok(result)
     }
@@ -321,10 +321,12 @@ impl Preferences {
         Ok(())
     }
 }
-pub(crate) fn retired_assistant_pin(id: &str) -> bool {
-    matches!(id, "app:enzui-assistant" | "app:dev.enzim.Assistant")
-        || id.strip_prefix("app:desktop/")
-            == Some(crate::default_apps::RETIRED_ASSISTANT_DESKTOP_ID)
+/// Pins of parts of the desktop that were once apps of their own.
+pub(crate) fn retired_pin(id: &str) -> bool {
+    matches!(
+        id,
+        "app:enzui-assistant" | "app:dev.enzim.Assistant" | "app:desktop/enzimos-dictation.desktop"
+    ) || id.strip_prefix("app:desktop/") == Some(crate::default_apps::RETIRED_ASSISTANT_DESKTOP_ID)
 }
 
 pub fn valid_app_id(id: &str) -> bool {

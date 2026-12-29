@@ -175,6 +175,7 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
             json!([
                 "app:enzim-files",
                 "app:enzui-assistant",
+                "app:desktop/enzimos-dictation.desktop",
                 "app:desktop/dev.enzim.Assistant.desktop",
                 "app:enzimos-settings"
             ]),

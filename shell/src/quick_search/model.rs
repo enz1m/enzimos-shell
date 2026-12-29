@@ -46,6 +46,9 @@ pub(crate) struct State {
     /// Shown as the overview's search: centred under the bar, over the
     /// overview's own backdrop rather than dimming the screen.
     pub overview: bool,
+    /// The epoch of the close that dictation waits for, so that the words go
+    /// to the window that has the keyboard after search leaves.
+    pub dictate: Option<u64>,
     pub visible: bool,
     pub started: bool,
     pub configured: bool,

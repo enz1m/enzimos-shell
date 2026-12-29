@@ -238,7 +238,7 @@ impl Store {
         Ok(true)
     }
 
-    pub(super) fn retire_assistant_pins_locked(&self) -> Result<bool, String> {
+    pub(super) fn retire_pins_locked(&self) -> Result<bool, String> {
         let mut registry = self.registry()?;
         let Some(record) = registry.entries.iter_mut().find(|r| r.is_bundled_dock()) else {
             return Ok(false);
@@ -247,7 +247,7 @@ impl Store {
             return Ok(false);
         };
         let before = pins.len();
-        pins.retain(|pin| !pin.as_str().is_some_and(crate::dock::retired_assistant_pin));
+        pins.retain(|pin| !pin.as_str().is_some_and(crate::dock::retired_pin));
         if pins.len() == before {
             return Ok(false);
         }

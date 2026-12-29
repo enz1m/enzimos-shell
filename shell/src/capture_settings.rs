@@ -87,7 +87,7 @@ impl SettingsApp {
         let capture = &self.settings.capture;
         let codecs = capture.container.codecs();
         column![
-            self.choice_setting(
+            self.choice_setting_with_note(
                 "capture/container",
                 capture.container.label(),
                 Container::ALL
@@ -96,16 +96,27 @@ impl SettingsApp {
                         container.label().to_owned(),
                         change(Capture::Container(*container))
                     ))
-                    .collect()
+                    .collect(),
+                match capture.container {
+                    Container::Mp4 => tr("shell-record-mp4"),
+                    Container::Mkv => tr("shell-record-mkv"),
+                    Container::Webm => tr("shell-record-webm"),
+                }
             ),
-            self.choice_setting(
+            self.choice_setting_with_note(
                 "capture/codec",
                 capture.codec.label(),
                 Codec::ALL
                     .iter()
                     .filter(|codec| codecs.contains(codec))
                     .map(|codec| (codec.label().to_owned(), change(Capture::Codec(*codec))))
-                    .collect()
+                    .collect(),
+                match capture.codec {
+                    Codec::H264 => tr("shell-record-h264"),
+                    Codec::Hevc => tr("shell-record-hevc"),
+                    Codec::Vp9 => tr("shell-record-vp9"),
+                    Codec::Av1 => tr("shell-record-av1"),
+                }
             ),
             self.choice_setting(
                 "capture/framerate",
@@ -118,7 +129,7 @@ impl SettingsApp {
                     ))
                     .collect()
             ),
-            self.choice_setting(
+            self.choice_setting_with_note(
                 "capture/quality",
                 capture.quality.label(),
                 Quality::ALL
@@ -127,7 +138,12 @@ impl SettingsApp {
                         quality.label().to_owned(),
                         change(Capture::Quality(*quality))
                     ))
-                    .collect()
+                    .collect(),
+                match capture.quality {
+                    Quality::Low => tr("shell-record-low"),
+                    Quality::Standard => tr("shell-record-standard"),
+                    Quality::High => tr("shell-record-high"),
+                }
             ),
             self.choice_setting(
                 "capture/audio",

@@ -233,21 +233,25 @@ def logged_packages():
 
     An installer that ran pacman on the new system logged its own packages too:
     those precede the desktop and whatever was installed in the same hour.
-    A log that does not show the desktop cannot tell them apart.
+    A system copied from an image starts with an empty log, so its log only ever
+    shows the desktop being updated, and every package it names was added later.
+    A log that does not show the desktop at all cannot tell them apart.
     """
-    added, desktop = {}, None
-    pattern = re.compile(r"\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4})\] \[ALPM\] installed (\S+) ")
+    added, setup = {}, None
+    pattern = re.compile(r"\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4})\] \[ALPM\] "
+                         r"(installed|reinstalled|upgraded) (\S+) ")
     try:
         with PACMAN_LOG.open(errors="replace") as log:
             for line in log:
                 if found := pattern.match(line):
                     when = time.mktime(time.strptime(found[1][:19], "%Y-%m-%dT%H:%M:%S"))
-                    added.setdefault(found[2], when)
-                    if found[2] == "enzimos-desktop-runtime" and desktop is None:
-                        desktop = when
+                    if found[2] == "installed":
+                        added.setdefault(found[3], when)
+                    if found[3] == "enzimos-desktop-runtime" and setup is None:
+                        setup = when + 3600 if found[2] == "installed" else 0
     except (OSError, ValueError):
         return set()
-    return {name for name, when in added.items() if desktop is not None and when > desktop + 3600}
+    return {name for name, when in added.items() if setup is not None and when > setup}
 
 
 def original_packages():

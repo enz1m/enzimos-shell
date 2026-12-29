@@ -108,6 +108,17 @@ class ServiceTests(unittest.TestCase):
             packages.write_text("bash\n# complete\n")
             self.assertEqual(app.original_packages(), {"bash"})
 
+    def test_packages_added_to_a_copied_system_are_known_from_the_log(self):
+        log = self.root / "pacman.log"
+        line = "[2026-01-02T1{}:00:00+0000] [ALPM] {} (1-1)\n"
+        with mock.patch.object(app, "PACMAN_LOG", log):
+            log.write_text(line.format(0, "installed nginx") + line.format(1, "upgraded enzimos-desktop-runtime")
+                           + line.format(2, "upgraded bash") + line.format(3, "installed syncthing"))
+            self.assertEqual(app.logged_packages(), {"nginx", "syncthing"})
+            log.write_text(line.format(0, "installed cronie") + line.format(1, "installed enzimos-desktop-runtime")
+                           + line.format(1, "installed avahi") + line.format(3, "installed syncthing"))
+            self.assertEqual(app.logged_packages(), {"syncthing"})
+
 
 class Computer(app.Manager):
     """A service manager with its links and records in a folder."""

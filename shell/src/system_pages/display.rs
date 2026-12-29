@@ -1038,7 +1038,7 @@ impl SettingsApp {
                 move |kelvin| change(Night::Temperature(kelvin as u16))
             )),
             self.dependent(night.enabled, schedule),
-            self.dependent(night.enabled && night.scheduled, times),
+            night.scheduled.then(|| self.dependent(night.enabled, times)),
             error,
         ]
         .spacing(2)

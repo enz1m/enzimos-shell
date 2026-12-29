@@ -465,6 +465,9 @@ def main():
         ("scripts/enzimos-print-queue", lib / "enzimos-print-queue", 0o755),
         ("config/printing/dev.enzim.PrintQueue.policy",
          at(prefix / "share/polkit-1/actions/dev.enzim.PrintQueue.policy"), 0o644),
+        ("scripts/enzimos-services", lib / "enzimos-services", 0o755),
+        ("config/services/dev.enzim.Services.policy",
+         at(prefix / "share/polkit-1/actions/dev.enzim.Services.policy"), 0o644),
     ):
         copy(ROOT / source, target, mode)
         track(target, "desktop")

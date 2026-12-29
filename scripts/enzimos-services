@@ -1,0 +1,692 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: MIT
+"""Lists and switches the services shown in Settings and Task Manager.
+
+Reading needs no privilege. Changing a system service runs through pkexec, and
+this file decides what may be changed, so every app refuses the same services.
+"""
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+TOOLS = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
+KINDS = (".service", ".socket", ".timer", ".path")
+VENDOR = "/usr/lib/systemd/"
+SYSTEM_STATE = Path("/var/lib/enzimos-services")
+ORIGINAL_PACKAGES = SYSTEM_STATE / "original-packages"
+PACMAN = Path("/var/lib/pacman/local")
+PACMAN_LOG = Path("/var/log/pacman.log")
+OURS = ("enzimos-", "enzim-", "enzui-")
+
+# Why a service has to stay as it is. A name also covers its instances, its
+# socket and its timer; a trailing * covers every name that starts like it.
+PROTECTED = {
+    "sign-in": """
+        greetd display-manager gdm gdm3 sddm lightdm ly getty autovt serial-getty accounts-daemon
+        dbus dbus-broker polkit systemd-logind systemd-user-sessions user user-runtime-dir
+        systemd-homed systemd-userdbd enzimos-greeter* enzimos-fingerprint* enzimos-face*
+        enzimos-keyring* enzimos-oo7* enzimos-disk-unlock*""",
+    "network": """
+        NetworkManager* systemd-networkd* systemd-resolved* wpa_supplicant iwd nm-*""",
+    "updates": """
+        enzimos-update* enzimos-live* enzimos-flatpak* enzimos-deferred* enzimos-system-backend
+        enzimos-first-login-updates chronyd systemd-timesyncd""",
+    "recovery": """
+        enzimos-recovery* enzimos-history* enzimos-home-history* enzimos-generation*
+        enzimos-boot* snapper*""",
+    "system": """
+        enzimos-* enzim-* enzui-* systemd-* initrd-* emergency rescue udisks2 upower earlyoom
+        apparmor auditd rtkit-daemon pipewire* wireplumber pulseaudio xdg-desktop-portal*
+        xdg-document-portal xdg-permission-store linux-modules-cleanup nvidia* lvm2-* mdmonitor*""",
+}
+
+# Parts of the system with a switch. Everything a part names goes together,
+# because a socket, D-Bus or a plugged-in device would start the rest again.
+PARTS = {
+    "bluetooth": {"mask": False, "units": ["bluetooth.service"], "on": ["bluetooth.service"]},
+    "printers": {
+        "mask": True,
+        "units": ["cups.socket", "cups.path", "cups.service", "ipp-usb.service"],
+        "on": ["cups.socket", "ipp-usb.service"],
+    },
+}
+
+NAMES = {
+    "caddy": "Caddy", "cloudflared": "Cloudflare Tunnel", "cronie": "Cron", "docker": "Docker",
+    "fail2ban": "Fail2ban", "grafana": "Grafana", "home-assistant": "Home Assistant",
+    "httpd": "Apache", "influxdb": "InfluxDB", "jellyfin": "Jellyfin", "libvirtd": "libvirt",
+    "mariadb": "MariaDB", "mongodb": "MongoDB", "mysqld": "MySQL", "netbird": "NetBird",
+    "nginx": "nginx", "nmb": "Samba name service", "ollama": "Ollama", "openvpn": "OpenVPN",
+    "openvpn-client": "OpenVPN", "openvpn-server": "OpenVPN server", "php-fpm": "PHP-FPM",
+    "plexmediaserver": "Plex Media Server", "podman": "Podman", "postgresql": "PostgreSQL",
+    "prometheus": "Prometheus", "qbittorrent-nox": "qBittorrent", "rabbitmq": "RabbitMQ",
+    "redis": "Redis", "smb": "Samba", "sonarr": "Sonarr", "syncthing": "Syncthing",
+    "tailscaled": "Tailscale", "teamviewerd": "TeamViewer", "transmission": "Transmission",
+    "valkey": "Valkey", "wg-quick": "WireGuard",
+}
+
+SHOWN = ("Id", "Names", "LoadState", "UnitFileState", "ActiveState", "SubState", "Type", "Result",
+         "Description", "FragmentPath", "SourcePath", "TriggeredBy", "MemoryCurrent",
+         "StateChangeTimestamp")
+# Stopping a unit also stops whatever requires it, is bound to it or is part of it.
+STOPS_WITH = ("RequiredBy", "BoundBy", "ConsistsOf")
+
+
+class Refused(Exception):
+    """A change that was not made. `code` names the reason for the calling app."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+
+
+def run(argv, timeout=20, check=False):
+    env = dict(TOOLS)
+    for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+        if os.geteuid() != 0 and key in os.environ:
+            env[key] = os.environ[key]
+    result = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, errors="replace", timeout=timeout, check=False)
+    if check and result.returncode != 0:
+        lines = result.stderr.strip().splitlines()
+        raise Refused("failed", lines[-1] if lines else "")
+    return result
+
+
+class Manager:
+    """One service manager: the computer's, or the signed-in user's."""
+
+    def __init__(self, scope):
+        self.scope = scope
+        self.base = ["/usr/bin/systemctl", f"--{scope}", "--no-pager", "--no-ask-password"]
+        home = Path.home()
+        if scope == "system":
+            self.own = [Path("/etc/systemd/system"), Path("/usr/local/lib/systemd/system")]
+            self.links = [Path("/etc/systemd/system"), Path("/run/systemd/system")]
+            self.state_file = SYSTEM_STATE / "changed.json"
+            self.vendor = Path("usr/lib/systemd/system")
+        else:
+            self.own = [home / ".config/systemd/user", home / ".local/share/systemd/user",
+                        Path("/etc/systemd/user")]
+            self.links = [home / ".config/systemd/user",
+                          Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent")) / "systemd/user"]
+            self.state_file = home / ".local/state/enzimos/services.json"
+            self.vendor = Path("usr/lib/systemd/user")
+
+    def ctl(self, *argv, timeout=20, check=False):
+        return run([*self.base, *argv], timeout, check)
+
+    def show(self, units, properties=SHOWN):
+        if not units:
+            return {}
+        text = self.ctl("show", "--timestamp=unix", "-p", ",".join(properties), "--", *units).stdout
+        found = {}
+        for block in text.split("\n\n"):
+            entry = dict(line.split("=", 1) for line in block.strip().splitlines() if "=" in line)
+            if entry.get("Id"):
+                found[entry["Id"]] = entry
+        return found
+
+    def changed(self, kind):
+        """What was switched off here, and how it was before: `kind` is "parts" or "services"."""
+        try:
+            data = json.loads(self.state_file.read_text())[kind]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+        needed = {"units", "active", "enabled", "links", "masked", "pending"}
+        return {name: record for name, record in data.items()
+                if isinstance(record, dict) and record.keys() >= needed} \
+            if isinstance(data, dict) else {}
+
+    def remember(self, kind, name, record):
+        data = {each: self.changed(each) for each in ("parts", "services")}
+        data[kind].pop(name, None)
+        if record is not None:
+            data[kind][name] = record
+        directory = self.state_file.parent
+        directory.mkdir(mode=0o755, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=directory, delete=False) as stream:
+            os.fchmod(stream.fileno(), 0o644)
+            json.dump(data, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(stream.name, self.state_file)
+        folder = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        os.fsync(folder)
+        os.close(folder)
+
+
+def valid(unit):
+    return (len(unit) <= 255 and unit.endswith(KINDS)
+            and re.fullmatch(r"[A-Za-z0-9_:](?:[A-Za-z0-9_.@:-]|\\x[0-9a-fA-F]{2})*", unit)
+            and not unit.startswith("."))
+
+
+def stem(unit):
+    return unit.rsplit(".", 1)[0]
+
+
+def named_reason(unit):
+    name = stem(unit).split("@", 1)[0]
+    for reason, names in PROTECTED.items():
+        for rule in names.split():
+            if name == rule or rule.endswith("*") and name.startswith(rule[:-1]):
+                return reason
+    return None
+
+
+def reasons(manager, units=None):
+    """Why each of `units`, or of every loaded unit, has to stay as it is."""
+    graph = manager.show(["*"], ("Id", "Names", *STOPS_WITH))
+    if units is not None:
+        graph.update(manager.show([unit for unit in units if unit not in graph],
+                                  ("Id", "Names", *STOPS_WITH)))
+    names = {name: unit for unit, entry in graph.items() for name in entry["Names"].split()}
+
+    def reason(start):
+        waiting, seen = [names.get(start, start)], set()
+        while waiting:
+            unit = waiting.pop()
+            if unit in seen:
+                continue
+            seen.add(unit)
+            entry = graph.get(unit, {})
+            if unit.endswith(KINDS):
+                for name in {unit, *entry.get("Names", "").split()}:
+                    if name.endswith(KINDS) and (found := named_reason(name)):
+                        return found
+            for key in STOPS_WITH:
+                waiting += [names.get(other, other) for other in entry.get(key, "").split()]
+        return None
+
+    wanted = [unit for unit in graph if unit.endswith(KINDS)] if units is None else units
+    return {unit: found for unit in wanted if (found := named_reason(unit) or reason(unit))}
+
+
+def refuse_protected(manager, units):
+    for unit in units:
+        if not valid(unit):
+            raise Refused("invalid", unit)
+    if found := reasons(manager, units):
+        unit, reason = next(iter(found.items()))
+        raise Refused("protected:" + reason, unit)
+
+
+# --- Which services a person added ---------------------------------------------------------------
+
+def installed_packages():
+    with contextlib.suppress(OSError):
+        return {entry.name.rsplit("-", 2)[0]: entry for entry in PACMAN.iterdir() if entry.is_dir()}
+    return {}
+
+
+def logged_packages():
+    """Packages added after the system was set up, from pacman's log.
+
+    An installer that ran pacman on the new system logged its own packages too:
+    those precede the desktop and whatever was installed in the same hour.
+    A log that does not show the desktop cannot tell them apart.
+    """
+    added, desktop = {}, None
+    pattern = re.compile(r"\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4})\] \[ALPM\] installed (\S+) ")
+    try:
+        with PACMAN_LOG.open(errors="replace") as log:
+            for line in log:
+                if found := pattern.match(line):
+                    when = time.mktime(time.strptime(found[1][:19], "%Y-%m-%dT%H:%M:%S"))
+                    added.setdefault(found[2], when)
+                    if found[2] == "enzimos-desktop-runtime" and desktop is None:
+                        desktop = when
+    except (OSError, ValueError):
+        return set()
+    return {name for name, when in added.items() if desktop is not None and when > desktop + 3600}
+
+
+def original_packages():
+    """The installer's list, or nothing when it is missing or cut short."""
+    with contextlib.suppress(OSError, ValueError):
+        *names, end = ORIGINAL_PACKAGES.read_text().splitlines()
+        if end == "# complete":
+            return set(names)
+    return set()
+
+
+def added_packages():
+    """Packages the person chose, without those that only came along."""
+    installed = installed_packages()
+    original = original_packages()
+    added = set(installed) - original if original else set(installed) & logged_packages()
+    chosen = {}
+    for name in added:
+        if name.startswith(OURS):
+            continue
+        with contextlib.suppress(OSError):
+            if "%REASON%\n1" not in (installed[name] / "desc").read_text(errors="replace"):
+                chosen[name] = installed[name]
+    return chosen
+
+
+def package_units(manager, packages):
+    units = set()
+    for entry in packages.values():
+        with contextlib.suppress(OSError):
+            for line in (entry / "files").read_text(errors="replace").splitlines():
+                path = Path(line)
+                if path.parent == manager.vendor and line.endswith(KINDS):
+                    units.add(path.name)
+    return units
+
+
+def own_files(manager):
+    """Unit files that were written or linked by hand, and their target when linked."""
+    found = {}
+    for directory in manager.own:
+        with contextlib.suppress(OSError):
+            for entry in sorted(directory.iterdir()):
+                if not entry.name.endswith(KINDS) or entry.name in found:
+                    continue
+                target = os.path.realpath(entry) if entry.is_symlink() else None
+                if target and target.startswith((VENDOR, "/dev/null", str(directory))):
+                    continue
+                if (Path("/") / manager.vendor / entry.name).exists():
+                    continue
+                found[entry.name] = str(entry)
+    if found:
+        owned = run(["/usr/bin/pacman", "-Qo", "--", *found.values()]).stdout
+        found = {name: path for name, path in found.items()
+                 if f"{path} is owned by " not in owned}
+    return found
+
+
+def loaded_units(manager):
+    text = manager.ctl("list-units", "--all", "--plain", "--no-legend",
+                       "--type=service,timer,socket,path").stdout
+    return [line.split()[0] for line in text.splitlines() if line.split()]
+
+
+def template(unit):
+    name, kind = unit.rsplit(".", 1)
+    return f"{name.split('@', 1)[0]}@.{kind}" if "@" in name else None
+
+
+def next_runs(manager):
+    text = manager.ctl("list-timers", "--all", "--output=json").stdout
+    try:
+        return {timer["unit"]: int(timer["next"]) // 1_000_000
+                for timer in json.loads(text) if timer.get("next")}
+    except (ValueError, KeyError, TypeError):
+        return {}
+
+
+def last_words(manager, unit):
+    field = "_SYSTEMD_UNIT" if manager.scope == "system" else "_SYSTEMD_USER_UNIT"
+    text = run(["/usr/bin/journalctl", "--no-pager", "-q", "-b", "-n1", "-o", "cat",
+                f"{field}={unit}"], 5).stdout.strip()
+    return text.splitlines()[-1][:300] if text else ""
+
+
+def display_name(name):
+    base, _, instance = name.partition("@")
+    shown = NAMES.get(base)
+    if shown is None:
+        words = re.sub(r"[-_.]+", " ", base).strip()
+        shown = words[:1].upper() + words[1:]
+    instance = re.sub(r"\\x([0-9a-fA-F]{2})", lambda code: chr(int(code[1], 16)), instance)
+    return f"{shown} ({instance})" if instance else shown
+
+
+def enabled(entry):
+    return entry.get("UnitFileState") in ("enabled", "enabled-runtime")
+
+
+def running(entry):
+    return entry.get("ActiveState") in ("active", "activating", "reloading")
+
+
+def generated(entry):
+    return "/containers/systemd/" in entry.get("SourcePath", "")
+
+
+def is_on(entry):
+    if generated(entry):
+        return entry.get("LoadState") != "masked"
+    return enabled(entry)
+
+
+def group(units, shown, changed):
+    """Rows of units that belong together: one name, one starting the other, or one switch."""
+    rows = {}
+    for unit in units:
+        rows.setdefault(stem(unit), set()).add(unit)
+    for unit in list(units):
+        for other in shown.get(unit, {}).get("TriggeredBy", "").split():
+            if other in units and stem(other) != stem(unit) and stem(other) in rows:
+                rows[stem(unit)] |= rows.pop(stem(other))
+    for name, record in changed.items():
+        together = [row for row, members in rows.items() if members & set(record["units"])]
+        if together:
+            rows[name] = set().union(*[rows.pop(row) for row in together])
+    return rows
+
+
+def own_services(manager):
+    files = own_files(manager)
+    from_packages = package_units(manager, added_packages())
+    loaded = loaded_units(manager)
+    changed = manager.changed("services")
+    wanted = set(files) | {unit for unit in from_packages if "@." not in unit}
+    wanted |= {unit for unit in loaded if template(unit) in from_packages | set(files)}
+    wanted -= {unit for unit in wanted if "@." in unit}
+    for record in changed.values():
+        wanted |= set(record["units"])
+    shown = manager.show(sorted(wanted | {unit for unit in loaded if unit.endswith(".service")}))
+    wanted |= {unit for unit, entry in shown.items() if generated(entry)}
+    wanted = {unit for unit in wanted if unit in shown and not stem(unit).startswith(OURS)
+              and named_reason(unit) is None and stem(unit) not in ("cups", "ipp-usb", "bluetooth")}
+    timers = None
+    rows = []
+    for name, units in sorted(group(wanted, shown, changed).items()):
+        units = sorted(units, key=lambda unit: (KINDS.index("." + unit.rsplit(".", 1)[1]), unit))
+        entries = {unit: shown[unit] for unit in units}
+        record = changed.get(name)
+        states = {entry.get("UnitFileState") for entry in entries.values()}
+        gone = ("not-found",) if record else ("not-found", "masked")
+        if all(entry.get("LoadState") in gone for entry in entries.values()):
+            continue
+        # An interrupted change shows as off, so that it can be turned on again.
+        on = not (record and record["pending"]) and any(is_on(entry) for entry in entries.values())
+        can_switch = (record is not None or on
+                      or bool(states & {"disabled", "linked", "linked-runtime"}))
+        from_package = not any(unit in files or generated(entries[unit]) for unit in units)
+        active = any(running(entry) for entry in entries.values())
+        failed = [unit for unit, entry in entries.items() if entry.get("ActiveState") == "failed"
+                  or entry.get("SubState") == "auto-restart"]
+        if not can_switch and from_package:
+            continue
+        first = entries[units[0]]
+        row = {
+            "scope": manager.scope, "id": name, "name": display_name(name), "units": units,
+            "description": "" if (first.get("Description") or units[0]) in units
+            else first["Description"],
+            "on": on, "can_switch": can_switch, "state": "stopped",
+            "unused": from_package and record is None and not on and not active and not failed,
+        }
+        services = [unit for unit in units if unit.endswith(".service")]
+        timer = [unit for unit in units if unit.endswith(".timer")
+                 and entries[unit].get("ActiveState") == "active"]
+        busy = [unit for unit in services if running(entries[unit])]
+        if failed:
+            row["state"] = "failed"
+            row["reason"] = last_words(manager, failed[0]) or entries[failed[0]].get("Result", "")
+            row["since"] = timestamp(entries[failed[0]].get("StateChangeTimestamp"))
+        elif busy or active and not timer:
+            row["state"] = "running"
+            row["memory"] = sum(int(value) for unit in busy
+                                if (value := entries[unit].get("MemoryCurrent", "")).isdigit()
+                                and int(value) < 1 << 62)
+        elif timer:
+            timers = next_runs(manager) if timers is None else timers
+            row["state"] = "waiting"
+            row["next"] = timers.get(timer[0])
+        row["starts"] = starts(units, entries, on, manager.scope)
+        rows.append(row)
+    return rows
+
+
+def starts(units, entries, on, scope):
+    if not on:
+        return "never"
+    if any(unit.endswith(".timer") and enabled(entries[unit]) for unit in units):
+        return "schedule"
+    if any(unit.endswith(".service") and is_on(entries[unit]) for unit in units):
+        return "computer" if scope == "system" else "sign-in"
+    return "needed"
+
+
+def timestamp(value):
+    return int(value[1:]) if value and value[1:].isdigit() else None
+
+
+def part_states(manager):
+    states, changed = {}, manager.changed("parts")
+    for name, part in PARTS.items():
+        shown = manager.show(part["units"])
+        entry = shown.get(part["on"][0], {})
+        if part["mask"] and entry.get("LoadState") == "masked" or \
+                entry.get("LoadState") not in (None, "not-found"):
+            pending = changed.get(name, {}).get("pending", False)
+            states[name] = enabled(entry) and not pending
+    return states
+
+
+def listing():
+    system, user = Manager("system"), Manager("user")
+    return {"parts": part_states(system), "services": own_services(system) + own_services(user)}
+
+
+def uses(name):
+    """Names of the devices that stop working with a part of the system."""
+    if name == "bluetooth":
+        text = run(["/usr/bin/bluetoothctl", "--timeout", "2", "devices", "Connected"], 4).stdout
+        return [line.split(" ", 2)[2] for line in text.splitlines()
+                if line.startswith("Device ") and len(line.split(" ", 2)) == 3]
+    if name == "printers":
+        return run(["/usr/bin/lpstat", "-e"], 6).stdout.split()
+    raise Refused("invalid", name)
+
+
+# --- Changes --------------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def one_at_a_time(manager):
+    path = Path("/run/enzimos-services.lock") if manager.scope == "system" else \
+        Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent")) / "enzimos-services.lock"
+    with path.open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def enabling_links(manager, units):
+    """The links that start `units`, by wish of a target or under another name.
+
+    `systemctl disable` would follow Also= to units that have a switch of their own.
+    """
+    found = {}
+    for directory in manager.links:
+        for path in directory.glob("*"):
+            if path.is_symlink() and path.name not in units \
+                    and os.path.basename(os.readlink(path)) in units:
+                found[str(path)] = os.readlink(path)
+        for kind in ("wants", "requires", "upholds"):
+            for path in directory.glob(f"*.{kind}/*"):
+                if path.is_symlink() and (path.name in units
+                                          or os.path.basename(os.readlink(path)) in units):
+                    found[str(path)] = os.readlink(path)
+    return found
+
+
+def for_every_account(unit):
+    return any(link for folder in ("/etc/systemd/user", "/usr/lib/systemd/user")
+               for link in Path(folder).glob(f"*.*/{unit}"))
+
+
+def snapshot(manager, units, mask):
+    """How `units` are now, and which of them have to be masked to stay off."""
+    shown = {unit: entry for unit, entry in manager.show(units).items()
+             if entry.get("LoadState") != "not-found"}
+    return {
+        "units": sorted(shown),
+        "active": [unit for unit, entry in shown.items() if running(entry)],
+        "enabled": [unit for unit, entry in shown.items() if is_on(entry)],
+        "links": enabling_links(manager, shown),
+        "masked": [unit for unit, entry in shown.items() if entry.get("LoadState") != "masked"
+                   and (mask or generated(entry)
+                        or manager.scope == "user" and for_every_account(unit))],
+    }
+
+
+def undo(manager, record):
+    """Puts back the masks and links that `switch_off` took from `record`'s units."""
+    if record["masked"]:
+        manager.ctl("unmask", "--", *record["masked"], check=True)
+    for path, target in record["links"].items():
+        if not os.path.lexists(path):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(target, path)
+    manager.ctl("daemon-reload", check=True)
+
+
+def start(manager, units, verb="start"):
+    shown = manager.show(units)
+    # A one-off job can run for hours, and a printer may be unplugged: only ask for those.
+    ask = [unit for unit in units if unit == "ipp-usb.service"
+           or shown.get(unit, {}).get("Type") == "oneshot"]
+    rest = [unit for unit in units if unit not in ask]
+    if ask:
+        manager.ctl(verb, "--no-block", "--", *ask, check=True)
+    if rest:
+        manager.ctl(verb, "--", *rest, timeout=100, check=True)
+
+
+def start_again(manager, record):
+    """Starts what ran before, or else what would start by itself, but no finished job."""
+    shown = manager.show(record["enabled"])
+    start(manager, record["active"] or [unit for unit in record["enabled"]
+                                        if shown.get(unit, {}).get("Type") != "oneshot"])
+
+
+def stop(manager, units):
+    sockets_first = sorted(units, key=lambda unit: unit.endswith(".service"))
+    manager.ctl("stop", "--", *sockets_first, timeout=100, check=True)
+
+
+def switch_off(manager, kind, name, units, mask=False):
+    record = snapshot(manager, units, mask)
+    earlier = manager.changed(kind).get(name)
+    if earlier:
+        # Masks of an earlier change are still ours. It also took the links and stopped the
+        # units, unless they were turned on again since then.
+        record["masked"] = sorted({*record["masked"], *earlier["masked"]})
+        if earlier["pending"] or not record["enabled"]:
+            record["links"] = {**earlier["links"], **record["links"]}
+            record["active"] = earlier["active"]
+            record["enabled"] = earlier["enabled"]
+    # On disk before the first change, so that an interrupted one can be turned on again.
+    manager.remember(kind, name, {**record, "pending": True})
+    try:
+        if record["masked"]:
+            manager.ctl("mask", "--", *record["masked"], check=True)
+        for path in record["links"]:
+            Path(path).unlink(missing_ok=True)
+        manager.ctl("daemon-reload", check=True)
+        if busy := [unit for unit, entry in manager.show(record["units"]).items()
+                    if running(entry) or entry.get("ActiveState") == "failed"]:
+            stop(manager, busy)
+        manager.ctl("reset-failed", "--", *record["units"])
+        time.sleep(0.5)
+        if held := [unit for unit, entry in manager.show(record["units"]).items()
+                    if running(entry)]:
+            raise Refused("held", held[0])
+    except (Refused, OSError, subprocess.TimeoutExpired):
+        with contextlib.suppress(Refused, OSError, subprocess.TimeoutExpired):
+            undo(manager, record)
+            manager.remember(kind, name, None)
+            start(manager, record["active"])
+        raise
+    manager.remember(kind, name, {**record, "pending": False})
+
+
+def switch_on(manager, kind, name, units, preferred=None):
+    if record := manager.changed(kind).get(name):
+        manager.remember(kind, name, {**record, "pending": True})
+        undo(manager, record)
+        manager.remember(kind, name, None)
+        start_again(manager, record)
+        return
+    shown = manager.show(units)
+    if any(is_on(shown.get(unit, {})) for unit in (preferred[:1] if preferred else units)):
+        return
+    if preferred:
+        # A mask that was not made here stays, except that the switch itself then has to fail.
+        wanted = [unit for unit in preferred
+                  if unit == preferred[0] or shown.get(unit, {}).get("LoadState") == "loaded"]
+    else:
+        # What was never on: its schedule, itself, or its socket.
+        wanted = [unit for kind in (".timer", ".service", ".socket", ".path") for unit in shown
+                  if unit.endswith(kind) and shown[unit].get("UnitFileState")
+                  in ("disabled", "linked", "linked-runtime")][:1]
+    if not wanted:
+        raise Refused("failed")
+    manager.ctl("enable", "--", *wanted, check=True)
+    start(manager, wanted)
+
+
+def switch_parts(manager, on, names):
+    for name in names:
+        if name not in PARTS:
+            raise Refused("invalid", name)
+    if not on:
+        refuse_protected(manager, [unit for name in names for unit in PARTS[name]["units"]])
+    for name in names:
+        part = PARTS[name]
+        if on:
+            switch_on(manager, "parts", name, part["units"], part["on"])
+        else:
+            switch_off(manager, "parts", name, part["units"], part["mask"])
+
+
+def switch_services(manager, on, names):
+    rows = {row["id"]: row["units"] for row in own_services(manager)}
+    for name in names:
+        if name not in rows:
+            raise Refused("missing", name)
+        if not on:
+            refuse_protected(manager, rows[name])
+    for name in names:
+        (switch_on if on else switch_off)(manager, "services", name, rows[name])
+
+
+def main(argv):
+    match argv:
+        case ["list"]:
+            print(json.dumps(listing()))
+        case ["protected"]:
+            print(json.dumps(reasons(Manager("system"))))
+        case ["uses", name]:
+            print(json.dumps(uses(name)))
+        case [verb, ("part" | "system" | "user") as scope, *names] if names:
+            if (os.geteuid() == 0) != (scope != "user"):
+                raise Refused("invalid", scope)
+            manager = Manager("user" if scope == "user" else "system")
+            with one_at_a_time(manager):
+                if verb in ("on", "off"):
+                    change = switch_parts if scope == "part" else switch_services
+                    change(manager, verb == "on", names)
+                elif verb in ("start", "stop", "restart") and scope != "part":
+                    refuse_protected(manager, names)
+                    stop(manager, names) if verb == "stop" else start(manager, names, verb)
+                else:
+                    raise Refused("invalid", verb)
+        case _:
+            raise Refused("invalid")
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except Refused as error:
+        print(json.dumps({"error": error.code, "detail": error.detail}))
+        raise SystemExit(3) from None
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(json.dumps({"error": "failed", "detail": str(error)[:300]}))
+        raise SystemExit(1) from None

@@ -746,18 +746,7 @@ impl SettingsApp {
                 .control(enz_text(format!("{value}%")).into_element())
                 .enabled(false).into_element())
         } else if key == OptionKey::AnimationStyle {
-            self.choice_setting(
-                entry.route,
-                enzimos_shell::motion::style_label(value as u8),
-                (0..=3)
-                    .map(|style| {
-                        (
-                            enzimos_shell::motion::style_label(style).into(),
-                            Message::Change(Change::Compositor(key, i32::from(style))),
-                        )
-                    })
-                    .collect(),
-            )
+            self.motion_choice()
         } else if key == OptionKey::BorderColor {
             use enzimos_shell::desktop_preferences::BorderColor;
             self.choice_setting(

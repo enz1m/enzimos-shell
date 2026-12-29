@@ -166,6 +166,7 @@ impl SettingsApp {
             Message::AgentDeadline => self.agent_deadline(),
             Message::Controls(message) => self.controls_message(message),
             Message::Numeric(message) => self.numeric_message(message),
+            Message::Example(message) => self.example_message(message),
             Message::System(message) => self.system_message(message),
             Message::Users(message) => self.users_message(message),
             Message::Background(message) => self.background_message(message),
@@ -847,7 +848,7 @@ impl SettingsApp {
                         }
                     }
                 }
-                let preview = if self.page == Page::Appearance {
+                let preview = if matches!(self.page, Page::Appearance | Page::Windows) {
                     self.warm_wallpaper_preview()
                 } else {
                     Task::none()

@@ -19,6 +19,8 @@ pub(super) mod components;
 mod control_editor;
 #[path = "settings_dev_tools.rs"]
 mod dev_tools;
+#[path = "settings_examples.rs"]
+mod examples;
 #[path = "settings_fonts.rs"]
 mod fonts;
 #[path = "settings_googlebook.rs"]
@@ -130,6 +132,7 @@ enum Message {
     Startup(settings_startup::Message),
     Controls(control_editor::Message),
     Numeric(numeric::Message),
+    Example(examples::Message),
     SearchSettings(quick_search_settings::Message),
     Wallpaper(wallpaper_settings::Message),
     System(system_pages::Message),
@@ -244,6 +247,7 @@ struct SettingsApp {
     assistant_ai: bool,
     local_ai: local_ai_settings::State,
     numeric: numeric::State,
+    example: examples::State,
     controls: control_editor::State,
     wallpaper: wallpaper_settings::State,
     system: system_pages::State,
@@ -438,6 +442,7 @@ impl SettingsApp {
             viewport_width: 1024.0,
             viewport_height: 768.0,
             nav: NavSplitState::new(),
+            example: examples::State::default(),
             prewarm: None,
             busy: false,
             resetting_layout: false,

@@ -481,28 +481,6 @@ impl SettingsApp {
         )
     }
 
-    fn window_frame_setting(&self) -> Element<'_, Message> {
-        let current = self.tokens().window_frame;
-        // Clear refracting glass (no blur) leaves window content unreadable
-        // over other windows: Settings offers the frosted materials only.
-        let choices = enzui_theme::WindowFrame::NAMES
-            .iter()
-            .filter(|name| !matches!(**name, "glass" | "clear"))
-            .filter_map(|name| enzui_theme::WindowFrame::from_name(name))
-            .map(|frame| {
-                (
-                    window_frame_label(frame).to_owned(),
-                    Message::Theme(Action::WindowFrame(frame)),
-                )
-            })
-            .collect();
-        self.choice_setting(
-            "appearance/window_frame",
-            window_frame_label(current),
-            choices,
-        )
-    }
-
     fn button_shape_setting(&self) -> Element<'_, Message> {
         use enzui_theme::RadiusStep;
         let current = self.tokens().shape.button;
@@ -589,8 +567,7 @@ impl SettingsApp {
     pub(super) fn shape_rows(&self) -> iced::widget::Column<'_, Message> {
         let choices = self.theme_choices();
                 column![
-                    self.page_only(|| self.shape_preview()),
-                    self.window_frame_setting(),
+                    self.material_choice(),
                     self.window_buttons_setting(),
                     self.button_shape_setting(),
                     self.focus_ring_setting(),
@@ -839,18 +816,6 @@ pub(super) fn update(
             }
             store.save()
         }
-    }
-}
-
-fn window_frame_label(frame: enzui_theme::WindowFrame) -> &'static str {
-    match frame.name() {
-        "opaque" => tr("shell-window-frame-opaque"),
-        "frosted" => tr("shell-window-frame-frosted"),
-        "flat_frosted" => tr("shell-window-frame-flat-frosted"),
-        "subtle" => tr("shell-window-frame-subtle"),
-        "glass" => tr("shell-window-frame-glass"),
-        "clear" => tr("shell-window-frame-clear"),
-        _ => tr("shell-window-frame-app"),
     }
 }
 

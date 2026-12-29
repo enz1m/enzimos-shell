@@ -7,6 +7,7 @@ pub(crate) mod later;
 pub mod maintenance;
 pub mod memory;
 pub mod model;
+pub mod motion;
 pub mod origin;
 pub mod payload;
 pub mod preferences;

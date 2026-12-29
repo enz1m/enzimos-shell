@@ -222,7 +222,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn warm_wallpaper_preview(&mut self) -> Task<AppMessage> {
-        if self.page != Page::Appearance || self.closing || !self.wallpaper.supported {
+        if !matches!(self.page, Page::Appearance | Page::Windows) || self.closing || !self.wallpaper.supported {
             return Task::none();
         }
         let before = self.wallpaper.displayed(&self.settings.wallpaper);
@@ -528,7 +528,7 @@ impl SettingsApp {
                     .refresh_preview(&self.settings.wallpaper, before, live_color),
             ]);
         }
-        let preview = if self.page == Page::Appearance && !self.closing {
+        let preview = if matches!(self.page, Page::Appearance | Page::Windows) && !self.closing {
             self.wallpaper
                 .refresh_preview(&self.settings.wallpaper, before, live_color)
         } else {

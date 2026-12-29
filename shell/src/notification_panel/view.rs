@@ -239,8 +239,7 @@ impl Shell {
             .toast_leaving
             .get(&(entry.key.epoch, entry.key.id))
         {
-            let t =
-                1.0 - (1.0 - super::motion::Timing::progress(at.elapsed(), timing.leave)).powi(3);
+            let t = timing.exit(at.elapsed());
             dx = travel * t * if from_left { -1.0 } else { 1.0 };
             open = 1.0 - t;
         }

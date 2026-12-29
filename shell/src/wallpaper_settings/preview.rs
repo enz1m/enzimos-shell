@@ -299,12 +299,11 @@ impl State {
         path: String,
         handle: iced::widget::image::Handle,
     ) -> Task<AppMessage> {
-        self.remember_handle(path.clone(), handle);
+        self.remember_handle(path.clone(), handle.clone());
         self.preview_warming = Some((epoch, path.clone()));
-        Task::perform(
-            async { tokio::time::sleep(Duration::from_millis(70)).await },
-            move |()| message(Message::PreviewWarm(epoch, path)),
-        )
+        // A page at rest draws no further frame by itself once the picture is uploaded.
+        iced::widget::image::allocate(handle)
+            .map(move |_| message(Message::PreviewWarm(epoch, path.clone())))
     }
 
     fn remember_handle(&mut self, path: String, handle: iced::widget::image::Handle) {

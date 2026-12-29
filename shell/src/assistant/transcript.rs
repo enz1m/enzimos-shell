@@ -1198,6 +1198,15 @@ impl Transcript {
                     live.reply = reply;
                 }
             }
+            "message.completed" if event["discarded"] == true => {
+                let Some(live) = self.live.as_mut() else {
+                    return;
+                };
+                live.streamed_message = false;
+                live.reply.clear();
+                let (start, message) = (live.start, live.message);
+                self.reply(start, message, "", false);
+            }
             "message.completed" => {
                 if let Some(live) = self.live.as_mut()
                     && !std::mem::take(&mut live.streamed_message)
@@ -1781,6 +1790,24 @@ mod tests {
         ] {
             assert!(rows.contains(&row), "{row:?} is missing");
         }
+    }
+
+    #[test]
+    fn a_discarded_reply_leaves_the_chat() {
+        let mut transcript = Transcript::default();
+        transcript.begin("Find my notes", vec![]);
+        let rows = transcript.rows.len();
+        transcript.apply(&json!({"type": "message.delta", "text": "I will look."}));
+        assert!(transcript.rows.len() > rows);
+        transcript.apply(
+            &json!({"type": "message.completed", "content": "I will look.", "discarded": true}),
+        );
+        assert_eq!(transcript.rows.len(), rows);
+        transcript.apply(&json!({"type": "message.completed", "content": "Try again."}));
+        assert!(matches!(
+            transcript.rows.last().map(|row| &row.body),
+            Some(Body::Markdown { text, .. }) if text.as_ref() == "Try again."
+        ));
     }
 
     #[test]

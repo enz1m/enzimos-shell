@@ -877,6 +877,7 @@ fn demo_safety() -> enzimos::Safety {
         repository_bytes: Some(212_000_000_000),
         lists: Some((system, home)),
         points_error: None,
+        points_busy: false,
         lists_points: false,
         lists_candidates: false,
         points: Some(points),

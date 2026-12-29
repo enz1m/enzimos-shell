@@ -1187,6 +1187,8 @@ pub struct Safety {
     /// Recovery points, when the backend offers `backup-points`.
     pub points: Option<Vec<super::backups::Point>>,
     pub points_error: Option<String>,
+    /// The list could not be read only because another system job is running.
+    pub points_busy: bool,
     /// Lists this system offers that [`Lists`] brings after the page.
     pub lists_points: bool,
     pub lists_candidates: bool,
@@ -1225,6 +1227,8 @@ pub struct Safety {
 #[derive(Clone, Debug)]
 pub struct Lists {
     pub points: Option<Result<Vec<super::backups::Point>, String>>,
+    /// Another system job kept the points from being read this time.
+    pub points_busy: bool,
     pub candidates: Option<Vec<super::backup_setup::Candidate>>,
 }
 
@@ -1244,13 +1248,17 @@ impl Safety {
         if self.lists_points {
             self.points.clone_from(&previous.points);
             self.points_error.clone_from(&previous.points_error);
+            self.points_busy = previous.points_busy;
         }
         if self.lists_candidates {
             self.candidates.clone_from(&previous.candidates);
         }
     }
     pub fn set_lists(&mut self, lists: Lists) {
-        if let Some(points) = lists.points {
+        // A list already on screen stays while another job holds the drive.
+        let keep = lists.points_busy && self.points.is_some();
+        if let Some(points) = lists.points.filter(|_| !keep) {
+            self.points_busy = lists.points_busy;
             (self.points, self.points_error) = match points {
                 Ok(points) => (Some(points), None),
                 Err(error) => (None, Some(error)),
@@ -1334,6 +1342,7 @@ impl Safety {
             lists: None,
             points: None,
             points_error: None,
+            points_busy: false,
             lists_points: false,
             lists_candidates: false,
             home_retention: history

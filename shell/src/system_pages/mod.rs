@@ -1755,6 +1755,7 @@ mod job_tests {
         };
         let listed = || {
             Message::Backups(backups::BackupsMessage::Listed(Lists {
+                points_busy: false,
                 points: Some(Ok(Vec::new())),
                 candidates: None,
             }))
@@ -1781,6 +1782,7 @@ mod job_tests {
 
         let _ = app.system_message(listed());
         let _ = app.system_message(Message::Backups(backups::BackupsMessage::Listed(Lists {
+            points_busy: false,
             points: Some(Err("no answer".into())),
             candidates: None,
         })));

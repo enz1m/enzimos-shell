@@ -1070,6 +1070,7 @@ impl SystemSettings {
         let Some(backend) = self.enzimos().await else {
             return enzimos::Lists {
                 points: points.then(|| Err(enzimos::Refusal::Unavailable.message())),
+                points_busy: false,
                 candidates: None,
             };
         };
@@ -1078,7 +1079,9 @@ impl SystemSettings {
                 return None;
             }
             let listed = backend.slow_query("backup-points").await;
-            Some(
+            let busy = matches!(&listed, Err(enzimos::Refusal::Code(code))
+                if matches!(code.as_str(), "service-busy" | "job-store-busy" | "backup-destination-busy"));
+            Some((
                 listed
                     .map(|value| super::backups::points(&value))
                     .map_err(|refusal| match refusal {
@@ -1087,7 +1090,8 @@ impl SystemSettings {
                         }
                         refusal => refusal.message(),
                     }),
-            )
+                busy,
+            ))
         };
         let candidates = async {
             if !candidates {
@@ -1097,7 +1101,13 @@ impl SystemSettings {
             super::backup_setup::candidates(&value).ok()
         };
         let (points, candidates) = tokio::join!(points, candidates);
-        enzimos::Lists { points, candidates }
+        let (points, points_busy) =
+            points.map_or((None, false), |(points, busy)| (Some(points), busy));
+        enzimos::Lists {
+            points,
+            points_busy,
+            candidates,
+        }
     }
 }
 

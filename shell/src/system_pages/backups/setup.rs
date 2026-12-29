@@ -1036,6 +1036,7 @@ mod tests {
         };
         let listed = || {
             Message::Backups(BackupsMessage::Listed(Lists {
+                points_busy: false,
                 points: None,
                 candidates: Some(Vec::new()),
             }))
@@ -1048,6 +1049,7 @@ mod tests {
             let _ = app.system_message(Message::Backups(BackupsMessage::Setup(SetupMessage::Open)));
             assert!(app.system.backups.listing);
             let _ = app.system_message(Message::Backups(BackupsMessage::Listed(Lists {
+                points_busy: false,
                 points: None,
                 candidates: None,
             })));

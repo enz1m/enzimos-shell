@@ -66,6 +66,14 @@ impl SettingsApp {
         let locale = enzimos_shell::i18n::current();
         let saving = self.busy_with(|request| matches!(request, Request::Proxy(_)));
         let interactive = writes && !saving;
+        // An empty field shows its example instead.
+        let wrong = |value: &str, valid: bool, message: &'static str| {
+            if valid || value.trim().is_empty() {
+                ""
+            } else {
+                tr(message)
+            }
+        };
         let mut rows = column![
             form_row(tr("shell-network-proxy-mode"))
                 .id_prefix("control-network-proxy-mode")
@@ -91,6 +99,11 @@ impl SettingsApp {
                             &edit.host,
                             |value| form(Form::ProxyHost(value)),
                         )
+                        .error(wrong(
+                            &edit.host,
+                            edit.valid_host(),
+                            "shell-network-proxy-host-invalid",
+                        ))
                         .id("network-proxy-host".into())
                         .enabled(interactive)
                         .into_element(),
@@ -102,6 +115,11 @@ impl SettingsApp {
                             &edit.port,
                             |value| form(Form::ProxyPort(value)),
                         )
+                        .error(wrong(
+                            &edit.port,
+                            edit.valid_port(),
+                            "shell-network-proxy-port-invalid",
+                        ))
                         .id("network-proxy-port".into())
                         .enabled(interactive)
                         .into_element(),
@@ -116,6 +134,11 @@ impl SettingsApp {
                         |value| form(Form::ProxyPac(value)),
                     )
                     .description(locale.text("shell-network-proxy-pac-description"))
+                    .error(wrong(
+                        &edit.pac,
+                        edit.valid_pac(),
+                        "shell-network-proxy-pac-invalid",
+                    ))
                     .id("network-proxy-pac".into())
                     .enabled(interactive)
                     .into_element(),
@@ -132,6 +155,11 @@ impl SettingsApp {
                     |value| form(Form::ProxyBypass(value)),
                 )
                 .description(locale.text("shell-network-proxy-bypass-description"))
+                .error(wrong(
+                    &edit.bypass,
+                    edit.valid_bypass(),
+                    "shell-network-proxy-bypass-invalid",
+                ))
                 .id("network-proxy-bypass".into())
                 .enabled(interactive)
                 .into_element(),

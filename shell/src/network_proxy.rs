@@ -105,13 +105,25 @@ impl Configuration {
     pub fn valid(&self) -> bool {
         match self.mode {
             Mode::Off => true,
-            Mode::Manual => {
-                host(self.host.trim()).is_some()
-                    && self.port.trim().parse::<u16>().is_ok_and(|port| port != 0)
-                    && bypass(&self.bypass).is_some()
-            }
-            Mode::Automatic => pac(self.pac.trim()) && bypass(&self.bypass).is_some(),
+            Mode::Manual => self.valid_host() && self.valid_port() && self.valid_bypass(),
+            Mode::Automatic => self.valid_pac() && self.valid_bypass(),
         }
+    }
+
+    pub fn valid_host(&self) -> bool {
+        host(self.host.trim()).is_some()
+    }
+
+    pub fn valid_port(&self) -> bool {
+        self.port.trim().parse::<u16>().is_ok_and(|port| port != 0)
+    }
+
+    pub fn valid_bypass(&self) -> bool {
+        bypass(&self.bypass).is_some()
+    }
+
+    pub fn valid_pac(&self) -> bool {
+        pac(self.pac.trim())
     }
 
     fn payload(&self) -> Option<String> {
@@ -307,6 +319,23 @@ pub(crate) async fn apply(controls: &SystemControls, config: &Configuration) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wrong_host_or_port_is_named_and_an_unreachable_host_is_accepted() {
+        let config = |host: &str, port: &str| Configuration {
+            mode: Mode::Manual,
+            host: host.into(),
+            port: port.into(),
+            ..Configuration::default()
+        };
+        assert!(config("proxy.invalid", "8080").valid());
+        let wrong = config("not a valid host", "8080");
+        assert!(!wrong.valid_host() && wrong.valid_port() && !wrong.valid());
+        for port in ["notaport", "0", "65536", "80800000"] {
+            let wrong = config("proxy.invalid", port);
+            assert!(wrong.valid_host() && !wrong.valid_port() && !wrong.valid());
+        }
+    }
 
     #[test]
     fn proxy_modes_replace_the_manual_environment_and_admit_only_config_data() {

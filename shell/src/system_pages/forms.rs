@@ -422,7 +422,7 @@ impl SettingsApp {
             }
             Form::ProxyPort(port) => {
                 if let Some(proxy) = &mut forms.proxy {
-                    proxy.port = port.chars().take(5).collect();
+                    proxy.port = port.chars().take(64).collect();
                 }
             }
             Form::ProxyBypass(bypass) => {

@@ -584,8 +584,8 @@ impl SettingsApp {
             .id("printer-manual-add".into());
         let manual: Element<'a, Parent> = if let Some((name, address)) = &forms.printer_address {
             let adding = self.busy_with(|r| matches!(r, Request::PrinterAdd(_)));
-            let valid = enzimos_shell::cups_admin::display_name(name).is_some()
-                && enzimos_shell::cups_admin::manual_uri(address).is_some();
+            let valid_address = enzimos_shell::cups_admin::manual_uri(address).is_some();
+            let valid = enzimos_shell::cups_admin::display_name(name).is_some() && valid_address;
             let fields = column![
                 enzui_widgets::text_field::enz_text_field(
                     tr("shell-printer-manual-name"),
@@ -603,6 +603,11 @@ impl SettingsApp {
                     |value| form(Form::PrinterAddress(true, value))
                 )
                 .description(tr("shell-printer-address-help"))
+                .error(if valid_address || address.trim().is_empty() {
+                    ""
+                } else {
+                    tr("shell-printer-address-invalid")
+                })
                 .on_submit(form(Form::AddManualPrinter))
                 .id("printer-manual-address".into())
                 .enabled(writes && !adding)

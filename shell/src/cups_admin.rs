@@ -89,6 +89,7 @@ fn explain(error: &str) -> String {
     } else if lower.contains("unable to connect")
         || lower.contains("timed out")
         || lower.contains("connection refused")
+        || lower.contains("device error")
     {
         tr("shell-the-printer-did-not-answer-check-that-it-is-on-and-on-this-network").into()
     } else {

@@ -16,7 +16,7 @@
 
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration, ThemeIntegrationConfig};
 use enzui_core::theme_file::{ThemeLoadOp, ThemePaths};
-use enzui_theme::font_source::{DesktopFontBackend, FontPreferenceEvent, SettingsFileFontBackend};
+use enzui_theme::font_source::{FontPreferenceEvent, FontPreferenceRead};
 use enzui_theme::text_scale::TextScale;
 use enzui_theme::{EnzTheme, EnzThemeMode, Palette, WeightRung};
 use enzui_widgets::icon::enz_icon;
@@ -44,18 +44,21 @@ const SCREEN_MARGIN: f32 = 16.0;
 /// The desktop's theme, already loaded, and its feeds. A prompt is measured
 /// before it opens, so it can't wait for the feeds to deliver the text size.
 pub fn themes() -> (ThemeIntegration, iced::Task<ThemeEvent>) {
-    let (themes, boot, loaded) = load_themes();
+    let (themes, boot, loaded) = load_themes(true);
     (themes, iced::Task::batch([boot, loaded]))
 }
 
 /// The desktop's theme as it is now. Loading it also publishes the text size;
 /// the task gives the renderer the desktop's font.
 pub fn theme<M: Send + 'static>() -> (EnzTheme, iced::Task<M>) {
-    let (themes, _, loaded) = load_themes();
-    (themes.theme().clone(), loaded.discard())
+    let (themes, boot, loaded) = load_themes(false);
+    // The font feed deduplicates defaults when it creates the task.
+    (themes.theme().clone(), boot.chain(loaded).discard())
 }
 
-fn load_themes() -> (
+fn load_themes(
+    watch_motion: bool,
+) -> (
     ThemeIntegration,
     iced::Task<ThemeEvent>,
     iced::Task<ThemeEvent>,
@@ -63,19 +66,22 @@ fn load_themes() -> (
     let (mut themes, boot) = ThemeIntegration::boot_with(
         ThemeIntegrationConfig::from_env()
             .shared_theme_only()
-            .follow_system_theme(false),
+            .follow_system_theme(false)
+            .follow_system_reduced_motion(watch_motion),
     );
     let theme = ThemeLoadOp::new(&ThemePaths::from_env().without_app(), 0).execute();
-    let fonts = SettingsFileFontBackend::from_env().read();
+    let (mode, scale, fonts) = desktop_appearance();
+    let fonts = FontPreferenceRead::Delivered(fonts.preferences());
     let loaded = iced::Task::batch([
         themes.update(ThemeEvent::Loaded(theme)),
         themes.update(ThemeEvent::Fonts(FontPreferenceEvent::Initial(fonts))),
     ]);
-    follow_appearance(&mut themes);
+    themes.set_mode_override(Some(mode));
+    themes.set_user_text_scale(Some(scale));
     (themes, boot, loaded)
 }
 
-fn desktop_appearance() -> (EnzThemeMode, TextScale) {
+fn desktop_appearance() -> (EnzThemeMode, TextScale, crate::font_settings::Fonts) {
     let settings = crate::settings::Store::from_environment()
         .and_then(|store| store.load().ok())
         .unwrap_or_default();
@@ -85,12 +91,12 @@ fn desktop_appearance() -> (EnzThemeMode, TextScale) {
     } else {
         EnzThemeMode::Dark
     };
-    (mode, scale)
+    (mode, scale, settings.fonts)
 }
 
 /// Apply desktop preferences before measuring the prompt, without querying the portal itself.
 pub fn follow_appearance(themes: &mut ThemeIntegration) {
-    let (mode, scale) = desktop_appearance();
+    let (mode, scale, _) = desktop_appearance();
     themes.set_mode_override(Some(mode));
     themes.set_user_text_scale(Some(scale));
 }
@@ -112,7 +118,7 @@ fn appearance_changes() -> impl iced::futures::Stream<Item = ThemeEvent> {
         use iced::futures::SinkExt;
         let mut shown = None;
         loop {
-            let (mode, scale) = desktop_appearance();
+            let (mode, scale, _) = desktop_appearance();
             if shown.replace((mode, scale)) != Some((mode, scale)) {
                 let theme = match mode {
                     EnzThemeMode::Light => EnzTheme::light(),

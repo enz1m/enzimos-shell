@@ -267,7 +267,13 @@ impl Fonts {
         document: &ThemeDocument,
         mode: EnzThemeMode,
     ) {
-        use enzui_core::font_preferences::{DesktopFontPreferences, FontPreferencePolicy};
+        let mut policy = enzui_core::font_preferences::FontPreferencePolicy::new();
+        policy.set_platform(Some(self.preferences()));
+        enzui_core::font_preferences::apply_to_theme(theme, document, mode, &policy);
+    }
+
+    pub(crate) fn preferences(&self) -> enzui_core::font_preferences::DesktopFontPreferences {
+        use enzui_core::font_preferences::DesktopFontPreferences;
         let mut preferences = DesktopFontPreferences::new();
         for (slot, role) in [
             (Slot::Interface, enzui_theme::FontRole::Ui),
@@ -276,9 +282,7 @@ impl Fonts {
         ] {
             preferences = preferences.with(role, self.description(slot));
         }
-        let mut policy = FontPreferencePolicy::new();
-        policy.set_platform(Some(preferences));
-        enzui_core::font_preferences::apply_to_theme(theme, document, mode, &policy);
+        preferences
     }
 
     pub fn description(&self, slot: Slot) -> String {

@@ -1,13 +1,17 @@
 //! Renders image or colour wallpaper surfaces for the desktop.
+use enzimos_shell::desktop_preferences::{bundled_counterpart, bundled_for_shape, bundled_light};
 use enzimos_shell::{
     delegate_surface_scale,
     i18n::diagnostic as tr,
     surface_scale::{ScaleHandler, ScaleProtocols, SurfaceScale},
 };
 use std::env;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use wayland_protocols::wp::alpha_modifier::v1::client::{
+    wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1, wp_alpha_modifier_v1::WpAlphaModifierV1,
+};
 
 use raster::{RgbaImage, imageops};
 use smithay_client_toolkit::{
@@ -33,6 +37,7 @@ use wayland_client::{
 
 const FADE: Duration = Duration::from_millis(280);
 
+#[derive(Clone)]
 struct Preferences {
     color: [u8; 3],
     image: Option<PathBuf>,
@@ -87,7 +92,74 @@ impl Preferences {
     }
 }
 
-fn pixels(settings: &Preferences, width: u32, height: u32) -> Result<Vec<[u8; 3]>, String> {
+// Keep only the two bundled variants per output. File-backed cache pages can
+// be reclaimed while the desktop is idle. Never cache an imported picture.
+struct PictureCache {
+    file: PathBuf,
+    key: [u8; 8],
+}
+
+impl PictureCache {
+    fn new(settings: &Preferences, width: u32, height: u32, slot: usize) -> Option<Self> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let image = settings.image.as_ref()?;
+        bundled_counterpart(image)?;
+        let path = if settings.fit == "fill" {
+            bundled_for_shape(image, width, height)
+        } else {
+            image.clone()
+        };
+        let meta = path.metadata().ok()?;
+        let mut hash = DefaultHasher::new();
+        (
+            path,
+            meta.len(),
+            meta.modified().ok()?,
+            width,
+            height,
+            settings.color,
+            &settings.fit,
+        )
+            .hash(&mut hash);
+        let root = env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| env::home_dir().map(|p| p.join(".cache")))?;
+        let mode = if bundled_light(image) {
+            "light"
+        } else {
+            "dark"
+        };
+        Some(Self {
+            file: root.join(format!("enzimos-shell/wallpaper-{slot}-{mode}.rgb")),
+            key: hash.finish().to_ne_bytes(),
+        })
+    }
+
+    fn open(&self, count: usize) -> Option<std::fs::File> {
+        let mut file = std::fs::File::open(&self.file).ok()?;
+        let mut key = [0; 8];
+        file.read_exact(&mut key).ok()?;
+        (key == self.key && file.metadata().ok()?.len() == 8 + count as u64 * 3).then_some(file)
+    }
+
+    fn save(&self, pixels: &[[u8; 3]]) -> std::io::Result<()> {
+        let dir = self.file.parent().expect("Wallpaper cache directory");
+        std::fs::create_dir_all(dir)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+        tmp.write_all(&self.key)?;
+        tmp.write_all(pixels.as_flattened())?;
+        tmp.persist(&self.file)?;
+        Ok(())
+    }
+}
+
+fn pixels(
+    settings: &Preferences,
+    width: u32,
+    height: u32,
+    slot: usize,
+) -> Result<Vec<[u8; 3]>, String> {
     let count = width
         .checked_mul(height)
         .filter(|size| *size <= 16 * 1024 * 1024)
@@ -95,8 +167,15 @@ fn pixels(settings: &Preferences, width: u32, height: u32) -> Result<Vec<[u8; 3]
     let Some(path) = &settings.image else {
         return Ok(vec![settings.color; count]);
     };
+    let cache = PictureCache::new(settings, width, height, slot);
+    if let Some(mut file) = cache.as_ref().and_then(|c| c.open(count)) {
+        let mut result = vec![[0; 3]; count];
+        if file.read_exact(result.as_flattened_mut()).is_ok() {
+            return Ok(result);
+        }
+    }
     let path = if settings.fit == "fill" {
-        enzimos_shell::desktop_preferences::bundled_for_shape(path, width, height)
+        bundled_for_shape(path, width, height)
     } else {
         path.clone()
     };
@@ -175,6 +254,9 @@ fn pixels(settings: &Preferences, width: u32, height: u32) -> Result<Vec<[u8; 3]
             ]);
         }
     }
+    if let Some(cache) = cache {
+        let _ = cache.save(&result);
+    }
     Ok(result)
 }
 
@@ -204,6 +286,7 @@ struct Screen {
     output: wl_output::WlOutput,
     layer: LayerSurface,
     scale: SurfaceScale,
+    alpha: Option<WpAlphaModifierSurfaceV1>,
     pixels: Vec<[u8; 3]>,
     pool: Option<SlotPool>,
     fade_pool: Option<SlotPool>,
@@ -220,6 +303,7 @@ struct Wallpaper {
     compositor: CompositorState,
     scale_protocols: Option<ScaleProtocols>,
     layer_shell: LayerShell,
+    alpha_manager: Option<WpAlphaModifierV1>,
     shm: Shm,
     settings: Preferences,
     overrides: std::collections::HashMap<String, Preferences>,
@@ -258,6 +342,10 @@ impl Wallpaper {
         layer.commit();
         self.screens.push(Screen {
             output,
+            alpha: self
+                .alpha_manager
+                .as_ref()
+                .map(|m| m.get_surface(layer.wl_surface(), qh, ())),
             layer,
             scale,
             pixels: Vec::new(),
@@ -280,9 +368,9 @@ impl Wallpaper {
             .and_then(|info| info.name)
             .and_then(|name| self.overrides.get(&name));
         screen.pixels = settings
-            .and_then(|override_settings| pixels(override_settings, width, height).ok())
+            .and_then(|override_settings| pixels(override_settings, width, height, index).ok())
             .unwrap_or_else(|| {
-                pixels(&self.settings, width, height)
+                pixels(&self.settings, width, height, index)
                     .expect("Wallpaper image could not be rendered")
             });
         screen.started = None;
@@ -296,7 +384,9 @@ impl Wallpaper {
     fn draw(&mut self, index: usize, qh: &QueueHandle<Self>) {
         let screen = &mut self.screens[index];
         let (width, height) = screen.scale.scale().physical(screen.size);
-        let elapsed = screen.started.get_or_insert_with(Instant::now).elapsed();
+        let elapsed = screen
+            .started
+            .map_or(Duration::ZERO, |start| start.elapsed());
         let opacity = if self.settings.animate {
             ((elapsed.as_secs_f32() / FADE.as_secs_f32()).min(1.0) * 255.0)
                 .round()
@@ -304,40 +394,51 @@ impl Wallpaper {
         } else {
             255
         };
-        let stride = width as i32 * 4;
-        let frame_bytes = (stride as usize).saturating_mul(height as usize).max(4);
-        let pool = if opacity == 255 {
-            // Allocate the final opaque frame in a single-frame pool so any
-            // double-buffered fade pool can be released once acknowledged.
-            screen
-                .pool
-                .insert(SlotPool::new(frame_bytes, &self.shm).expect("Wallpaper frame pool"))
-        } else {
-            screen.fade_pool.get_or_insert_with(|| {
-                SlotPool::new(frame_bytes, &self.shm).expect("Wallpaper fade pool")
-            })
-        };
-        let (buffer, data) = pool
-            .create_buffer(
-                width as i32,
-                height as i32,
-                stride,
-                wl_shm::Format::Argb8888,
-            )
-            .expect("Wallpaper frame buffer");
-        for (pixel, rgb) in data.as_chunks_mut::<4>().0.iter_mut().zip(&screen.pixels) {
-            pixel.copy_from_slice(&packed_pixel(*rgb, opacity));
-        }
         let surface = screen.layer.wl_surface();
+        if let Some(alpha) = &screen.alpha {
+            alpha.set_multiplier(u32::from(opacity) * 0x01010101);
+        }
+        // With wp_alpha_modifier the compositor retains the original buffer.
+        if !screen.pixels.is_empty() {
+            let opacity = if screen.alpha.is_some() { 255 } else { opacity };
+            let stride = width as i32 * 4;
+            let frame_bytes = (stride as usize).saturating_mul(height as usize).max(4);
+            let pool = if opacity == 255 {
+                // Allocate the final opaque frame in a single-frame pool so any
+                // double-buffered fade pool can be released once acknowledged.
+                screen
+                    .pool
+                    .insert(SlotPool::new(frame_bytes, &self.shm).expect("Wallpaper frame pool"))
+            } else {
+                screen.fade_pool.get_or_insert_with(|| {
+                    SlotPool::new(frame_bytes, &self.shm).expect("Wallpaper fade pool")
+                })
+            };
+            let (buffer, data) = pool
+                .create_buffer(
+                    width as i32,
+                    height as i32,
+                    stride,
+                    wl_shm::Format::Argb8888,
+                )
+                .expect("Wallpaper frame buffer");
+            for (pixel, rgb) in data.as_chunks_mut::<4>().0.iter_mut().zip(&screen.pixels) {
+                pixel.copy_from_slice(&packed_pixel(*rgb, opacity));
+            }
+            buffer
+                .attach_to(surface)
+                .expect("Wallpaper frame attachment");
+            if screen.alpha.is_some() {
+                screen.pixels = Vec::new();
+            }
+        }
         screen.scale.apply(surface, screen.size);
         surface.damage_buffer(0, 0, width as i32, height as i32);
         if screen.pending_frame.is_none() {
             surface.frame(qh, surface.clone());
             screen.pending_frame = Some(opacity == 255);
         }
-        buffer
-            .attach_to(surface)
-            .expect("Wallpaper frame attachment");
+        screen.started.get_or_insert_with(Instant::now);
         screen.layer.commit();
     }
 
@@ -347,6 +448,38 @@ impl Wallpaper {
                 .write_all(b"ready\n")
                 .expect("Wallpaper presentation acknowledgement");
             self.announced = true;
+            // Prepare the opposite appearance after presentation, one output
+            // at a time so decodes do not multiply peak memory use.
+            let mut queue = Vec::new();
+            for (slot, screen) in self.screens.iter().enumerate() {
+                let settings = self
+                    .output
+                    .info(&screen.output)
+                    .and_then(|i| i.name)
+                    .and_then(|name| self.overrides.get(&name))
+                    .unwrap_or(&self.settings);
+                let Some(other) = settings.image.as_deref().and_then(bundled_counterpart) else {
+                    continue;
+                };
+                let (w, h) = screen.scale.scale().physical(screen.size);
+                let next = Preferences {
+                    image: Some(other),
+                    ..settings.clone()
+                };
+                if let Some(cache) = PictureCache::new(&next, w, h, slot)
+                    && cache.open(w as usize * h as usize).is_none()
+                {
+                    queue.push((slot, next, w, h));
+                }
+            }
+            if !queue.is_empty() {
+                let _ = std::thread::Builder::new().spawn(move || {
+                    for (slot, next, w, h) in queue {
+                        let _ = pixels(&next, w, h, slot);
+                    }
+                    reclaim_heap();
+                });
+            }
         }
     }
 
@@ -513,6 +646,9 @@ impl Dispatch<wl_region::WlRegion, ()> for Wallpaper {
     }
 }
 
+wayland_client::delegate_noop!(Wallpaper: ignore WpAlphaModifierV1);
+wayland_client::delegate_noop!(Wallpaper: ignore WpAlphaModifierSurfaceV1);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let settings = Preferences::parse(&mut args)?;
@@ -535,6 +671,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         compositor,
         scale_protocols: ScaleProtocols::bind(&globals, &qh),
         layer_shell,
+        alpha_manager: globals.bind::<WpAlphaModifierV1, _, _>(&qh, 1..=1, ()).ok(),
         shm,
         settings,
         overrides,

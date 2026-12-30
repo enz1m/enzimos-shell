@@ -345,10 +345,32 @@ impl Shell {
             close
         }
     }
+    /// Takes Control Center down for a bar change. A hidden window is kept for the next warm-up:
+    /// a new one takes input until its region is set, and the compositor dims the desktop
+    /// behind a panel that does.
+    pub(crate) fn release_controls(&mut self) -> Task<Message> {
+        if !self.control_started || self.control_visible || self.control_closing {
+            return self.force_close_controls();
+        }
+        let Some(id) = self.control_center.take() else {
+            return self.force_close_controls();
+        };
+        self.cancel_panel_action_for(id);
+        self.control_spare = Some(id);
+        self.reset_controls();
+        Task::none()
+    }
     pub(crate) fn finish_controls(&mut self) -> Task<Message> {
         if self.control_center.is_none() && !self.control_opening {
             return Task::none();
         }
+        self.reset_controls();
+        self.control_center
+            .take()
+            .map_or_else(Task::none, |id| self.finish_panel_close(id))
+    }
+
+    fn reset_controls(&mut self) {
         if self.reconcile.is_empty() {
             self.cancel_system_read();
         }
@@ -370,9 +392,6 @@ impl Shell {
         self.tray.close();
         self.control_reflow_pending = false;
         self.control_placing = false;
-        self.control_center
-            .take()
-            .map_or_else(Task::none, |id| self.finish_panel_close(id))
     }
 
     pub(crate) fn cancel_system_read(&mut self) {

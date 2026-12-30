@@ -1,4 +1,4 @@
-use super::{Message, Shell, clock, window_settings};
+use super::{Message, Shell, clock, resize_chrome, window_settings};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::{settings::Change as SettingChange, system_controls::Action};
 use iced::{Task, window};
@@ -1006,16 +1006,27 @@ impl Shell {
                             self.control_attachment = geometry.attachment;
                             self.control_geometry = Some(geometry.clone());
                             let size = self.popover_window(&geometry);
-                            let mut settings =
-                                window_settings("dev.enzim.ControlCenter", size.width, size.height);
-                            settings.resizable = true;
-                            let (id, open) = window::open(settings);
+                            let (id, open) = if let Some(id) = self.control_spare.take() {
+                                let ready = resize_chrome(id, size)
+                                    .chain(Task::done(Message::Opened(id)))
+                                    .chain(window::invalidate(window::Invalidation::only(id)));
+                                (id, ready)
+                            } else {
+                                let mut settings = window_settings(
+                                    "dev.enzim.ControlCenter",
+                                    size.width,
+                                    size.height,
+                                );
+                                settings.resizable = true;
+                                self.control_frames = 2;
+                                let (id, open) = window::open(settings);
+                                (id, open.map(Message::Opened))
+                            };
                             self.control_center = Some(id);
                             self.control_visible = false;
                             self.control_started = false;
                             self.control_warming = true;
-                            self.control_frames = 2;
-                            open.map(Message::Opened)
+                            open
                         }
                         Err(error) => {
                             if self.control_requested {

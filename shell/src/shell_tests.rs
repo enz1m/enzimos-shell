@@ -451,3 +451,28 @@ fn capture_sources_hide_the_clipboard_preview_but_a_sharing_grant_does_not() {
     assert!(shell.screen_may_be_seen());
 }
 
+#[test]
+fn a_bar_change_reuses_the_hidden_control_center() {
+    let mut shell = controls_shell();
+    let id = shell.control_center.unwrap();
+    let _ = shell.apply_bar();
+    assert_eq!(shell.control_center, None);
+    shell.control_opening = true;
+    let _ = shell.update(Message::ControlsPrepared(
+        shell.control_generation,
+        Ok(ControlGeometry {
+            panel_origin: None,
+            width: 320.0,
+            height: 200.0,
+            output: "TEST".into(),
+            attachment: Default::default(),
+        }),
+    ));
+    assert_eq!(shell.control_center, Some(id));
+    assert!(shell.control_warming && shell.control_spare.is_none());
+
+    let mut shell = controls_shell();
+    shell.control_visible = true;
+    let _ = shell.apply_bar();
+    assert!(shell.control_center.is_none() && shell.control_spare.is_none());
+}

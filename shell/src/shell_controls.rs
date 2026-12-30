@@ -25,6 +25,7 @@ impl Shell {
 
     pub(crate) fn controls_ready(&mut self) -> Task<Message> {
         if self.control_warming {
+            self.control_frames = 2;
             let compositor = self.compositor.clone();
             return Task::perform(
                 async move { compositor.prepare_new_control_center_frame().await },

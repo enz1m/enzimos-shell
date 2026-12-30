@@ -256,7 +256,7 @@ impl Shell {
                 self.force_close_notifications(),
                 self.force_close_plugin(),
                 self.force_close_overview(),
-                self.force_close_controls(),
+                self.release_controls(),
                 self.close_launcher(),
             ])
         } else {
@@ -449,7 +449,7 @@ impl Shell {
             self.discard_search_surface(),
             self.force_close_plugin(),
             self.force_close_overview(),
-            self.force_close_controls(),
+            self.release_controls(),
             self.force_close_notifications(),
             self.force_close_launcher(),
             Task::perform(

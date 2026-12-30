@@ -259,6 +259,10 @@ impl Shell {
             Message::Window(id, window::Event::Closed) if Some(id) == self.control_center => {
                 self.finish_controls()
             }
+            Message::Window(id, window::Event::Closed) if Some(id) == self.control_spare => {
+                self.control_spare = None;
+                self.finish_panel_close(id)
+            }
             Message::Escape(id) if Some(id) == self.control_center => {
                 if self.control_details_open {
                     self.update(Message::ControlDetails(None))

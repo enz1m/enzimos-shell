@@ -173,6 +173,8 @@ struct Shell {
     network_generation: u64,
     system_queue: ActionQueue,
     control_center: Option<window::Id>,
+    /// The hidden Control Center window kept while the bar changes.
+    control_spare: Option<window::Id>,
     shortcut_overlay: shortcut_overlay::State,
     control_geometry: Option<ControlGeometry>,
     control_closing: bool,
@@ -500,6 +502,7 @@ impl Shell {
             network_generation: 0,
             system_queue: ActionQueue::default(),
             control_center: None,
+            control_spare: None,
             shortcut_overlay: Default::default(),
             control_geometry: None,
             control_closing: false,

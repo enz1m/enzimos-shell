@@ -914,6 +914,19 @@ impl Compositor {
         metrics: crate::settings::Metrics,
         bar: crate::settings::BarEdge,
     ) -> Result<ControlGeometry, String> {
+        self.prepare_overlay_avoiding(class, (width, height), centred, metrics, bar, None)
+            .await
+    }
+
+    pub async fn prepare_overlay_avoiding(
+        &self,
+        class: &str,
+        (width, height): (f32, f32),
+        centred: bool,
+        metrics: crate::settings::Metrics,
+        bar: crate::settings::BarEdge,
+        obstacle: Option<(String, iced::Rectangle)>,
+    ) -> Result<ControlGeometry, String> {
         use crate::{reveal::Attachment, settings::BarEdge};
         if !matches!(
             class,
@@ -1074,6 +1087,25 @@ impl Compositor {
         } else {
             (x, y, width, height, Attachment::default())
         };
+        let mut x = x;
+        let mut y = y;
+        if let Some((output, panel)) = obstacle
+            && output == name
+            && panel.intersects(&iced::Rectangle { x, y, width, height })
+        {
+            // Keep the permission buttons clear of the Assistant on the same display.
+            if let Some(left) = [panel.x - width - 8.0, panel.x + panel.width + 8.0]
+                .into_iter()
+                .find(|left| *left >= 0.0 && *left + width <= screen_width)
+            {
+                x = left.round();
+            } else if let Some(top) = [panel.y - height - 8.0, panel.y + panel.height + 8.0]
+                .into_iter()
+                .find(|top| *top >= 0.0 && *top + height <= screen_height)
+            {
+                y = top.round();
+            }
+        }
         let absolute_x = x + ox;
         let absolute_y = y + oy;
         let size = serde_json::json!(format!("{width} {height}"));

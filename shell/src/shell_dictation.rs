@@ -430,16 +430,20 @@ impl Shell {
                 system_dialog::height(self.dictation_prompt_body(window::Id::unique()), 180.0),
             ),
         };
+        let obstacle = self
+            .assistant_popup_bounds()
+            .filter(|_| kind == Surface::Permission)
+            .map(|(output, panel, _)| (output.to_owned(), panel));
         Task::perform(
             async move {
                 compositor
-                    .prepare_overlay(
+                    .prepare_overlay_avoiding(
                         kind.class(),
-                        width,
-                        height,
+                        (width, height),
                         kind == Surface::Permission,
                         metrics,
                         bar,
+                        obstacle,
                     )
                     .await
             },

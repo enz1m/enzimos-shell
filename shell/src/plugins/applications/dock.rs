@@ -123,6 +123,14 @@ impl Material {
     }
 }
 
+impl Style {
+    /// Whether the dock is drawn as part of the desktop frame.
+    #[must_use]
+    pub fn joins_frame(self, metrics: crate::settings::Metrics) -> bool {
+        self == Self::Desktop && metrics.islands.is_none()
+    }
+}
+
 impl Position {
     /// Resolves an edge occupied by the bar to the integrated dock position.
     #[must_use]
@@ -141,28 +149,31 @@ impl Position {
         })
     }
 
-    /// Whether the Settings control applies to this dock position.
-    pub fn shows_setting(self, key: &str) -> bool {
-        !matches!(
-            key,
-            "visible"
-                | FOLLOW_DESKTOP_ICON_SIZE
-                | FOLLOW_DOCK_HIGHLIGHT
-                | "pins"
-                | "folders"
-                | "downloads"
-        ) && (self != Self::Bar
-            || !matches!(
+    /// Whether the Settings control applies to this dock position. A dock that
+    /// joins the frame takes its background and distance from the frame.
+    pub fn shows_setting(self, key: &str, joins_frame: bool) -> bool {
+        !(joins_frame && matches!(key, "material" | "margin"))
+            && !matches!(
                 key,
-                "style"
-                    | "material"
-                    | "visibility"
-                    | "icon_size"
-                    | "spacing"
-                    | "radius"
-                    | "highlight_radius"
-                    | "margin"
-            ))
+                "visible"
+                    | FOLLOW_DESKTOP_ICON_SIZE
+                    | FOLLOW_DOCK_HIGHLIGHT
+                    | "pins"
+                    | "folders"
+                    | "downloads"
+            )
+            && (self != Self::Bar
+                || !matches!(
+                    key,
+                    "style"
+                        | "material"
+                        | "visibility"
+                        | "icon_size"
+                        | "spacing"
+                        | "radius"
+                        | "highlight_radius"
+                        | "margin"
+                ))
     }
 }
 
@@ -908,7 +919,7 @@ pub fn geometry(
 ) -> Geometry {
     let vertical = matches!(p.position, Position::Left | Position::Right);
     let matches_desktop = p.style == Style::Desktop;
-    let framed = matches_desktop && metrics.islands.is_none();
+    let framed = p.style.joins_frame(metrics);
     let island = metrics.islands.filter(|_| matches_desktop);
     let inset = f32::from(match p.style {
         Style::Desktop => p.position.desktop_gap(metrics),

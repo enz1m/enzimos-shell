@@ -230,10 +230,22 @@ impl State {
             .for_bar(bar)
     }
 
-    fn dock_route_shown(&self, route: &str, bar: enzimos_shell::settings::BarEdge) -> bool {
+    fn dock_joins_frame(
+        &self,
+        record: &Record,
+        settings: &enzimos_shell::settings::Settings,
+    ) -> bool {
+        serde_json::from_value::<enzimos_shell::dock::Style>(self.config(record, "style"))
+            .unwrap_or_default()
+            .joins_frame(settings.effective_metrics())
+    }
+
+    fn dock_route_shown(&self, route: &str, settings: &enzimos_shell::settings::Settings) -> bool {
         self.dock().is_some_and(|(record, package)| {
             route == "enabled"
-                || self.dock_position(record, bar).shows_setting(route)
+                || self
+                    .dock_position(record, settings.bar)
+                    .shows_setting(route, self.dock_joins_frame(record, settings))
                     && package
                         .manifest()
                         .settings
@@ -1033,7 +1045,7 @@ impl SettingsApp {
     }
 
     pub(super) fn dock_route_shown(&self, route: &str) -> bool {
-        self.layout_preview && self.plugins.dock_route_shown(route, self.settings.bar)
+        self.layout_preview && self.plugins.dock_route_shown(route, &self.settings)
     }
 
     pub(super) fn dock_settings_ready(&self) -> bool {
@@ -1054,13 +1066,16 @@ impl SettingsApp {
         let mut rows = column![].spacing(4);
         let bar = self.settings.bar;
         let position = self.plugins.dock_position(record, bar);
+        let joins_frame = dock && self.plugins.dock_joins_frame(record, &self.settings);
         let bar_edge = match bar {
             enzimos_shell::settings::BarEdge::Top => "top",
             enzimos_shell::settings::BarEdge::Bottom => "bottom",
         };
         let style = self.plugins.config(record, "style");
         for spec in &package.manifest().settings {
-            if fields.is_some_and(|keys| !keys.contains(&spec.key.as_str())) || dock && !position.shows_setting(&spec.key) {
+            if fields.is_some_and(|keys| !keys.contains(&spec.key.as_str()))
+                || dock && !position.shows_setting(&spec.key, joins_frame)
+            {
                 continue;
             }
             let current = match (dock, spec.key.as_str()) {

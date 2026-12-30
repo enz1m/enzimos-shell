@@ -2177,7 +2177,12 @@ impl Shell {
             return None;
         }
         let panels = self.metrics.islands.and_then(|_| self.chrome_glass());
-        prefs.material.glass(panels)
+        let material = if prefs.style.joins_frame(self.metrics) {
+            dock::Material::Panels
+        } else {
+            prefs.material
+        };
+        material.glass(panels)
     }
 
     pub(crate) fn dock_material(&self) -> Option<enzui_theme::MaterialStyle> {

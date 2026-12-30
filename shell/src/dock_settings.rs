@@ -51,12 +51,21 @@ impl SettingsApp {
             enz_card(body).padding([8, 16]).into_element()
         }
         if let Some(route) = self.subpage() {
-            let back =
-                enzui_widgets::toolbar_icon::enz_toolbar_icon("navigation.back", Message::LeaveSubpage)
-                    .aria_label(tr("shell-back"))
-                    .id("settings-subpage-back".into())
-                    .into_element();
-            let header = row![back, heading(find_section(route)?.label)]
+            let back = enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                "navigation.back",
+                Message::LeaveSubpage,
+            )
+            .aria_label(tr("shell-back"))
+            .id("settings-subpage-back".into())
+            .into_element();
+            let title = if route == "dock/material"
+                && self.plugins.dock_joins_frame(record, &self.settings)
+            {
+                "shell-style"
+            } else {
+                find_section(route)?.label
+            };
+            let header = row![back, heading(title)]
                 .spacing(6)
                 .align_y(Alignment::Center);
             let mut page = column![header].spacing(20);
@@ -113,19 +122,27 @@ impl SettingsApp {
             position.label()
         )]
         .spacing(4);
-        if position.shows_setting("style") {
+        if position.shows_setting("style", false) {
             let style = serde_json::from_value(config("style")).unwrap_or_default();
             let material = serde_json::from_value::<Material>(config("material")).unwrap_or_default();
             let visibility = serde_json::from_value::<Visibility>(config("visibility")).unwrap_or_default();
             page = page
                 .push(self.mark_setting("dock/style", self.dock_shapes(style)))
-                .push(card(rows(&["icon_size", "spacing", "radius", "margin"]).into()))
-                .push(card(link(
-                    "material",
-                    "dock/material",
-                    "dock-background",
-                    material.label(),
-                )));
+                .push(card(
+                    rows(&["icon_size", "spacing", "radius", "margin"]).into(),
+                ))
+                .push(card(
+                    if self.plugins.dock_joins_frame(record, &self.settings) {
+                        rows(&["indicator", "active_background", "highlight_radius"]).into()
+                    } else {
+                        link(
+                            "material",
+                            "dock/material",
+                            "dock-background",
+                            material.label(),
+                        )
+                    },
+                ));
             let hide = match visibility {
                 Visibility::Never => tr("shell-never"),
                 Visibility::Desktop => tr("shell-automatic"),

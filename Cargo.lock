@@ -1043,7 +1043,7 @@ dependencies = [
 
 [[package]]
 name = "enzimos-shell"
-version = "0.2.61"
+version = "0.2.62"
 dependencies = [
  "ab_glyph",
  "async-trait",

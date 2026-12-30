@@ -13,6 +13,9 @@ struct PanelDim {
     Time::steady_tp began;
 };
 static PanelDim panelDim;
+// The rounded opening in the frame, in logical pixels from the output's edges.
+struct FrameOpening { double left, top, right, bottom, radius; };
+static std::optional<FrameOpening> frameOpening;
 
 static void resetPanelDim() {
     searchDim = {};
@@ -32,6 +35,15 @@ static bool barPopover(const PHLWINDOW& w) {
     const auto surface = w->backend().surface();
     return surface && surface->m_current.texture &&
            (surface->m_current.inputIsInfinite || !surface->m_current.input.empty());
+}
+
+// The dock and the Assistant stay as bright as the bar, wherever they are stacked beside it.
+// Pinned windows are drawn after every app window.
+static bool besideBar(const PHLWINDOW& w) {
+    if (!w || w->backend().pid() != ownerPid || w->m_monitor != output || !(w->m_state & Desktop::View::WINDOW_STATE_PINNED))
+        return false;
+    const auto& name = w->backend().metadata().appID;
+    return name == "dev.enzim.Dock" || name == "dev.enzim.AssistantTrigger" || name == "dev.enzim.AssistantPanel";
 }
 
 static void tickPanelDim() {
@@ -76,16 +88,36 @@ static void paintPanelDim(eRenderStage stage) {
     // Search can stack below the pinned bar. Paint once before whichever appears first.
     const auto w = g_pHyprRenderer->m_renderData.currentWindow;
     if (stage != RENDER_POST_WINDOWS && !(stage == RENDER_PRE_WINDOW && w &&
-        (w == bar || w == searchDim.window || w == state.overview || barPopover(w.lock())))) return;
+        (w == bar || w == searchDim.window || w == state.overview || besideBar(w.lock()) || barPopover(w.lock())))) return;
     static auto dim = CConfigValue<Config::FLOAT>("decoration:dim_around");
     auto box = barRegions.enabled ? output->logicalBox() : output->logicalBoxMinusReserved();
+    const bool framed = !barRegions.enabled && frameOpening;
+    if (framed) {
+        const auto& o = *frameOpening;
+        box = output->logicalBox();
+        box = {box.x + o.left, box.y + o.top, box.w - o.left - o.right, box.h - o.top - o.bottom};
+    }
     box.translate(-output->logicalBox().pos());
     box.scale(output->m_scale);
     CRectPassElement::SRectData data;
     data.box = box.round();
     data.color = CHyprColor(0, 0, 0, *dim * state.progress);
+    // The side bar draws its corners of the frame below this. They reach a little less far
+    // than the frame's own, so the dimming takes a tighter curve and leaves no bright edge.
+    if (framed) data.round = static_cast<int>(std::round(std::max(0.0, frameOpening->radius - 3) * output->m_scale));
     g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(data));
     state.painted = true;
+}
+static int setFrameOpening(lua_State* L) {
+    double values[5];
+    if (lua_gettop(L) != 5) return result(L, false);
+    for (int i = 0; i < 5; ++i) {
+        values[i] = lua_isnumber(L, i + 1) ? lua_tonumber(L, i + 1) : -1;
+        if (!(values[i] >= 0 && values[i] <= 128)) return result(L, false);
+    }
+    frameOpening = FrameOpening{values[0], values[1], values[2], values[3], values[4]};
+    damage();
+    return result(L, true);
 }
 static int setSearchDim(lua_State* L) {
     if (lua_gettop(L) != 5 || !motionOwner(L) || !lua_isstring(L, 2) ||

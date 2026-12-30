@@ -25,3 +25,10 @@ function enzui_apply_reservations(monitor,reserved)
         position=string.format("%.0fx%.0f",monitor.x,monitor.y),scale=monitor.scale,transform=monitor.transform,reserved=reserved})
     return true
 end
+-- The dimming behind open panels fills the frame's opening, without the room
+-- the dock or the Assistant takes. Older scene plugins dim the work area.
+function enzui_frame_opening(metrics,reserved)
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+    if not scene or type(scene.frame_opening)~="function" then return end
+    scene.frame_opening(reserved.left,reserved.top,reserved.right,reserved.bottom,metrics.radius)
+end

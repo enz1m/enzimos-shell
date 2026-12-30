@@ -205,6 +205,7 @@ local function update_reservations(g)
     local behavior,occupied=enzui_sidebar_reservation_inputs()
     local reserved,fullscreen=enzui_sidebar_reservations(s.metrics,s.bar,s.side,behavior,occupied)
     enzui_apply_reservations(g.monitor,reserved)
+    enzui_frame_opening(s.metrics,reserved)
     local enabled=s.enabled~=false and floating() and s.behavior~=nil
     local key=table.concat({tostring(enabled),fullscreen.left,fullscreen.top,fullscreen.right,fullscreen.bottom,g.monitor.width,g.monitor.height,g.monitor.scale},":")
     if key~=s.viewport_key then

@@ -125,6 +125,7 @@ function enzui_apply_shell_layout(output,edge,metrics)
     local width,height=enzui_output_w(monitor),enzui_output_h(monitor)
     assert(width>=320 and height>=240 and width<=16384 and height<=16384, "Unsupported shell geometry")
     local panels=desktop_panels()
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
     local offset=enzui_bar_offset(metrics)
     local y=edge=="top" and offset or height-metrics.bar-offset
     local sidebar=enzui_sidebar
@@ -137,6 +138,7 @@ function enzui_apply_shell_layout(output,edge,metrics)
     end
     local reserved=enzui_sidebar_reservations(metrics,edge,configured and sidebar.side or "left",behavior,occupied)
     enzui_apply_reservations(monitor,reserved)
+    enzui_frame_opening(metrics,reserved)
     -- An output that no longer hosts the shell gives its band back.
     for _,other in ipairs(hl.get_monitors()) do
         local band=other.reserved
@@ -152,7 +154,6 @@ function enzui_apply_shell_layout(output,edge,metrics)
         move=string.format("0 %.0f",y),size=string.format("%.0f %d",width,metrics.bar),
         min_size=string.format("%.0f %d",width,metrics.bar),max_size=string.format("%.0f %d",width,metrics.bar)})
     for _,window in ipairs(panels) do
-        local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
         if scene and scene.version()==8 then
             assert(scene.anchor_panel(window.address,window.pid,monitor.x,monitor.y+y,width,metrics.bar,edge=="bottom"),"Bar anchor rejected")
         end

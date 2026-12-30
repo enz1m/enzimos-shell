@@ -16,6 +16,7 @@ pub const MIN_FREE_BYTES: u64 = 1 << 30;
 pub struct Recording {
     // Taken by `stop`; still present on drop when the recording was never stopped.
     child: Option<std::process::Child>,
+    errors: std::sync::mpsc::Receiver<String>,
     file: Option<File>,
     record: Option<PathBuf>,
     pub path: PathBuf,
@@ -339,6 +340,15 @@ pub fn start(
         return Err(error);
     }
     let mut command = bound_command(tools.tool("setpriv").as_deref(), &tool);
+    let (send, errors) = std::sync::mpsc::channel();
+    let pipe = std::io::pipe().and_then(|(reader, writer)| {
+        std::thread::Builder::new()
+            .name("recorder-errors".into())
+            .spawn(move || {
+                let _ = send.send(encoder_errors(reader));
+            })?;
+        Ok(writer)
+    });
     command
         .args(arguments(
             target,
@@ -348,9 +358,10 @@ pub fn start(
         .arg(&path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stderr(pipe.map_or_else(|_| std::process::Stdio::null(), std::process::Stdio::from));
     match spawn_bound(command) {
         Ok(child) => Ok(Recording {
+            errors,
             record: remember(&child),
             child: Some(child),
             file: Some(file),
@@ -603,7 +614,13 @@ impl Recording {
 
     fn end(&mut self) -> Option<Ending> {
         let (child, file) = (self.child.take()?, self.file.take()?);
-        let ending = finish(child, file, self.path.clone(), Duration::from_secs(5));
+        let ending = finish(
+            child,
+            file,
+            self.path.clone(),
+            Duration::from_secs(5),
+            &self.errors,
+        );
         if let Some(record) = self.record.take() {
             let _ = std::fs::remove_file(record);
         }
@@ -630,10 +647,78 @@ pub enum Ending {
     Failed(String),
 }
 
-fn finish(mut child: std::process::Child, file: File, path: PathBuf, patience: Duration) -> Ending {
+// Encoder output can contain paths and titles. Only fixed diagnostic phrases may reach the journal.
+fn encoder_errors(input: impl std::io::Read) -> String {
+    use std::io::Read;
+    const CAUSES: &[&str] = &[
+        "No space left on device",
+        "Permission denied",
+        "Input/output error",
+        "Broken pipe",
+        "Cannot allocate memory",
+        "Invalid argument",
+        "Connection refused",
+        "Connection terminated",
+        "Failed to copy frame too many times",
+        "Failed to copy frame",
+        "Failed to create dmabuf",
+        "Failed to map bo",
+        "Failed to allocate frame",
+        "Failed to open audio stream",
+        "Failed to connect to PulseAudio",
+        "Failed to read from PulseAudio stream",
+        "pipewire: core error",
+        "Failed to open stream",
+        "avcodec_open2 failed",
+        "avio_open failed",
+        "Failed to write file header",
+        "Failed to configure graph filter",
+        "Error while feeding the filtergraph",
+        "error sending a frame for encoding",
+        "error during encoding",
+        "Wayland connection broke",
+        "protocol error",
+        "failed",
+        "error",
+        "Failed",
+        "Error",
+    ];
+    let mut tail = std::collections::VecDeque::new();
+    let mut line = Vec::with_capacity(1024);
+    for byte in std::io::BufReader::new(input)
+        .bytes()
+        .map_while(Result::ok)
+        .chain(*b"\n")
+    {
+        if byte == b'\n' || byte == b'\r' {
+            let text = String::from_utf8_lossy(&line);
+            if let Some(&cause) = CAUSES.iter().find(|cause| text.contains(*cause))
+                && tail.back() != Some(&cause)
+            {
+                if tail.len() == 4 {
+                    tail.pop_front();
+                }
+                tail.push_back(cause);
+            }
+            line.clear();
+        } else if line.len() < 1024 {
+            line.push(byte);
+        }
+    }
+    tail.make_contiguous().join(" | ")
+}
+
+fn finish(
+    mut child: std::process::Child,
+    file: File,
+    path: PathBuf,
+    patience: Duration,
+    errors: &std::sync::mpsc::Receiver<String>,
+) -> Ending {
+    let unexpected = !matches!(child.try_wait(), Ok(None));
     if let Ok(pid) = i32::try_from(child.id())
         && let Some(pid) = rustix::process::Pid::from_raw(pid)
-        && matches!(child.try_wait(), Ok(None))
+        && !unexpected
     {
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
     }
@@ -649,6 +734,19 @@ fn finish(mut child: std::process::Child, file: File, path: PathBuf, patience: D
             }
         }
     };
+    if unexpected || !status.is_some_and(|s| s.success()) {
+        let exit = status.map_or_else(|| "stop timed out".into(), |s| s.to_string());
+        let tail = errors
+            .recv_timeout(Duration::from_millis(100))
+            .unwrap_or_default();
+        let message = format!(
+            "PRIORITY=4\nSYSLOG_IDENTIFIER=enzimos-shell\nMESSAGE=Screen recorder {exit} {tail}\n"
+        );
+        if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound() {
+            let _ = socket.set_nonblocking(true);
+            let _ = socket.send_to(message.as_bytes(), "/run/systemd/journal/socket");
+        }
+    }
     let failed = || Ending::Failed(tr("shell-the-recording-could-not-be-saved").into());
     let Ok(metadata) = file.metadata() else {
         return failed();
@@ -747,6 +845,18 @@ pub async fn probe_disk(probe: impl FnOnce() -> bool + Send + 'static) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn encoder_diagnostics_keep_only_recent_causes() {
+        let input = format!(
+            "Permission denied\n{}\nFailed to copy frame\nFailed to copy frame\nerror during encoding: Confidential\navio_open failed: /home/private.mov\nwrite: No space left on device",
+            "x".repeat(8192)
+        );
+        assert_eq!(
+            encoder_errors(input.as_bytes()),
+            "Failed to copy frame | error during encoding | avio_open failed | No space left on device"
+        );
+    }
+
     fn finish_fake_encoder(script: &str, path: PathBuf, patience: Duration) -> Ending {
         let file = File::create_new(&path).unwrap();
         let child = std::process::Command::new("sh")
@@ -756,7 +866,7 @@ mod tests {
             .unwrap();
         // Let the shell install its traps before it is signalled.
         std::thread::sleep(Duration::from_millis(200));
-        finish(child, file, path, patience)
+        finish(child, file, path, patience, &std::sync::mpsc::channel().1)
     }
 
     #[test]

@@ -556,7 +556,12 @@ impl App {
             let mut effect =
                 column![text(risk(&request.risk).into(), TextSize::Headline)].spacing(4);
             if !request.function_description.is_empty() {
-                effect = effect.push(muted(&request.function_description));
+                let description = match (request.app_id.as_str(), request.function_id.as_str()) {
+                    ("dev.enzim.Mail", "search_messages") => tr("shell-consent-mail-search"),
+                    ("dev.enzim.Mail", "read_message") => tr("shell-consent-mail-read"),
+                    _ => &request.function_description,
+                };
+                effect = effect.push(muted(description));
             }
             content = content.push(effect);
         }

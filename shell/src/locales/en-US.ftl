@@ -7334,6 +7334,8 @@ ai-speed-test-queued-button = Queued
 
 shell-consent-request = Permission request
 shell-consent-duration = Allow this action in { $app }
+shell-consent-mail-search = Find emails by sender, subject or attachment.
+shell-consent-mail-read = Read an email without marking it as read.
 shell-consent-app-scope = Allow in { $app }
 shell-consent-app-look = Always allow viewing
 shell-consent-app-change = Always allow viewing and changes

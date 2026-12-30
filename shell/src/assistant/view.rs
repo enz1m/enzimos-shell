@@ -241,7 +241,13 @@ impl Shell {
         let (near, away) = (inset, inset - 2.0 + far + handle);
         Padding {
             top: if pane.layout.bottom { away } else { near },
-            bottom: if pane.layout.bottom { near } else { away },
+            bottom: if self.assistant.history && !self.assistant.quick && !self.assistant_in_bar() {
+                if pane.layout.bottom { 0.0 } else { far + handle }
+            } else if pane.layout.bottom {
+                near
+            } else {
+                away
+            },
             left: inset + left,
             right: inset + right,
         }
@@ -357,7 +363,9 @@ impl Shell {
         } else {
             Some(self.assistant_foot(&palette))
         };
-        let content = content.push(container(foot).id(FOOT).width(Length::Fill));
+        if !state.history || in_bar {
+            content = content.push(container(foot).id(FOOT).width(Length::Fill));
+        }
         let content = container(content)
             .padding(padding)
             .width(Length::Fill)

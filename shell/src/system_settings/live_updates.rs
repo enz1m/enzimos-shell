@@ -3,11 +3,14 @@
 
 use super::{SystemSettings, UpdateJobPhase, enzimos};
 use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Status the plain Pacman worker publishes for Settings.
 pub const HOST_STATUS: &str = "/var/lib/enzimos-host-updates/status.json";
+/// How far a managed update or its download is, for display only.
+const PROGRESS: &str = "/run/enzimos-update-progress.json";
 /// The fixed root-owned worker that marks a plain Pacman provider as installed.
 pub const HOST_WORKER: &str = "/usr/lib/enzimos-host-updates/host-update";
 /// Present wherever `dev.enzim.System1` can be started on demand.
@@ -163,6 +166,93 @@ impl Stage {
     }
 }
 
+/// How far the running update or package download is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    pub stage: Option<Stage>,
+    /// Share of the whole, in thousandths; never full before the end.
+    pub permille: Option<u16>,
+    /// Bytes while downloading and packages while installing: done and total.
+    pub counted: Option<(u64, u64)>,
+}
+
+impl Progress {
+    fn sample() -> Option<Value> {
+        let file = std::fs::File::open(PROGRESS).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file()
+            || meta.len() > 4096
+            || meta.modified().ok()?.elapsed().ok()? > Duration::from_secs(10)
+        {
+            return None;
+        }
+        let value: Value = serde_json::from_reader(file).ok()?;
+        let process = std::path::Path::new("/proc").join(value["pid"].as_u64()?.to_string());
+        process.exists().then_some(value)
+    }
+
+    pub fn published(id: &str, check: bool) -> Option<Self> {
+        let value = Self::sample()?;
+        (value["id"] == id && value["kind"] == if check { "check" } else { "install" })
+            .then(|| Self::parse(&value))
+    }
+
+    fn parse(value: &Value) -> Self {
+        let total = value["total"].as_u64().filter(|total| *total > 0);
+        Self {
+            stage: Stage::parse(&value["stage"]),
+            permille: value["permille"]
+                .as_u64()
+                .map(|permille| permille.min(999) as u16),
+            counted: value["done"]
+                .as_u64()
+                .zip(total)
+                .map(|(done, total)| (done.min(total), total)),
+        }
+    }
+
+    /// The stage alone, from services that publish no progress.
+    pub fn staged(stage: &Value) -> Option<Self> {
+        Some(Self {
+            stage: Some(Stage::parse(stage)?),
+            permille: None,
+            counted: None,
+        })
+    }
+
+    pub fn text(progress: Option<&Self>) -> String {
+        let counted = progress.and_then(|progress| progress.counted);
+        match (progress.and_then(|progress| progress.stage), counted) {
+            (Some(Stage::Downloading), Some((done, total))) => {
+                let (done, total) = (
+                    crate::disks::size_text(done),
+                    crate::disks::size_text(total),
+                );
+                // One unit is enough when both share it.
+                let done = match (
+                    done.rsplit_once(char::is_whitespace),
+                    total.rsplit_once(char::is_whitespace),
+                ) {
+                    (Some((number, unit)), Some((_, whole))) if unit == whole => number.to_owned(),
+                    _ => done,
+                };
+                tr!("shell-live-stage-downloading-of", "done" => done, "total" => total)
+            }
+            (Some(Stage::Installing), Some((done, total))) => {
+                tr!("shell-live-stage-installing-of", "done" => done, "total" => total)
+            }
+            (stage, _) => tr(match stage {
+                Some(Stage::Downloading) => "shell-live-stage-downloading",
+                Some(Stage::Saving) => "shell-live-stage-saving",
+                Some(Stage::Installing) => "shell-live-stage-installing",
+                Some(Stage::Finishing) => "shell-live-stage-finishing",
+                None => "shell-starting",
+            })
+            .to_owned(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointState {
     Current,
@@ -287,7 +377,10 @@ pub struct Overview {
     pub review: Review,
     pub checked: Option<i64>,
     pub running: bool,
-    pub stage: Option<Stage>,
+    /// Only `progress` is known: the service is being replaced.
+    pub unread: bool,
+    /// Also set, while nothing is installed, by a check that downloads packages.
+    pub progress: Option<Progress>,
     /// Package writes stopped part way; the restore point is the safe default.
     pub interrupted: bool,
     pub repair: Option<Repair>,
@@ -426,7 +519,38 @@ impl Overview {
 
     /// Automatic setup can finish without a user-initiated update job.
     pub fn needs_poll(&self) -> bool {
-        self.running || self.switching == Some(Switching::Waiting)
+        self.running || self.unread || self.switching == Some(Switching::Waiting)
+    }
+
+    /// During service replacement a sample can describe the work, but cannot
+    /// start a job or settle an earlier request.
+    pub fn unavailable(previous: Option<&Self>) -> Option<Self> {
+        let sample = Progress::sample()?;
+        let mut view = Self::host(&Value::Null);
+        view.provider = Provider::Managed;
+        view.unread = true;
+        if let Some(old) = previous.filter(|old| old.running) {
+            view.running = true;
+            view.receipt = old.receipt.clone();
+            let id = view.receipt["request_id"]
+                .as_str()
+                .or_else(|| view.receipt["review_sha256"].as_str());
+            if id == sample["id"].as_str()
+                && id.is_some()
+                && sample["kind"] == if view.checking() { "check" } else { "install" }
+            {
+                view.progress = Some(Progress::parse(&sample));
+            }
+        }
+        Some(view)
+    }
+
+    pub fn checking(&self) -> bool {
+        self.running && self.receipt["kind"] == "check"
+    }
+
+    pub fn installing(&self) -> bool {
+        self.running && !self.checking()
     }
 
     /// `Query live-updates` from the managed provider.
@@ -524,7 +648,16 @@ impl Overview {
             },
             checked: value["review"]["checked_seconds"].as_i64(),
             running,
-            stage: Stage::parse(&value["stage"]),
+            unread: false,
+            progress: running
+                .then(|| {
+                    job["request_id"]
+                        .as_str()
+                        .or_else(|| job["review_sha256"].as_str())
+                        .and_then(|id| Progress::published(id, job["kind"] == "check"))
+                        .or_else(|| Progress::staged(&value["stage"]))
+                })
+                .flatten(),
             interrupted: status["interrupted"] == true,
             repair: match value["repair"].as_str() {
                 Some("boot-files") => Some(Repair::BootFiles),
@@ -599,7 +732,8 @@ impl Overview {
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
             running,
-            stage: running.then(|| Stage::parse(&job["stage"])).flatten(),
+            unread: false,
+            progress: running.then(|| Progress::staged(&job["stage"])).flatten(),
             interrupted: false,
             repair: None,
             activation: Activation::parse(&job["activation"]).filter(|_| this_boot),
@@ -1106,6 +1240,32 @@ fn login1_path(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_names_what_is_done_and_is_never_full() {
+        let read = |value: Value| {
+            let progress = Progress::parse(&value);
+            (Progress::text(Some(&progress)), progress.permille)
+        };
+        assert_eq!(
+            read(
+                json!({"stage":"downloading","permille":212,"done":120_000_000,"total":480_000_000})
+            ),
+            ("Downloading, 120 of 480 MB.".into(), Some(212))
+        );
+        assert_eq!(
+            read(json!({"stage":"downloading","permille":1,"done":900_000,"total":480_000_000})).0,
+            "Downloading, 900 kB of 480 MB."
+        );
+        assert_eq!(
+            read(json!({"stage":"installing","permille":1000,"done":34,"total":96})),
+            ("Installing, 34 of 96 packages.".into(), Some(999))
+        );
+        assert_eq!(
+            read(json!({"stage":"preparing"})),
+            ("Starting…".into(), None)
+        );
+    }
 
     #[test]
     fn runtime_repair_requires_a_matching_review() {

@@ -601,7 +601,7 @@ impl SettingsApp {
         if scanning {
             block = block.push(
                 iced::widget::container(
-                    enzui_widgets::progress_bar::enz_progress_bar(0.0)
+                    enzui_widgets::progress_bar::enz_progress_bar_sampled(enzui_widgets::gauge::Sampled::Unsampled)
                         .busy(true)
                         .into_element(),
                 )

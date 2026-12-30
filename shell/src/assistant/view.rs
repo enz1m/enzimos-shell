@@ -2291,7 +2291,7 @@ fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<
     };
     let bar = match fraction {
         Some(fraction) => enzui_widgets::progress_bar::enz_progress_bar(fraction),
-        None => enzui_widgets::progress_bar::enz_progress_bar(0.0).busy(true),
+        None => enzui_widgets::progress_bar::enz_progress_bar_sampled(enzui_widgets::gauge::Sampled::Unsampled).busy(true),
     };
     column![
         row![

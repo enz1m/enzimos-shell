@@ -3,8 +3,8 @@ use enzimos_shell::backup_activity::Running;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::system_settings::enzimos::PendingInstall;
 use enzimos_shell::system_settings::live_updates::{
-    Activation, Check, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review,
-    Stage, Switching, failure_message, restart_detail, service_busy,
+    Activation, Check, Installed, Outcome, Overview, Point, PointState, Progress, Provider, Repair,
+    Review, Switching, failure_message, restart_detail, service_busy,
 };
 use enzimos_shell::system_settings::{SetupWork, update_blocker};
 use enzimos_shell::tr;
@@ -110,7 +110,7 @@ fn wrap(message: LiveMessage) -> Parent {
 
 impl LiveUpdates {
     fn installing(&self, overview: &Overview) -> bool {
-        overview.running || matches!(self.install, Some(UpdateJobPhase::Installing))
+        overview.installing() || matches!(self.install, Some(UpdateJobPhase::Installing))
     }
 
     fn busy(&self) -> bool {
@@ -127,14 +127,16 @@ fn when_text(seconds: Option<i64>, clock_24h: bool) -> Option<String> {
     ))
 }
 
-fn stage_text(stage: Option<Stage>) -> &'static str {
-    tr(match stage {
-        Some(Stage::Saving) => "shell-live-stage-saving",
-        Some(Stage::Installing) => "shell-live-stage-installing",
-        Some(Stage::Finishing) => "shell-live-stage-finishing",
-        Some(Stage::Downloading) => "shell-live-stage-downloading",
-        None => "shell-starting",
-    })
+/// A bar that moves without a value when the service reports none.
+fn progress_bar<'a>(progress: Option<&Progress>) -> Element<'a, Parent> {
+    use enzui_widgets::progress_bar::{enz_progress_bar, enz_progress_bar_sampled};
+    let bar = match progress.and_then(|progress| progress.permille) {
+        Some(permille) => enz_progress_bar(f32::from(permille) / 1000.0),
+        None => enz_progress_bar_sampled(enzui_widgets::gauge::Sampled::Unsampled),
+    };
+    iced::widget::container(bar.busy(true).into_element())
+        .width(120)
+        .into()
 }
 
 fn point_summary(point: &Point) -> String {
@@ -218,7 +220,7 @@ impl SettingsApp {
 
     fn live_poll_after(&self, delay: std::time::Duration) -> Task<Parent> {
         let epoch = self.system.live.epoch;
-        Task::perform(tokio::time::sleep(delay), move |()| {
+        Task::perform(async move { tokio::time::sleep(delay).await }, move |()| {
             wrap(LiveMessage::Poll(epoch))
         })
     }
@@ -268,6 +270,29 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.loading = false;
+                if matches!(&overview, Some(Err(_))) {
+                    // An update that replaces the service still shows how far it is,
+                    // also to a Settings window opened after it began.
+                    let previous = state
+                        .overview
+                        .as_ref()
+                        .and_then(|o| o.as_ref().ok())
+                        .and_then(Option::as_ref);
+                    if let Some(view) = Overview::unavailable(previous) {
+                        state.overview = Some(Ok(Some(view)));
+                        state.failed_reads = 0;
+                        return self.live_poll();
+                    }
+                    // It has ended and the new service has not answered yet.
+                    if let Some(Ok(Some(view))) = &mut state.overview
+                        && view.running
+                        && state.failed_reads < SERVICE_RETURNS
+                    {
+                        view.progress = None;
+                        state.failed_reads += 1;
+                        return self.live_poll();
+                    }
+                }
                 if (state.checking || state.install.is_some() || state.outcome.is_some())
                     && !matches!(&overview, Some(Ok(_)))
                 {
@@ -275,7 +300,7 @@ impl SettingsApp {
                     // good view and keep reading, less often over time, until the
                     // restarted service answers. A system with no provider left
                     // has nothing more to report.
-                    if state.install.is_some() {
+                    if state.install.is_some() || state.checking {
                         return self.live_poll();
                     }
                     if state.pending.is_some() && overview.is_some() {
@@ -312,7 +337,7 @@ impl SettingsApp {
                     state.successful = view.checked.or(state.successful);
                 }
                 state.overview = Some(overview.transpose());
-                if poll || state.install.is_some() {
+                if poll || state.install.is_some() || state.checking {
                     return self.live_poll();
                 }
                 Task::none()
@@ -342,7 +367,7 @@ impl SettingsApp {
                 state.check_error = None;
                 state.outcome = None;
                 state.notice = None;
-                Task::perform(
+                let run = Task::perform(
                     async move {
                         if provider == Provider::Managed
                             && let Some(work) = update_blocker().await
@@ -377,7 +402,8 @@ impl SettingsApp {
                         LiveMessage::Checked(result)
                     },
                     wrap,
-                )
+                );
+                Task::batch([run, self.live_poll()])
             }
             LiveMessage::Waiting(work) => {
                 let delay = work.delay();
@@ -405,6 +431,9 @@ impl SettingsApp {
                 state.waiting = None;
                 state.checking = false;
                 state.check_error = result.err();
+                // Discard any read begun before the check ended.
+                state.epoch = state.epoch.saturating_add(1);
+                state.loading = false;
                 self.live_read(true)
             }
             LiveMessage::Install(review) => {
@@ -460,7 +489,7 @@ impl SettingsApp {
                 state.loading = false;
                 if let Some(Ok(Some(view))) = &mut state.overview {
                     view.running = false;
-                    view.stage = None;
+                    view.progress = None;
                 }
                 let changed = matches!(result, Ok(Installed::ReviewChanged));
                 state.outcome = Some(result);
@@ -736,6 +765,22 @@ impl SettingsApp {
                         BadgeTone::Accent,
                     )),
                 )
+            } else if overview.unread && !overview.checking() && !overview.installing() {
+                (
+                    tr("shell-live-section").into(),
+                    tr("shell-live-keep-working").into(),
+                    Some(progress_bar(None)),
+                )
+            } else if overview.checking() && state.install.is_none() {
+                (
+                    tr("shell-updates-checking").into(),
+                    format!(
+                        "{} {}",
+                        Progress::text(overview.progress.as_ref()),
+                        tr("shell-live-keep-working")
+                    ),
+                    Some(progress_bar(overview.progress.as_ref())),
+                )
             } else if let Some(Waiting::Service) = state.waiting {
                 (
                     tr("shell-check-waiting-service").into(),
@@ -765,26 +810,17 @@ impl SettingsApp {
                 (
                     tr("shell-updates-checking").into(),
                     tr("shell-live-keep-working").into(),
-                    Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+                    Some(progress_bar(None)),
                 )
             } else if state.installing(overview) {
                 (
                     tr("shell-live-installing-title").into(),
                     format!(
                         "{} {}",
-                        stage_text(overview.stage),
+                        Progress::text(overview.progress.as_ref()),
                         tr("shell-live-keep-working")
                     ),
-                    // The worker reports phases without a completion fraction.
-                    Some(
-                        iced::widget::container(
-                            enzui_widgets::progress_bar::enz_progress_bar(0.0)
-                                .busy(true)
-                                .into_element(),
-                        )
-                        .width(120)
-                        .into(),
-                    ),
+                    Some(progress_bar(overview.progress.as_ref())),
                 )
             } else if let Some(error) = &state.check_error {
                 (
@@ -1396,13 +1432,17 @@ impl SettingsApp {
                     .push(self.firmware_card());
             }
         };
-        if let Some(switching) = overview.switching {
+        let unread = match overview.switching {
+            Some(switching) => Some(self.switching_row(switching)),
+            None => overview.unread.then(|| self.live_status_row(overview)),
+        };
+        if let Some(row) = unread {
             return body
                 .push(
                     self.section_card_for(
                         "updates/install",
                         column![
-                            self.mark_setting("updates/install", self.switching_row(switching)),
+                            self.mark_setting("updates/install", row),
                             self.mark_setting("updates/recovery", self.recovery_row())
                         ]
                         .spacing(2),
@@ -1702,6 +1742,9 @@ impl SettingsApp {
     }
 }
 
+/// Failed reads in a row before a service that an update replaced counts as gone.
+const SERVICE_RETURNS: u32 = 30;
+
 /// How long to wait before reading again after `failed` reads in a row while
 /// an install's result is unknown: from 2 s, doubling, at most a minute.
 fn pending_read_delay(failed: u32) -> std::time::Duration {
@@ -1842,7 +1885,7 @@ mod tests {
                 .any(|label| label.contains(tr("shell-restart-now")))
         );
         view.running = true;
-        view.stage = Some(Stage::Downloading);
+        view.progress = Progress::staged(&json!("downloading"));
         app.system.live.overview = Some(Ok(Some(view.clone())));
         let old = app.system.live.epoch;
         let _ = app.live_message(LiveMessage::Installed(Ok(Installed::AppliedRestart), None));

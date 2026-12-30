@@ -3,7 +3,7 @@
 //! The shell is the only publisher, mirroring `backup_activity.rs` so an update
 //! started from Settings or reconciled after restart shows exactly once.
 use crate::i18n::tr;
-use crate::system_settings::live_updates::Stage;
+use crate::system_settings::live_updates::Progress;
 use enzui_activity::{Job, Outcome, Publisher, Status, Visibility};
 use serde_json::Value;
 use std::time::Duration;
@@ -16,7 +16,8 @@ const UNAVAILABLE: Duration = Duration::from_secs(120);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Running {
     pub id: String,
-    pub stage: Option<Stage>,
+    checking: bool,
+    pub progress: Option<Progress>,
 }
 
 impl Running {
@@ -35,27 +36,33 @@ impl Running {
             .or_else(|| job["review_sha256"].as_str().filter(|id| !id.is_empty()))
             .unwrap_or("live-update")
             .to_owned();
-        let stage = match status["stage"].as_str() {
-            Some("downloading") => Some(Stage::Downloading),
-            Some("saving") => Some(Stage::Saving),
-            Some("installing") => Some(Stage::Installing),
-            Some("finishing") => Some(Stage::Finishing),
-            _ => None,
-        };
-        Some(Self { id, stage })
+        let checking = job["kind"] == "check";
+        Some(Self {
+            checking,
+            progress: Progress::published(&id, checking)
+                .or_else(|| Progress::staged(&status["stage"])),
+            id,
+        })
     }
 
     pub fn status(&self) -> Status {
-        let label = tr("shell-live-installing-title");
-        let detail = match self.stage {
-            Some(Stage::Downloading) => tr("shell-live-stage-downloading"),
-            Some(Stage::Saving) => tr("shell-live-stage-saving"),
-            Some(Stage::Installing) => tr("shell-live-stage-installing"),
-            Some(Stage::Finishing) => tr("shell-live-stage-finishing"),
-            None => tr("shell-starting"),
-        };
+        let label = tr(if self.checking {
+            "shell-updates-checking"
+        } else {
+            "shell-live-installing-title"
+        });
         Status {
-            detail: detail.to_owned(),
+            detail: Progress::text(self.progress.as_ref()),
+            progress: self
+                .progress
+                .and_then(|progress| progress.permille)
+                // An activity without a value shows as moving, one at zero as empty.
+                .filter(|permille| *permille > 0)
+                .map(|permille| enzui_activity::Progress {
+                    done: permille.into(),
+                    total: 1000,
+                    unit: enzui_activity::Unit::Items,
+                }),
             ..Status::running(label)
         }
     }
@@ -84,6 +91,17 @@ struct Tracker {
 }
 
 impl Tracker {
+    /// The update may be replacing the service that reports it.
+    fn advance(&mut self) {
+        if let Some((job, shown)) = &mut self.job {
+            let progress = Progress::published(&shown.id, shown.checking);
+            if shown.progress != progress {
+                shown.progress = progress;
+                let _ = job.update(shown.status());
+            }
+        }
+    }
+
     fn apply(&mut self, status: &Value) {
         match (Running::from_status(status), self.job.take()) {
             (Some(running), Some((job, shown))) if shown.id == running.id => {
@@ -151,10 +169,18 @@ async fn follow(mut events: iced::futures::channel::mpsc::Sender<()>) {
                     }
                     if tracker.job.is_some() { RUNNING } else { IDLE }
                 }
-                Err(_) if tracker.job.is_some() || failed => IDLE,
+                Err(_) if tracker.job.is_some() => {
+                    tracker.advance();
+                    RUNNING
+                }
+                Err(_) if failed => IDLE,
                 Err(_) => UNAVAILABLE,
             },
-            None if tracker.job.is_some() || failed => IDLE,
+            None if tracker.job.is_some() => {
+                tracker.advance();
+                RUNNING
+            }
+            None if failed => IDLE,
             None => UNAVAILABLE,
         };
         tokio::time::sleep(wait).await;

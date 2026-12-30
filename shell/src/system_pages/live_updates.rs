@@ -22,6 +22,8 @@ pub(super) struct LiveUpdates {
     pub(super) check_on_open: bool,
     waiting: Option<Waiting>,
     successful: Option<i64>,
+    // A check can finish with the same digest and an earlier wall clock.
+    checked_provider: Option<Provider>,
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
     outcome: Option<Result<Installed, String>>,
@@ -457,6 +459,9 @@ impl SettingsApp {
                 state.download_metered = None;
                 state.waiting = None;
                 state.checking = false;
+                if result.is_ok() {
+                    state.checked_provider = Some(provider);
+                }
                 state.check_error = result.err();
                 // Discard any read begun before the check ended.
                 state.epoch = state.epoch.saturating_add(1);
@@ -464,6 +469,7 @@ impl SettingsApp {
                 self.live_read(true)
             }
             LiveMessage::Install(review) => {
+                state.checked_provider = None;
                 state.install = Some(UpdateJobPhase::AwaitingApproval);
                 state.outcome = None;
                 state.notice = None;
@@ -910,6 +916,7 @@ impl SettingsApp {
                     )),
                 )
             } else if overview.last == Some(Outcome::Interrupted)
+                && state.checked_provider != Some(overview.provider)
                 && state.outcome.is_none()
                 && state.pending.is_none()
             {
@@ -927,7 +934,11 @@ impl SettingsApp {
                         "shell-live-failed-generic"
                     })
                     .into(),
-                    Some(secondary(tr("shell-try-again"), retry(), writes)),
+                    Some(secondary(
+                        tr("shell-try-again"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
                 )
             } else if matches!(state.outcome, Some(Ok(Installed::AppliedRestart))) {
                 (
@@ -1820,6 +1831,35 @@ mod tests {
             "status":{"interrupted":false},"keep":3,"removable_points":0,"boot_free_bytes":400_000_000u64,
             "review":null,"points":[],"activation":null,"job":null,"restored":null,"repair":null}))
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_finished_check_unblocks_both_interrupted_providers_despite_clock_skew() {
+        for provider in [Provider::Host, Provider::Managed] {
+            let (mut app, _dir) = app();
+            let status = json!({
+                "mode": "managed", "status": {"interrupted": false},
+                "job": {"phase": if provider == Provider::Host { "running" } else { "interrupted" },
+                        "boot_id": std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap().trim(),
+                        "utc_seconds": 200, "review_sha256": "a".repeat(64)},
+                "review": {"status": "available", "count": 1, "removal_count": 0,
+                           "checked_seconds": 100, "review_sha256": "a".repeat(64)}
+            });
+            let view = match provider {
+                Provider::Host => Overview::host(&status),
+                Provider::Managed => Overview::managed(&status).unwrap(),
+            };
+            assert_eq!(view.last, Some(Outcome::Interrupted));
+            app.system.live.overview = Some(Ok(Some(view.clone())));
+            let can_install = |app: &SettingsApp| {
+                labels(app.live_status_row(&view))
+                    .iter()
+                    .any(|label| label.contains(tr("shell-install-updates")))
+            };
+            assert!(!can_install(&app));
+            let _ = app.live_message(LiveMessage::Checked(Ok(())));
+            assert!(can_install(&app));
+        }
     }
 
     #[tokio::test]

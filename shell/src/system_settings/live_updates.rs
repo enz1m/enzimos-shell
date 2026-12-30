@@ -477,6 +477,27 @@ fn outcome(job: &Value) -> Option<Outcome> {
     }
 }
 
+// Both providers can retain an interrupted job when they publish a new review.
+fn last_outcome(value: &Value, last: Option<Outcome>) -> Option<Outcome> {
+    if last != Some(Outcome::Interrupted) {
+        return last;
+    }
+    let Some(checked) = value["review"]["checked_seconds"].as_i64() else {
+        return last;
+    };
+    let since_job = value["job"]["utc_seconds"]
+        .as_i64()
+        .is_some_and(|started| checked > started);
+    let this_boot = std::fs::read_to_string("/proc/stat")
+        .ok()
+        .and_then(|stat| {
+            stat.lines()
+                .find_map(|line| line.strip_prefix("btime ")?.parse::<i64>().ok())
+        })
+        .is_some_and(|boot| (boot..=chrono::Utc::now().timestamp()).contains(&checked));
+    if since_job || this_boot { None } else { last }
+}
+
 fn boot_id() -> Option<String> {
     std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
         .ok()
@@ -665,7 +686,7 @@ impl Overview {
                 _ => None,
             },
             activation: Activation::parse(&value["activation"]),
-            last: outcome(job).filter(|_| this_boot),
+            last: last_outcome(value, outcome(job).filter(|_| this_boot)),
             last_applied: value["last_applied_seconds"].as_i64(),
             points,
             keep: value["keep"].as_u64().unwrap_or(3),
@@ -737,7 +758,7 @@ impl Overview {
             interrupted: false,
             repair: None,
             activation: Activation::parse(&job["activation"]).filter(|_| this_boot),
-            last,
+            last: last_outcome(value, last),
             last_applied: value["last_applied_seconds"].as_i64(),
             points: Vec::new(),
             keep: 0,

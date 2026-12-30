@@ -853,6 +853,13 @@ impl Reveal {
                 f.translation = Vector::new(if right { width - d } else { d - width }, 0.0);
                 let height = if short { size.height - r } else { size.height };
                 f.clip = rect(x, 0.0, d, height);
+                // Give the native rail a half-point of bleed. Its window and
+                // the inset snap separately, so a flush fill can fall short.
+                let mut fill = f.clip;
+                if right && x >= 0.5 {
+                    fill.x -= 0.5;
+                    fill.width += 0.5;
+                }
                 f.corners.push((rect(edge, 0.0, r, r), right, false));
                 if short {
                     let r = r.min((d - frame) / 2.0);
@@ -862,11 +869,11 @@ impl Reveal {
                     } else {
                         corner.bottom_right(r)
                     };
-                    f.fills.push((f.clip, corner));
+                    f.fills.push((fill, corner));
                     let x = if right { size.width - frame - r } else { frame };
                     f.corners.push((rect(x, height, r, r), right, false));
                 } else {
-                    f.fills.push((f.clip, border::Radius::default()));
+                    f.fills.push((fill, border::Radius::default()));
                     f.corners.push((rect(edge, height - r, r, r), right, true));
                 }
             }

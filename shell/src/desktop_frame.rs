@@ -613,7 +613,7 @@ impl Piece {
             return y >= top.max(band)
                 && y < height - bottom.max(band)
                 && x >= edge - t
-                && x < edge;
+                && x <= edge;
         }
         let near = if matches!(self, Self::Top) {
             y
@@ -622,12 +622,12 @@ impl Piece {
         };
         let bar = matches!((self, a.bottom), (Self::Top, false) | (Self::Bottom, true));
         let base = if bar { f32::from(a.metrics.bar) } else { t };
-        if near < base {
+        if near < base || (!bar && near == base) {
             return !bar;
         }
         let left_rail = a.rail == Some(SidebarEdge::Left);
         let right_rail = a.rail == Some(SidebarEdge::Right);
-        if (x >= l - t && x < l && !left_rail)
+        if (x >= l - t && x <= l && !left_rail)
             || (x >= width - right && x < width - right + t && !right_rail)
         {
             return true;

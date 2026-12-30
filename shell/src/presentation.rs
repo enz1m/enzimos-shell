@@ -588,6 +588,16 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
                 if let (Some(reveal), Some(frame), false) = (self.reveal, frame.as_ref(), glass) {
                     reveal.draw(frame, bounds.position(), renderer, outer);
                 }
+                // Keep the scrollable mounted, but leave the exposed Frame strip free of icons.
+                if self.visible
+                    && !self.interactive
+                    && matches!(
+                        self.reveal.map(|r| r.shape),
+                        Some(crate::reveal::Shape::Rail { .. })
+                    )
+                {
+                    return;
+                }
                 let clip = frame
                     .as_ref()
                     .map_or_else(|| Rectangle::with_size(bounds.size()), |frame| frame.clip)

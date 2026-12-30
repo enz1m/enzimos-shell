@@ -1230,7 +1230,19 @@ class RailPass final : public IPassElement {
         const auto saved = g_pHyprRenderer->m_renderData;
         if (contents->needsLiveBlur() || contents->needsPrecomputeBlur() || !saved.renderModif.modifs.empty())
             return {};
-        const auto delta = shift * output->m_scale;
+        auto delta = shift * output->m_scale;
+        if (!floating) {
+            // The window origin and the transparent corner inset snap independently.
+            const double scale = output->m_scale;
+            const double visible = std::round((rail.solid - std::abs(shift.x)) * scale);
+            if (rail.right) {
+                const double inset = std::max(0.0, box.w - rail.solid - 0.5);
+                const double start = std::round(box.x * scale) + std::round(inset * scale);
+                delta.x = std::max(0.0, std::round(output->m_size.x * scale) - visible - start);
+            } else {
+                delta.x = visible - std::round(rail.solid * scale);
+            }
+        }
         auto clip = saved.damage.copy().intersect(box.copy().translate(shift).scale(output->m_scale).round());
         if (floating)
             clip.intersect(CBox{0, 0, output->m_size.x, output->m_size.y}.scale(output->m_scale).round());

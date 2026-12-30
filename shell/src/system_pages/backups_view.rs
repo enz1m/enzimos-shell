@@ -1135,6 +1135,11 @@ impl SettingsApp {
     fn restore_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
         let now = chrono::Local::now();
         let state = &self.system.backups;
+        let list_title = if safety.points_busy {
+            tr("shell-backups-busy")
+        } else {
+            tr("shell-backups-could-not-be-read")
+        };
         let empty = Vec::new();
         let Some(points) = state
             .opened
@@ -1146,7 +1151,7 @@ impl SettingsApp {
             let row = if let Some(error) = &safety.points_error {
                 self.backups_unread_row(
                     "archive",
-                    tr("shell-backups-could-not-be-read"),
+                    list_title,
                     error.clone(),
                 )
             } else if safety.lists_points {
@@ -1236,7 +1241,7 @@ impl SettingsApp {
             {
                 rows = rows.push(self.backups_unread_row(
                     "archive",
-                    tr("shell-backups-could-not-be-read"),
+                    list_title,
                     error.clone(),
                 ));
             }

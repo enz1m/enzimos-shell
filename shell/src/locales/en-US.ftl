@@ -3032,6 +3032,7 @@ shell-back-up-now = Back up now
 shell-makes-a-new-encrypted-backup-of-the-system-and-your-files = Makes a new encrypted backup of the system and your files.
 shell-encrypted-backups = Encrypted backups
 shell-encrypted-copies-of-the-whole-system-and-your-files-on-another-drive-or-a-ne = Encrypted copies of the whole system and your files on another drive or a network share. Only changes are copied after the first backup.
+shell-backups-busy = Backups are busy
 shell-backups-could-not-be-read = Backups could not be read
 shell-backup-browsing-is-not-available = Backup browsing is not available
 shell-this-system-service-does-not-offer-a-backup-list-for-settings-this-does-not = This system service does not offer a backup list for Settings. This does not mean that your backups or the recovery tools are unavailable.

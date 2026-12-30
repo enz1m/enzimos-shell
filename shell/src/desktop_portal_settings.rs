@@ -44,6 +44,7 @@ pub(super) struct Preferences {
     icon_theme: String,
     buttons: WindowButtons,
     screen_keyboard: bool,
+    location_enabled: bool,
     shared_theme: Option<Arc<str>>,
 }
 
@@ -116,6 +117,7 @@ impl Preferences {
                 .unwrap_or_else(crate::icon_theme::default_theme),
             buttons,
             screen_keyboard: settings.osk_button,
+            location_enabled: crate::location::load() != crate::location::Mode::Off,
             shared_theme,
         }
     }
@@ -230,6 +232,10 @@ impl Preferences {
                     ("action-middle-click-titlebar", str_value("none")),
                     ("action-right-click-titlebar", str_value("menu")),
                 ],
+            ),
+            (
+                "org.gnome.system.location",
+                vec![("enabled", self.location_enabled.into())],
             ),
             (
                 "org.gnome.desktop.privacy",

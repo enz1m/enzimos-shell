@@ -175,7 +175,10 @@ fn app_name(props: &serde_json::Map<String, serde_json::Value>) -> String {
         .or_else(|| text(props, "application.process.binary"))
         .or_else(|| text(props, "node.name"))
         .unwrap_or_else(|| tr("shell-an-app"));
-    name.chars().filter(|c| !c.is_control()).take(48).collect()
+    match name {
+        "enzim-studio" | "dev.enzim.Studio" => "Studio".into(),
+        _ => name.chars().filter(|c| !c.is_control()).take(48).collect(),
+    }
 }
 
 /// Groups the graph's audio playback streams by app.

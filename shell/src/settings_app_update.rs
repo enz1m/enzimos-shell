@@ -1041,7 +1041,7 @@ impl SettingsApp {
                 let event = match *event {
                     // The settings file decides light or dark once it is read: the
                     // portal's answer can be late or missing.
-                    ThemeEvent::OsBootstrap(_) | ThemeEvent::OsChanged(_) if !self.opening => {
+                    ThemeEvent::OsBootstrap(_) | ThemeEvent::OsChanged(_) => {
                         desktop_mode(self.settings.light)
                     }
                     event => event,
@@ -1185,7 +1185,7 @@ fn desktop_mode(light: bool) -> ThemeEvent {
 }
 
 impl SettingsApp {
-    fn follow_desktop_mode(&mut self) -> Task<Message> {
+    pub(super) fn follow_desktop_mode(&mut self) -> Task<Message> {
         self.update_message(Message::SharedTheme(Box::new(desktop_mode(
             self.settings.light,
         ))))

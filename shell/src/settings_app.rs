@@ -512,9 +512,18 @@ impl SettingsApp {
         } else {
             Task::none()
         };
+        // The window can draw before font migration and the portal reply.
+        // Seed just its colour mode from the same bounded settings document.
+        let mode = if let Ok(settings) = self.store.load() {
+            self.settings.light = settings.light;
+            self.follow_desktop_mode()
+        } else {
+            Task::none()
+        };
         Task::batch([
             read,
             theme_boot,
+            mode,
             self.read_plugins(),
             self.read_desktop_status(),
             self.read_controls(),

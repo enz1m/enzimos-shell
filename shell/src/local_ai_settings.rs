@@ -236,10 +236,18 @@ fn send(message: Message) -> ParentMessage {
     ParentMessage::LocalAi(message)
 }
 
-fn read(serial: u64, channel: control::Channel) -> Task<ParentMessage> {
+fn read(serial: u64, channel: control::Channel, was_connected: bool) -> Task<ParentMessage> {
     Task::perform(
         async move {
-            let control = channel.snapshot();
+            let control = async {
+                let snapshot = channel.snapshot().await;
+                if was_connected && snapshot.is_none() {
+                    // A service restart during setup can interrupt a single read.
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    return channel.snapshot().await;
+                }
+                snapshot
+            };
             let legacy = tokio::task::spawn_blocking(|| {
                 let gateway = local_ai::read_gateway();
                 let chatgpt = gateway
@@ -399,7 +407,7 @@ impl State {
     fn read(&mut self) -> Task<ParentMessage> {
         self.read_serial += 1;
         self.reading = true;
-        read(self.read_serial, self.channel.clone())
+        read(self.read_serial, self.channel.clone(), self.control.is_some())
     }
 
     pub(super) fn close_channel(&self) {

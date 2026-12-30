@@ -9,10 +9,14 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 27 then
+if enzui_panel_policy_installed ~= 28 then
+    local function consent_prompt(window)
+        return window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.SharePicker"
+            or window.class == "dev.enzim.AgentConsent"
+    end
     local function consent_window(window)
         return window and (window.class == "dev.enzim.AssistantPanel"
-            or window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent")
+            or consent_prompt(window))
     end
     local function place_consent(prompt, panel)
         if prompt.fullscreen and prompt.fullscreen ~= 0 then return false end
@@ -36,7 +40,7 @@ if enzui_panel_policy_installed ~= 27 then
         local windows, prompts = hl.get_windows(), {}
         for _, window in ipairs(windows) do
             if window ~= closing and window.mapped and not window.hidden and window.monitor
-                and (window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent") then
+                and consent_prompt(window) then
                 table.insert(prompts, window)
             end
         end
@@ -45,7 +49,7 @@ if enzui_panel_policy_installed ~= 27 then
                 local hide = false
                 for _, prompt in ipairs(prompts) do
                     if window.monitor and prompt.monitor.name == window.monitor.name then
-                        if prompt.class == "dev.enzim.PortalAccess" or not place_consent(prompt, window) then
+                        if prompt.class ~= "dev.enzim.AgentConsent" or not place_consent(prompt, window) then
                             hide = true
                             break
                         end
@@ -239,7 +243,7 @@ if enzui_panel_policy_installed ~= 27 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 27
+    enzui_panel_policy_installed = 28
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it, and a

@@ -1222,12 +1222,28 @@ impl SystemSettings {
         Ok(result["status"] == "complete")
     }
 
-    /// End the desktop session so updated desktop components start.
-    pub async fn sign_out(&self) -> Result<(), String> {
+    /// Settings may match neither the executable at login nor the one now installed.
+    /// Ask Shell to confirm instead of sending a privileged compositor command.
+    pub async fn confirm_update(&self, restart: bool) -> Result<(), String> {
+        use crate::notifications::server::{PATH, SERVICE, UPDATES};
         self.live_allowed()?;
-        self.controls
-            .apply(&crate::system_controls::Action::LogOut)
-            .await
+        if !self.controls.allow_power {
+            return Err(
+                tr("shell-system-power-actions-are-disabled-in-this-nested-preview").into(),
+            );
+        }
+        let request = async {
+            let bus = crate::bus::session().await?;
+            let reply = bus
+                .call_method(Some(SERVICE), PATH, Some(UPDATES), "Confirm", &restart)
+                .await
+                .ok()?;
+            reply.body().deserialize::<bool>().ok()
+        };
+        match crate::bus::bounded(request).await {
+            Some(Some(true)) => Ok(()),
+            _ => Err(tr("shell-live-confirm-failed").into()),
+        }
     }
 
     /// When this login session started, in UTC seconds.

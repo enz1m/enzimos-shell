@@ -207,6 +207,26 @@ async fn credentials(connection: &zbus::Connection, sender: &str) -> Result<(u32
     .await
     .map_err(error)?
 }
+/// Only Settings may ask to show the update confirmation, including the
+/// copy that was just replaced by the update.
+pub(super) async fn settings_sender(bus: &zbus::Connection, sender: &str) -> bool {
+    let Ok((pid, uid)) = credentials(bus, sender).await else {
+        return false;
+    };
+    let exe = format!("/proc/{pid}/exe");
+    let (Ok(path), Ok(meta), Ok(shell)) = (
+        fs::read_link(&exe),
+        fs::metadata(&exe),
+        fs::read_link("/proc/self/exe"),
+    ) else {
+        return false;
+    };
+    uid == rustix::process::getuid().as_raw()
+        && meta.uid() == 0
+        && meta.mode() & 0o022 == 0
+        && policy_path(path, meta.nlink()) == shell.with_file_name("enzimos-settings")
+}
+
 impl Origin {
     pub(super) fn internal(icon: &str) -> Result<Self, String> {
         let pid = std::process::id();

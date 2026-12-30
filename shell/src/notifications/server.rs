@@ -47,6 +47,7 @@ const OPEN_AI_COMPONENTS: &str = "open-ai-components";
 const OPEN_DRIVERS: &str = "open-drivers";
 const OPEN_MESH: &str = "open-mesh";
 
+pub(crate) const UPDATES: &str = "dev.enzim.Shell.Updates1";
 pub const SERVICE: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
 const XML: &str = r#"<node><interface name="org.freedesktop.Notifications">
@@ -58,6 +59,8 @@ const XML: &str = r#"<node><interface name="org.freedesktop.Notifications">
 <signal name="ActionInvoked"><arg name="id" type="u"/><arg name="action_key" type="s"/></signal>
 <signal name="ActivationToken"><arg name="id" type="u"/><arg name="activation_token" type="s"/></signal>
 <signal name="NotificationReplied"><arg name="id" type="u"/><arg name="text" type="s"/></signal>
+</interface><interface name="dev.enzim.Shell.Updates1">
+<method name="Confirm"><arg name="restart" type="b" direction="in"/><arg name="accepted" type="b" direction="out"/></method>
 </interface><interface name="org.freedesktop.DBus.Introspectable"><method name="Introspect"><arg name="xml_data" type="s" direction="out"/></method></interface></node>"#;
 static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
@@ -475,7 +478,11 @@ impl Service {
         Ok(())
     }
 
-    async fn method(&mut self, message: Message) -> Result<(), String> {
+    async fn method(
+        &mut self,
+        message: Message,
+        events: &mpsc::Sender<Event>,
+    ) -> Result<(), String> {
         let header = message.header();
         let Some(sender) = header.sender().map(zbus::names::UniqueName::as_str) else {
             return Ok(());
@@ -512,6 +519,23 @@ impl Service {
             }
             if expects_reply(&message) {
                 write(self.connection.reply(&header, &XML)).await?;
+            }
+            return Ok(());
+        }
+        if interface == Some(UPDATES) && member == "Confirm" {
+            // Like the notification buttons, only open a prompt with no countdown.
+            use crate::system_controls::Action;
+            if expects_reply(&message) {
+                let accepted = super::origin::settings_sender(&self.identity, sender).await
+                    && message.body().deserialize::<bool>().is_ok_and(|restart| {
+                        let action = if restart {
+                            Action::Restart
+                        } else {
+                            Action::LogOut
+                        };
+                        events.try_send(Event::Confirm(action)).is_ok()
+                    });
+                write(self.connection.reply(&header, &accepted)).await?;
             }
             return Ok(());
         }
@@ -1341,7 +1365,7 @@ pub async fn run_initialized(
             Some(()) = access.next() => service.access_notices().await,
             command = commands.recv() => match command { Some(command) => service.command(command, &events).await, None => break Ok(()) },
             Some(()) = dialog_changes.next() => service.refresh_prompts().await,
-            message = incoming.next() => match message { Some(Ok(message)) => service.method(message).await, _ => break Err(tr("shell-notification-method-stream-ended").into()) },
+            message = incoming.next() => match message { Some(Ok(message)) => service.method(message, &events).await, _ => break Err(tr("shell-notification-method-stream-ended").into()) },
         };
         if let Err(error) = result {
             break Err(error);

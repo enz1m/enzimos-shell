@@ -6802,6 +6802,7 @@ shell-live-reason-firmware = Device firmware was updated.
 shell-live-reason-startup = Startup components were updated.
 shell-live-reason-boot-files = Files used to start the computer were updated.
 shell-live-reason-desktop = The desktop was updated.
+shell-live-confirm-failed = Couldn't open the confirmation. Use the power menu in Control Center to finish the update.
 shell-live-sign-out-title = Sign out to finish
 shell-live-sign-out-detail = The desktop was updated. Sign out and back in to start using it.
 shell-live-failed-title = The update didn't finish

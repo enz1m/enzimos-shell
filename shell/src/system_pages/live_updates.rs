@@ -100,6 +100,8 @@ pub(in crate::settings_app) enum LiveMessage {
     PruneConfirmed,
     Done(Result<String, String>),
     SignOut,
+    Restart,
+    Confirmation(Result<(), String>),
     /// Start the updated Settings in place of this one.
     RestartSettings,
     Refresh,
@@ -257,6 +259,7 @@ impl SettingsApp {
                 | LiveMessage::Adopt
                 | LiveMessage::PruneConfirmed
                 | LiveMessage::SignOut
+                | LiveMessage::Restart
         );
         if matches!(
             message,
@@ -689,10 +692,17 @@ impl SettingsApp {
                 state.notice = Some(Err(error.to_string()));
                 Task::none()
             }
-            LiveMessage::SignOut => {
-                Task::perform(async move { backend.sign_out().await }, |result| {
-                    Parent::System(Message::Applied(result))
-                })
+            LiveMessage::SignOut | LiveMessage::Restart => {
+                let restart = matches!(message, LiveMessage::Restart);
+                state.notice = None;
+                Task::perform(
+                    async move { backend.confirm_update(restart).await },
+                    |result| wrap(LiveMessage::Confirmation(result)),
+                )
+            }
+            LiveMessage::Confirmation(result) => {
+                state.notice = result.err().map(Err);
+                Task::none()
             }
             LiveMessage::Refresh => {
                 if self.page == Category::Updates
@@ -946,7 +956,7 @@ impl SettingsApp {
                     restart_detail(overview.depthcharge).into(),
                     Some(primary(
                         tr("shell-restart-now"),
-                        Parent::System(Message::Reboot),
+                        wrap(LiveMessage::Restart),
                         writes,
                     )),
                 )
@@ -970,7 +980,7 @@ impl SettingsApp {
                     },
                     Some(primary(
                         tr("shell-restart-now"),
-                        Parent::System(Message::Reboot),
+                        wrap(LiveMessage::Restart),
                         writes,
                     )),
                 )
@@ -991,11 +1001,7 @@ impl SettingsApp {
                 )
             } else if let Some(Err(message)) = &state.outcome {
                 let action = if message == tr("shell-live-failed-restart-first") {
-                    primary(
-                        tr("shell-restart-now"),
-                        Parent::System(Message::Reboot),
-                        writes,
-                    )
+                    primary(tr("shell-restart-now"), wrap(LiveMessage::Restart), writes)
                 } else if overview.removable_points > 0
                     && (message == tr("shell-live-failed-retention")
                         || message == tr("shell-live-failed-boot-space"))
@@ -1020,11 +1026,7 @@ impl SettingsApp {
             {
                 let message = failure_message(raw);
                 let action = if message == tr("shell-live-failed-restart-first") {
-                    primary(
-                        tr("shell-restart-now"),
-                        Parent::System(Message::Reboot),
-                        writes,
-                    )
+                    primary(tr("shell-restart-now"), wrap(LiveMessage::Restart), writes)
                 } else if overview.removable_points > 0
                     && (message == tr("shell-live-failed-retention")
                         || message == tr("shell-live-failed-boot-space"))

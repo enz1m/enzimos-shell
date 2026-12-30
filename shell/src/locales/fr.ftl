@@ -4077,6 +4077,7 @@ shell-assistant-button = Bouton de l’Assistant
 shell-assistant-entry-corner = Flottant dans le coin
 shell-assistant-entry-frame = Dans le coin
 shell-assistant-entry-bar = Dans la barre
+shell-assistant-entry-automatic-note = Le bouton est dans le coin choisi. Si la barre est sur ce bord, le bouton est dans la barre.
 shell-assistant-entry-note = Le bouton flotte dans le coin choisi.
 shell-assistant-entry-frame-note = Le bouton fait partie du cadre, dans le coin choisi.
 shell-assistant-autohide = Masquer le bouton jusqu’à ce qu’il serve

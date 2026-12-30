@@ -4077,6 +4077,7 @@ shell-assistant-button = Pulsante dell’assistente
 shell-assistant-entry-corner = Fluttuante nell’angolo
 shell-assistant-entry-frame = Nell’angolo
 shell-assistant-entry-bar = Nella barra
+shell-assistant-entry-automatic-note = Il pulsante è nell’angolo scelto. Se la barra è su quel bordo, il pulsante è nella barra.
 shell-assistant-entry-note = Il pulsante fluttua nell’angolo scelto.
 shell-assistant-entry-frame-note = Il pulsante fa parte della cornice, nell’angolo scelto.
 shell-assistant-autohide = Nascondi il pulsante finché non serve

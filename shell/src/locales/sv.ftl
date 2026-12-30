@@ -4077,6 +4077,7 @@ shell-assistant-button = Assistentknapp
 shell-assistant-entry-corner = Svävande i hörnet
 shell-assistant-entry-frame = I hörnet
 shell-assistant-entry-bar = I fältet
+shell-assistant-entry-automatic-note = Knappen är i hörnet du väljer. När fältet är vid den kanten är knappen i fältet.
 shell-assistant-entry-note = Knappen svävar i det valda hörnet.
 shell-assistant-entry-frame-note = Knappen är en del av ramen i det valda hörnet.
 shell-assistant-autohide = Dölj knappen tills den behövs

@@ -29,7 +29,7 @@ pub struct Settings {
     pub assistant_enabled: bool,
     /// The Assistant's button floats in its corner, revealed by pointing there
     /// (on by default); off puts it in the bar instead.
-    pub assistant_corner_hover: bool,
+    pub assistant_entry: super::AssistantEntry,
     /// The corner button hides until the pointer or a tap is near it.
     pub assistant_autohide: bool,
     /// Dismiss the Assistant panel on focus loss unless it is pinned.
@@ -124,7 +124,7 @@ impl Default for Settings {
             sidebar_enabled: true,
             activity_status: true,
             assistant_enabled: true,
-            assistant_corner_hover: true,
+            assistant_entry: Default::default(),
             assistant_autohide: true,
             assistant_close_on_blur: true,
             assistant_pinned: false,
@@ -187,12 +187,18 @@ impl Default for Settings {
     }
 }
 impl Settings {
-    /// Where the Assistant's button lives.
-    pub fn assistant_entry(&self) -> super::AssistantEntry {
-        if self.assistant_corner_hover {
-            super::AssistantEntry::Corner
-        } else {
-            super::AssistantEntry::Bar
+    /// Whether the Assistant's button belongs in the bar and not in its corner.
+    pub fn assistant_in_bar(&self) -> bool {
+        match self.assistant_entry {
+            super::AssistantEntry::Automatic => {
+                (self.bar == BarEdge::Bottom) == self.assistant_corner.bottom()
+                    && self
+                        .layout
+                        .section_of(crate::bar_layout::ASSISTANT)
+                        .is_some()
+            }
+            super::AssistantEntry::Corner => false,
+            super::AssistantEntry::Bar => true,
         }
     }
     /// Whether the Assistant is on. Nothing in the settings file means nobody
@@ -204,7 +210,7 @@ impl Settings {
     /// Whether the bar shows the Assistant button. The bar item's own
     /// visibility does not count: the entry choice decides.
     pub fn assistant_bar_button(&self) -> bool {
-        self.assistant_enabled && self.assistant_entry() == super::AssistantEntry::Bar
+        self.assistant_enabled && self.assistant_in_bar()
     }
     pub fn effective_metrics(&self) -> Metrics {
         if self.shell_style == crate::shell_style::ShellStyle::Frame {
@@ -241,8 +247,8 @@ impl Settings {
             Change::ActivityStatus(value) => self.activity_status = value,
             Change::AssistantEnabled(value) => self.assistant_enabled = value,
             Change::AssistantEntry(entry) => {
-                self.assistant_corner_hover = entry == super::AssistantEntry::Corner;
-                if entry == super::AssistantEntry::Bar && !self.layout.shows_assistant() {
+                self.assistant_entry = entry;
+                if entry != super::AssistantEntry::Corner && !self.layout.shows_assistant() {
                     self.layout = Arc::new((*self.layout).clone().with_assistant_shown(true));
                 }
             }
@@ -614,7 +620,11 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         sidebar_enabled: boolean("sidebar_enabled")?.unwrap_or(true),
         activity_status: boolean("activity_status")?.unwrap_or(true),
         assistant_enabled: boolean("assistant_enabled")?.unwrap_or(true),
-        assistant_corner_hover: boolean("assistant_corner_hover")?.unwrap_or(true),
+        assistant_entry: match boolean("assistant_corner_hover")? {
+            Some(false) => super::AssistantEntry::Bar,
+            _ if value["assistant_always_floats"] == true => super::AssistantEntry::Corner,
+            _ => super::AssistantEntry::Automatic,
+        },
         assistant_autohide: boolean("assistant_autohide")?.unwrap_or(true),
         assistant_close_on_blur: boolean("assistant_close_on_blur")?.unwrap_or(true),
         assistant_pinned: boolean("assistant_pinned")?.unwrap_or(false),

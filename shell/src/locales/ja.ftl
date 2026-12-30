@@ -4078,6 +4078,7 @@ shell-assistant-button = アシスタントボタン
 shell-assistant-entry-corner = 隅に浮かべる
 shell-assistant-entry-frame = 隅
 shell-assistant-entry-bar = バー
+shell-assistant-entry-automatic-note = ボタンは選んだ隅に表示されます。バーがその端にあるときは、バーに表示されます。
 shell-assistant-entry-note = ボタンは選んだ隅に浮かんで表示されます。
 shell-assistant-entry-frame-note = ボタンは選んだ隅でフレームの一部になります。
 shell-assistant-autohide = 必要になるまでボタンを隠す

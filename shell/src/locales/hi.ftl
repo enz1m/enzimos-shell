@@ -4080,6 +4080,7 @@ shell-assistant-button = सहायक बटन
 shell-assistant-entry-corner = कोने में तैरता हुआ
 shell-assistant-entry-frame = कोने में
 shell-assistant-entry-bar = बार में
+shell-assistant-entry-automatic-note = बटन आपके चुने हुए कोने में रहता है। जब बार उसी किनारे पर हो, तो बटन बार में रहता है।
 shell-assistant-entry-note = बटन आपके चुने हुए कोने में तैरता है।
 shell-assistant-entry-frame-note = बटन आपके चुने हुए कोने में चौखटे का हिस्सा है।
 shell-assistant-autohide = ज़रूरत होने तक बटन छिपाएँ

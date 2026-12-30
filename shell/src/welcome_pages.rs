@@ -947,10 +947,21 @@ impl Welcome {
         let palette = self.themes.theme().palette.clone();
         let style = self.settings.shell_style;
         let tiled = self.settings.tiling.unwrap_or(false);
-        let cards = AssistantEntry::ALL.map(|entry| {
+        // The automatic choice stands behind the card that shows what it does now.
+        let automatic_in_bar = Settings {
+            assistant_entry: AssistantEntry::Automatic,
+            ..self.settings.clone()
+        }
+        .assistant_in_bar();
+        let cards = [AssistantEntry::Corner, AssistantEntry::Bar].map(|shown| {
+            let corner = shown == AssistantEntry::Corner;
+            let entry = if corner == automatic_in_bar {
+                shown
+            } else {
+                AssistantEntry::Automatic
+            };
             let mut settings = self.settings.clone();
-            settings.assistant_corner_hover = entry == AssistantEntry::Corner;
-            let corner = entry == AssistantEntry::Corner;
+            settings.assistant_entry = entry;
             let detail = match (corner, style) {
                 (false, _) => tr("welcome-assistant-bar").to_owned(),
                 (true, style) => {
@@ -970,8 +981,8 @@ impl Welcome {
                     "welcome-assistant-{}",
                     if corner { "corner" } else { "bar" }
                 ),
-                entry.label(style).to_owned(),
-                self.settings.assistant_entry() == entry,
+                shown.label(style).to_owned(),
+                self.settings.assistant_in_bar() != corner,
                 column![
                     Self::picture(
                         scene::desktop_with_assistant(
@@ -983,7 +994,7 @@ impl Welcome {
                         ),
                         190.0,
                     ),
-                    Self::caption(entry.label(style), &detail),
+                    Self::caption(shown.label(style), &detail),
                 ]
                 .spacing(8)
                 .into(),

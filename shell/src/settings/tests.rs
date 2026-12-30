@@ -22,6 +22,37 @@ fn the_assistant_follows_the_ai_until_someone_decides() {
 }
 
 #[test]
+fn the_assistant_joins_a_bar_on_its_edge_unless_someone_chose_a_place() {
+    use AssistantEntry::{Automatic, Bar, Corner};
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let in_bar = || {
+        [BarEdge::Top, BarEdge::Bottom].map(|edge| {
+            store.update(Change::Bar(edge)).unwrap();
+            store.load().unwrap().assistant_in_bar()
+        })
+    };
+    // Files from before the automatic choice, then every choice saved now.
+    for (file, bars) in [
+        ("{}", [false, true]),
+        (r#"{"assistant_corner_hover":true}"#, [false, true]),
+        (r#"{"assistant_corner_hover":false}"#, [true, true]),
+    ] {
+        std::fs::write(store.path(), file).unwrap();
+        assert_eq!(in_bar(), bars, "{file}");
+    }
+    for (entry, bars) in [
+        (Corner, [false, false]),
+        (Automatic, [false, true]),
+        (Bar, [true, true]),
+    ] {
+        store.update(Change::AssistantEntry(entry)).unwrap();
+        assert_eq!(store.load().unwrap().assistant_entry, entry);
+        assert_eq!(in_bar(), bars, "{entry:?}");
+    }
+}
+
+#[test]
 fn settings_behaviour() {
     {
         let temp = tempfile::tempdir().unwrap();

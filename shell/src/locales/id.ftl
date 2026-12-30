@@ -4078,6 +4078,7 @@ shell-assistant-button = Tombol asisten
 shell-assistant-entry-corner = Mengambang di sudut
 shell-assistant-entry-frame = Di sudut
 shell-assistant-entry-bar = Di bilah
+shell-assistant-entry-automatic-note = Tombol berada di sudut yang Anda pilih. Jika bilah berada di tepi itu, tombol ada di bilah.
 shell-assistant-entry-note = Tombol mengambang di sudut yang Anda pilih.
 shell-assistant-entry-frame-note = Tombol menjadi bagian dari bingkai di sudut yang Anda pilih.
 shell-assistant-autohide = Sembunyikan tombol sampai diperlukan

@@ -469,7 +469,13 @@ impl SettingsApp {
         Some(match key {
             "shell/material" => tr("shell-material-description"),
             "shell/assistant_entry"
-                if self.settings.assistant_entry()
+                if self.settings.assistant_entry
+                    == enzimos_shell::settings::AssistantEntry::Automatic =>
+            {
+                tr("shell-assistant-entry-automatic-note")
+            }
+            "shell/assistant_entry"
+                if self.settings.assistant_entry
                     == enzimos_shell::settings::AssistantEntry::Corner =>
             {
                 tr(match self.settings.shell_style {

@@ -4065,6 +4065,7 @@ shell-assistant-button = Asszisztensgomb
 shell-assistant-entry-corner = Lebegő gomb a sarokban
 shell-assistant-entry-frame = A sarokban
 shell-assistant-entry-bar = A sávon
+shell-assistant-entry-automatic-note = A gomb a választott sarokban van. Ha a sáv azon a szélen van, a gomb a sávon jelenik meg.
 shell-assistant-entry-note = A gomb a választott sarokban lebeg.
 shell-assistant-entry-frame-note = A gomb a keret része a választott sarokban.
 shell-assistant-autohide = A gomb elrejtése, amíg nincs rá szükség

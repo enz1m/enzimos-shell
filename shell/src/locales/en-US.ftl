@@ -4093,6 +4093,7 @@ shell-assistant-button = Assistant button
 shell-assistant-entry-corner = Floating in the corner
 shell-assistant-entry-frame = In the corner
 shell-assistant-entry-bar = In the bar
+shell-assistant-entry-automatic-note = The button is in the corner you choose. When the bar is on that edge, the button is in the bar.
 shell-assistant-entry-note = The button floats in the corner you choose.
 shell-assistant-entry-frame-note = The button is part of the frame, in the corner you choose.
 shell-assistant-autohide = Hide the button until needed

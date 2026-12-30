@@ -604,8 +604,9 @@ impl SettingsApp {
                 )
                 .into_element()
         });
-        let corner_button = on
-            && self.settings.assistant_entry() == enzimos_shell::settings::AssistantEntry::Corner;
+        let floats = on && !self.settings.assistant_in_bar();
+        let in_corner =
+            on && self.settings.assistant_entry != enzimos_shell::settings::AssistantEntry::Bar;
         let rows = column![
             self.dependent(self.assistant_ai, || self.switch_setting(
                 "shell/assistant_enabled",
@@ -615,7 +616,7 @@ impl SettingsApp {
             self.dependent(on, || self.choice_setting(
                 "shell/assistant_entry",
                 self.settings
-                    .assistant_entry()
+                    .assistant_entry
                     .label(self.settings.shell_style),
                 enzimos_shell::settings::AssistantEntry::ALL
                     .into_iter()
@@ -625,12 +626,12 @@ impl SettingsApp {
                     ))
                     .collect(),
             )),
-            self.dependent(corner_button, || self.switch_setting(
+            self.dependent(floats, || self.switch_setting(
                 "shell/assistant_autohide",
                 self.settings.assistant_autohide,
                 |hide| Message::Change(Change::AssistantAutohide(hide)),
             )),
-            self.dependent(corner_button, || self.choice_setting(
+            self.dependent(in_corner, || self.choice_setting(
                 "shell/assistant_corner",
                 self.settings.assistant_corner.label(),
                 enzimos_shell::settings::AssistantCorner::ALL

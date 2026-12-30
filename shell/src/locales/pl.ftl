@@ -4093,6 +4093,7 @@ shell-assistant-button = Przycisk asystenta
 shell-assistant-entry-corner = Pływający w rogu
 shell-assistant-entry-frame = W rogu
 shell-assistant-entry-bar = Na pasku
+shell-assistant-entry-automatic-note = Przycisk jest w wybranym rogu. Gdy pasek jest przy tej krawędzi, przycisk jest na pasku.
 shell-assistant-entry-note = Przycisk unosi się w wybranym rogu.
 shell-assistant-entry-frame-note = Przycisk jest częścią ramki w wybranym rogu.
 shell-assistant-autohide = Ukrywaj przycisk, dopóki nie jest potrzebny

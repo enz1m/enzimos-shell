@@ -768,7 +768,11 @@ impl Welcome {
         let palette = &self.themes.theme().palette;
         let compositor = &self.settings.compositor;
         let facts = Facts {
-            entry: self.settings.assistant_entry(),
+            entry: if self.settings.assistant_in_bar() {
+                AssistantEntry::Bar
+            } else {
+                AssistantEntry::Corner
+            },
             corner: self.settings.assistant_corner,
             assistant: self.shortcut("assistant"),
             sidebar_shown: self.settings.sidebar_enabled,

@@ -417,7 +417,7 @@ fn privacy_indicators_stay_on_a_bar_without_control_center() {
     assert!(shown(&shell));
     assert!(
         shell
-            .bar_zone(enzimos_shell::bar_layout::Section::End, true)
+            .bar_zone(enzimos_shell::bar_layout::Section::End, 1280.0, true)
             .is_some()
     );
     shell.privacy.microphone.clear();

@@ -4077,6 +4077,7 @@ shell-assistant-button = Assistentknop
 shell-assistant-entry-corner = Zwevend in de hoek
 shell-assistant-entry-frame = In de hoek
 shell-assistant-entry-bar = In de balk
+shell-assistant-entry-automatic-note = De knop staat in de gekozen hoek. Als de balk aan die rand staat, staat de knop in de balk.
 shell-assistant-entry-note = De knop zweeft in de gekozen hoek.
 shell-assistant-entry-frame-note = De knop hoort bij het kader, in de gekozen hoek.
 shell-assistant-autohide = Knop verbergen tot hij nodig is

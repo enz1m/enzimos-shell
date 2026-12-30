@@ -11,7 +11,7 @@ const BAR: Size = Size::new(736.0, 720.0);
 /// and with a microphone beside it.
 const FRAME_BUTTON: [Size; 2] = [Size::new(48.0, 44.0), Size::new(84.0, 44.0)];
 /// The widths of a resting button that floats; it is as high as the bar's islands.
-const ISLAND_BUTTON: [f32; 2] = [40.0, 70.0];
+pub const ISLAND_BUTTON: [f32; 2] = [40.0, 70.0];
 /// The widest button body, with a running step in it.
 pub const BUTTON_WIDTH: f32 = 280.0;
 /// How far the floating button stands in from the frame.

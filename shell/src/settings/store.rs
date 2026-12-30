@@ -178,10 +178,11 @@ impl Store {
                 }
                 Change::AssistantEnabled(enabled) => value["assistant_enabled"] = enabled.into(),
                 Change::AssistantEntry(entry) => {
-                    let bar = entry == super::AssistantEntry::Bar;
-                    value["assistant_corner_hover"] = (!bar).into();
+                    let corner = entry == super::AssistantEntry::Corner;
+                    value["assistant_corner_hover"] = (entry != super::AssistantEntry::Bar).into();
+                    value["assistant_always_floats"] = corner.into();
                     let layout = parse(value)?.layout;
-                    if bar && !layout.shows_assistant() {
+                    if !corner && !layout.shows_assistant() {
                         write_bar_layout(value, &(*layout).clone().with_assistant_shown(true));
                     }
                 }

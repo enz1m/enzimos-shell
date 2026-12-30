@@ -4102,6 +4102,7 @@ shell-assistant-button = Кнопка Ассистента
 shell-assistant-entry-corner = Плавающая в углу
 shell-assistant-entry-frame = В углу
 shell-assistant-entry-bar = В строке
+shell-assistant-entry-automatic-note = Кнопка находится в выбранном углу. Если строка у этого края, кнопка находится в строке.
 shell-assistant-entry-note = Кнопка плавает в выбранном углу.
 shell-assistant-entry-frame-note = Кнопка — часть рамки в выбранном углу.
 shell-assistant-autohide = Скрывать кнопку, пока она не нужна

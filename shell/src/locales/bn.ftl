@@ -4080,6 +4080,7 @@ shell-assistant-button = সহকারী বোতাম
 shell-assistant-entry-corner = কোণে ভাসমান
 shell-assistant-entry-frame = কোণে
 shell-assistant-entry-bar = বারে
+shell-assistant-entry-automatic-note = বোতামটি আপনার বেছে নেওয়া কোণে থাকে। বার সেই প্রান্তে থাকলে বোতামটি বারে থাকে।
 shell-assistant-entry-note = বোতামটি আপনার বেছে নেওয়া কোণে ভাসে।
 shell-assistant-entry-frame-note = বোতামটি আপনার বেছে নেওয়া কোণে ফ্রেমের অংশ।
 shell-assistant-autohide = প্রয়োজন না হওয়া পর্যন্ত বোতাম লুকান

@@ -4077,6 +4077,7 @@ shell-assistant-button = Botón del asistente
 shell-assistant-entry-corner = Flotante en la esquina
 shell-assistant-entry-frame = En la esquina
 shell-assistant-entry-bar = En la barra
+shell-assistant-entry-automatic-note = El botón está en la esquina que elijas. Si la barra está en ese borde, el botón está en la barra.
 shell-assistant-entry-note = El botón flota en la esquina que elijas.
 shell-assistant-entry-frame-note = El botón forma parte del marco, en la esquina que elijas.
 shell-assistant-autohide = Ocultar el botón hasta que haga falta

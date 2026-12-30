@@ -4077,6 +4077,7 @@ shell-assistant-button = Assistenten-Schaltfläche
 shell-assistant-entry-corner = Schwebend in der Ecke
 shell-assistant-entry-frame = In der Ecke
 shell-assistant-entry-bar = In der Leiste
+shell-assistant-entry-automatic-note = Die Schaltfläche ist in der gewählten Ecke. Liegt die Leiste an diesem Rand, ist sie in der Leiste.
 shell-assistant-entry-note = Die Schaltfläche schwebt in der gewählten Ecke.
 shell-assistant-entry-frame-note = Die Schaltfläche gehört zum Rahmen, in der gewählten Ecke.
 shell-assistant-autohide = Schaltfläche ausblenden, bis sie gebraucht wird

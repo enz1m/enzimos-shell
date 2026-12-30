@@ -4077,6 +4077,7 @@ shell-assistant-button = Botão do Assistente
 shell-assistant-entry-corner = Flutuante no canto
 shell-assistant-entry-frame = No canto
 shell-assistant-entry-bar = Na barra
+shell-assistant-entry-automatic-note = O botão fica no canto escolhido. Quando a barra está nessa borda, o botão fica na barra.
 shell-assistant-entry-note = O botão flutua no canto escolhido.
 shell-assistant-entry-frame-note = O botão faz parte do quadro, no canto escolhido.
 shell-assistant-autohide = Ocultar o botão até ser necessário

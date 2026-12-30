@@ -74,15 +74,18 @@ impl AssistantCorner {
 /// Never both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AssistantEntry {
+    /// In its corner, or in the bar when the bar is on that edge.
     #[default]
+    Automatic,
     Corner,
     Bar,
 }
 
 impl AssistantEntry {
-    pub const ALL: [Self; 2] = [Self::Corner, Self::Bar];
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Corner, Self::Bar];
     pub fn label(self, style: ShellStyle) -> &'static str {
         match (self, style) {
+            (Self::Automatic, _) => tr("shell-automatic"),
             (Self::Corner, ShellStyle::Frame) => tr("shell-assistant-entry-frame"),
             (Self::Corner, ShellStyle::Islands) => tr("shell-assistant-entry-corner"),
             (Self::Bar, _) => tr("shell-assistant-entry-bar"),

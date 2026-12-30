@@ -34,6 +34,8 @@ use enzui_widgets::{
 use iced::{Rectangle, Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 pub(crate) use transcript::Transcript;
 
@@ -161,7 +163,7 @@ pub(crate) enum Message {
     Tick,
     Placed(Result<(), String>),
     /// The tab's window reached its corner (or failed to).
-    TriggerMoved(window::Id, Result<(), String>),
+    TriggerMoved(window::Id, Result<bool, String>),
 }
 
 pub(crate) fn message(message: Message) -> ShellMessage {
@@ -171,7 +173,7 @@ pub(crate) fn message(message: Message) -> ShellMessage {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Placement {
     enabled: bool,
-    corner_hover: bool,
+    floats: bool,
     corner: AssistantCorner,
     metrics: Metrics,
     bar: BarEdge,
@@ -331,7 +333,8 @@ impl SelectionMenu {
 #[derive(Default)]
 pub(crate) struct State {
     placement: Option<Placement>,
-    placement_serial: u64,
+    /// Counts placements. A later step of an earlier one checks it and stops.
+    placement_serial: Arc<AtomicU64>,
     retry: Option<Instant>,
     pub trigger: Option<Trigger>,
     /// An AI is set up; without one the Assistant is off.
@@ -1068,7 +1071,7 @@ impl Shell {
         })
     }
 
-    /// What the corner button shows now.
+    /// What the Assistant's button shows now.
     fn assistant_notice(&self) -> Option<Notice> {
         let state = &self.assistant;
         if state.panel.is_some() || state.panel_opening || !self.chrome_shown() {
@@ -1095,8 +1098,8 @@ impl Shell {
             Some(Outcome::Failed) => return Some(Notice::Failed),
             None => {}
         }
-        if !self.desired_settings.assistant_corner_hover {
-            return None;
+        if self.desired_settings.assistant_in_bar() {
+            return Some(Notice::Rest(state.pointed.filter(|_| state.hover)));
         }
         let rests = !self.desired_settings.assistant_autohide && !state.covered;
         (state.shown || rests).then_some(Notice::Rest(state.pointed.filter(|_| state.hover)))
@@ -1170,7 +1173,7 @@ impl Shell {
     fn assistant_place(&mut self) -> Task<ShellMessage> {
         let placement = Placement {
             enabled: self.desired_settings.assistant_enabled,
-            corner_hover: self.desired_settings.assistant_corner_hover,
+            floats: !self.desired_settings.assistant_in_bar(),
             corner: self.desired_settings.assistant_corner,
             metrics: self.metrics,
             bar: self.bar,
@@ -1203,7 +1206,7 @@ impl Shell {
                     }
             });
         self.assistant.placement = Some(placement);
-        self.assistant.placement_serial += 1;
+        let serial = self.assistant.placement_serial.fetch_add(1, Ordering::Relaxed) + 1;
         self.assistant.shown = false;
         self.assistant.corner_hover = false;
         self.assistant.hover = false;
@@ -1222,7 +1225,6 @@ impl Shell {
                 Task::future(async move { compositor.clear_assistant_edge().await }).discard(),
             ]);
         }
-        let serial = self.assistant.placement_serial;
         let compositor = self.compositor.clone();
         let around = self.assistant_surroundings();
         let close = if self.assistant.panel.is_some() && !button_only {
@@ -1489,7 +1491,7 @@ impl Shell {
                 Task::none()
             }
             Message::TriggerPlaced(serial, result) => {
-                if serial != self.assistant.placement_serial {
+                if serial != self.assistant.placement_serial.load(Ordering::Relaxed) {
                     return Task::none();
                 }
                 match result {
@@ -1588,7 +1590,7 @@ impl Shell {
                     return Task::none();
                 }
                 if !self.desired_settings.assistant_enabled
-                    || !self.desired_settings.assistant_corner_hover
+                    || self.desired_settings.assistant_in_bar()
                 {
                     return Task::none();
                 }
@@ -1612,7 +1614,7 @@ impl Shell {
             }
             Message::ShowCornerDue(serial) => {
                 if self.desired_settings.assistant_enabled
-                    && self.desired_settings.assistant_corner_hover
+                    && !self.desired_settings.assistant_in_bar()
                     && self.assistant.corner_hover
                     && self.assistant.corner_serial == serial
                 {
@@ -1678,13 +1680,13 @@ impl Shell {
                         question
                     };
                     self.assistant.composer.perform(text_editor::Action::Edit(
-                        text_editor::Edit::Paste(std::sync::Arc::new(text)),
+                        text_editor::Edit::Paste(Arc::new(text)),
                     ));
                     return Task::batch([open, fresh]);
                 }
                 // It stays in the field if it can't be sent yet.
                 self.assistant.composer.perform(text_editor::Action::Edit(
-                    text_editor::Edit::Paste(std::sync::Arc::new(question)),
+                    text_editor::Edit::Paste(Arc::new(question)),
                 ));
                 let question = self.assistant.composer.text().trim().to_owned();
                 let choice = self.assistant.model_picker.ask_choice();
@@ -2592,7 +2594,7 @@ impl Shell {
             }
             Message::TriggerMoved(id, result) => {
                 match result {
-                    Ok(()) => {
+                    Ok(true) => {
                         // The compositor reports again whether a window covers it.
                         if let Some(trigger) =
                             self.assistant.trigger.as_mut().filter(|t| t.window == id)
@@ -2600,6 +2602,8 @@ impl Shell {
                             trigger.placed = true;
                         }
                     }
+                    // A newer placement took over.
+                    Ok(false) => {}
                     Err(error) => eprintln!("enzimos-shell assistant: {error}"),
                 }
                 Task::none()
@@ -3189,7 +3193,7 @@ impl Shell {
         let around = self.assistant_surroundings();
         let corner = self.desired_settings.assistant_corner;
         let zone = match (
-            self.desired_settings.assistant_corner_hover,
+            !self.desired_settings.assistant_in_bar(),
             self.desired_settings.assistant_autohide,
         ) {
             (false, _) => Zone::Off,
@@ -3202,28 +3206,33 @@ impl Shell {
             .as_ref()
             .map_or_else(|| self.assistant_spot(), |pane| pane.spot);
         let trigger = self.assistant.owns_trigger(id);
+        let current = Arc::clone(&self.assistant.placement_serial);
+        let serial = current.load(Ordering::Relaxed);
         let delays = if trigger {
             vec![Duration::ZERO, Duration::from_millis(400)]
         } else {
             vec![Duration::ZERO]
         };
         Task::batch(delays.into_iter().map(|delay| {
-            let compositor = compositor.clone();
+            let (compositor, current) = (compositor.clone(), Arc::clone(&current));
             perform(async move {
                 tokio::time::sleep(delay).await;
                 // The compositor's window list can lag the map event.
                 let mut result = Err(String::new());
                 for _ in 0..20 {
                     result = if trigger {
+                        if current.load(Ordering::Relaxed) != serial {
+                            return Message::TriggerMoved(id, Ok(false));
+                        }
                         compositor
                             .place_assistant_trigger(around, corner, Some(zone))
                             .await
-                            .map(|_| ())
+                            .map(|_| true)
                     } else {
                         compositor
                             .place_assistant_panel(around, spot, true)
                             .await
-                            .map(|_| ())
+                            .map(|_| true)
                     };
                     if result.is_ok() {
                         break;
@@ -3233,7 +3242,7 @@ impl Shell {
                 if trigger {
                     Message::TriggerMoved(id, result)
                 } else {
-                    Message::Placed(result)
+                    Message::Placed(result.map(|_| ()))
                 }
             })
         }))

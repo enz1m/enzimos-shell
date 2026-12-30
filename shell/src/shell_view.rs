@@ -1229,7 +1229,6 @@ impl Shell {
             "builtin.clipboard" => enzimos_shell::desktop_session::mode()
                 .managed()
                 .then(|| self.clipboard_bar_item(primary)),
-            "builtin.assistant" => self.assistant_bar_button(),
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {
                 let mut corner = row![].spacing(8).align_y(iced::Alignment::Center);
@@ -1263,22 +1262,6 @@ impl Shell {
         }
     }
 
-    /// The visible pointer entry to the Assistant beside the corner reveal.
-    fn assistant_bar_button(&self) -> Option<Element<'_, Message>> {
-        self.desired_settings.assistant_enabled.then(|| {
-            enzimos_shell::bar_item::trigger(
-                enz_clickable(
-                    self.assistant_star(f32::from(self.metrics.icon)),
-                    crate::assistant::message(crate::assistant::Message::Toggle),
-                ),
-                self.metrics,
-            )
-            .aria_label(tr("shell-open-the-assistant"))
-            .id("assistant-bar-trigger".into())
-            .into_element()
-        })
-    }
-
     fn osk_item(&self) -> Element<'_, Message> {
         enzimos_shell::bar_item::trigger(
             enz_clickable(
@@ -1301,6 +1284,7 @@ impl Shell {
     pub(crate) fn bar_zone(
         &self,
         section: enzimos_shell::bar_layout::Section,
+        width: f32,
         primary: bool,
     ) -> Option<Element<'_, Message>> {
         let middle = section == enzimos_shell::bar_layout::Section::Middle;
@@ -1332,9 +1316,14 @@ impl Shell {
                         let keyboard = (i.id() == "builtin.controls"
                             && self.desired_settings.osk_button)
                             .then(|| ("builtin.osk", self.osk_item()));
+                        let view = if i.id() == enzimos_shell::bar_layout::ASSISTANT {
+                            Some(self.assistant_item(section, width, primary))
+                        } else {
+                            self.bar_item(i.id(), primary)
+                        };
                         menu.into_iter()
                             .chain(keyboard)
-                            .chain(self.bar_item(i.id(), primary).map(|view| (i.id(), view)))
+                            .chain(view.map(|view| (i.id(), view)))
                     }),
             )
             .chain(sharing)
@@ -1396,10 +1385,34 @@ impl Shell {
         })
     }
 
+    /// The width a side of the bar may take: a third, or all that a lone clock leaves.
+    pub(crate) fn bar_side_room(&self, width: f32) -> f32 {
+        const CLOCK: f32 = 240.0;
+        let lone_clock = self.sharing_indicator().is_none()
+            && self
+                .desired_settings
+                .layout
+                .items(enzimos_shell::bar_layout::Section::Middle)
+                .iter()
+                .filter(|item| self.bar_item_shown(item.id(), item.enabled()))
+                .all(|item| {
+                    item.id() == "builtin.clock"
+                        || (item.id() != enzimos_shell::bar_layout::ASSISTANT
+                            && self.bar_item(item.id(), true).is_none())
+                });
+        // Without the ends and the gaps between the sections.
+        let third = (width - 40.0).max(0.0) / 3.0;
+        if lone_clock {
+            third.max((width - CLOCK) / 2.0)
+        } else {
+            third
+        }
+    }
+
     pub(crate) fn bar_contents(&self, width: f32, primary: bool) -> Element<'_, Message> {
         use enzimos_shell::bar_layout::Section;
         use enzui_widgets::scroll_view::{Axis, enz_scroll_view};
-        let items = Section::ALL.map(|section| (section, self.bar_zone(section, primary)));
+        let items = Section::ALL.map(|section| (section, self.bar_zone(section, width, primary)));
         let count = items
             .iter()
             .filter(|(_, item)| item.is_some())
@@ -1439,8 +1452,10 @@ impl Shell {
                     });
                 let zone_limit = if has_dock && section == Section::Middle {
                     width
-                } else {
+                } else if section == Section::Middle {
                     limit
+                } else {
+                    limit.max(self.bar_side_room(width))
                 };
                 let scroll = enz_scroll_view(item)
                     .axis(Axis::Horizontal)

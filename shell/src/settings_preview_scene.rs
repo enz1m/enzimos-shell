@@ -2,7 +2,7 @@ use super::css;
 use enzimos_shell::{
     bar_layout::Section,
     notifications::preferences::Position,
-    settings::{AssistantEntry, BarEdge, Settings, SidebarEdge},
+    settings::{BarEdge, Settings, SidebarEdge},
     shell_style::ShellStyle,
 };
 use enzui_theme::palette::Palette;
@@ -351,6 +351,19 @@ fn star(scene: &mut Scene<'_>, cx: f32, cy: f32, r: f32) {
     );
 }
 
+fn microphone(scene: &mut Scene<'_>, mic: f32, cy: f32) {
+    let _ = write!(
+        scene.body,
+        r#"<rect x="{}" y="{}" width="6" height="11" rx="3" fill="{ink}"/><path d="M{} {} a5.5 5.5 0 0 0 11 0 M{mic} {} v3" fill="none" stroke="{ink}" stroke-width="1.6"/>"#,
+        mic - 3.0,
+        cy - 9.0,
+        mic - 5.5,
+        cy - 2.0,
+        cy + 3.5,
+        ink = css(scene.palette.text),
+    );
+}
+
 /// Draws the Assistant's button where it is set to be, with a microphone
 /// beside the star when `talk`.
 fn assistant(
@@ -363,7 +376,7 @@ fn assistant(
     let p = scene.palette;
     let corner = settings.assistant_corner;
     let on_bar = corner.bottom() == (settings.bar == BarEdge::Bottom);
-    if settings.assistant_entry() == AssistantEntry::Bar {
+    if settings.assistant_in_bar() {
         if let Some(([x, y, w, h], _)) = panels.last() {
             // Clear of the status dots.
             let end = if style == ShellStyle::Frame {
@@ -371,7 +384,11 @@ fn assistant(
             } else {
                 78.0
             };
-            star(scene, x + w - end, y + h / 2.0, (h * 0.38).min(9.0));
+            let (star_x, cy) = (x + w - end, y + h / 2.0);
+            star(scene, star_x, cy, (h * 0.38).min(9.0));
+            if talk {
+                microphone(scene, star_x - 22.0, cy);
+            }
         }
         return;
     }
@@ -450,16 +467,7 @@ fn assistant(
     star(scene, first, cy, 10.0);
     if talk {
         let mic = first + inward * (target - 4.0);
-        let _ = write!(
-            scene.body,
-            r#"<rect x="{}" y="{}" width="6" height="11" rx="3" fill="{ink}"/><path d="M{} {} a5.5 5.5 0 0 0 11 0 M{mic} {} v3" fill="none" stroke="{ink}" stroke-width="1.6"/>"#,
-            mic - 3.0,
-            cy - 9.0,
-            mic - 5.5,
-            cy - 2.0,
-            cy + 3.5,
-            ink = css(p.text),
-        );
+        microphone(scene, mic, cy);
     }
 }
 

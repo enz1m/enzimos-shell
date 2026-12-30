@@ -4078,6 +4078,7 @@ shell-assistant-button = 助理按钮
 shell-assistant-entry-corner = 浮动在角落
 shell-assistant-entry-frame = 在角落
 shell-assistant-entry-bar = 在栏中
+shell-assistant-entry-automatic-note = 按钮位于您选择的角落。当栏位于该边缘时，按钮显示在栏中。
 shell-assistant-entry-note = 按钮浮动在您选择的角落。
 shell-assistant-entry-frame-note = 按钮是框架的一部分，位于您选择的角落。
 shell-assistant-autohide = 需要时才显示按钮

@@ -639,6 +639,7 @@ impl SettingsApp {
             return Task::batch([self.read_disk_unlock(force), self.read_panel(force)]);
         }
         let firmware = if self.page == Category::Updates {
+            self.system.live.check_on_open = true;
             Task::batch([
                 self.firmware_read(force),
                 self.drivers_read(force),

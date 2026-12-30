@@ -197,7 +197,7 @@ fn plan(view: Overview) -> PlanOutcome {
         download_bytes,
         packages,
         removed,
-        review_sha256,
+        review_sha256: Some(review_sha256),
         predicted,
     } = view.review
     else {

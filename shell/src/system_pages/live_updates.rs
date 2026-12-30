@@ -19,6 +19,7 @@ pub(super) struct LiveUpdates {
     loading: bool,
     epoch: u64,
     checking: bool,
+    pub(super) check_on_open: bool,
     waiting: Option<Waiting>,
     successful: Option<i64>,
     check_error: Option<String>,
@@ -38,7 +39,7 @@ pub(super) struct LiveUpdates {
     session_started: Option<i64>,
     session_locked: bool,
     /// The next check may download on a metered connection.
-    download_metered: bool,
+    download_metered: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -76,7 +77,7 @@ pub(in crate::settings_app) enum LiveMessage {
     Read(u64, Box<LiveRead>),
     Check,
     /// Check again and download the update on a metered connection.
-    DownloadMetered,
+    DownloadMetered(u64),
     Checked(Result<(), String>),
     Waiting(Waiting),
     RetryCheck,
@@ -116,6 +117,13 @@ impl LiveUpdates {
     fn busy(&self) -> bool {
         self.checking || self.install.is_some() || self.working.is_some()
     }
+}
+
+fn stale(view: &Overview) -> bool {
+    view.provider == Provider::Managed
+        && view.checked.is_none_or(|at| {
+            !(0..=86400).contains(&chrono::Utc::now().timestamp().saturating_sub(at))
+        })
 }
 
 fn when_text(seconds: Option<i64>, clock_24h: bool) -> Option<String> {
@@ -237,7 +245,7 @@ impl SettingsApp {
         let mutating = matches!(
             message,
             LiveMessage::Check
-                | LiveMessage::DownloadMetered
+                | LiveMessage::DownloadMetered(_)
                 | LiveMessage::Install(_)
                 | LiveMessage::Try(_)
                 | LiveMessage::KeepConfirmed(_)
@@ -250,7 +258,7 @@ impl SettingsApp {
         );
         if matches!(
             message,
-            LiveMessage::Check | LiveMessage::DownloadMetered | LiveMessage::Install(_)
+            LiveMessage::Check | LiveMessage::DownloadMetered(_) | LiveMessage::Install(_)
         ) && matches!(&self.system.live.overview,Some(Ok(Some(view))) if view.recovery_required)
         {
             return Task::none();
@@ -336,7 +344,24 @@ impl SettingsApp {
                 {
                     state.successful = view.checked.or(state.successful);
                 }
+                let refresh = std::mem::take(&mut state.check_on_open)
+                    && self.page == Category::Updates
+                    && writes
+                    && !state.busy()
+                    && state.pending.is_none()
+                    && matches!(&overview, Some(Ok(view)) if stale(view)
+                        && !view.running
+                        && !view.preview
+                        && !view.recovery_required
+                        && !view.restart_required()
+                        && !view.interrupted
+                        && !view.incomplete
+                        && view.repair.is_none()
+                        && view.switching.is_none());
                 state.overview = Some(overview.transpose());
+                if refresh {
+                    return self.live_message(LiveMessage::Check);
+                }
                 if poll || state.install.is_some() || state.checking {
                     return self.live_poll();
                 }
@@ -353,12 +378,13 @@ impl SettingsApp {
                 }
                 self.live_read(true)
             }
-            LiveMessage::DownloadMetered => {
-                state.download_metered = true;
+            LiveMessage::DownloadMetered(bytes) => {
+                state.download_metered = Some(bytes);
                 self.live_message(LiveMessage::Check)
             }
             LiveMessage::Check => {
-                let allow_metered = metered_updates || state.download_metered;
+                let limit = state.download_metered;
+                let allow_metered = metered_updates || limit.is_some();
                 let refused = match &state.waiting {
                     Some(Waiting::Backup(_, refused)) => Some(*refused),
                     _ => None,
@@ -380,7 +406,8 @@ impl SettingsApp {
                         {
                             return LiveMessage::Waiting(Waiting::Backup(backup, refused));
                         }
-                        let result = match backend.check_once(provider, allow_metered).await {
+                        let result = match backend.check_once(provider, allow_metered, limit).await
+                        {
                             Ok(Check::Busy) => {
                                 return LiveMessage::Waiting(
                                     backend
@@ -421,13 +448,13 @@ impl SettingsApp {
                     || !matches!(&state.overview, Some(Ok(Some(o))) if o.provider == Provider::Managed && !o.running && !o.preview && !o.recovery_required && !o.restart_required())
                 {
                     state.waiting = None;
-                    state.download_metered = false;
+                    state.download_metered = None;
                     return Task::none();
                 }
                 self.live_message(LiveMessage::Check)
             }
             LiveMessage::Checked(result) => {
-                state.download_metered = false;
+                state.download_metered = None;
                 state.waiting = None;
                 state.checking = false;
                 state.check_error = result.err();
@@ -445,16 +472,27 @@ impl SettingsApp {
                     iced::stream::channel(4, async move |mut events| {
                         use iced::futures::SinkExt as _;
                         let mut pending = None;
-                        let result = backend
-                            .live_install(
-                                provider,
-                                &review,
-                                |phase| {
-                                    let _ = events.try_send(LiveMessage::Phase(phase));
-                                },
-                                &mut pending,
-                            )
-                            .await;
+                        let mut retries = 0;
+                        let result = loop {
+                            let result = backend
+                                .live_install(
+                                    provider,
+                                    &review,
+                                    |phase| {
+                                        let _ = events.try_send(LiveMessage::Phase(phase));
+                                    },
+                                    &mut pending,
+                                )
+                                .await;
+                            if retries == 5
+                                || pending.is_some()
+                                || !matches!(&result, Err(message) if service_busy(message))
+                            {
+                                break result;
+                            }
+                            retries += 1;
+                            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        };
                         let ended = match &result {
                             Err(message) if service_busy(message) => backend
                                 .running_backup()
@@ -731,7 +769,7 @@ impl SettingsApp {
         let writes = self.system_writes() && !state.busy();
         let clock = self.settings.session.clock_24h;
         let available = match &overview.review {
-            Review::Available { review_sha256, .. } => Some(review_sha256.clone()),
+            Review::Available { review_sha256, .. } => review_sha256.clone(),
             _ => None,
         };
         let primary = |label: &'a str, message: Parent, enabled: bool| -> Element<'a, Parent> {
@@ -1067,31 +1105,35 @@ impl SettingsApp {
                     Some(bytes) => detail.push(enzimos_shell::disks::size_text(*bytes)),
                     None => {}
                 }
-                detail.push(
-                    match predicted {
-                        Some(Activation::Restart(_)) => tr("shell-live-predict-restart"),
-                        Some(Activation::SignOut(_)) => tr("shell-live-predict-sign-out"),
-                        None => tr("shell-live-predict-none"),
-                    }
-                    .to_owned(),
-                );
+                let action = if let Some(digest) = review_sha256 {
+                    detail.push(
+                        match predicted {
+                            Some(Activation::Restart(_)) => tr("shell-live-predict-restart"),
+                            Some(Activation::SignOut(_)) => tr("shell-live-predict-sign-out"),
+                            None => tr("shell-live-predict-none"),
+                        }
+                        .to_owned(),
+                    );
+                    let label = if overview.runtime_action == Some("shell-runtime-install")
+                        && *count == 1
+                        && *removals == 0
+                    {
+                        "shell-live-repair"
+                    } else {
+                        overview.runtime_action.unwrap_or("shell-install-updates")
+                    };
+                    primary(
+                        tr(label),
+                        wrap(LiveMessage::Install(digest.clone())),
+                        writes,
+                    )
+                } else {
+                    primary(tr("shell-download-only"), wrap(LiveMessage::Check), writes)
+                };
                 (
                     tr!("shell-live-available-title", "count" => *count),
                     detail.join(" · "),
-                    Some(primary(
-                        tr(
-                            if overview.runtime_action == Some("shell-runtime-install")
-                                && *count == 1
-                                && *removals == 0
-                            {
-                                "shell-live-repair"
-                            } else {
-                                overview.runtime_action.unwrap_or("shell-install-updates")
-                            },
-                        ),
-                        wrap(LiveMessage::Install(review_sha256.clone())),
-                        writes,
-                    )),
+                    Some(action),
                 )
             } else if let Review::Metered {
                 count,
@@ -1108,7 +1150,7 @@ impl SettingsApp {
                     detail.join(" · "),
                     Some(primary(
                         tr("shell-live-download"),
-                        wrap(LiveMessage::DownloadMetered),
+                        wrap(LiveMessage::DownloadMetered(download_bytes.unwrap_or(0))),
                         writes,
                     )),
                 )
@@ -1132,6 +1174,14 @@ impl SettingsApp {
                 )
             } else {
                 match &overview.review {
+                    Review::UpToDate if stale(overview) => (
+                        tr("shell-check-for-updates").into(),
+                        when_text(overview.checked, clock).map_or_else(
+                            || tr("shell-update-never-checked").to_owned(),
+                            |date| tr!("shell-live-last-checked", "date" => date),
+                        ),
+                        None,
+                    ),
                     Review::UpToDate => (
                         tr("shell-live-up-to-date-title").into(),
                         when_text(overview.last_applied, clock).map_or_else(
@@ -1773,18 +1823,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn opening_updates_checks_an_old_review_only_once() {
+        let (mut app, _dir) = app();
+        app.page = Category::Updates;
+        app.system.live.check_on_open = true;
+        let mut view = unchecked();
+        view.checked = Some(chrono::Utc::now().timestamp() - 86401);
+        view.review = Review::UpToDate;
+        assert!(
+            !labels(app.live_status_row(&view))
+                .iter()
+                .any(|label| label.contains(tr("shell-live-up-to-date-title")))
+        );
+        let read = || Box::new((Some(Ok(view.clone())), None));
+        let _ = app.live_message(LiveMessage::Read(app.system.live.epoch, read()));
+        assert!(app.system.live.checking);
+        let _ = app.live_message(LiveMessage::Checked(Err("offline".into())));
+        let _ = app.live_message(LiveMessage::Read(app.system.live.epoch, read()));
+        assert!(!app.system.live.checking);
+    }
+
+    #[tokio::test]
     async fn busy_update_check_retries_until_the_page_is_left() {
         let (mut app, _dir) = app();
         app.page = Category::Updates;
         app.system.live.overview = Some(Ok(Some(unchecked())));
-        let _ = app.live_message(LiveMessage::DownloadMetered);
+        let _ = app.live_message(LiveMessage::DownloadMetered(512));
         let _ = app.live_message(LiveMessage::Waiting(Waiting::Service));
         let _ = app.live_message(LiveMessage::RetryCheck);
-        assert!(app.system.live.checking && app.system.live.download_metered);
+        assert!(app.system.live.checking && app.system.live.download_metered == Some(512));
         assert!(app.system.live.check_error.is_none());
         app.page = Category::Backups;
         let _ = app.live_message(LiveMessage::RetryCheck);
-        assert!(!app.system.live.checking && !app.system.live.download_metered);
+        assert!(!app.system.live.checking && app.system.live.download_metered.is_none());
         assert!(app.system.live.waiting.is_none());
     }
 
@@ -1868,7 +1939,7 @@ mod tests {
             download_bytes: None,
             packages: vec![],
             removed: vec![],
-            review_sha256: "a".repeat(64),
+            review_sha256: Some("a".repeat(64)),
             predicted: None,
         };
         view.activation = Some(Activation::Restart(vec![]));

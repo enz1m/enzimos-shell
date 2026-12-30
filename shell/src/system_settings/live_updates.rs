@@ -132,7 +132,7 @@ pub enum Review {
         download_bytes: Option<u64>,
         packages: Vec<Package>,
         removed: Vec<Package>,
-        review_sha256: String,
+        review_sha256: Option<String>,
         predicted: Option<Activation>,
     },
     /// Found on a metered connection and not downloaded yet.
@@ -425,7 +425,7 @@ fn review(value: &Value) -> Review {
     match value["status"].as_str() {
         // "installed": the reviewed set was applied; nothing more until the next check.
         Some("up-to-date" | "installed") => Review::UpToDate,
-        Some("available") => match (
+        Some("available" | "download-required") => match (
             value["count"].as_u64(),
             value["removal_count"].as_u64(),
             text(&value["review_sha256"], 64).filter(|s| s.len() == 64),
@@ -436,7 +436,7 @@ fn review(value: &Value) -> Review {
                 download_bytes: value["download_bytes"].as_u64(),
                 packages: packages(&value["packages"]),
                 removed: packages(&value["removals"]),
-                review_sha256,
+                review_sha256: (value["status"] == "available").then_some(review_sha256),
                 predicted: Activation::parse(&value["predicted"]),
             },
             _ => Review::Failed,
@@ -1002,7 +1002,7 @@ impl SystemSettings {
     /// Resolve the full update and check that the EFI System Partition can hold it.
     /// On a metered connection the update is only resolved unless `allow_metered`.
     pub async fn live_check(&self, provider: Provider, allow_metered: bool) -> Result<(), String> {
-        match self.check_once(provider, allow_metered).await? {
+        match self.check_once(provider, allow_metered, None).await? {
             Check::Finished => Ok(()),
             Check::Busy => Err(enzimos::code_message("service-busy").into()),
         }
@@ -1018,6 +1018,7 @@ impl SystemSettings {
         &self,
         provider: Provider,
         allow_metered: bool,
+        limit: Option<u64>,
     ) -> Result<Check, String> {
         self.live_allowed()?;
         match provider {
@@ -1029,7 +1030,10 @@ impl SystemSettings {
                     .enzimos()
                     .await
                     .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
-                let selection = json!({"allow_metered": allow_metered});
+                let mut selection = json!({"allow_metered": allow_metered});
+                if let Some(bytes) = limit {
+                    selection["metered_limit"] = json!(bytes);
+                }
                 let result = async {
                     let plan = backend
                         .plan(CHECK, "live-update-check", Some(selection))

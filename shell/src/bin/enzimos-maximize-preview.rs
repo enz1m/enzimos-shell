@@ -2,9 +2,8 @@
 use enzimos_shell::desktop_frame::valid_output;
 use enzimos_shell::maximize_preview::{Animation, BODY_WASH, Command, Rect, frame_pixels};
 use enzimos_shell::{
-    delegate_surface_scale,
     i18n::{self, tr},
-    surface_scale::{ScaleHandler, ScaleProtocols, SurfaceScale},
+    surface_scale::Scale,
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
@@ -40,13 +39,13 @@ struct Preview {
     registry: RegistryState,
     outputs: OutputState,
     compositor: CompositorState,
-    scale_protocols: Option<ScaleProtocols>,
+    pending_frame: bool,
     layers: LayerShell,
     shm: Shm,
     pool: SlotPool,
     target: String,
     output: Option<wl_output::WlOutput>,
-    layer: Option<(SurfaceScale, LayerSurface)>,
+    layer: Option<LayerSurface>,
     origin: (i32, i32),
     configured: Option<(u32, u32)>,
     animation: Option<Animation>,
@@ -70,12 +69,6 @@ impl Preview {
         }
         self.output = Some(output.clone());
         let surface = self.compositor.create_surface(qh);
-        let scale = SurfaceScale::new(
-            info.scale_factor,
-            self.scale_protocols.as_ref(),
-            &surface,
-            qh,
-        );
         // The preview is decoration: it must never take pointer input away from
         // the drag that is producing it.
         let region = Region::new(&self.compositor).expect("input region");
@@ -95,10 +88,10 @@ impl Preview {
         layer.set_size(0, 0);
         layer.set_margin(0, 0, 0, 0);
         layer.commit();
-        self.layer = Some((scale, layer));
+        self.layer = Some(layer);
     }
     fn paint(&mut self, qh: &QueueHandle<Self>) -> Result<(), Box<dyn std::error::Error>> {
-        let Some((scale, layer)) = &self.layer else {
+        let Some(layer) = &self.layer else {
             return Ok(());
         };
         let Some((width, height)) = self.configured.filter(|(w, h)| *w > 0 && *h > 0) else {
@@ -109,10 +102,15 @@ impl Preview {
             None if self.clear_pending => (Rect::default(), 0.0),
             None => return Ok(()),
         };
+        if self.pending_frame && !self.clear_pending {
+            return Ok(());
+        }
+        // This is a translucent wash with a two-point outline. One sample per
+        // logical pixel avoids uploading an entire 4K texture on every step.
         let data = frame_pixels(
             width,
             height,
-            scale.scale(),
+            Scale::Integer(1),
             rect,
             self.origin,
             f32::from(self.radius),
@@ -120,8 +118,7 @@ impl Preview {
             opacity,
             BODY_WASH,
         )?;
-        let (w, h) = scale.scale().physical((width, height));
-        let (w, h) = (w as i32, h as i32);
+        let (w, h) = (width as i32, height as i32);
         let (buffer, _) = self
             .pool
             .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
@@ -130,12 +127,17 @@ impl Preview {
             .ok_or_else(|| tr("shell-preview-buffer-is-unavailable"))?
             .copy_from_slice(&data);
         let surface = layer.wl_surface();
-        scale.apply(surface, (width, height));
         surface.damage_buffer(0, 0, w, h);
-        surface.frame(qh, surface.clone());
+        if !self.pending_frame {
+            surface.frame(qh, surface.clone());
+            self.pending_frame = true;
+        }
         buffer.attach_to(surface)?;
         layer.commit();
         self.clear_pending = false;
+        if opacity == 1.0 {
+            self.last = None;
+        }
         Ok(())
     }
     fn hide(&mut self) {
@@ -148,7 +150,10 @@ impl Preview {
     fn apply(&mut self, command: Command) {
         match command {
             Command::Hide => match &mut self.animation {
-                Some(animation) if !animation.fading() => animation.release(),
+                Some(animation) if !animation.fading() => {
+                    animation.release();
+                    self.last = Some(Instant::now());
+                }
                 Some(_) => {}
                 None => self.hide(),
             },
@@ -161,6 +166,7 @@ impl Preview {
                 if !from.valid() || !to.valid() {
                     return;
                 }
+                self.clear_pending = false;
                 self.accent = accent;
                 self.radius = radius;
                 self.animation = Some(Animation::new(from, to));
@@ -169,11 +175,11 @@ impl Preview {
         }
     }
     fn tick(&mut self) {
-        let Some(animation) = &mut self.animation else {
+        let (Some(animation), Some(last)) = (&mut self.animation, self.last) else {
             return;
         };
         let now = Instant::now();
-        let delta = self.last.map_or_else(Default::default, |last| now - last);
+        let delta = now - last;
         self.last = Some(now);
         animation.advance(delta);
         if animation.finished() {
@@ -205,11 +211,8 @@ impl CompositorHandler for Preview {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_surface::WlSurface,
-        factor: i32,
+        _: i32,
     ) {
-        if let Some((scale, _)) = &mut self.layer {
-            scale.set_integer(factor);
-        }
     }
     fn transform_changed(
         &mut self,
@@ -219,7 +222,9 @@ impl CompositorHandler for Preview {
         _: wl_output::Transform,
     ) {
     }
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+        self.pending_frame = false;
+    }
     fn surface_enter(
         &mut self,
         _: &Connection,
@@ -283,15 +288,6 @@ impl ShmHandler for Preview {
         &mut self.shm
     }
 }
-impl ScaleHandler for Preview {
-    fn preferred_scale_changed(&mut self, _: &wl_surface::WlSurface, scale: u32) {
-        if let Some((surface_scale, _)) = &mut self.layer {
-            surface_scale.set_preferred(scale);
-        }
-    }
-}
-
-delegate_surface_scale!(Preview);
 delegate_compositor!(Preview);
 delegate_output!(Preview);
 delegate_shm!(Preview);
@@ -376,7 +372,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         compositor,
-        scale_protocols: ScaleProtocols::bind(&globals, &qh),
+        pending_frame: false,
         layers,
         pool: SlotPool::new(4096, &shm)?,
         shm,
@@ -410,19 +406,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let start = Instant::now();
     while !preview.exit {
-        // Keep idle dispatch waits short enough to display the first gesture frame promptly.
-        let wait = if preview.animation.is_some() {
-            std::time::Duration::from_millis(8)
-        } else {
-            std::time::Duration::from_millis(16)
-        };
+        let wait = (preview.output.is_none()).then_some(std::time::Duration::from_secs(3));
         events.dispatch(wait, &mut preview)?;
         if preview.output.is_none() && start.elapsed() > std::time::Duration::from_secs(3) {
             return Err(tr("shell-requested-preview-output-is-unavailable").into());
         }
-        // Paint before advancing so a newly opened preview starts at its initial pose.
-        preview.paint(&qh)?;
         preview.tick();
+        if preview.last.is_some() || preview.clear_pending {
+            preview.paint(&qh)?;
+        }
     }
     Ok(())
 }

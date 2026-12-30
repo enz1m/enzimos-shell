@@ -1186,7 +1186,10 @@ impl Shell {
         self.spread.phase = Phase::Loading;
         let generation = self.spread.generation;
         let (compositor, metrics, bar) = (self.overview_compositor(), self.metrics, self.bar);
-        let dock = if overview.is_some() && self.dock_active() && self.dock.window.is_some() {
+        let dock = if self.dock_active()
+            && self.dock.window.is_some()
+            && (overview.is_some() || !self.dock.hidden)
+        {
             self.dock
                 .geometry
                 .clone()

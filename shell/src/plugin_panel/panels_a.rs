@@ -66,6 +66,14 @@ impl Shell {
         &self,
         qualified: &str,
     ) -> Option<(&str, Option<view::Visual>, f32)> {
+        let layout = &self.desired_settings.layout;
+        if !layout
+            .items(layout.section_of(qualified)?)
+            .iter()
+            .any(|item| item.id() == qualified && item.enabled())
+        {
+            return None;
+        }
         if qualified == enzimos_shell::bar_layout::CLIPBOARD {
             let entry = self.clipboard.entries.latest().filter(|_| {
                 self.desired_settings.clipboard.show_in_bar && !self.screen_may_be_seen()

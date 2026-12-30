@@ -193,12 +193,17 @@ impl Shell {
         Task::none()
     }
 
-    pub(super) fn close_popup(&mut self) -> Task<ShellMessage> {
+    pub(crate) fn close_popup(&mut self) -> Task<ShellMessage> {
         self.notification.toast_serial = self.notification.toast_serial.wrapping_add(1);
         self.notification.toast_opening = false;
         self.notification
             .clear_toast()
-            .map_or_else(Task::none, |pane| window::close(pane.window))
+            .map_or_else(Task::none, |pane| {
+                if let Some(input) = self.surface_inputs.get(&pane.window) {
+                    input.finish_hidden();
+                }
+                self.finish_panel_close(pane.window)
+            })
     }
 
     pub(super) fn refresh_popup(&mut self) -> Task<ShellMessage> {
@@ -355,7 +360,7 @@ impl Shell {
                 visible: false,
                 started: false,
             });
-            open.map(ShellMessage::Opened)
+            open.map(|id| message(Message::ToastOpened(id)))
         };
         self.notification.popup_settling = Some(size.height);
         Task::batch([

@@ -155,6 +155,8 @@ impl Shell {
             self.dock.window = None;
             self.dock.menu = None;
             window::close(id).chain(self.dock_save(enzimos_shell::dock::Change::Enabled(false)))
+        } else if self.notification.owns_window(id) && !self.notification.owns_center(id) {
+            self.close_popup()
         } else if self.assistant.owns_trigger(id) {
             self.assistant_input_failed(id)
         } else if !self.island_panel(id) {

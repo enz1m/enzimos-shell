@@ -157,6 +157,7 @@ pub(crate) enum Message {
     ActivityHoverElapsed(u64),
     ActivityPointerChecked(u64, bool),
     Hidden(window::Id),
+    ToastOpened(window::Id),
     Anchor(u64, Option<iced::Rectangle>),
     CenterPrepared(u64, Result<ControlGeometry, String>),
     ToastPrepared(u64, usize, f32, Result<ControlGeometry, String>),

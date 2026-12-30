@@ -154,8 +154,7 @@ impl Shell {
             if self.notification.bell {
                 return Task::none();
             }
-            self.notification.clear_toast();
-            return window::close(id);
+            return self.close_popup();
         }
         self.close_notifications()
     }
@@ -578,12 +577,7 @@ impl Shell {
         if !paused {
             return (false, self.notification_refresh_toasts());
         }
-        self.notification.toast_serial = self.notification.toast_serial.wrapping_add(1);
-        self.notification.toast_opening = false;
-        match self.notification.clear_toast() {
-            Some(pane) => (true, window::close(pane.window)),
-            None => (false, Task::none()),
-        }
+        (self.notification.toast.is_some(), self.close_popup())
     }
     pub(crate) fn notification_refresh_toasts(&mut self) -> Task<ShellMessage> {
         let bell = self
@@ -621,12 +615,7 @@ impl Shell {
             .len()
             .min(self.desired_settings.notifications.maximum_toasts as usize);
         if count == 0 {
-            self.notification.toast_serial = self.notification.toast_serial.wrapping_add(1);
-            self.notification.toast_opening = false;
-            return self
-                .notification
-                .clear_toast()
-                .map_or_else(Task::none, |pane| window::close(pane.window));
+            return self.close_popup();
         }
         self.notification.sync_hold(false);
         if self.notification.toast_opening {
@@ -1149,6 +1138,15 @@ impl Shell {
             Message::ActivityPointerChecked(revision, inside) => {
                 self.activity_pointer_checked(revision, inside)
             }
+            Message::ToastOpened(id) => {
+                // A close issued before the runtime registers the window has no effect.
+                // Retire that late surface even if another toast has taken its place.
+                if self.notification.toast.as_ref().is_some_and(|pane| pane.window == id) {
+                    Task::done(ShellMessage::Opened(id))
+                } else {
+                    window::close(id)
+                }
+            }
             Message::Hidden(id) => {
                 if self
                     .notification
@@ -1300,7 +1298,7 @@ impl Shell {
                                 visible: true,
                                 started: true,
                             });
-                            open.map(ShellMessage::Opened)
+                            open.map(|id| message(Message::ToastOpened(id)))
                         };
                         self.notification.sync_hold(false);
                         let reveal = self
@@ -1831,8 +1829,7 @@ impl Shell {
                     self.notification.sync_hold(false);
                 }
                 window::Event::CloseRequested | window::Event::Closed => {
-                    self.notification.clear_toast();
-                    return window::close(id);
+                    return self.close_popup();
                 }
                 _ => (),
             }

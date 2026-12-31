@@ -329,6 +329,8 @@ def run():
                 child.wait()
         child.stderr.close()
         child.stdout.close()
+        if child.stdin is not None:
+            child.stdin.close()
         logs.pop(child.pid, None)
         ended_logs.discard(child.pid)
         shown_output.pop(child.pid, None)
@@ -338,6 +340,13 @@ def run():
             live_socket.unlink(missing_ok=True)
         for image in snapshots.pop(child.pid, []):
             image.unlink(missing_ok=True)
+
+    def reveal(child):
+        """Shows a held poster and waits until the compositor has it."""
+        if child.stdin is None or child.stdin.closed:
+            return
+        child.stdin.close()
+        platform.wait_for_exit([(child.pid, None)], 5, [child.stdout.fileno()])
 
     def failed(child):
         log = logs[child.pid]
@@ -371,7 +380,7 @@ def run():
             status_write_failed = False
             last_status = value
 
-    def start(value, output, reuse_live=True, poster=None):
+    def start(value, output, reuse_live=True, poster=None, held=False):
         identity_now = platform.compositor(config)
         live = value["kind"] == "live"
         if live and reuse_live and current is not None and current.poll() is None and shown_output.get(current.pid) == output:
@@ -393,13 +402,16 @@ def run():
         try:
             if poster is not None:
                 args = arguments(value, poster, Path(config["shell_bin_dir"]) / "enzimos-wallpaper")
+                if held:
+                    args[-1] = "held"
             elif not live:
                 args = static_arguments(value, Path(config["shell_bin_dir"]) / "enzimos-wallpaper",
                                         settings, runtime / "wallpaper-images", animate, images)
             locale_env = dict(os.environ)
             if value.get("language", "auto") != "auto":
                 locale_env["ENZUI_LOCALE"] = value["language"]
-            candidate = subprocess.Popen(args, env=locale_env, preexec_fn=live_limits if live else child_limits, stdin=subprocess.DEVNULL,
+            candidate = subprocess.Popen(args, env=locale_env, preexec_fn=live_limits if live else child_limits,
+                                         stdin=subprocess.PIPE if held else subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except Exception:
             for image in images:
@@ -531,11 +543,18 @@ def run():
                             poster = scene / "poster.png"
                             if not poster.is_file():  # Uninstalled development tree.
                                 poster = scene / "preview.png"
-                            previous = backdrop
-                            backdrop = start(preferences({}), output, poster=poster)
+                            # The poster takes its place below the new scene, but the old wallpaper
+                            # stays visible until that scene has drawn or failed.
+                            held = current is not None and current.poll() is None
+                            replacement = start(preferences({}), output, poster=poster, held=held)
+                            previous, backdrop = backdrop, replacement
                             backdrop_scene = resolved["scene"]
-                            retire(previous)
-                        candidate = start(resolved, output, reuse_live=not replace_backdrop)
+                        try:
+                            candidate = start(resolved, output, reuse_live=not replace_backdrop)
+                        finally:
+                            if replace_backdrop:
+                                reveal(backdrop)
+                                retire(previous)
                         if current is not candidate:
                             retire(current)
                         current = candidate

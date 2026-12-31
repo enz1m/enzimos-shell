@@ -30,7 +30,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use wayland_client::{
-    Connection, Dispatch, QueueHandle,
+    Connection, Dispatch, EventQueue, QueueHandle,
     globals::registry_queue_init,
     protocol::{wl_output, wl_region, wl_shm, wl_surface},
 };
@@ -43,6 +43,7 @@ struct Preferences {
     image: Option<PathBuf>,
     fit: String,
     animate: bool,
+    held: bool,
 }
 
 impl Preferences {
@@ -78,9 +79,10 @@ impl Preferences {
         if image.as_ref().is_some_and(|path| !path.is_absolute()) {
             return Err(tr("shell-wallpaper-image-must-be-absolute").into());
         }
-        let animate = match animate.as_str() {
-            "fade" => true,
-            "immediate" => false,
+        let (animate, held) = match animate.as_str() {
+            "fade" => (true, false),
+            "immediate" => (false, false),
+            "held" => (false, true),
             _ => return Err(tr("shell-invalid-wallpaper-fade-mode").into()),
         };
         Ok(Self {
@@ -88,6 +90,7 @@ impl Preferences {
             image,
             fit,
             animate,
+            held,
         })
     }
 }
@@ -360,6 +363,36 @@ impl Wallpaper {
     }
 
     fn render(&mut self, index: usize, qh: &QueueHandle<Self>) {
+        if self.settings.held {
+            // The compositor stacks layers by creation, so one without a buffer keeps its place.
+            self.screens[index].dirty = false;
+            self.screens[index].completed = true;
+        } else {
+            self.prepare(index);
+            self.draw(index, qh);
+        }
+    }
+
+    /// Decodes the held picture, then shows it once standard input closes.
+    fn reveal(
+        &mut self,
+        queue: &mut EventQueue<Self>,
+        qh: &QueueHandle<Self>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.settings.held = false;
+        for index in 0..self.screens.len() {
+            self.prepare(index);
+        }
+        std::io::stdin().read_to_end(&mut Vec::new())?;
+        for index in 0..self.screens.len() {
+            self.draw(index, qh);
+        }
+        queue.roundtrip(self)?;
+        std::io::stdout().write_all(b"shown\n")?;
+        Ok(())
+    }
+
+    fn prepare(&mut self, index: usize) {
         let screen = &mut self.screens[index];
         let (width, height) = screen.scale.scale().physical(screen.size);
         let settings = self
@@ -378,7 +411,6 @@ impl Wallpaper {
         screen.pending_frame = screen.pending_frame.map(|_| false);
         screen.completed = false;
         screen.dirty = false;
-        self.draw(index, qh);
     }
 
     fn draw(&mut self, index: usize, qh: &QueueHandle<Self>) {
@@ -687,5 +719,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         state.announce();
+        if state.announced && state.settings.held {
+            state.reveal(&mut queue, &qh)?;
+        }
     }
 }

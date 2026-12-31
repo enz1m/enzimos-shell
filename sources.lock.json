@@ -36,7 +36,7 @@
   },
   "enzwall": {
     "url": "https://github.com/enz1m/enzwall.git",
-    "revision": "7eea91b054f4066eec827aa998472bbf72595f0d",
+    "revision": "5c96a4123ee631ce06d4c4cdbb5bf1740d602bbc",
     "destination": "enzwall"
   },
   "remote_desktop_portal": {

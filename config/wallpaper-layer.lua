@@ -7,3 +7,7 @@ hl.layer_rule({
     name = "desktop-wallpaper-renderer", match = { namespace = "^enzimos-wallpaper$" },
     no_anim = true,
 })
+hl.layer_rule({
+    name = "desktop-live-wallpaper", match = { namespace = "^enzui-live-wallpaper$" },
+    no_anim = true,
+})

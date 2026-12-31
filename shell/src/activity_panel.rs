@@ -6,7 +6,7 @@
 //! with a new state, so a button cannot be pressed twice for one request.
 
 use crate::activity::{Job, Outcome, Reply, Request, Snapshot, State, Unit};
-use crate::{i18n::tr, local_ai::download::Reading};
+use crate::{i18n::tr, local_ai::download::Reading, tr};
 use std::collections::HashSet;
 
 /// The most failures kept after the service dropped them.
@@ -96,6 +96,9 @@ impl Tray {
                 .iter()
                 .filter(|job| !same || !next.jobs.iter().any(|live| live.id == job.id));
             self.keep(dropped, &previous.generation);
+            if same {
+                self.take_back(previous, next);
+            }
         }
         if self.generation != next.generation {
             // Requests and ids of another service run mean nothing here.
@@ -119,6 +122,28 @@ impl Tray {
         let kept = &self.kept;
         self.dismissed
             .retain(|key| live.contains(key) || kept.iter().any(|job| job.id == *key));
+    }
+
+    /// A publisher takes a failure back with a cancelled job of the same label.
+    fn take_back(&mut self, previous: &Snapshot, next: &Snapshot) {
+        for taken in next.jobs.iter().filter(|job| {
+            job.outcome == Some(Outcome::Cancelled)
+                && !previous
+                    .jobs
+                    .iter()
+                    .any(|known| known.id == job.id && known.outcome == job.outcome)
+        }) {
+            let same = |job: &Job| {
+                job.outcome == Some(Outcome::Failed)
+                    && job.peer_pid == taken.peer_pid
+                    && job.app_id == taken.app_id
+                    && job.work.label == taken.work.label
+            };
+            self.kept.retain(|job| !same(job));
+            for job in previous.jobs.iter().filter(|job| same(job)) {
+                self.dismissed.insert(self.key(&job.id));
+            }
+        }
     }
 
     /// The service went away: its failures stay, its requests are void.
@@ -289,6 +314,20 @@ impl Tray {
         }
     }
 
+    /// Dismisses every failure among `visible` and the kept ones, except those
+    /// that wait for a retry: the user has seen them.
+    pub fn seen(&mut self, visible: &[&Job]) {
+        let failed: Vec<String> = self
+            .rows(visible)
+            .iter()
+            .filter(|row| row.phase == Phase::Failed && row.retry != Action::Pending)
+            .map(|row| row.job.id.clone())
+            .collect();
+        for id in failed {
+            self.dismiss(&id);
+        }
+    }
+
     /// Whether any kept failure remains, so the bar item stays even without service work.
     #[must_use]
     pub fn has_kept(&self) -> bool {
@@ -300,6 +339,50 @@ fn failed_download(job: &Job) -> bool {
     job.app_id == "dev.enzim.Settings"
         && job.outcome == Some(Outcome::Failed)
         && job.work.label == tr("shell-model-download-failed")
+}
+
+/// Whether the job's label already says that it failed. Store and Settings name
+/// what did not happen and give the reason as the detail.
+#[must_use]
+pub fn names_failure(job: &Job) -> bool {
+    matches!(
+        job.app_id.as_str(),
+        "dev.enzim.Store" | "dev.enzim.Settings"
+    ) && !job.work.detail.is_empty()
+}
+
+/// Why a job failed, or where to look when its publisher does not say.
+#[must_use]
+pub fn failure_reason(job: &Job) -> String {
+    if !job.work.detail.is_empty() {
+        return job.work.detail.clone();
+    }
+    match crate::search::catalogue::app_identity(&job.app_id).0 {
+        Some(app) => tr!("shell-failed-see-app", "app" => app),
+        None => tr("shell-live-failed-generic").into(),
+    }
+}
+
+/// What several failures of one app are called together. The Store marks what
+/// it did by the symbol.
+#[must_use]
+pub fn failed_together(job: &Job, count: usize) -> String {
+    match (job.app_id.as_str(), job.work.symbol.as_deref()) {
+        ("dev.enzim.Store", Some("arrow-down-to-line")) => {
+            tr!("shell-apps-not-updated", "count" => count)
+        }
+        ("dev.enzim.Store", Some("download")) => tr!("shell-apps-not-installed", "count" => count),
+        ("dev.enzim.Store", Some("trash-2")) => tr!("shell-apps-not-removed", "count" => count),
+        _ => tr!("shell-tasks-not-finished", "count" => count),
+    }
+}
+
+/// How many lines a failure's reason takes, two at most.
+#[must_use]
+pub fn reason_lines(reason: &str) -> u16 {
+    // Letters of the East Asian scripts are twice as wide.
+    let wide = |c: char| usize::from(('\u{1100}'..'\u{fff0}').contains(&c)) + 1;
+    1 + u16::from(reason.chars().map(wide).sum::<usize>() > REASON_LINE)
 }
 
 /// The meter for one job: step blocks for short staged work, a fraction for
@@ -349,6 +432,8 @@ pub struct Metrics {
     pub gap: f32,
 }
 
+/// Letters of a failure's reason that fit in one line of the panel.
+const REASON_LINE: usize = 42;
 /// Row inner padding, top and bottom.
 pub const ROW_PADDING: f32 = 12.0;
 /// Space between a row's lines.
@@ -379,7 +464,9 @@ pub fn row_height(row: &Row<'_>, m: Metrics) -> f32 {
     let detail = !row.job.work.detail.is_empty();
     // Lines: title, optional detail, then the phase's own parts.
     let mut lines = vec![m.body];
-    if detail {
+    if row.phase == Phase::Failed {
+        lines.push(f32::from(reason_lines(&failure_reason(row.job))) * m.small);
+    } else if detail {
         lines.push(m.small);
     }
     match row.phase {
@@ -521,6 +608,64 @@ mod tests {
         tray.dismiss("1:b");
         tray.sync(Some(&again), &empty);
         assert!(tray.rows(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_failure_leaves_once_seen_or_taken_back_by_its_publisher() {
+        let mut tray = Tray::default();
+        let store = |id, label: &str, outcome| {
+            let mut job = job(id, outcome);
+            job.app_id = "dev.enzim.Store".into();
+            job.work.label = label.into();
+            job.work.retryable = false;
+            job
+        };
+        let failed = snapshot(
+            "g1",
+            vec![
+                store("1:a", "Maps not removed", Some(Outcome::Failed)),
+                store("1:b", "Mail not removed", Some(Outcome::Failed)),
+            ],
+        );
+        tray.sync(None, &failed);
+        let gone = snapshot("g1", vec![store("1:c", "Update", None)]);
+        tray.sync(Some(&failed), &gone);
+        assert_eq!(tray.rows(&[]).len(), 2);
+        // Its publisher takes one back, and the same fails again at once.
+        let again = snapshot(
+            "g1",
+            vec![
+                store("1:d", "Maps not removed", Some(Outcome::Cancelled)),
+                store("1:e", "Maps not removed", Some(Outcome::Failed)),
+            ],
+        );
+        tray.sync(Some(&gone), &again);
+        tray.sync(Some(&again), &snapshot("g1", vec![]));
+        let left: Vec<_> = tray
+            .rows(&[])
+            .iter()
+            .map(|row| row.job.id.clone())
+            .collect();
+        assert_eq!(left, ["g1/1:b", "g1/1:e"]);
+        tray.clear(&[]);
+
+        let failed = snapshot(
+            "g1",
+            vec![
+                job("1:c", Some(Outcome::Failed)),
+                job("1:d", Some(Outcome::Failed)),
+            ],
+        );
+        let jobs: Vec<&Job> = failed.jobs.iter().collect();
+        tray.sync(None, &failed);
+        assert!(tray.ask(Request::Retry, "1:d"));
+        tray.seen(&jobs);
+        let left: Vec<_> = tray
+            .rows(&jobs)
+            .iter()
+            .map(|row| row.job.id.clone())
+            .collect();
+        assert_eq!(left, ["1:d"]);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 use super::view::{Look, PANEL_WIDTH, divider, figure_text, symbol};
 use super::{ActivityMessage, Message, Shell, activity_trigger, percent};
-use enzimos_shell::activity::{self, Request, State};
+use enzimos_shell::activity::{self, State};
 use enzimos_shell::activity_panel::{self, Action, Figure, Phase, Row};
 use enzimos_shell::alarms::{self, Answer, Countdown, Notice, Source};
 use enzimos_shell::bar_layout::Section;
@@ -82,6 +82,8 @@ struct Item<'a> {
     /// It has just ended and says so.
     speaks: bool,
     ends_in: Option<Duration>,
+    /// Further failures of the same kind, which the bar tells of together.
+    with: Vec<Row<'a>>,
 }
 
 impl Item<'_> {
@@ -140,7 +142,45 @@ fn figure(row: &Row<'_>) -> Option<String> {
     })
 }
 
+impl<'a> Item<'a> {
+    /// The items as the bar shows them: one for all failures of the same kind.
+    fn together(items: Vec<Self>) -> Vec<Self> {
+        let mut all: Vec<Self> = Vec::new();
+        for item in items {
+            let kind = |item: &Self| match &item.what {
+                What::Job(row) if row.phase == Phase::Failed => {
+                    Some((row.job.app_id.clone(), row.job.work.symbol.clone()))
+                }
+                _ => None,
+            };
+            let first = kind(&item).and_then(|this| {
+                all.iter_mut()
+                    .find(|first| kind(first).as_ref() == Some(&this))
+            });
+            match (first, item.what) {
+                (Some(first), What::Job(row)) => {
+                    first.speaks |= item.speaks;
+                    first.with.push(*row);
+                }
+                (_, what) => all.push(Self { what, ..item }),
+            }
+        }
+        all
+    }
+}
+
 impl Item<'_> {
+    /// What failed, for the bar.
+    fn failure(&self) -> String {
+        match &self.what {
+            What::Job(row) if !self.with.is_empty() => {
+                activity_panel::failed_together(row.job, self.with.len() + 1)
+            }
+            What::Job(row) => row.job.work.label.clone(),
+            _ => String::new(),
+        }
+    }
+
     fn on_call(&self) -> bool {
         matches!(self.what, What::Note(note) if note.draft.on_call)
     }
@@ -169,7 +209,19 @@ impl Item<'_> {
             What::Job(row) => {
                 let label = &row.job.work.label;
                 match row.phase {
-                    Phase::Failed => format!("{label}, {}", tr("shell-failed")),
+                    Phase::Failed => {
+                        let mut words = vec![self.failure()];
+                        if self.with.is_empty() && !activity_panel::names_failure(row.job) {
+                            words.push(tr("shell-failed").into());
+                        }
+                        for row in std::iter::once(&**row).chain(&self.with) {
+                            let reason = activity_panel::failure_reason(row.job);
+                            if !words.contains(&reason) {
+                                words.push(reason);
+                            }
+                        }
+                        words.join(", ")
+                    }
                     Phase::Done => format!("{label}, {}", tr("shell-done")),
                     Phase::Running => figure(row)
                         .map_or_else(|| label.clone(), |figure| format!("{label}, {figure}")),
@@ -214,6 +266,7 @@ impl Shell {
                         .flatten()
                         .map(|eta| Duration::from_millis(eta).saturating_sub(age)),
                     what: What::Job(Box::new(row)),
+                    with: Vec::new(),
                 }
             })
             .collect();
@@ -221,16 +274,19 @@ impl Shell {
             what: What::Timer(timer),
             speaks: false,
             ends_in: Some(timer.left()),
+            with: Vec::new(),
         }));
         items.extend(self.live.time_up.then_some(Item {
             what: What::TimeUp,
             speaks: true,
             ends_in: None,
+            with: Vec::new(),
         }));
         items.extend(self.live_player().map(|player| Item {
             what: What::Music(player),
             speaks: false,
             ends_in: None,
+            with: Vec::new(),
         }));
         items.extend(
             self.notification
@@ -242,6 +298,7 @@ impl Shell {
                     what: What::Note(note),
                     speaks: false,
                     ends_in: None,
+                    with: Vec::new(),
                 }),
         );
         items.sort_by_key(Item::order);
@@ -454,8 +511,11 @@ impl Shell {
     fn live_words<'a>(&self, item: &Item<'_>, look: &Look) -> Element<'a, Message> {
         let text = look.text;
         let state = matches!(&item.what, What::Note(_))
-            || matches!(&item.what, What::Job(row) if row.phase != Phase::Running
-                || figure(row).is_some());
+            || matches!(&item.what, What::Job(row) if match row.phase {
+                Phase::Running => figure(row).is_some(),
+                Phase::Failed => item.with.is_empty() && !activity_panel::names_failure(row.job),
+                Phase::Done => true,
+            });
         let room = self.live_room(look, state);
         let label = |label: &str, weight| {
             container(
@@ -504,8 +564,13 @@ impl Shell {
                 words = words.push(figure_text(countdown_text(timer.left()), text, look.fg));
             }
             What::Job(row) => {
+                let name = if row.phase == Phase::Failed {
+                    item.failure()
+                } else {
+                    row.job.work.label.clone()
+                };
                 words = words.push(label(
-                    &row.job.work.label,
+                    &name,
                     if row.phase == Phase::Running {
                         WeightRung::Medium
                     } else {
@@ -514,7 +579,7 @@ impl Shell {
                 ));
                 let state = match row.phase {
                     Phase::Running => figure(row),
-                    Phase::Failed => Some(tr("shell-failed").to_owned()),
+                    Phase::Failed => state.then(|| tr("shell-failed").to_owned()),
                     Phase::Done => Some(tr("shell-done").to_owned()),
                 };
                 if let Some(state) = state {
@@ -547,11 +612,19 @@ impl Shell {
                     Message::Live(LiveMessage::TimeUp(false)),
                 ),
             ],
-            What::Job(row) if row.phase == Phase::Failed && row.retry == Action::Offered => {
+            What::Job(row) if row.phase == Phase::Failed => {
+                let again: Vec<String> = std::iter::once(&**row)
+                    .chain(&item.with)
+                    .filter(|row| row.retry == Action::Offered)
+                    .map(|row| row.job.id.clone())
+                    .collect();
+                if again.is_empty() {
+                    return Vec::new();
+                }
                 vec![answer(
                     tr("shell-try-again"),
                     "live-retry",
-                    Message::Activity(ActivityMessage::Ask(Request::Retry, row.job.id.clone())),
+                    Message::Activity(ActivityMessage::RetryAll(again)),
                 )]
             }
             _ => Vec::new(),
@@ -561,7 +634,7 @@ impl Shell {
     /// What is going on, for the bar.
     fn live_part(&self) -> Element<'_, Message> {
         use crate::notification_panel::Message as Panel;
-        let items = self.live_items();
+        let items = Item::together(self.live_items());
         let look = self.activity_look();
         let mut part = row![].align_y(Alignment::Center);
         let mut recording = self.recording_indicator();

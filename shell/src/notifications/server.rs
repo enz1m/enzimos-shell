@@ -827,7 +827,7 @@ impl Service {
                     Some(
                         Update::ChangesMissing { .. }
                         | Update::Attention
-                        | Update::Failed
+                        | Update::Failed(_)
                         | Update::Available { .. },
                     ) => UPDATE_ATTENTION,
                     None => match status {
@@ -859,10 +859,10 @@ impl Service {
                         })
                         .into(),
                     ),
-                    Update::Failed => settings_draft(
+                    Update::Failed(reason) => settings_draft(
                         UPDATE_ATTENTION,
                         tr("shell-live-failed-title").into(),
-                        tr("shell-review-update").into(),
+                        reason.into(),
                     ),
                     Update::Attention => settings_draft(
                         UPDATE_ATTENTION,

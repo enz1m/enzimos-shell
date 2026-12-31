@@ -9,12 +9,15 @@ use super::{Message, Shell};
 use enzimos_shell::activity::{self, Event, Request, Requests, Snapshot, Windows};
 use enzimos_shell::activity_panel::{self, Tray};
 use enzimos_shell::i18n::tr;
+use enzimos_shell::search::{AppTarget, catalogue};
 use enzimos_shell::tr;
 use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
 use iced::widget::{container, stack};
 use iced::{Element, Length, Rectangle, Size, Subscription, Task, mouse};
 use std::fmt::Write as _;
 use std::time::Instant;
+
+const SETTINGS: &str = "dev.enzim.Settings";
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Activity {
@@ -58,6 +61,11 @@ pub(crate) enum ActivityMessage {
     Tick,
     /// Asks a job's publisher to cancel or retry it.
     Ask(Request, String),
+    /// Asks for another try of each of these.
+    RetryAll(Vec<String>),
+    /// Opens the app of a failure, by its ID and the job's symbol.
+    Open(String, Option<String>),
+    Launch(String),
     Dismiss(String),
     /// Dismisses every finished row.
     Clear,
@@ -236,6 +244,46 @@ impl Shell {
                 }
                 Task::none()
             }
+            ActivityMessage::RetryAll(ids) => Task::batch(
+                ids.into_iter()
+                    .map(|id| self.activity_message(ActivityMessage::Ask(Request::Retry, id)))
+                    .collect::<Vec<_>>(),
+            ),
+            ActivityMessage::Open(app, symbol) => {
+                let next = if app == SETTINGS {
+                    Message::SettingsPage(match symbol.as_deref() {
+                        Some("refresh-cw") => "updates",
+                        Some("hard-drive") => "backups",
+                        _ => "ai",
+                    })
+                } else {
+                    Message::Activity(ActivityMessage::Launch(app))
+                };
+                match self.activity_panel_window() {
+                    Some(panel) => self.queue_panel_action(panel, next),
+                    None => Task::done(next),
+                }
+            }
+            ActivityMessage::Launch(app) => {
+                let compositor = self.compositor.clone();
+                let root = self.root.clone();
+                Task::perform(
+                    async move {
+                        let gone = || tr("shell-application-is-no-longer-installed").to_owned();
+                        let target = tokio::task::spawn_blocking(move || {
+                            let path = catalogue::installed_entry(&app)?;
+                            let identity = catalogue::FileIdentity::capture(&path).ok()?;
+                            Some(AppTarget::Desktop { path, identity })
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                        .ok_or_else(gone)?;
+                        compositor.launch_dock_app(&root, target).await
+                    },
+                    Message::NoticePosted,
+                )
+            }
             ActivityMessage::Settled(symbol) => {
                 self.activity
                     .tray
@@ -295,6 +343,13 @@ impl Shell {
             self.activity.read_for.clear();
             self.activity.invalidate_windows();
         }
+    }
+
+    /// The panel was open and shows no longer: its failures leave the bar.
+    pub(crate) fn activity_seen(&mut self) {
+        let visible: Vec<activity::Job> = self.visible_activity().into_iter().cloned().collect();
+        let refs: Vec<&activity::Job> = visible.iter().collect();
+        self.activity.tray.seen(&refs);
     }
 
     fn visible_activity(&self) -> Vec<&activity::Job> {

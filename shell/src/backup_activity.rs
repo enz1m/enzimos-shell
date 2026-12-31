@@ -3,7 +3,9 @@
 //! The shell is the only publisher, so a backup started from Settings, by the
 //! schedule or by plugging in the drive shows exactly once, also after
 //! Settings is closed.
+use crate::activity::fit;
 use crate::i18n::tr;
+use crate::system_settings::backup_remote::error_message;
 use enzui_activity::{Job, Outcome, Publisher, Status, Visibility};
 use iced::futures::SinkExt;
 use serde_json::Value;
@@ -66,6 +68,16 @@ pub fn outcome(status: &Value, since: i64) -> Outcome {
     }
 }
 
+/// Why the last run failed, or where to look when System1 gives no known reason.
+fn reason(status: &Value) -> String {
+    let unknown = error_message("");
+    status["run"]["code"]
+        .as_str()
+        .map(error_message)
+        .filter(|reason| *reason != unknown)
+        .unwrap_or_else(|| tr("shell-backup-notice-failed-body").into())
+}
+
 /// Whether the newest run ended well, so an earlier failure no longer matters.
 fn recovered(status: &Value) -> bool {
     Running::from_status(status).is_none() && status["run"]["state"] == "ok"
@@ -81,7 +93,13 @@ struct Tracker {
 impl Tracker {
     fn finish(&mut self, job: &Job, status: &Value, since: i64) {
         let outcome = outcome(status, since);
-        self.failed |= outcome == Outcome::Failed;
+        if outcome == Outcome::Failed {
+            self.failed = true;
+            let _ = job.update(Status {
+                detail: fit(&reason(status), 160),
+                ..Status::running(fit(tr("shell-backup-notice-failed-title"), 96))
+            });
+        }
         let _ = job.finish(outcome);
     }
 
@@ -213,7 +231,9 @@ mod tests {
         let failed = json!({"run":{"state":"failed","at":20}});
         assert_eq!(outcome(&failed, 10), Outcome::Failed);
         assert!(!recovered(&failed));
-        assert!(!recovered(&json!({"run":{"state":"waiting-for-drive","at":30}})));
+        assert!(!recovered(
+            &json!({"run":{"state":"waiting-for-drive","at":30}})
+        ));
         assert!(!recovered(
             &json!({"run":{"state":"ok","at":5},"running":{"since":40}})
         ));

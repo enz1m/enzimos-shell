@@ -3,7 +3,7 @@
 //! Step work shows its finished stages as blocks and the stage in progress as
 //! a softer, breathing block.
 
-use super::{ActivityMessage, Message, Shell, percent};
+use super::{ActivityMessage, Message, SETTINGS, Shell, percent};
 use enzimos_shell::activity::{self, Job, Request};
 use enzimos_shell::activity_panel::{self, Action, Figure, Meter, Phase, Row};
 use enzimos_shell::i18n::tr;
@@ -92,7 +92,9 @@ impl Shell {
         let label = job.work.label.clone();
         let words = match row.phase {
             Phase::Running => activity_panel::figure(job).map(long_figure),
-            Phase::Failed => Some(tr("shell-failed").to_owned()),
+            Phase::Failed => {
+                (!activity_panel::names_failure(job)).then(|| tr("shell-failed").to_owned())
+            }
             Phase::Done => Some(tr("shell-done").to_owned()),
         };
         let words_tint = match row.phase {
@@ -124,15 +126,23 @@ impl Shell {
         let mut lines = column![title]
             .spacing(activity_panel::LINE_GAP)
             .width(Length::Fill);
-        if !job.work.detail.is_empty() {
-            lines = lines.push(
-                enz_text(job.work.detail.clone())
-                    .size_px(small)
-                    .color(lk.muted)
-                    .single_line_elided()
-                    .width(Length::Fill)
-                    .into_element(),
-            );
+        let detail = if row.phase == Phase::Failed {
+            activity_panel::failure_reason(job)
+        } else {
+            job.work.detail.clone()
+        };
+        if !detail.is_empty() {
+            let text = enz_text(detail.clone())
+                .size_px(small)
+                .color(lk.muted)
+                .width(Length::Fill);
+            lines = lines.push(if row.phase == Phase::Failed {
+                text.wrap(true)
+                    .lines(activity_panel::reason_lines(&detail))
+                    .into_element()
+            } else {
+                text.single_line_elided().into_element()
+            });
         }
         let eta = received.and_then(|received| activity::status(job, received, Instant::now()));
         match row.phase {
@@ -233,16 +243,30 @@ impl Shell {
                     }
                     Action::Unavailable => {}
                 }
-                actions = actions.push(
-                    enz_button(
+                // The failure leaves once the panel was open.
+                let app = enzimos_shell::search::catalogue::app_identity(&job.app_id).0;
+                let leave = match app {
+                    _ if job.app_id == SETTINGS => enz_button(
+                        tr("shell-open-settings"),
+                        Message::Activity(ActivityMessage::Open(
+                            job.app_id.clone(),
+                            job.work.symbol.clone(),
+                        )),
+                    )
+                    .kind(ButtonKind::Secondary),
+                    Some(app) => enz_button(
+                        tr!("shell-open-3", "arg0" => app),
+                        Message::Activity(ActivityMessage::Open(job.app_id.clone(), None)),
+                    )
+                    .kind(ButtonKind::Secondary),
+                    None => enz_button(
                         tr("shell-dismiss"),
                         Message::Activity(ActivityMessage::Dismiss(job.id.clone())),
                     )
                     .kind(ButtonKind::Ghost)
-                    .size(ButtonSize::Sm)
-                    .aria_label(tr!("shell-dismiss-task", "arg0" => label.clone()))
-                    .into_element(),
-                );
+                    .aria_label(tr!("shell-dismiss-task", "arg0" => label.clone())),
+                };
+                actions = actions.push(leave.size(ButtonSize::Sm).into_element());
                 lines = lines
                     .push(space().height(activity_panel::METER_GAP))
                     .push(container(actions).height(ButtonSize::Sm.tokens().height));
@@ -282,7 +306,7 @@ impl Shell {
         let summary = [
             Some(label),
             words,
-            (!job.work.detail.is_empty()).then(|| job.work.detail.clone()),
+            (!detail.is_empty()).then_some(detail),
             eta,
         ]
         .into_iter()

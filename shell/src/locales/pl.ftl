@@ -7298,7 +7298,7 @@ shell-assistant-retry-download = Spróbuj ponownie
 shell-assistant-open-ai-settings = Otwórz ustawienia AI
 shell-model-ready = Model AI jest gotowy
 shell-models-ready = Modele AI są gotowe
-shell-model-download-failed = Pobieranie nie powiodło się
+shell-model-download-failed = Nie pobrano modelu AI
 ai-service-busy = Usługa AI jest zajęta. Spróbuj ponownie za chwilę.
 ai-chatgpt-waiting = Oczekiwanie na zakończenie logowania w przeglądarce…
 ai-chatgpt-copy-link = Kopiuj odnośnik
@@ -7773,3 +7773,37 @@ shell-record-high = Najlepszy obraz, większe pliki.
 shell-task-manager = Menedżer zadań
 shell-search-mac-name = { $name } na Macu
 shell-search-windows-name = { $name } w Windows
+shell-app-not-updated = Nie udało się zaktualizować aplikacji { $name }
+shell-app-update-no-space = Za mało wolnego miejsca na dysku.
+shell-app-update-unknown = Przyczyna jest nieznana. Szczegóły są w dzienniku systemowym.
+shell-app-update-needs-missing = Coś, czego potrzebuje ta aplikacja, jest niedostępne.
+shell-app-update-not-offered = Ta aplikacja nie jest już oferowana.
+shell-app-update-signature = Podpis nie został zaakceptowany.
+shell-app-update-newer-system = Ta aplikacja wymaga nowszej wersji systemu.
+shell-app-update-bad-data = Serwer wysłał dane, których nie można odczytać.
+shell-app-update-refused = Serwer odmówił dostępu.
+shell-app-update-timed-out = Trwało to zbyt długo. Spróbuj ponownie.
+shell-app-update-changed = Aplikacja zmieniła się w międzyczasie. Spróbuj ponownie.
+shell-apps-not-updated = { $count ->
+    [few] { $count } aplikacje nie zostały zaktualizowane
+    [many] { $count } aplikacji nie zostało zaktualizowanych
+   *[other] { $count } aplikacje nie zostały zaktualizowane
+}
+shell-apps-not-installed = { $count ->
+    [few] { $count } aplikacje nie zostały zainstalowane
+    [many] { $count } aplikacji nie zostało zainstalowanych
+   *[other] { $count } aplikacje nie zostały zainstalowane
+}
+shell-apps-not-removed = { $count ->
+    [few] { $count } aplikacje nie zostały usunięte
+    [many] { $count } aplikacji nie zostało usuniętych
+   *[other] { $count } aplikacje nie zostały usunięte
+}
+shell-tasks-not-finished = { $count ->
+    [few] { $count } zadania nie zostały ukończone
+    [many] { $count } zadań nie zostało ukończonych
+   *[other] { $count } zadania nie zostały ukończone
+}
+shell-failed-see-app = Otwórz { $app }, aby zobaczyć, co się stało.
+shell-agent-account-install-unfinished = Nie zainstalowano: { $agent }
+shell-ai-calibration-failed = Test szybkości AI nie został ukończony

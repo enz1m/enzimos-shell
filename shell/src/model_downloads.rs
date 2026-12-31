@@ -1,3 +1,4 @@
+use enzimos_shell::activity::fit;
 use enzimos_shell::ai_recommended::{self, BATCH};
 use enzimos_shell::ai_services::ServiceId;
 use enzimos_shell::{
@@ -158,8 +159,8 @@ fn report(line: &str) -> Option<Phase> {
 
 fn status(label: &str, model: &str) -> Status {
     Status {
-        detail: model.to_owned(),
-        ..Status::running(label)
+        detail: fit(model, 160),
+        ..Status::running(fit(label, 96))
     }
 }
 
@@ -246,15 +247,30 @@ impl Stop {
     }
 }
 
-/// Names a finished job by its result, as the bar shows it.
-fn result_status(job: Option<&Job>, outcome: Outcome, ready: &str, detail: &str) {
+/// Names a finished job by its result, as the bar shows it, with the reason `failed`.
+fn result_status(
+    job: Option<&Job>,
+    outcome: Outcome,
+    ready: &str,
+    model: &str,
+    failed: Option<&str>,
+) {
+    let mut detail = model.to_owned();
     let label = match outcome {
         Outcome::Succeeded => ready,
-        Outcome::Failed => tr("shell-model-download-failed"),
+        Outcome::Failed => {
+            let reason = failed.unwrap_or_else(|| tr("shell-model-download-interrupted"));
+            detail = if model.is_empty() {
+                reason.to_owned()
+            } else {
+                format!("{model}: {reason}")
+            };
+            tr("shell-model-download-failed")
+        }
         Outcome::Cancelled => return,
     };
     if let Some(job) = job {
-        let _ = job.update(status(label, detail));
+        let _ = job.update(status(label, &detail));
     }
 }
 
@@ -386,7 +402,17 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
             Phase::Cancelled => Outcome::Cancelled,
             _ => Outcome::Failed,
         };
-        result_status(job.as_ref(), outcome, tr("shell-model-ready"), &model.title);
+        let failed = match &state.phase {
+            Phase::Failed(reason) => Some(reason.as_str()),
+            _ => None,
+        };
+        result_status(
+            job.as_ref(),
+            outcome,
+            tr("shell-model-ready"),
+            &model.title,
+            failed,
+        );
         activity.finish(job, outcome);
     }
     stop.clean_up();
@@ -478,7 +504,9 @@ fn install_service_model(
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 }
                 Err(_) => {
-                    return Err(local_ai::Failure::Unavailable.message(local_ai::Service::Inference));
+                    return Err(
+                        local_ai::Failure::Unavailable.message(local_ai::Service::Inference)
+                    );
                 }
             }
         };
@@ -544,6 +572,7 @@ fn recommended_worker(only: &[&str]) -> Result<(), String> {
         let error = tr("shell-model-catalog-network").to_owned();
         batch.phase = Phase::Failed(error.clone());
         let _ = batch.persist();
+        result_status(job.as_ref(), Outcome::Failed, "", "", Some(&error));
         activity.finish(job, Outcome::Failed);
         return Err(error);
     };
@@ -643,7 +672,13 @@ fn recommended_worker(only: &[&str]) -> Result<(), String> {
     } else {
         Outcome::Failed
     };
-    result_status(job.as_ref(), outcome, tr("shell-models-ready"), "");
+    result_status(
+        job.as_ref(),
+        outcome,
+        tr("shell-models-ready"),
+        "",
+        failure.as_deref(),
+    );
     activity.finish(job, outcome);
     stop.clean_up();
     if installed && outcome != Outcome::Cancelled && local_ai::enabled() {
@@ -858,15 +893,20 @@ fn install_agent(id: &str) -> Result<(), String> {
             })
         })
         .and_then(|_| agent_accounts::set_added(id, true));
-    let (outcome, label) = match &result {
+    let (outcome, label, reason) = match &result {
         Ok(()) => (
             Outcome::Succeeded,
             tr!("ai-account-installed", "name" => name),
+            "",
         ),
-        Err(error) => (Outcome::Failed, error.clone()),
+        Err(error) => (
+            Outcome::Failed,
+            tr!("shell-agent-account-install-unfinished", "agent" => name),
+            error.as_str(),
+        ),
     };
     if let Some(job) = &job {
-        let _ = job.update(status(&label, ""));
+        let _ = job.update(status(&label, reason));
     }
     if let Some(path) = agent_setup::install_result(id) {
         let _ = std::fs::write(path, result.as_ref().err().map_or("", String::as_str));

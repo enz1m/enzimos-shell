@@ -63,6 +63,7 @@ impl Shell {
                 Message::Activity(crate::shell_activity::ActivityMessage::Settled("hard-drive"))
             }),
             enzimos_shell::ai_calibration_activity::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::app_update_failures::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::live_update_activity::subscription().map(|()| {
                 Message::Activity(crate::shell_activity::ActivityMessage::Settled("refresh-cw"))
             }),

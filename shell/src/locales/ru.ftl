@@ -7305,7 +7305,7 @@ shell-assistant-retry-download = Повторить попытку
 shell-assistant-open-ai-settings = Открыть настройки ИИ
 shell-model-ready = Модель ИИ готова
 shell-models-ready = Модели ИИ готовы
-shell-model-download-failed = Ошибка загрузки
+shell-model-download-failed = Модель ИИ не загружена
 ai-chatgpt-waiting = Ожидание завершения входа в браузере…
 ai-chatgpt-copy-link = Скопировать ссылку
 ai-chatgpt-copied = Скопировано
@@ -7767,3 +7767,37 @@ shell-record-high = Лучшее изображение, файлы крупне
 shell-task-manager = Диспетчер задач
 shell-search-mac-name = { $name } на Mac
 shell-search-windows-name = { $name } в Windows
+shell-app-not-updated = Не удалось обновить { $name }
+shell-app-update-no-space = Недостаточно свободного места на диске.
+shell-app-update-unknown = Причина неизвестна. Подробности есть в системном журнале.
+shell-app-update-needs-missing = Недоступно то, что нужно этому приложению.
+shell-app-update-not-offered = Это приложение больше не предлагается.
+shell-app-update-signature = Подпись не принята.
+shell-app-update-newer-system = Этому приложению нужна более новая версия системы.
+shell-app-update-bad-data = Сервер прислал данные, которые не удалось прочитать.
+shell-app-update-refused = Сервер отказал в доступе.
+shell-app-update-timed-out = Это заняло слишком много времени. Повторите попытку.
+shell-app-update-changed = Приложение за это время изменилось. Повторите попытку.
+shell-apps-not-updated = { $count ->
+    [few] { $count } приложения не обновлены
+    [many] { $count } приложений не обновлено
+   *[other] { $count } приложения не обновлены
+}
+shell-apps-not-installed = { $count ->
+    [few] { $count } приложения не установлены
+    [many] { $count } приложений не установлено
+   *[other] { $count } приложения не установлены
+}
+shell-apps-not-removed = { $count ->
+    [few] { $count } приложения не удалены
+    [many] { $count } приложений не удалено
+   *[other] { $count } приложения не удалены
+}
+shell-tasks-not-finished = { $count ->
+    [few] { $count } задачи не завершены
+    [many] { $count } задач не завершено
+   *[other] { $count } задачи не завершены
+}
+shell-failed-see-app = Откройте { $app }, чтобы узнать, что произошло.
+shell-agent-account-install-unfinished = { $agent }: не установлено
+shell-ai-calibration-failed = Проверка скорости ИИ не завершена

@@ -167,6 +167,36 @@ fn plain(text: &str, max: usize) -> bool {
         })
 }
 
+/// `text` as a job may carry it: without control and direction marks, and when it
+/// is longer than `max` bytes only its first sentences, or else its first words.
+#[must_use]
+pub fn fit(text: &str, max: usize) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| c.is_whitespace() || plain(c.encode_utf8(&mut [0; 4]), 4))
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    let text = text.trim();
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let mut end = max - '…'.len_utf8();
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = text.split_at(end).0;
+    if let Some(at) = head.rfind(['।', '。']) {
+        return head.split_at(at + '。'.len_utf8()).0.to_owned();
+    }
+    if let Some(at) = head.rfind(". ") {
+        return head.split_at(at + 1).0.to_owned();
+    }
+    format!(
+        "{}…",
+        head.rsplit_once(' ').map_or(head, |(words, _)| words)
+    )
+}
+
 fn token(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 128

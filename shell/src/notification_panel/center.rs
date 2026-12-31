@@ -366,6 +366,7 @@ impl Shell {
         Task::batch([close, self.notification_open_center()])
     }
     pub(crate) fn close_notifications(&mut self) -> Task<ShellMessage> {
+        self.note_activity_seen();
         self.notification.activity.reset_popup();
         self.notification.cancel_center_actions();
         self.notification.center_opening = false;
@@ -384,7 +385,22 @@ impl Shell {
         }
         self.finish_notifications()
     }
+    /// A panel that was opened, and not only shown while the pointer rests on
+    /// the bar, has told of its failures.
+    fn note_activity_seen(&mut self) {
+        let shown = self.notification.content == Content::Activity
+            && self
+                .notification
+                .center
+                .as_ref()
+                .is_some_and(|pane| pane.visible);
+        self.notification.activity.seen |= shown && !self.notification.activity.passive;
+    }
     pub(super) fn finish_notifications(&mut self) -> Task<ShellMessage> {
+        self.note_activity_seen();
+        if std::mem::take(&mut self.notification.activity.seen) {
+            self.activity_seen();
+        }
         self.notification.activity.reset_popup();
         self.notification.cancel_center_actions();
         self.notification.center_opening = false;

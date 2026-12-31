@@ -22,6 +22,7 @@ pub mod app_icons;
 pub mod app_permissions;
 pub mod app_scope;
 pub mod app_theme;
+pub mod app_update_failures;
 pub mod arm_delay;
 pub mod assistant_tools;
 pub mod audio_devices;

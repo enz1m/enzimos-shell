@@ -2,8 +2,9 @@
 //!
 //! The shell is the only publisher, mirroring `backup_activity.rs` so an update
 //! started from Settings or reconciled after restart shows exactly once.
+use crate::activity::fit;
 use crate::i18n::tr;
-use crate::system_settings::live_updates::Progress;
+use crate::system_settings::live_updates::{Progress, failure_message};
 use enzui_activity::{Job, Outcome, Publisher, Status, Visibility};
 use serde_json::Value;
 use std::time::Duration;
@@ -79,9 +80,34 @@ pub fn outcome(status: &Value) -> Option<Outcome> {
     }
     match status["job"]["phase"].as_str() {
         Some("complete") => Some(Outcome::Succeeded),
+        // Nothing went wrong: Settings and the update notice show the new list.
+        Some("failed") if status["job"]["result"] == "review-changed" => None,
         Some("failed" | "refused" | "interrupted") => Some(Outcome::Failed),
         Some("cancelled") => Some(Outcome::Cancelled),
         _ => None,
+    }
+}
+
+/// What did not happen and why, for an update job that failed.
+fn failure(status: &Value, checking: bool) -> Status {
+    let job = &status["job"];
+    let reason = job["result"].as_str().or_else(|| job["message"].as_str());
+    let (label, detail) = if job["phase"] == "interrupted" {
+        (
+            "shell-live-interrupted-title",
+            tr("shell-live-interrupted-detail"),
+        )
+    } else {
+        let label = if checking {
+            "shell-live-check-failed-title"
+        } else {
+            "shell-live-failed-title"
+        };
+        (label, failure_message(reason.unwrap_or_default()))
+    };
+    Status {
+        detail: fit(detail, 160),
+        ..Status::running(fit(tr(label), 96))
     }
 }
 
@@ -126,8 +152,11 @@ impl Tracker {
                         })
                 });
             }
-            (None, Some((job, _))) => {
+            (None, Some((job, shown))) => {
                 if let Some(terminal) = outcome(status) {
+                    if terminal == Outcome::Failed {
+                        let _ = job.update(failure(status, shown.checking));
+                    }
                     let _ = job.finish(terminal);
                 }
                 // Otherwise drop `job` so unknown/null/non-managed status never reports false "Done".
@@ -201,6 +230,12 @@ mod tests {
         assert_eq!(
             outcome(&json!({"mode": "managed", "job": {"phase": "failed"}})),
             Some(Outcome::Failed)
+        );
+        assert_eq!(
+            outcome(
+                &json!({"mode": "managed", "job": {"phase": "failed", "result": "review-changed"}})
+            ),
+            None
         );
         assert_eq!(
             outcome(&json!({"mode": "managed", "job": {"phase": "refused"}})),

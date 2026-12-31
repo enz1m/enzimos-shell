@@ -1,5 +1,6 @@
 //! Background AI device calibration and the AI component install in the Shell
 //! bar's active-processes indicator.
+use crate::activity::fit;
 use crate::ai_components::Setup;
 use crate::i18n::tr;
 use enzui_activity::{Error, Job, Outcome, Progress, Publisher, Status, Unit, Visibility};
@@ -206,9 +207,15 @@ fn confirmed_success(failed: Option<bool>, unknown: &mut u8) -> SetupAction {
     }
 }
 
-/// Finishes `job` and, off the poll loop, keeps the outcome until the bar has
-/// taken it, even across a broker restart.
-fn finish(job: Job, outcome: Outcome) {
+/// Finishes `job`, named by `failed` when it failed, and, off the poll loop,
+/// keeps the outcome until the bar has taken it, even across a broker restart.
+fn finish(job: Job, outcome: Outcome, failed: &'static str) {
+    if outcome == Outcome::Failed {
+        let _ = job.update(Status {
+            detail: fit(tr("shell-live-failed-generic"), 160),
+            ..Status::running(fit(tr(failed), 96))
+        });
+    }
     std::thread::spawn(move || {
         let _ = job.finish_and_wait(outcome, SHOW_LIMIT);
     });
@@ -237,7 +244,7 @@ impl Tracker {
             }
             SetupAction::Finish(outcome) => {
                 if let Some(job) = self.setup.take() {
-                    finish(job, outcome);
+                    finish(job, outcome, "shell-ai-acceleration-failed");
                 }
             }
             SetupAction::Clear => self.setup = None,
@@ -288,7 +295,7 @@ impl Tracker {
                 if let Some(job) = self.job.take()
                     && let Some(outcome) = ended
                 {
-                    finish(job, outcome);
+                    finish(job, outcome, "shell-ai-calibration-failed");
                 }
                 self.start_calibration(running);
             }
@@ -299,7 +306,7 @@ impl Tracker {
             }
             Action::Finish(outcome) => {
                 if let Some(job) = self.job.take() {
-                    finish(job, outcome);
+                    finish(job, outcome, "shell-ai-calibration-failed");
                 }
             }
             Action::Clear => self.job = None,

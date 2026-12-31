@@ -2,7 +2,7 @@
 use crate::desktop_session::{Mode, mode, remote};
 use crate::system_settings::{
     SystemSettings,
-    live_updates::{Outcome, Overview, Review, RuntimeDamage},
+    live_updates::{Outcome, Overview, Review, RuntimeDamage, failure_message},
 };
 use iced::futures::SinkExt;
 use std::time::Duration;
@@ -28,7 +28,8 @@ pub enum Update {
         folders: bool,
     },
     Attention,
-    Failed,
+    /// Why the last update did not finish.
+    Failed(&'static str),
     Available {
         count: u64,
         removals: u64,
@@ -52,8 +53,11 @@ pub fn update(view: &Overview) -> Option<Update> {
         })
     } else if view.incomplete || view.recovery_required {
         Some(Update::Incomplete(view.damage))
-    } else if matches!(view.last, Some(Outcome::Failed(_))) {
-        Some(Update::Failed)
+    } else if let Some(Outcome::Failed(reason)) = &view.last
+        // Newer updates only replaced the list, which is ready to install.
+        && !(reason == "review-changed" && matches!(view.review, Review::Available { .. }))
+    {
+        Some(Update::Failed(failure_message(reason)))
     } else if view.interrupted
         || view.repair.is_some()
         || matches!(view.last, Some(Outcome::Interrupted))
@@ -170,7 +174,7 @@ mod tests {
         view.interrupted = true;
         assert_eq!(update(&view), Some(Update::Attention));
         view.last = Some(Outcome::Failed(String::new()));
-        assert_eq!(update(&view), Some(Update::Failed));
+        assert_eq!(update(&view), Some(Update::Failed(failure_message(""))));
         view.running = true;
         assert_eq!(update(&view), None);
     }

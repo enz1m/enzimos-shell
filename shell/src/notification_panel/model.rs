@@ -116,6 +116,8 @@ pub(super) struct ActivityPreview {
     pub(super) panel_hovered: bool,
     pub(super) trigger_bounds: Option<iced::Rectangle>,
     pub(super) passive: bool,
+    /// The panel was opened and is closing.
+    pub(super) seen: bool,
     pub(super) revision: u64,
 }
 

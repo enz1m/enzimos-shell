@@ -15,12 +15,13 @@ function hl.get_windows() return windows end
 function hl.get_active_window() return focused_window end
 function hl.get_workspaces() return { { id = 1 }, { id = 2 } } end
 function hl.get_active_workspace() return { id = 1 } end
-for _, name in ipairs({ "float", "resize", "move", "set_prop", "alter_zorder", "close" }) do
+for _, name in ipairs({ "float", "resize", "move", "set_prop", "alter_zorder", "close", "fullscreen" }) do
     hl.dsp.window[name] = function(args) args.kind = name; return args end
 end
 function hl.dispatch(args)
     local window = args.window
     if args.kind == "float" then window.floating = args.action == "on"
+    elseif args.kind == "fullscreen" then window.fullscreen = args.action == "set" and 1 or 0
     elseif args.kind == "resize" then window.size = { x = args.x, y = args.y }
     elseif args.kind == "move" then
         if args.workspace then
@@ -41,7 +42,9 @@ local function window(address, class)
         pinned = false, fullscreen = 0, floating = true, at = {x = 30, y = 70}, size = {x = 800, y = 600} }
 end
 local app, panel, launcher, fullscreen, hidden, pinned = window("1"), window("2", "dev.enzim.Desktop"), window("3", "dev.enzim.Launcher"), window("4"), window("5"), window("6")
-fullscreen.fullscreen = 1; hidden.hidden = true; pinned.pinned = true
+fullscreen.fullscreen = 2; hidden.hidden = true; pinned.pinned = true
+local maximized, behind = window("16"), window("17"); maximized.fullscreen = 1; behind.fullscreen = 1
+maximized.workspace = { id = 1 }; behind.workspace = { id = 1 }
 local controls = window("9", "dev.enzim.ControlCenter")
 local welcome = window("15", "dev.enzim.Welcome")
 local plugin = window("12", "dev.enzim.PluginPanel")
@@ -49,7 +52,7 @@ local center = window("13", "dev.enzim.NotificationCenter")
 local toasts = window("14", "dev.enzim.NotificationToasts")
 local parked=window("10");parked.tags={"enzui-sidebar-1"}
 local rail=window("11","dev.enzim.Sidebar")
-windows = {app, panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}
+windows = {app, behind, maximized, panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}
 local on_workspace, on_active, on_open, on_button, on_position
 function hl.on(event,callback)
     if event=="window.open" and not on_open then on_open=callback end
@@ -67,6 +70,9 @@ assert(not rules['desktop-floating-default'].enabled)
 assert(rules['desktop-floating-1'].enabled and rules['desktop-floating-10'].enabled and rules['desktop-floating-special'].enabled)
 assert(rules['desktop-floating-2'].match.workspace == "2")
 assert(enzui_set_tiling(true) == "ok")
+assert(not maximized.floating and maximized.fullscreen == 1, "a maximized window must not cover the tiles")
+assert(not behind.floating and behind.fullscreen == 0, "only the front window stays maximized")
+maximized.mapped, behind.mapped = false, false
 assert(not app.floating and not rules['desktop-floating-1'].enabled and enzui_desktop.tiling)
 for _, protected in ipairs({panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}) do assert(protected.floating) end
 app.at = {x = 0, y = 36}; app.size = {x = 1440, y = 864}

@@ -118,12 +118,22 @@ function enzui_set_desktop_modes(default, modes, force)
             enzui_desktop.saved[placeholder.address] = { window = placeholder, at = previous.at, size = previous.size }
         end
     end
+    local covering = {}
     for _, window in ipairs(all) do
         local id = workspace_of(window)
         local tile = enzui_desktop_tiling_at(id)
-        if regular(window) and window.fullscreen == 0 and (force or before[id] ~= tile) then
+        if regular(window) and window.fullscreen < 2 and (force or before[id] ~= tile) then
+            -- A maximized window left floating would cover every tile, and so would a second
+            -- maximized tile. Only the front one, which comes last, stays maximized there.
+            local maximized = window.fullscreen == 1
+            if maximized then checked(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "unset" })) end
             convert(window, tile)
+            if maximized and tile then covering[id] = window
+            elseif maximized then checked(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "set" })) end
         end
+    end
+    for _, window in pairs(covering) do
+        checked(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "set" }))
     end
     if source and placeholder and enzui_desktop.saved[placeholder.address] and enzui_desktop_tiling_at(workspace_of(placeholder)) then
         local previous = enzui_desktop.saved[placeholder.address]

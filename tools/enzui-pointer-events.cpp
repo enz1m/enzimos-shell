@@ -98,6 +98,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     });
     const auto input = static_cast<decltype(g_pInputManager)*>(dlsym(RTLD_DEFAULT, "g_pInputManager"));
     const auto layout = static_cast<decltype(g_layoutManager)*>(dlsym(RTLD_DEFAULT, "g_layoutManager"));
+    const auto data = static_cast<decltype(PROTO::data)*>(dlsym(RTLD_DEFAULT, "_ZN10NProtocols4dataE"));
     if (!layout || !*layout)
         throw std::runtime_error("Cannot find the layout manager");
     motionListener = Event::bus()->m_events.input.mouse.move.listen([input](const Vector2D& position, const Event::SCallbackInfo& info) {
@@ -131,12 +132,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         if (windowTouch)
             endWindowTouch("cancel");
     });
-    touchDragListener = Event::bus()->m_events.input.touch.motion.listen([input, layout](const ITouch::SMotionEvent& event, const Event::SCallbackInfo& info) {
+    touchDragListener = Event::bus()->m_events.input.touch.motion.listen([input, layout, data](const ITouch::SMotionEvent& event, const Event::SCallbackInfo& info) {
         if (const auto monitor = windowTouchMonitor.lock(); monitor && windowTouch == event.touchID && (*layout)->dragController()->target()) {
             const auto position = monitor->m_position + event.pos * monitor->m_size;
             (void)windowTouchEvent->emit({std::string{"motion"}, position.x, position.y});
         }
-        if (!info.cancelled && input && *input && PROTO::data && PROTO::data->dndActive()) {
+        if (!info.cancelled && input && *input && data && *data && (*data)->dndActive()) {
             const auto position = (*input)->m_touchData.lastTouchPos;
             (void)edgePositionEvent->emit({position.x, position.y, true});
         }

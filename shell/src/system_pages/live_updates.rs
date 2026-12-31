@@ -27,6 +27,9 @@ pub(super) struct LiveUpdates {
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
     outcome: Option<Result<Installed, String>>,
+    /// The last install stopped because the updates changed. The check that
+    /// follows it keeps this, so the new list says why nothing was installed.
+    changed: bool,
     /// The install whose result is unknown; only its own receipt settles it.
     pending: Option<PendingInstall>,
     /// Failed reads in a row while an install is pending, for the back-off.
@@ -116,6 +119,12 @@ fn wrap(message: LiveMessage) -> Parent {
 impl LiveUpdates {
     fn installing(&self, overview: &Overview) -> bool {
         overview.installing() || matches!(self.install, Some(UpdateJobPhase::Installing))
+    }
+
+    /// Whether the last install stopped because the updates changed. A Settings
+    /// window opened afterwards learns it from the job.
+    fn list_changed(&self, overview: &Overview) -> bool {
+        self.changed || overview.last == Some(Outcome::Failed("review-changed".into()))
     }
 
     fn busy(&self) -> bool {
@@ -475,6 +484,7 @@ impl SettingsApp {
                 state.checked_provider = None;
                 state.install = Some(UpdateJobPhase::AwaitingApproval);
                 state.outcome = None;
+                state.changed = false;
                 state.notice = None;
                 let poll = self.live_poll();
                 let run = Task::run(
@@ -538,9 +548,9 @@ impl SettingsApp {
                     view.running = false;
                     view.progress = None;
                 }
-                let changed = matches!(result, Ok(Installed::ReviewChanged));
+                state.changed = matches!(result, Ok(Installed::ReviewChanged));
                 state.outcome = Some(result);
-                if changed {
+                if state.changed {
                     return self.live_message(LiveMessage::Check);
                 }
                 self.live_read(true)
@@ -778,6 +788,24 @@ impl SettingsApp {
         )
         .enabled(self.system_writes() && !state.busy())
         .into_element()
+    }
+
+    /// Why the last install stopped, above the list the check after it found.
+    fn live_changed_row<'a>(&'a self, overview: &'a Overview) -> Option<Element<'a, Parent>> {
+        let state = &self.system.live;
+        (state.list_changed(overview)
+            && state.outcome.is_none()
+            && !state.busy()
+            && !overview.running
+            && !overview.restart_required()
+            && !matches!(overview.review, Review::UpToDate | Review::Postponed))
+        .then(|| {
+            crate::settings_app::settings_row(tr("shell-live-changed-title"))
+                .icon("circle-alert")
+                .subtitle(tr("shell-live-changed-detail"))
+                .subtitle_wrap(true)
+                .into_element()
+        })
     }
 
     fn live_status_row<'a>(&'a self, overview: &'a Overview) -> Element<'a, Parent> {
@@ -1020,6 +1048,7 @@ impl SettingsApp {
                     Some(action),
                 )
             } else if let Some(Outcome::Failed(raw)) = &overview.last
+                && !state.list_changed(overview)
                 && state.pending.is_none()
                 && available.is_some()
                 && state.outcome.is_none()
@@ -1546,11 +1575,10 @@ impl SettingsApp {
                 )
                 .into_element(),
         );
-        let mut updates = column![
-            check,
-            self.mark_setting("updates/install", self.live_status_row(overview))
-        ]
-        .spacing(2);
+        let mut updates = column![check]
+            .push(self.live_changed_row(overview))
+            .push(self.mark_setting("updates/install", self.live_status_row(overview)))
+            .spacing(2);
         // An update replaced Settings itself; services that check their
         // caller's installed executable refuse this process until it restarts.
         if enzimos_shell::system_settings::live_updates::executable_replaced() {
@@ -1862,6 +1890,45 @@ mod tests {
             let _ = app.live_message(LiveMessage::Checked(Ok(())));
             assert!(can_install(&app));
         }
+    }
+
+    #[tokio::test]
+    async fn a_changed_list_says_why_nothing_was_installed() {
+        let (mut app, _dir) = app();
+        let view = Overview::managed(&json!({
+            "mode": "managed", "status": {"interrupted": false},
+            "job": {"phase": "failed", "result": "review-changed", "utc_seconds": 200,
+                    "boot_id": std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap().trim(),
+                    "review_sha256": "a".repeat(64)},
+            "review": {"status": "available", "count": 1, "removal_count": 0,
+                       "checked_seconds": 300, "review_sha256": "b".repeat(64)}
+        }))
+        .unwrap();
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let _ = app.live_message(LiveMessage::Installed(Ok(Installed::ReviewChanged), None));
+        assert!(app.system.live.checking);
+        let _ = app.live_message(LiveMessage::Checked(Ok(())));
+        assert!(
+            labels(app.live_changed_row(&view).unwrap())
+                .iter()
+                .any(|label| label.contains(tr("shell-live-changed-detail")))
+        );
+        assert!(
+            labels(app.live_status_row(&view))
+                .iter()
+                .any(|label| label.contains(tr("shell-install-updates")))
+        );
+        app.system.live.check_error = Some("No connection".into());
+        assert!(app.live_changed_row(&view).is_some());
+        let shown = labels(app.live_status_row(&view));
+        assert!(shown.iter().any(|label| label.contains("No connection")));
+        assert!(
+            !shown
+                .iter()
+                .any(|label| label.contains(tr("shell-install-updates")))
+        );
+        let _ = app.live_message(LiveMessage::Install("b".repeat(64)));
+        assert!(!app.system.live.changed);
     }
 
     #[tokio::test]

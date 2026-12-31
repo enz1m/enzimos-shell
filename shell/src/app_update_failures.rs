@@ -7,14 +7,17 @@ use crate::activity::fit;
 use crate::i18n::tr;
 use crate::notifications::memory::{wake, watch_entries};
 use crate::tr;
-use enzui_activity::{Outcome, Publisher, Request, Status, Visibility};
+use enzui_activity::{Job, Outcome, Publisher, Request, Status, Visibility};
 use iced::futures::{StreamExt as _, stream::FuturesUnordered};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 const STORE: &str = "dev.enzim.Store";
 const LIST: &str = "flatpak-updates.failed";
 const ROUNDS: u32 = 2;
+/// How long an entry may take to reach the bar.
+const SHOW_LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Failure {
@@ -112,27 +115,29 @@ fn status(failures: &[Failure]) -> Status {
     }
 }
 
-/// Tells of a failure once: the apps already told of are remembered until
-/// their updates work again.
-fn untold(path: &Path, failures: &[Failure]) -> bool {
-    let told = read(path);
-    let known = |failure: &Failure| told.lines().any(|app| app == failure.app);
-    let news = !failures.iter().all(known);
-    let now: String = failures
-        .iter()
-        .map(|failure| format!("{}\n", failure.app))
+/// The apps already told of. One whose updates work again is forgotten.
+fn told(path: &Path, failures: &[Failure]) -> Vec<String> {
+    let before = read(path);
+    let told: Vec<String> = before
+        .lines()
+        .filter(|app| failures.iter().any(|failure| failure.app == *app))
+        .map(str::to_owned)
         .collect();
-    if now != told {
-        let saved = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(path, now));
-        if let Err(error) = saved {
-            eprintln!("Failed app updates were not remembered: {error}");
-            return false;
-        }
+    if told.len() != before.lines().count() {
+        remember(path, &told);
     }
-    news
+    told
+}
+
+fn remember(path: &Path, apps: &[String]) {
+    let list: String = apps.iter().map(|app| format!("{app}\n")).collect();
+    let saved = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(path, list));
+    if let Err(error) = saved {
+        eprintln!("Failed app updates were not remembered: {error}");
+    }
 }
 
 /// Opens the app's page in Store, or the list of apps for several.
@@ -168,13 +173,76 @@ pub fn subscription() -> iced::Subscription<()> {
     })
 }
 
+/// The entry in the bar.
+struct Entry {
+    /// Keeps Retry offered.
+    _job: Job,
+    label: String,
+    failures: Vec<Failure>,
+    /// Whether the bar has it, until that is known.
+    confirmation: Option<oneshot::Receiver<bool>>,
+}
+
+impl Entry {
+    fn apps(&self) -> Vec<String> {
+        self.failures
+            .iter()
+            .map(|failure| failure.app.clone())
+            .collect()
+    }
+
+    async fn confirmed(&mut self) -> bool {
+        let Some(confirmation) = &mut self.confirmation else {
+            return std::future::pending().await;
+        };
+        let confirmed = confirmation.await.unwrap_or(false);
+        self.confirmation = None;
+        confirmed
+    }
+}
+
+/// Ends `job` on a thread of its own. The receiver learns whether the bar took it.
+fn finish(job: Job, outcome: Outcome) -> oneshot::Receiver<bool> {
+    let (reply, confirmation) = oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = reply.send(job.finish_and_wait(outcome, SHOW_LIMIT).unwrap_or(false));
+    });
+    confirmation
+}
+
+fn show(
+    publisher: &Publisher,
+    failures: Vec<Failure>,
+    retry: &UnboundedSender<()>,
+) -> Option<Entry> {
+    let status = status(&failures);
+    let label = status.label.clone();
+    let job = publisher
+        .start_with_visibility(status, Visibility::Always)
+        .ok()?;
+    let _ = job.set_symbol(Some("arrow-down-to-line"));
+    let retry = retry.clone();
+    job.on_request(move |request| {
+        if request == Request::Retry {
+            let _ = retry.send(());
+        }
+    });
+    let _ = job.set_retryable(true);
+    Some(Entry {
+        confirmation: Some(finish(job.clone(), Outcome::Failed)),
+        _job: job,
+        label,
+        failures,
+    })
+}
+
 async fn follow() {
-    let Some(told) = state().map(|state| state.join("enzimos/app-update-failures")) else {
+    let Some(memory) = state().map(|state| state.join("enzimos/app-update-failures")) else {
         return;
     };
     let (retry, mut retries) = tokio::sync::mpsc::unbounded_channel::<()>();
     let mut publisher = None;
-    let mut shown = None;
+    let mut shown: Option<Entry> = None;
     loop {
         // Armed before reading, so a change in between is not missed.
         let mut watches = FuturesUnordered::new();
@@ -185,43 +253,46 @@ async fn follow() {
         }
         let lists: String = folders().iter().map(|dir| read(&dir.join(LIST))).collect();
         let failures = parse(&lists);
-        let news = untold(&told, &failures);
-        if let Some((job, label, known)) = shown.take() {
-            if !news && !failures.is_empty() {
-                shown = Some((job, label, known));
-            } else {
-                withdraw(publisher.as_ref(), label);
-            }
+        let mut known = told(&memory, &failures);
+        known.extend(shown.iter().flat_map(Entry::apps));
+        let news = failures.iter().any(|failure| !known.contains(&failure.app));
+        if (news || failures.is_empty())
+            && let Some(entry) = shown.take()
+        {
+            withdraw(publisher.as_ref(), entry).await;
         }
         if news {
             if publisher.is_none() {
                 publisher = Publisher::new(STORE).ok();
             }
-            let status = status(&failures);
-            let label = status.label.clone();
-            if let Some(job) = publisher.as_ref().and_then(|publisher| {
-                publisher
-                    .start_with_visibility(status, Visibility::Always)
-                    .ok()
-            }) {
-                let _ = job.set_symbol(Some("arrow-down-to-line"));
-                let retry = retry.clone();
-                job.on_request(move |request| {
-                    if request == Request::Retry {
-                        let _ = retry.send(());
-                    }
-                });
-                let _ = job.set_retryable(true);
-                let _ = job.finish(Outcome::Failed);
-                shown = Some((job, label, failures));
-            }
+            shown = publisher
+                .as_ref()
+                .and_then(|publisher| show(publisher, failures, &retry));
         }
-        tokio::select! {
-            Some(_) = watches.next() => {}
-            Some(()) = retries.recv() => {
-                if let Some((_job, label, failures)) = shown.take() {
-                    withdraw(publisher.as_ref(), label);
-                    open(&failures);
+        // An entry that never reached the bar is tried again when the updater
+        // next writes its lists, not before.
+        loop {
+            let confirmation = async {
+                match &mut shown {
+                    Some(entry) => entry.confirmed().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                Some(_) = watches.next() => break,
+                confirmed = confirmation => {
+                    if confirmed {
+                        remember(&memory, &shown.as_ref().map(Entry::apps).unwrap_or_default());
+                    } else {
+                        shown = None;
+                    }
+                }
+                Some(()) = retries.recv() => {
+                    if let Some(entry) = shown.take() {
+                        remember(&memory, &entry.apps());
+                        open(&entry.failures);
+                        withdraw(publisher.as_ref(), entry).await;
+                    }
                 }
             }
         }
@@ -229,10 +300,11 @@ async fn follow() {
     }
 }
 
-/// Tells the bar that the failure with this label is over.
-fn withdraw(publisher: Option<&Publisher>, label: String) {
+/// Tells the bar that this failure is over.
+async fn withdraw(publisher: Option<&Publisher>, entry: Entry) {
+    let label = entry.label.clone();
     if let Some(job) = publisher.and_then(|p| p.start(Status::running(label)).ok()) {
-        let _ = job.finish(Outcome::Cancelled);
+        let _ = finish(job, Outcome::Cancelled).await;
     }
 }
 
@@ -248,11 +320,13 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].app, "org.example.Two");
         let folder = tempfile::tempdir().unwrap();
-        let told = folder.path().join("state/told");
-        assert!(untold(&told, &failures));
-        assert!(!untold(&told, &failures));
+        let memory = folder.path().join("state/told");
+        // Not told until the bar has confirmed it.
+        assert!(told(&memory, &failures).is_empty());
+        remember(&memory, &["org.example.Two".to_owned()]);
+        assert_eq!(told(&memory, &failures), ["org.example.Two"]);
         // It worked in between.
-        assert!(!untold(&told, &[]));
-        assert!(untold(&told, &failures));
+        assert!(told(&memory, &[]).is_empty());
+        assert!(told(&memory, &failures).is_empty());
     }
 }

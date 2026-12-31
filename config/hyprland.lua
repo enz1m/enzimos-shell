@@ -35,7 +35,12 @@ hl.config({
     },
     decoration = {
         rounding = 12,
-        blur = { enabled = false },
+        -- Only the Browser's frosted frame asks for this ("desktop-only-browser-blur"); enzUI
+        -- glass is painted by the scene plugin.
+        blur = {
+            enabled = true, size = 8, passes = 3, new_optimizations = false,
+            noise = 0, contrast = 1, brightness = 1, vibrancy = 0,
+        },
         shadow = { enabled = true, range = 18, render_power = 3, color = "rgba(00000034)", color_inactive = "rgba(00000016)" },
         -- Applications that leave their frame to the compositor get a title bar; the Shell
         -- gives it the enzUI theme.
@@ -199,6 +204,12 @@ hl.window_rule({
     name = "desktop-remember-size-own", match = { class = "^dev[.]enzim[.](Browser|Calculator|Calendar|Clock|Files|Mail|Maps"
         .. "|Messages|Music|Passwords|Photos|Reader|Record|Remote|Settings|Store|TaskManager|Terminal|Text|Video|Weather)$" },
     persistent_size = true,
+})
+
+-- Without this, every see-through window that asks for nothing would be blurred.
+hl.window_rule({
+    name = "desktop-only-browser-blur", match = { class = "negative:^dev[.]enzim[.]Browser([.]WebApp[.].*)?$" },
+    no_blur = true,
 })
 
 local search_press = hl.dsp.event("enzui-command:pointer-press")

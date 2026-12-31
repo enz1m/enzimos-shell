@@ -62,6 +62,7 @@ struct App {
 }
 
 const APP_ID: &str = "dev.enzim.AgentConsent";
+const OPENS: &str = "opens";
 // Longer text gets its own scrolling area, so the choices below stay in view.
 const LONG_TEXT: usize = 400;
 const LONG_LINES: usize = 8;
@@ -191,6 +192,14 @@ impl Dialog {
             .width(Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .into()
+    }
+
+    /// The app's sentence for a call that only opens the item it names.
+    fn opens(&self) -> Option<&str> {
+        (self.request.risk == "mutating")
+            .then(|| self.request.subject.iter().find(|row| row.label == OPENS))
+            .flatten()
+            .map(|row| row.value.as_str())
     }
 
     /// The raw request hides only behind words that say everything it does.
@@ -565,7 +574,8 @@ impl App {
         if let Some(summary) = &dialog.summary {
             fields = fields.push(field(summary.target_label, summary.target.clone()));
         }
-        for row in &request.subject {
+        let opens = dialog.opens();
+        for row in request.subject.iter().filter(|row| row.label != OPENS) {
             let full = row.full.as_ref().filter(|_| dialog.details);
             fields = fields.push(field(
                 summary::subject_label(&row.label),
@@ -593,6 +603,8 @@ impl App {
             .width(Length::Fill);
         if let Some(summary) = &dialog.summary {
             content = content.push(muted(&summary.effect));
+        } else if let Some(effect) = opens {
+            content = content.push(muted(effect));
         } else {
             let mut effect =
                 column![text(risk(&request.risk).into(), TextSize::Headline)].spacing(4);
@@ -1017,6 +1029,16 @@ mod tests {
             }]
         );
         assert!(!complete.shows_request() && complete.arguments.is_none());
+        let opens = |risk: &str| {
+            let rows = serde_json::json!([
+                {"label": "document", "value": "Notes"},
+                {"label": "opens", "value": "Text shows this document."},
+            ]);
+            let dialog = dialog(serde_json::json!({"subject": rows, "risk": risk}));
+            dialog.opens().map(str::to_owned)
+        };
+        assert_eq!(opens("mutating").as_deref(), Some("Text shows this document."));
+        assert_eq!(opens("destructive"), None);
         let search = dialog(serde_json::json!({
             "app_id": "dev.enzim.Music",
             "function_id": "search_tracks",

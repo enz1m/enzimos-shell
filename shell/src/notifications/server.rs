@@ -31,18 +31,18 @@ use zbus::{
     message::{Flags, Type},
 };
 
-const UPDATE_RESTART: &str = "update-restart";
+pub(super) const UPDATE_RESTART: &str = "update-restart";
 const REVIEW_REPAIR: &str = "review-runtime-repair";
 const UPDATE_ATTENTION: &str = "update-attention";
 const LATER: &str = "later";
 const ALARM_SNOOZE: &str = "alarm-snooze";
 const ALARM_DISMISS: &str = "alarm-dismiss";
 const ALARM_OFF: &str = "alarm-off";
-const RESTART: &str = "restart";
+pub(super) const RESTART: &str = "restart";
 const BACKUPS: &str = "open-backups";
 const SERVERS: &str = "open-servers";
 const STORAGE: &str = "open-storage";
-const LOG_OUT: &str = "log-out";
+pub(super) const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
 const OPEN_DRIVERS: &str = "open-drivers";
 const OPEN_MESH: &str = "open-mesh";
@@ -1504,7 +1504,7 @@ fn restart_draft(system_copy: bool) -> Draft {
     draft
 }
 
-fn update_draft(restart: bool) -> Draft {
+pub(super) fn update_draft(restart: bool) -> Draft {
     let mut draft = system_draft();
     draft.summary = tr(if restart {
         "shell-live-restart-title"

@@ -1,6 +1,7 @@
 use super::{
     origin::Origin,
     payload::{Draft, Image, Urgency},
+    server::{LOG_OUT, RESTART, UPDATE_RESTART},
     toast::Toast,
 };
 use enzimos_shell::i18n::tr;
@@ -113,6 +114,14 @@ impl Notification {
             && !self.draft.resident
             && self.draft.value.is_none()
             && !self.draft.on_call
+    }
+    /// Whether it asks for a restart or a log-out. The desktop posts it again
+    /// for as long as that is needed, so an old one says nothing.
+    pub fn asks_to_restart(&self) -> bool {
+        self.origin.is_internal()
+            && [UPDATE_RESTART, RESTART, LOG_OUT]
+                .iter()
+                .any(|action| self.draft.permits_action(action))
     }
     /// Whether it goes when all are cleared. An alarm and a call wait for
     /// their own answer.
@@ -267,7 +276,7 @@ impl Model {
             .filter(|notification| notification.key == key)
     }
     fn archive(&mut self, notification: &Notification, reason: CloseReason, wall_ms: u64) {
-        if !self.policy.history || notification.draft.transient {
+        if !self.policy.history || notification.draft.transient || notification.asks_to_restart() {
             return;
         }
         let Some(id) = self.next_history.checked_add(1) else {

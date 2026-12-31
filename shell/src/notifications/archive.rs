@@ -162,7 +162,10 @@ pub(crate) fn bounded(mut entries: Vec<Archived>, policy: &Policy, now_ms: u64) 
 fn projection(snapshot: &Snapshot, policy: &Policy, now_ms: u64) -> Vec<Archived> {
     let mut entries = snapshot.history.clone();
     for notification in &snapshot.active {
-        if notification.draft.transient || notification.later.is_some() {
+        if notification.draft.transient
+            || notification.later.is_some()
+            || notification.asks_to_restart()
+        {
             continue;
         }
         entries.push(Archived::current(notification));
@@ -388,5 +391,25 @@ mod tests {
             );
             assert_eq!(fs::read(fixture).unwrap(), b"preserve");
         }
+    }
+    #[test]
+    fn a_restart_notice_does_not_outlive_the_restart() {
+        let temp = directory();
+        let storage = Storage::for_settings(&temp.path().join("settings.json")).unwrap();
+        let mut model = super::super::model::Model::new(1, policy()).unwrap();
+        for restart in [true, false] {
+            let origin = super::super::origin::Origin::internal("settings").unwrap();
+            let draft = super::super::server::update_draft(restart);
+            let now = std::time::Instant::now();
+            model.post(origin, draft, now, 1, false).unwrap();
+        }
+        let active: Vec<_> = model.active().cloned().collect();
+        assert_eq!(active.len(), 2);
+        assert!(model.dismiss(active[0].key, 2).is_some());
+        assert!(model.history().is_empty());
+        let mut snapshot = Snapshot::empty(1, policy());
+        snapshot.active = active;
+        storage.save(&policy(), &snapshot, 3).unwrap();
+        assert!(storage.load(&policy(), 3).unwrap().is_empty());
     }
 }

@@ -11,6 +11,7 @@
 #include "src/config/ConfigValue.hpp"
 #include "src/render/pass/RectPassElement.hpp"
 #include "src/workspace/HLWorkspace.hpp"
+#include "src/desktop/state/FadingOutState.hpp"
 #include "src/desktop/state/FocusState.hpp"
 #include "src/desktop/state/ViewHitTester.hpp"
 #include "src/desktop/state/ViewState.hpp"
@@ -108,6 +109,7 @@ static UP<IPassElement> pocketPass;
 // Drawn after the top layers: windows that join the display frame, so its
 // shadow falls beneath them, not across them.
 static std::vector<UP<IPassElement>> liftedPasses;
+static std::vector<UP<IPassElement>> promptPasses;
 static bool detachTabLifted = false;
 static UP<Render::CScopeGuard> redirect;
 static bool capturingBacking = false, discardingParked = false;
@@ -1073,9 +1075,10 @@ static void updateRestoreProgress(const Time::steady_tp &now) {
 }
 class LiftedWindow final : public IPassElement {
     UP<Render::CRenderPass> contents;
+    PHLMONITORREF monitor;
 
   public:
-    LiftedWindow(UP<Render::CRenderPass> pass) : contents(std::move(pass)) {}
+    LiftedWindow(UP<Render::CRenderPass> pass, PHLMONITORREF m) : contents(std::move(pass)), monitor(m) {}
     bool needsLiveBlur() override { return contents->needsLiveBlur(); }
     bool needsPrecomputeBlur() override { return contents->needsPrecomputeBlur(); }
     std::optional<CBox> boundingBox() override {
@@ -1086,7 +1089,7 @@ class LiftedWindow final : public IPassElement {
     const char *passName() override { return "EnzLiftedWindow"; }
     ePassElementType type() override { return EK_CUSTOM; }
     std::vector<UP<IPassElement>> draw() override {
-        if (g_pHyprRenderer->m_renderData.pMonitor != output)
+        if (g_pHyprRenderer->m_renderData.pMonitor != monitor)
             return {};
         const auto saved = g_pHyprRenderer->m_renderData;
         const auto restoreData = makeUnique<Render::CScopeGuard>([saved] {
@@ -1440,6 +1443,7 @@ static bool motionOwner(lua_State *L) {
 #include "WorkspaceTransition.inc"
 #include "OverviewBackdrop.inc"
 #include "PanelShape.inc"
+#include "PromptDim.inc"
 #include "SearchDim.inc"
 #include "SidebarLuaApi.inc"
 #include "SidebarLifecycle.inc"

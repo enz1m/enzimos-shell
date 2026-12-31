@@ -58,8 +58,9 @@ static void tickPanelDim() {
         searchDim = {};
     const auto overview = overviewWindow();
     if (dismissedOverview && dismissedOverview.lock() != overview) dismissedOverview.reset();
-    const bool shown = searchDim.shown || (overview && !dismissedOverview) ||
-                       std::ranges::any_of(Desktop::windowState()->windows(), barPopover);
+    const bool shown = !promptOnOutput() &&
+                       (searchDim.shown || (overview && !dismissedOverview) ||
+                        std::ranges::any_of(Desktop::windowState()->windows(), barPopover));
     auto& state = panelDim;
     state.overview = overview;
     state.painted = false;

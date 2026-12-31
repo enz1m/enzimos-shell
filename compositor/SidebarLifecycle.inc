@@ -212,12 +212,20 @@ static void init(HANDLE handle) {
     renderListener = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) {
         if (stage == RENDER_BEGIN) {
             liftedPasses.clear();
+            promptPasses.clear();
             detachTabLifted = false;
+            liftPromptFadeouts();
         }
         if (stage == RENDER_POST_TOP_LAYERS && g_pHyprRenderer->m_renderData.pMonitor == output && !redirect) {
             for (auto &lifted : liftedPasses)
                 g_pHyprRenderer->addPassElement(std::move(lifted));
             liftedPasses.clear();
+        }
+        if (stage == RENDER_POST_TOP_LAYERS && !redirect) {
+            g_pHyprRenderer->renderFadeouts(g_pHyprRenderer->m_renderData.pMonitor.lock(), promptPlane);
+            for (auto &prompt : promptPasses)
+                g_pHyprRenderer->addPassElement(std::move(prompt));
+            promptPasses.clear();
         }
         if (stage == RENDER_PRE && railFramesUntil) {
             const auto w = railSource();
@@ -274,9 +282,13 @@ static void init(HANDLE handle) {
         // Draw joined panels above the frame to keep its shadow off their contents.
         const bool liftedPanel = joinedPanel(w.lock()) && g_pHyprRenderer->m_renderData.pMonitor == output;
         const bool liftedPane = target && !detached && !liveResize && (!restored || retained);
-        const bool lifted = liftedPanel || liftedPane;
-        const auto place = [lifted](UP<IPassElement> element) {
-            if (lifted)
+        const bool prompt = stage == RENDER_PRE_WINDOW && dimsDesktop(w.lock()) &&
+                            !g_pHyprRenderer->m_bRenderingSnapshot && !g_pHyprRenderer->m_bBlockSurfaceFeedback;
+        const bool lifted = liftedPanel || liftedPane || prompt;
+        const auto place = [lifted, prompt](UP<IPassElement> element) {
+            if (prompt)
+                promptPasses.push_back(std::move(element));
+            else if (lifted)
                 liftedPasses.push_back(std::move(element));
             else
                 g_pHyprRenderer->addPassElement(std::move(element));
@@ -314,7 +326,7 @@ static void init(HANDLE handle) {
                 else if (target && !liveResize && !restored)
                     place(makeUnique<Group>(std::move(captured)));
                 else
-                    place(makeUnique<LiftedWindow>(std::move(captured)));
+                    place(makeUnique<LiftedWindow>(std::move(captured), g_pHyprRenderer->m_renderData.pMonitor));
             }
             redirect = g_pHyprRenderer->redirectPass(pass);
         } else if (stage == RENDER_POST_WINDOW && redirect) {
@@ -369,6 +381,8 @@ static void exit(HANDLE handle) {
     captured.reset();
     pocketPass.reset();
     liftedPasses.clear();
+    promptPasses.clear();
+    dropPromptFadeouts();
     clear();
     clearWorkAreaViewport();
     qualifications.clear();

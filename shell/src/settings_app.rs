@@ -212,7 +212,7 @@ enum Message {
     AgentClock(Box<enzimos_shell::system_settings::Reading>),
     DesktopToolResult(
         enzui_agent::center::CallRef,
-        Result<serde_json::Value, &'static str>,
+        Result<serde_json::Value, enzui_agent::center::CenterFailure>,
     ),
     // Retain the approving bus connection for the subsequent mutation.
     AgentApproved(

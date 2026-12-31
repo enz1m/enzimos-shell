@@ -509,6 +509,14 @@ impl SystemControls {
     pub(crate) async fn output_audio(&self) -> Option<Audio> {
         self.audio_level(crate::audio_devices::Kind::Output).await
     }
+    /// The device sound goes to now, and its level.
+    pub async fn output_device(&self) -> Option<(crate::audio_devices::Device, Audio)> {
+        let (devices, audio) = tokio::join!(self.audio_devices(), self.output_audio());
+        let devices = devices.ok()?;
+        let serial = devices.output?;
+        let device = devices.nodes.into_iter().find(|d| d.serial == serial)?;
+        Some((device, audio?))
+    }
     async fn audio_level(&self, kind: crate::audio_devices::Kind) -> Option<Audio> {
         if self.pulse_only() {
             self.pulse_level(kind).await.ok()

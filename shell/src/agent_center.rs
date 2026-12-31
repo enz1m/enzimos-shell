@@ -39,6 +39,21 @@ pub struct Pending {
     pub app_grants: Vec<AppGrant>,
     /// The agent's grant would cover this action, had the app offered it back then.
     pub new_function: bool,
+    /// The item the call changes, as the app that owns it names it.
+    pub subject: Vec<SubjectRow>,
+    /// The subject says everything the arguments do.
+    pub subject_complete: bool,
+    /// The app could not say what the call changes.
+    pub subject_unknown: bool,
+}
+
+/// One line of untrusted text about an item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubjectRow {
+    pub label: String,
+    pub value: String,
+    /// The longer text, when `value` leaves out its end.
+    pub full: Option<String>,
 }
 
 /// How much of one app an agent may use without asking. Each includes the ones before it.
@@ -453,6 +468,18 @@ pub fn pending_from(payload: &Value) -> Vec<Pending> {
             arguments: r["arguments_preview"].as_str().map(str::to_owned),
             app_grants: AppGrant::list(&r["app_grants"]),
             new_function: r["new_function"].as_bool().unwrap_or(false),
+            subject: r["subject"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|row| SubjectRow {
+                    label: text(row, "label"),
+                    value: text(row, "value"),
+                    full: row["full"].as_str().map(str::to_owned),
+                })
+                .collect(),
+            subject_complete: r["subject_complete"].as_bool().unwrap_or(false),
+            subject_unknown: r["subject_unknown"].as_bool().unwrap_or(false),
         })
         .collect()
 }

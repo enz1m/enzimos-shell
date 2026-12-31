@@ -27,6 +27,11 @@ pub fn title(tool: &str) -> String {
         "set_setting" => "shell-assistant-change-setting",
         "open_app" => "shell-assistant-open-app",
         "start_timer" => "shell-assistant-start-timer",
+        "computer_move" => "shell-assistant-move-pointer",
+        "computer_click" => "shell-assistant-click",
+        "computer_scroll" => "shell-assistant-scroll",
+        "computer_key" => "shell-assistant-press-key",
+        "computer_type" => "shell-assistant-type-text",
         _ => return words(tool),
     };
     tr(known).to_owned()
@@ -139,6 +144,84 @@ pub fn join(names: &[String]) -> String {
             "last" => last.clone()
         ),
     }
+}
+
+/// A setting's value the way a person would say it.
+#[must_use]
+pub fn setting_value(id: &str, value: &Value) -> String {
+    let percent = matches!(
+        id,
+        "controls/volume" | "sound/output_volume" | "controls/brightness" | "volume" | "brightness"
+    );
+    match value {
+        Value::Bool(on) => tr(if *on { "shell-on" } else { "shell-off" }).to_owned(),
+        Value::Null => tr("shell-unknown").to_owned(),
+        Value::Number(number) if percent => {
+            crate::tr!("shell-value-percent", "value" => number.to_string())
+        }
+        Value::String(text) if percent => match text.as_str() {
+            "mute" => tr("shell-value-muted").to_owned(),
+            "unmute" => tr("shell-value-not-muted").to_owned(),
+            "up" => tr("shell-value-up").to_owned(),
+            "down" => tr("shell-value-down").to_owned(),
+            text => crate::tr!("shell-value-percent", "value" => text.to_owned()),
+        },
+        Value::String(key) if matches!(id, "datetime/language" | "desktop.language") => {
+            crate::i18n::Language::from_key(key)
+                .map_or_else(|| key.clone(), |language| language.label().to_owned())
+        }
+        // Choices are named by plain tokens such as `power-saver`.
+        Value::String(token)
+            if !id.starts_with("keyboard")
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || matches!(b, b'-' | b'_')) =>
+        {
+            let mut words = token.replace(['-', '_'], " ");
+            if let Some(first) = words.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            words
+        }
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The name of a setting, from its id or from the short name a tool gives it.
+#[must_use]
+pub fn setting_name(id: &str) -> String {
+    let known = match id {
+        "dark_mode" => "shell-dark-mode",
+        "dnd" => "shell-do-not-disturb",
+        "brightness" => "shell-brightness",
+        "volume" => "shell-volume",
+        "night_light" => "shell-night-light",
+        "power_mode" => "shell-power-mode",
+        _ => {
+            return crate::settings_catalog::find(id)
+                .map_or_else(|| words(id), |entry| entry.title().to_owned());
+        }
+    };
+    tr(known).to_owned()
+}
+
+/// The length of a timer: "10 min", "1 h 30 min" or "45 s".
+#[must_use]
+pub fn timer_length(seconds: u64) -> String {
+    [
+        ("shell-battery-hours", seconds / 3600),
+        ("shell-min-3", seconds / 60 % 60),
+        ("shell-value-seconds", seconds % 60),
+    ]
+    .into_iter()
+    .filter(|(_, amount)| *amount > 0)
+    .map(|(key, amount)| {
+        let amount = amount.to_string();
+        crate::tr!(key, "hours" => amount.clone(), "arg0" => amount.clone(), "value" => amount)
+    })
+    .collect::<Vec<_>>()
+    .join(" ")
 }
 
 fn words(tool: &str) -> String {

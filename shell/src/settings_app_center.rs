@@ -3,6 +3,7 @@
 //! Cancellable approval ends before mutation, while committed changes remain committed.
 
 use super::{Message, SettingsApp, system_pages};
+use enzimos_shell::assistant_tools::setting_value;
 use enzimos_shell::authorization::{Approval, Authority, Change as ClockChange};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::settings_agent::{self, Context, Entry, Scope, Target};
@@ -12,7 +13,7 @@ use enzui_agent::center::{
     AppFunction, AppFunctionRegistry, AppMetadata, CallRef, CenterCall, CenterEnded, CenterFailure,
     CenterHost, CenterProvision, CenterTurn, CommitReportDisposition, CommitReportError,
     CommitReportOutcome, CommitReported, CompletionDisposition, ConnectorEvent, ConsentScope,
-    FunctionRisk, FunctionSpec,
+    FunctionRisk, FunctionSpec, Subject, SubjectLabel,
 };
 use iced::{Subscription, Task};
 use serde::Deserialize;
@@ -38,12 +39,14 @@ pub(super) enum AgentCall {
         value: Value,
         scope: Scope,
     },
+    Describe(Box<Self>),
 }
 
 impl AgentCall {
     fn needs_clock(&self) -> bool {
         match self {
             Self::Desktop { .. } => false,
+            Self::Describe(call) => call.needs_clock(),
             Self::List {
                 scope, category, ..
             } => settings_agent::touches_system(*scope, category.as_deref()),
@@ -160,7 +163,15 @@ pub(super) fn registry() -> AppFunctionRegistry<AgentCall> {
             .expect("settings.set_system spec"),
         ];
         functions.extend(desktop_functions());
-        AppFunctionRegistry::from_functions(functions).expect("the settings registry is valid")
+        let mut registry =
+            AppFunctionRegistry::from_functions(functions).expect("the settings registry is valid");
+        registry
+            .describe_subjects(
+                &["settings.set", "settings.set_system", "settings.change"],
+                AgentCall::Describe,
+            )
+            .expect("the settings registry is valid");
+        registry
     })
 }
 
@@ -527,6 +538,56 @@ impl Agent {
     }
 }
 
+async fn desktop_tool(tool: &'static str, arguments: Value) -> Result<Value, CenterFailure> {
+    enzimos_shell::desktop_control::settings_tool(tool, arguments)
+        .await
+        .map_err(|code| CenterFailure::new(code, "Desktop tool failed"))
+}
+
+/// The setting a desktop call changes.
+async fn desktop_subject(tool: &str, arguments: &Value) -> Result<Subject, CenterFailure> {
+    if tool != "set_setting" {
+        return Err(CenterFailure::new("not_found", "No such setting"));
+    }
+    let setting = desktop_tool("get_setting", json!({"id": arguments["id"]})).await?;
+    if setting["editable"] != true {
+        return Err(CenterFailure::new(
+            "unavailable",
+            "This setting can’t be changed here",
+        ));
+    }
+    let id = setting["id"].as_str().unwrap_or_default();
+    let title = setting["label"].as_str().unwrap_or_default();
+    let after = &arguments["value"];
+    if !matches!(id, "controls/volume" | "sound/output_volume") {
+        return Ok(setting_subject(id, title, &setting["value"], after));
+    }
+    let controls = enzimos_shell::system_controls::SystemControls::from_environment();
+    let (device, audio) = controls
+        .output_device()
+        .await
+        .ok_or_else(|| CenterFailure::new("unavailable", "No sound output was found"))?;
+    let now = if audio.muted {
+        tr!("shell-value-percent-muted", "value" => audio.percent)
+    } else {
+        tr!("shell-value-percent", "value" => audio.percent)
+    };
+    Ok(
+        Subject::new(format!("{:?}", (id, device.serial, &device.name)))
+            .row(SubjectLabel::Setting, title)
+            .quote(SubjectLabel::Device, device.label)
+            .row(SubjectLabel::Now, now)
+            .row(SubjectLabel::After, setting_value(id, after)),
+    )
+}
+
+fn setting_subject(id: &str, title: &str, now: &Value, after: &Value) -> Subject {
+    Subject::new(id)
+        .row(SubjectLabel::Setting, title)
+        .row(SubjectLabel::Now, setting_value(id, now))
+        .row(SubjectLabel::After, setting_value(id, after))
+}
+
 fn refusal(refusal: settings_agent::Refusal) -> CenterFailure {
     CenterFailure::new(refusal.code, refusal.message)
 }
@@ -641,7 +702,7 @@ impl SettingsApp {
     pub(super) fn desktop_tool_result(
         &mut self,
         reference: CallRef,
-        result: Result<Value, &'static str>,
+        result: Result<Value, CenterFailure>,
     ) {
         if let Some(index) = self
             .agent
@@ -650,10 +711,7 @@ impl SettingsApp {
             .position(|(call, _)| call.reference() == reference)
         {
             let (call, _) = self.agent.desktop.swap_remove(index);
-            self.agent.answer(
-                call,
-                result.map_err(|code| CenterFailure::new(code, "Desktop tool failed")),
-            );
+            self.agent.answer(call, result);
         }
     }
 
@@ -664,7 +722,10 @@ impl SettingsApp {
         // The windowless worker has no file watch. Reload before reads unless it has an unsaved
         // change.
         if self.window.is_none()
-            && matches!(request, AgentCall::List { .. } | AgentCall::Get { .. })
+            && (matches!(
+                request,
+                AgentCall::List { .. } | AgentCall::Get { .. } | AgentCall::Describe(_)
+            ) || call.approved_subject().is_some())
             && self.agent.saving.is_empty()
             && let Ok(fresh) = self.store.load()
         {
@@ -674,16 +735,40 @@ impl SettingsApp {
         let context = self.agent_context(clock.as_ref());
         match request {
             AgentCall::Desktop { tool, arguments } => {
-                let reference = call.reference();
-                let (task, handle) = Task::future(async move {
-                    let result =
-                        enzimos_shell::desktop_control::settings_tool(tool, arguments).await;
-                    Message::DesktopToolResult(reference, result)
+                let approved = call.approved_subject().map(str::to_owned);
+                self.desktop_task(call, async move {
+                    if let Some(approved) = approved {
+                        desktop_subject(tool, &arguments)
+                            .await?
+                            .confirm(Some(&approved))?;
+                    }
+                    desktop_tool(tool, arguments).await
                 })
-                .abortable();
-                self.agent.desktop.push((call, handle));
-                task
             }
+            AgentCall::Describe(described) => match *described {
+                AgentCall::Desktop { tool, arguments } => self.desktop_task(call, async move {
+                    Ok(desktop_subject(tool, &arguments).await?.answer())
+                }),
+                AgentCall::Set { key, value, .. } => {
+                    let outcome = settings_agent::find(&key)
+                        .map(|entry| self.setting_subject(entry, &value, &context).answer())
+                        .ok_or_else(|| {
+                            CenterFailure::new("not_found", tr("shell-no-setting-has-that-key"))
+                        });
+                    self.agent.answer(call, outcome);
+                    Task::none()
+                }
+                _ => {
+                    self.agent.answer(
+                        call,
+                        Err(CenterFailure::new(
+                            "not_found",
+                            tr("shell-no-setting-has-that-key"),
+                        )),
+                    );
+                    Task::none()
+                }
+            },
             AgentCall::List {
                 offset,
                 limit,
@@ -730,6 +815,13 @@ impl SettingsApp {
                     self.agent.answer(call, Err(CenterFailure::new("wrong_function", tr!("shell-change-with", "arg0" => key.clone(), "arg1" => function.to_owned()))));
                     return Task::none();
                 }
+                if let Err(changed) = self
+                    .setting_subject(entry, &value, &context)
+                    .confirm(call.approved_subject())
+                {
+                    self.agent.answer(call, Err(changed));
+                    return Task::none();
+                }
                 match entry.target(&value, &context) {
                     Err(error) => {
                         self.agent.answer(call, Err(refusal(error)));
@@ -740,6 +832,28 @@ impl SettingsApp {
                 }
             }
         }
+    }
+
+    fn desktop_task(
+        &mut self,
+        call: CenterCall,
+        work: impl Future<Output = Result<Value, CenterFailure>> + Send + 'static,
+    ) -> Task<Message> {
+        let reference = call.reference();
+        let (task, handle) =
+            Task::future(async move { Message::DesktopToolResult(reference, work.await) })
+                .abortable();
+        self.agent.desktop.push((call, handle));
+        task
+    }
+
+    fn setting_subject(&self, entry: &Entry, value: &Value, context: &Context) -> Subject {
+        setting_subject(
+            entry.id,
+            enzimos_shell::i18n::label(entry.title),
+            &json!(entry.value(&self.settings, context)),
+            value,
+        )
     }
 
     fn agent_change(

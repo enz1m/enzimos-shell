@@ -200,6 +200,51 @@ fn changes(arguments: &Value) -> Vec<Change> {
     out
 }
 
+/// A request to one of the desktop's own tools in words. `None` when it does
+/// not have exactly the arguments these words cover.
+fn desktop_changes(tool: &str, arguments: &Value) -> Option<Vec<Change>> {
+    use enzimos_shell::assistant_tools as tools;
+    type Map = serde_json::Map<String, Value>;
+    fn two<'a>(map: &'a Map, first: &str, second: &str) -> Option<(&'a Value, &'a Value)> {
+        (map.len() == 2).then_some(())?;
+        Some((map.get(first)?, map.get(second)?))
+    }
+    let map = arguments.as_object()?;
+    let field = |label: &'static str, value: String| Change::Field {
+        name: tr(label).to_owned(),
+        value: visible(&value.replace(['\u{2068}', '\u{2069}'], "")),
+    };
+    match tool {
+        "desktop_setting" | "set_setting" => {
+            let (id, value) = two(map, "setting", "value").or_else(|| two(map, "id", "value"))?;
+            let id = id.as_str()?;
+            Some(vec![
+                field("shell-consent-setting", tools::setting_name(id)),
+                field("shell-consent-after", tools::setting_value(id, value)),
+            ])
+        }
+        "desktop_timer" | "start_timer" if map.len() == 1 => {
+            let seconds = map
+                .get("seconds")?
+                .as_u64()
+                .filter(|seconds| *seconds > 0)?;
+            Some(vec![field(
+                "shell-consent-timer",
+                tools::timer_length(seconds),
+            )])
+        }
+        "computer_move" | "computer_click" => {
+            let (x, y) = two(map, "x", "y")?;
+            let percent = |value: &Value| Some(format!("{:.0}", value.as_f64()? * 100.));
+            Some(vec![field(
+                "shell-assistant-position",
+                tr!("shell-assistant-position-value", "x" => percent(x)?, "y" => percent(y)?),
+            )])
+        }
+        _ => None,
+    }
+}
+
 /// Spells out characters that could hide or reorder part of a request.
 fn visible(text: &str) -> String {
     let mut out = String::new();
@@ -1276,7 +1321,8 @@ impl Transcript {
                             ) {
                             Vec::new()
                         } else {
-                            changes(&event["arguments"])
+                            desktop_changes(&text("tool"), &event["arguments"])
+                                .unwrap_or_else(|| changes(&event["arguments"]))
                         },
                         decision: Decision::Pending,
                         once_only: event["once_only"] == true,
@@ -1794,6 +1840,21 @@ mod tests {
             field("overwrite", "true"),
         ] {
             assert!(rows.contains(&row), "{row:?} is missing");
+        }
+        for (tool, arguments, rows) in [
+            (
+                "desktop_setting",
+                json!({"setting": "volume", "value": "40"}),
+                Some(vec![field("Setting", "Volume"), field("After", "40%")]),
+            ),
+            (
+                "start_timer",
+                json!({"seconds": 5400}),
+                Some(vec![field("Timer", "1 h 30 min")]),
+            ),
+            ("start_timer", json!({"seconds": 5, "note": "x"}), None),
+        ] {
+            assert_eq!(desktop_changes(tool, &arguments), rows, "{tool}");
         }
     }
 

@@ -38,6 +38,8 @@ enum Message {
 struct Dialog {
     request: Pending,
     summary: Option<summary::Summary>,
+    // The arguments in words, where neither the summary nor the app covers them.
+    arguments: Option<Vec<(String, String)>>,
     icons: Icons,
     choices: Vec<RadioChoice<'static, Decision>>,
     selected: Option<Decision>,
@@ -60,6 +62,10 @@ struct App {
 }
 
 const APP_ID: &str = "dev.enzim.AgentConsent";
+// Longer text gets its own scrolling area, so the choices below stay in view.
+const LONG_TEXT: usize = 400;
+const LONG_LINES: usize = 8;
+const LONG_HEIGHT: f32 = 160.0;
 const AGENT_SIZE: u32 = 36;
 const APP_SIZE: u32 = 22;
 
@@ -114,8 +120,12 @@ impl Dialog {
                 RadioChoice::new(decision.key(), decision, tr(title))
             })
             .collect();
+        let summary = summary::summarize(&request);
         Self {
-            summary: summary::summarize(&request),
+            arguments: (summary.is_none() && !request.subject_complete)
+                .then(|| summary::arguments(&request))
+                .flatten(),
+            summary,
             icons: Icons {
                 agent: IconSource::Named("shield-question-mark".into()),
                 app: IconSource::Named("app-window".into()),
@@ -181,6 +191,14 @@ impl Dialog {
             .width(Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .into()
+    }
+
+    /// The raw request hides only behind words that say everything it does.
+    fn shows_request(&self) -> bool {
+        self.details
+            || (self.summary.is_none()
+                && !self.request.subject_complete
+                && self.arguments.is_none())
     }
 
     fn accepts(&self, window: window::Id, decision: Decision) -> bool {
@@ -547,6 +565,29 @@ impl App {
         if let Some(summary) = &dialog.summary {
             fields = fields.push(field(summary.target_label, summary.target.clone()));
         }
+        for row in &request.subject {
+            let full = row.full.as_ref().filter(|_| dialog.details);
+            fields = fields.push(field(
+                summary::subject_label(&row.label),
+                full.unwrap_or(&row.value).clone(),
+            ));
+        }
+        for (name, value) in dialog.arguments.iter().flatten() {
+            let lines = value.lines().count();
+            let long = value.chars().count() > LONG_TEXT || lines > LONG_LINES;
+            let value = text(value.clone(), TextSize::Headline);
+            let value: Element<'a, Message> = if long {
+                column![
+                    enzui_widgets::scrollable(value).height(LONG_HEIGHT),
+                    muted(tr("shell-consent-scroll")),
+                ]
+                .spacing(6)
+                .into()
+            } else {
+                value
+            };
+            fields = fields.push(row![label(name), value].spacing(8));
+        }
         let mut content = column![header, panel(fields.into())]
             .spacing(16)
             .width(Length::Fill);
@@ -555,17 +596,33 @@ impl App {
         } else {
             let mut effect =
                 column![text(risk(&request.risk).into(), TextSize::Headline)].spacing(4);
-            if !request.function_description.is_empty() {
+            // The app's words replace a description written for the model.
+            if !request.function_description.is_empty()
+                && request.subject.is_empty()
+            {
                 let description = match (request.app_id.as_str(), request.function_id.as_str()) {
                     ("dev.enzim.Mail", "search_messages") => tr("shell-consent-mail-search"),
                     ("dev.enzim.Mail", "read_message") => tr("shell-consent-mail-read"),
+                    ("dev.enzim.Photos", "list_albums") => tr("shell-consent-photos-albums"),
+                    ("dev.enzim.Messages", "list_conversations") => {
+                        tr("shell-consent-messages-list")
+                    }
+                    ("dev.enzim.Messages", "search_messages") => {
+                        tr("shell-consent-messages-search")
+                    }
                     _ => &request.function_description,
                 };
                 effect = effect.push(muted(description));
             }
             content = content.push(effect);
         }
-        if dialog.details || dialog.summary.is_none() {
+        if request.subject_unknown {
+            content = content.push(text(
+                tr!("shell-consent-unknown", "app" => app.clone()),
+                TextSize::Headline,
+            ));
+        }
+        if dialog.shows_request() {
             let mut info = column![].spacing(6);
             if dialog.details {
                 let requester = tr!("shell-consent-agent-id", "arg0" => request.agent_id.clone());
@@ -912,6 +969,61 @@ mod tests {
         assert!(!d.accepts(d.window, Decision::App(AppGrant::Look)));
         d.selected = Some(Decision::App(AppGrant::Change));
         assert!(d.accepts(d.window, Decision::App(AppGrant::Change)));
+    }
+
+    /// Whatever the app does not say itself stays visible: in words, or as the
+    /// raw request when words cannot show it. A summary made from the agent's
+    /// arguments never stands in for an app that cannot answer.
+    #[test]
+    fn the_request_stays_visible_unless_the_app_says_everything() {
+        let dialog = |subject: serde_json::Value| {
+            let mut request = serde_json::json!({
+                "app_id": "dev.enzim.Text",
+                "function_id": "switch_document",
+                "risk": "mutating",
+                "arguments_preview": r#"{"document_id":"Notes · 1a2b"}"#,
+            });
+            for (key, value) in subject.as_object().expect("object") {
+                request[key] = value.clone();
+            }
+            let payload = serde_json::json!({"requests": [request]});
+            Dialog::new(agent_center::pending_from(&payload).remove(0))
+        };
+        assert!(dialog(serde_json::json!({})).summary.is_some());
+        let unknown = dialog(serde_json::json!({"subject_unknown": true}));
+        assert!(unknown.summary.is_none() && !unknown.shows_request());
+        assert_eq!(
+            unknown.arguments,
+            Some(vec![("ID".into(), "Notes · 1a2b".into())])
+        );
+        let rows = serde_json::json!([{"label": "document", "value": "Notes"}]);
+        let partial = |arguments: &str| {
+            dialog(serde_json::json!({"subject": rows, "arguments_preview": arguments}))
+        };
+        let text = partial(r#"{"document_id":"Notes · 1a2b","text":"Hello\nBen\u202e"}"#);
+        assert!(text.summary.is_none() && !text.shows_request());
+        assert_eq!(
+            text.arguments,
+            Some(vec![("New text".into(), "Hello\nBen\\u202e".into())])
+        );
+        assert!(partial(r#"{"text":{"nested":1}}"#).shows_request());
+        let complete = dialog(serde_json::json!({"subject": rows, "subject_complete": true}));
+        assert_eq!(
+            complete.request.subject,
+            [agent_center::SubjectRow {
+                label: "document".into(),
+                value: "Notes".into(),
+                full: None,
+            }]
+        );
+        assert!(!complete.shows_request() && complete.arguments.is_none());
+        let search = dialog(serde_json::json!({
+            "app_id": "dev.enzim.Music",
+            "function_id": "search_tracks",
+            "risk": "sensitive_read",
+            "arguments_preview": r#"{"query":"Blue\nAllow"}"#,
+        }));
+        assert_eq!(search.summary.expect("search").target, r"Blue\u000aAllow");
     }
 
     #[test]

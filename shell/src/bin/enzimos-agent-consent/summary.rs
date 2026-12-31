@@ -27,6 +27,14 @@ struct Folder {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Search {
+    query: Option<String>,
+    #[serde(rename = "limit")]
+    _limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Dates {
     from: String,
     to: String,
@@ -98,6 +106,79 @@ fn escape(value: &str, json: bool) -> String {
     result
 }
 
+/// Text a person wrote, with its own lines.
+fn prose(value: &str) -> String {
+    value
+        .replace("\r\n", "\n")
+        .split('\n')
+        .map(|line| escape(line, false))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn argument_label(key: &str) -> String {
+    tr(match key {
+        "text" => "shell-consent-new-text",
+        "body" => "shell-consent-message",
+        "to" => "shell-consent-to",
+        "contact" => "shell-consent-to",
+        "subject" => "shell-consent-subject",
+        "query" => "shell-consent-search-for",
+        "url" => "shell-consent-address",
+        "date" => "shell-consent-when",
+        "parent" => "shell-consent-folder",
+        key if key == "uid" || key.ends_with("_id") => "shell-consent-id",
+        key => {
+            let mut words = escape(&key.replace('_', " "), false);
+            if let Some(first) = words.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            return words;
+        }
+    })
+    .into()
+}
+
+/// The arguments as labelled text, or `None` when only the raw request can show them all.
+pub(super) fn arguments(request: &Pending) -> Option<Vec<(String, String)>> {
+    use serde_json::Value;
+    fn value(value: &Value) -> Option<String> {
+        Some(match value {
+            Value::String(text) => prose(text),
+            Value::Number(number) => number.to_string(),
+            Value::Bool(true) => tr("shell-consent-yes").into(),
+            Value::Bool(false) => tr("shell-consent-no").into(),
+            Value::Null | Value::Array(_) | Value::Object(_) => return None,
+        })
+    }
+    let args: serde_json::Map<String, Value> =
+        serde_json::from_str(request.arguments.as_deref()?).ok()?;
+    // The app has named these items in its own words.
+    let named = !request.subject.is_empty() && request.app_id.starts_with("dev.enzim.");
+    args.iter()
+        .filter(|(key, value)| {
+            !value.is_null()
+                && value.as_array().is_none_or(|values| !values.is_empty())
+                && !matches!(
+                    key.as_str(),
+                    "limit" | "offset" | "timeout_ms" | "max_chars" | "include_snapshot"
+                )
+                && !(named && (*key == "uid" || key.ends_with("_id")))
+        })
+        .map(|(key, argument)| {
+            let text = match argument {
+                Value::Array(values) => values
+                    .iter()
+                    .map(value)
+                    .collect::<Option<Vec<_>>>()?
+                    .join("\n"),
+                argument => value(argument)?,
+            };
+            Some((argument_label(key), text))
+        })
+        .collect()
+}
+
 pub(super) fn details(preview: &str) -> String {
     escape(preview, true)
 }
@@ -115,8 +196,45 @@ fn clock(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
+pub(super) fn subject_label(label: &str) -> &'static str {
+    tr(match label {
+        "mail" => "shell-consent-mail",
+        "from" => "shell-consent-from",
+        "event" => "shell-consent-event",
+        "when" => "shell-consent-when",
+        "scope" => "shell-consent-scope",
+        "file" => "shell-consent-file",
+        "folder" => "shell-consent-folder",
+        "photo" => "shell-consent-photo",
+        "album" => "shell-consent-album",
+        "contents" => "shell-consent-contents",
+        "timer" => "shell-consent-timer",
+        "document" => "shell-consent-document",
+        "track" => "shell-consent-track",
+        "setting" => "shell-consent-setting",
+        "now" => "shell-consent-now",
+        "after" => "shell-consent-after",
+        "move_to" => "shell-consent-move-to",
+        "address" => "shell-consent-address",
+        "calendar" => "shell-consent-calendar",
+        "artist" => "shell-consent-artist",
+        "device" => "shell-consent-device",
+        "new_title" => "shell-consent-new-title",
+        "time_now" => "shell-consent-time-now",
+        "time_after" => "shell-consent-time-after",
+        "place_now" => "shell-consent-place-now",
+        "place_after" => "shell-consent-place-after",
+        "replaces" => "shell-consent-replaces",
+        _ => "shell-consent-item",
+    })
+}
+
 // Only replace the raw preview when every field and the declared effect are understood.
 pub(super) fn summarize(request: &Pending) -> Option<Summary> {
+    // The app's own words replace a summary made from the agent's arguments.
+    if !request.subject.is_empty() || request.subject_unknown {
+        return None;
+    }
     let args = request.arguments.as_deref()?;
     match (
         request.app_id.as_str(),
@@ -140,6 +258,21 @@ pub(super) fn summarize(request: &Pending) -> Option<Summary> {
                 effect: tr("shell-consent-target-only").into(),
             })
         }
+        ("dev.enzim.Settings", "desktop.timer", "mutating")
+        | ("dev.enzim.Clock", "start_timer", "mutating") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Timer {
+                seconds: u64,
+            }
+            let Timer { seconds } = serde_json::from_str(args).ok()?;
+            (seconds > 0).then(|| Summary {
+                action: request.function_title.clone(),
+                target_label: tr("shell-consent-timer"),
+                target: enzimos_shell::assistant_tools::timer_length(seconds),
+                effect: tr("shell-consent-timer-effect").into(),
+            })
+        }
         ("dev.enzim.Text", "read_document", "sensitive_read")
         | ("dev.enzim.Text", "switch_document", "mutating") => {
             #[derive(Deserialize)]
@@ -153,6 +286,38 @@ pub(super) fn summarize(request: &Pending) -> Option<Summary> {
                 target_label: tr("shell-consent-document"),
                 target: escape(&document.document_id, false),
                 effect: tr("shell-consent-open-document-only").into(),
+            })
+        }
+        ("dev.enzim.Music", "search_tracks", "sensitive_read")
+        | ("dev.enzim.Photos", "search_photos", "sensitive_read") => {
+            let Search { query, .. } = serde_json::from_str(args).ok()?;
+            let music = request.app_id == "dev.enzim.Music";
+            let query = query.filter(|query| !query.trim().is_empty());
+            Some(Summary {
+                action: tr(if music {
+                    "shell-consent-music-search"
+                } else {
+                    "shell-consent-photos-search"
+                })
+                .into(),
+                target_label: tr("shell-consent-search-for"),
+                target: query.map_or_else(
+                    || {
+                        tr(if music {
+                            "shell-consent-all-songs"
+                        } else {
+                            "shell-consent-all-photos"
+                        })
+                        .into()
+                    },
+                    |query| escape(&query, false),
+                ),
+                effect: tr(if music {
+                    "shell-consent-music-search-effect"
+                } else {
+                    "shell-consent-photos-search-effect"
+                })
+                .into(),
             })
         }
         ("dev.enzim.Files", "open_folder", "mutating") => {

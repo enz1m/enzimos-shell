@@ -40,8 +40,10 @@ namespace EnzMaterial {
 // Resolve compositor globals from the executable because inline plugin copies can be null.
 static UP<CCompositor>* compositorSlot = nullptr;
 static UP<Render::IHyprRenderer>* rendererSlot = nullptr;
+static UP<Layout::CLayoutManager>* layoutSlot = nullptr;
 static CCompositor& compositor() { return **compositorSlot; }
 static Render::IHyprRenderer& renderer() { return **rendererSlot; }
+static Layout::CLayoutManager& layoutManager() { return **layoutSlot; }
 }
 
 namespace EnzMaterial {
@@ -1336,7 +1338,7 @@ static std::pair<Vector2D, Vector2D> glassPlacement(PHLWINDOW w, PHLMONITOR moni
         const auto reported = w->backend().reportedSize();
         if (reported.x > 0 && reported.y > 0)
             stretch = {size.x / reported.x, size.y / reported.y};
-        const auto &drag = g_layoutManager->dragController();
+        const auto &drag = layoutManager().dragController();
         if (!(drag->target() && drag->mode() == MBIND_RESIZE))
             centering = view->correctSmallVec();
     }
@@ -1411,8 +1413,9 @@ void init(HANDLE handle) {
     owner = handle;
     compositorSlot = static_cast<UP<CCompositor>*>(dlsym(RTLD_DEFAULT, "g_pCompositor"));
     rendererSlot = static_cast<UP<Render::IHyprRenderer>*>(dlsym(RTLD_DEFAULT, "g_pHyprRenderer"));
+    layoutSlot = static_cast<UP<Layout::CLayoutManager>*>(dlsym(RTLD_DEFAULT, "g_layoutManager"));
     openglSlot = static_cast<UP<Render::GL::CHyprOpenGLImpl>*>(dlsym(RTLD_DEFAULT, "_ZN6Render2GL13g_pHyprOpenGLE"));
-    if (!compositorSlot || !rendererSlot || !*compositorSlot || !*rendererSlot)
+    if (!compositorSlot || !rendererSlot || !layoutSlot || !*compositorSlot || !*rendererSlot || !*layoutSlot)
         throw std::runtime_error("enzui-material: compositor globals are not reachable");
     // A software rasterizer would spend whole frames on the filters, so the
     // glass is not offered there and clients keep their solid panels.

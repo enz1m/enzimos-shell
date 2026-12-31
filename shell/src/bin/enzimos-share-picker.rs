@@ -10,18 +10,18 @@ use enzimos_shell::share_picker::{
     self, Output, Region, Remember, Request, Selection, SharedWindow,
 };
 use enzimos_shell::system_dialog;
-use enzimos_shell::system_settings::display::{self, Output as Display, Displays};
+use enzimos_shell::system_settings::display::{self, Displays, Output as Display};
 use enzimos_shell::tr;
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     checkbox::enz_checkbox,
     icon::enz_icon,
-    inline_view_switcher::{InlineSwitcherPage, enz_inline_view_switcher},
     list_row_surface::enz_list_row_surface,
     scroll_view::enz_scroll_view,
     stepper::enz_stepper_u32,
     text::{TextSize, enz_text},
+    view_switcher::{SwitcherPage, enz_view_switcher},
 };
 use iced::widget::{Space, column, container, row};
 use iced::{Alignment, Element, Length, Subscription, Task, window};
@@ -622,15 +622,13 @@ impl App {
             .spacing(12)
             .align_y(Alignment::Center);
             let pages = vec![
-                InlineSwitcherPage::new("screens", tr("shell-share-picker-screens"))
-                    .with_icon("monitor"),
-                InlineSwitcherPage::new("windows", tr("shell-share-picker-windows"))
+                SwitcherPage::new("screens", tr("shell-share-picker-screens")).with_icon("monitor"),
+                SwitcherPage::new("windows", tr("shell-share-picker-windows"))
                     .with_icon("app-window"),
-                InlineSwitcherPage::new("region", tr("shell-share-picker-region"))
-                    .with_icon("crop"),
+                SwitcherPage::new("region", tr("shell-share-picker-region")).with_icon("crop"),
             ];
             let selected = TABS.iter().position(|t| *t == self.tab).unwrap_or(0);
-            let tabs = enz_inline_view_switcher(pages, selected, Message::Tab)
+            let tabs = enz_view_switcher(pages, selected, Message::Tab)
                 .aria_label(tr("shell-share-picker-what"))
                 .tab_id_prefix("share-picker-tab")
                 .stretch(true);
@@ -642,15 +640,11 @@ impl App {
             let mut grants = column![].spacing(8);
             if self.request.offer_input {
                 grants = grants.push(
-                    enz_checkbox(
-                        self.input,
-                        tr("shell-share-picker-input"),
-                        Message::Input,
-                    )
-                    .description(tr("shell-share-picker-input-detail"))
-                    .wrap(true)
-                    .id("share-input".into())
-                    .into_element(),
+                    enz_checkbox(self.input, tr("shell-share-picker-input"), Message::Input)
+                        .description(tr("shell-share-picker-input-detail"))
+                        .wrap(true)
+                        .id("share-input".into())
+                        .into_element(),
                 );
             }
             for choice in self.grant_choices() {

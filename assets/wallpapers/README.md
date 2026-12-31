@@ -1,9 +1,11 @@
 # enzimOS still wallpapers
 
-Six original designs at 3840×2160: Deep Field, Veil, Swatches, Drafting,
-Glass Folds and Graphite & Paper. Each has a dark and a light file
-(`enzimos-<design>-dark.webp`, `enzimos-<design>-light.webp`). Veil exists
-only as a dark file. Every design carries the enzimOS mark in a bottom corner.
+Eleven original designs at 3840×2160. Deep Field, Veil, Swatches, Drafting,
+Glass Folds and Graphite & Paper each have a dark and a light file
+(`enzimos-<design>-dark.webp`, `enzimos-<design>-light.webp`), except Veil,
+which is one dark file. Lemons, Lagoon, Retro, Silk and Tulips are colourful
+drawings with one file for both appearances. Every design carries the enzimOS
+mark in a bottom corner.
 The bundled set omits the release label so it can stay in use across releases.
 
 `aspects/` holds the same pictures drawn for other screen shapes:
@@ -16,7 +18,9 @@ New profiles start with Graphite. `assets/wallpaper.png`, the picture shown
 where nothing else is available, is Graphite (dark) at 1920×1080.
 
 They are rendered by `tools/wallpapers/make-wallpapers.py` with Pillow and
-numpy from fixed seeds. No photographs or downloaded artwork are included.
+numpy from fixed seeds. The colourful drawings are vector pictures from
+`tools/wallpapers/drawings.py`, which rsvg-convert turns into pixels. No
+photographs or downloaded artwork are included.
 The Drafting label uses JetBrains Mono. Optional labels use Archivo. Both
 fonts use the SIL Open Font License (see `tools/wallpapers/fonts/`).
 

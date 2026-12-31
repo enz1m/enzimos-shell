@@ -13,6 +13,7 @@ mark). The drafting label uses JetBrains Mono from ./fonts (SIL OFL).
 from __future__ import annotations
 
 import argparse
+import io
 import math
 import subprocess
 import sys
@@ -22,6 +23,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+import drawings
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -252,14 +255,14 @@ def mark_alpha(size: int) -> np.ndarray:
     if size not in _MARK_CACHE:
         big = subprocess.run(["rsvg-convert", "-w", str(size * 4), "-h", str(size * 4), str(MARK_SVG)],
                              check=True, capture_output=True).stdout
-        import io
         im = Image.open(io.BytesIO(big)).convert("RGBA").getchannel("A")
         im = im.resize((size, size), Image.LANCZOS)
         _MARK_CACHE[size] = np.asarray(im, F32) / 255
     return _MARK_CACHE[size]
 
 
-def place_mark(img, c: Canvas, tone_lab, strength, corner="br", size=0.03, margin=0.05):
+def place_mark(img, c: Canvas, tone_lab, strength, corner="br", size=drawings.MARK_SIZE,
+               margin=drawings.MARK_MARGIN):
     """Small, low-contrast mark in a corner, clear of bar, dock and clock, with the
     optional release label beside it (inline) or under it (stacked)."""
     s = max(16, int(round(size * c.H)))
@@ -342,11 +345,15 @@ def text_mask(c: Canvas, txt, fnt, anchor_xy, anchor="mm", ss=1):
 
 
 DESIGNS = []
+WEBP = dict(quality=92, method=4)
+# Hard edges and strong colours take far more space than the soft designs, so
+# the drawn pictures carry less grain and pack harder.
+DRAWN = dict(grain=1.4, webp=dict(quality=90, method=6))
 
 
-def design(num, slug, name, variants):
+def design(num, slug, name, variants, grain=2.0, webp=WEBP):
     def wrap(fn):
-        DESIGNS.append(dict(num=num, slug=slug, name=name, variants=variants, fn=fn))
+        DESIGNS.append(dict(num=num, slug=slug, name=name, variants=variants, grain=grain, webp=webp, fn=fn))
         return fn
     return wrap
 
@@ -543,7 +550,7 @@ def d_glass_folds(c: Canvas, var):
 
 
 # Graphite / Paper
-@design(9, "graphite", "Graphite & Paper", ["dark", "light"])
+@design(9, "graphite", "Graphite & Paper", ["dark", "light"], grain=2.4)
 def d_graphite(c: Canvas, var):
     dark = var == "dark"
     if dark:
@@ -570,12 +577,46 @@ def d_graphite(c: Canvas, var):
     return img
 
 
+def drawn(c: Canvas, picture, tone, strength, corner="br"):
+    """A vector picture from drawings.py with the mark on it."""
+    png = subprocess.run(["rsvg-convert"], input=picture(c.W, c.H).encode(), check=True, capture_output=True).stdout
+    with Image.open(io.BytesIO(png)) as im:
+        img = lin2lab(s2l(np.asarray(im.convert("RGB"), F32) / 255))
+    place_mark(img, c, tone, strength, corner=corner)
+    return img
+
+
+# One file each, shown in both appearances.
+@design(10, "lemons", "Lemons", ["light"], **DRAWN)
+def d_lemons(c: Canvas, var):
+    return drawn(c, drawings.lemons, lch(0.45, 0.07, 215), 0.26)
+
+
+@design(11, "lagoon", "Lagoon", ["light"], **DRAWN)
+def d_lagoon(c: Canvas, var):
+    return drawn(c, drawings.lagoon, lch(0.35, 0.09, 250), 0.26)
+
+
+@design(12, "retro", "Retro", ["light"], **DRAWN)
+def d_retro(c: Canvas, var):
+    return drawn(c, drawings.retro, lch(0.45, 0.07, 55), 0.26, corner="bl")
+
+
+@design(13, "silk", "Silk", ["light"], **DRAWN)
+def d_silk(c: Canvas, var):
+    return drawn(c, drawings.silk, lch(0.32, 0.12, 290), 0.26)
+
+
+@design(14, "tulips", "Tulips", ["light"], **DRAWN)
+def d_tulips(c: Canvas, var):
+    return drawn(c, drawings.tulips, lch(0.38, 0.12, 5), 0.26)
+
+
 def render(d, var, size):
     c = Canvas(*size)
     lab = d["fn"](c, var)
     seed = d["num"] * 100 + (1 if var == "light" else 0)
-    grain = 2.4 if d["slug"] == "graphite" else 2.0
-    return Image.fromarray(finish(lab, seed, grain))
+    return Image.fromarray(finish(lab, seed, d["grain"]))
 
 
 def main():
@@ -598,13 +639,13 @@ def main():
                 started = time.time()
                 if aspect == "16x9":
                     im = render(d, var, FULL)
-                    im.save(args.output / f"{name}.webp", quality=92, method=4)
+                    im.save(args.output / f"{name}.webp", **d["webp"])
                     if d["slug"] == "graphite" and var == "dark":
                         im.resize((1920, 1080), Image.LANCZOS).save(args.output / "wallpaper.png", optimize=True)
                 else:
                     (args.output / "aspects").mkdir(exist_ok=True)
                     im = render(d, var, ASPECTS[aspect])
-                    im.save(args.output / "aspects" / f"{name}-{aspect}.webp", quality=92, method=4)
+                    im.save(args.output / "aspects" / f"{name}-{aspect}.webp", **d["webp"])
                 print(f"{name} {aspect}: {time.time() - started:.1f}s", flush=True)
 
 

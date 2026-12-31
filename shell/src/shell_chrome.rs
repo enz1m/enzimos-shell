@@ -789,7 +789,7 @@ impl Shell {
                 self.desktop_applied = None;
                 self.outputs_changed = true;
                 self.titlebar_theme = None;
-                self.private_preview_compositor_reloaded();
+                self.private_preview_replace();
                 self.dock_republish();
                 let trigger = self
                     .assistant

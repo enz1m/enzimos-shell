@@ -308,6 +308,7 @@ impl Shell {
                         self.bar_applied_epoch = self.bar_epoch;
                         self.sidebar_configured = None;
                         self.bar_ready = true;
+                        self.private_preview_replace();
                         self.update_frame();
                         let size = iced::Size::new(geometry.width, geometry.height);
                         let resize = if self.bar_size != size {

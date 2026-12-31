@@ -151,7 +151,8 @@ impl Shell {
         Task::none()
     }
 
-    pub(crate) fn private_preview_compositor_reloaded(&mut self) {
+    /// Places the window again, because the bar it sits on may have moved.
+    pub(crate) fn private_preview_replace(&mut self) {
         self.private_preview.placed = None;
     }
 

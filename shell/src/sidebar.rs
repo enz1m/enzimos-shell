@@ -295,9 +295,11 @@ impl Snapshot {
         }
     }
     pub fn visible(&self) -> bool {
-        self.enabled
-            && !self.autohidden
-            && (self.reveal || !self.entries.is_empty() || !self.error.is_empty())
+        self.enabled && !self.autohidden && self.occupied()
+    }
+    /// Whether it has anything to show, even while hidden for a fullscreen window.
+    pub fn occupied(&self) -> bool {
+        self.reveal || !self.entries.is_empty() || !self.error.is_empty()
     }
     pub fn native_rail(&self) -> bool {
         self.scene_version >= 7

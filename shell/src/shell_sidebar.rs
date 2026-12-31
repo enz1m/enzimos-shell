@@ -15,6 +15,18 @@ impl Shell {
                 .shares_sidebar(self.desired_settings.sidebar)
     }
 
+    /// The dock keeps to its half of a shared edge only while the sidebar
+    /// has something to show in the other half.
+    pub(crate) fn dock_beside_sidebar(&self) -> bool {
+        self.dock_shares_sidebar() && self.sidebar_occupied()
+    }
+
+    pub(crate) fn sidebar_occupied(&self) -> bool {
+        self.sidebar
+            .as_ref()
+            .is_some_and(enzimos_shell::sidebar::Snapshot::occupied)
+    }
+
     pub(crate) fn sidebar_configuration(&self) -> SidebarConfiguration {
         SidebarConfiguration {
             side: self.desired_settings.sidebar,

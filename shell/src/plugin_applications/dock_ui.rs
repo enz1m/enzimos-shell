@@ -157,6 +157,16 @@ struct KeyboardNavigation {
     previous: Option<WindowTarget>,
 }
 
+/// What the dock was last laid out for.
+#[derive(Clone, Copy, PartialEq)]
+struct Layout {
+    bar: enzimos_shell::settings::BarEdge,
+    metrics: enzimos_shell::settings::Metrics,
+    edges: (u32, u32),
+    shares_sidebar: bool,
+    beside_sidebar: bool,
+}
+
 pub(crate) struct State {
     pub badges: enzimos_shell::launcher_badges::Snapshot,
     pub badges_generation: u64,
@@ -220,12 +230,7 @@ pub(crate) struct State {
         bool,
         Option<iced::Rectangle>,
     )>,
-    layout: Option<(
-        enzimos_shell::settings::BarEdge,
-        enzimos_shell::settings::Metrics,
-        (u32, u32),
-        bool,
-    )>,
+    layout: Option<Layout>,
     search_saving: bool,
     pub search_offer: Option<Box<enzimos_shell::plugins::store::Record>>,
     pub search_item: Option<(enzimos_shell::search::Item, iced::advanced::widget::Id)>,
@@ -727,11 +732,17 @@ impl Shell {
         }
         let shares_sidebar = self.desired_settings.sidebar_enabled
             && desired.shares_sidebar(self.desired_settings.sidebar);
-        let layout = (self.bar, self.metrics, self.desktop_edges(), shares_sidebar);
+        let layout = Layout {
+            bar: self.bar,
+            metrics: self.metrics,
+            edges: self.desktop_edges(),
+            shares_sidebar,
+            beside_sidebar: shares_sidebar && self.sidebar_occupied(),
+        };
         let sidebar_changed = self
             .dock
             .layout
-            .is_some_and(|previous| previous.3 != shares_sidebar);
+            .is_some_and(|previous| previous.shares_sidebar != shares_sidebar);
         let layout_changed = self.dock.layout.replace(layout) != Some(layout);
         if !owner_changed && self.dock.preferences == desired {
             if layout_changed && self.dock.preferences.enabled {
@@ -942,7 +953,7 @@ impl Shell {
         let compositor = self.compositor.clone();
         let apps = std::sync::Arc::clone(&self.dock.apps);
         let preferences = self.dock.preferences.clone();
-        let icon = dock::Slots::new(&preferences, self.metrics, self.dock_shares_sidebar()).icon;
+        let icon = dock::Slots::new(&preferences, self.metrics, self.dock_beside_sidebar()).icon;
         Task::perform(
             async move {
                 let snapshot = compositor.dock_snapshot(&apps).await?;
@@ -994,7 +1005,7 @@ impl Shell {
             return;
         };
         let p = &self.dock.preferences;
-        let shares_sidebar = self.dock_shares_sidebar();
+        let shares_sidebar = self.dock_beside_sidebar();
         let slots = dock::Slots::new(p, self.metrics, shares_sidebar);
         let groups = dock::groups(
             p,
@@ -2228,7 +2239,7 @@ impl Shell {
         };
         let translucent = theme.backdrop().is_some();
         let palette = theme.palette;
-        let slots = dock::Slots::new(p, self.metrics, self.dock_shares_sidebar());
+        let slots = dock::Slots::new(p, self.metrics, self.dock_beside_sidebar());
         let size = slots.icon;
         let target = slots.target;
         let edge = match (p.position, self.bar) {
@@ -2804,7 +2815,7 @@ impl Shell {
         };
         let p = &self.dock.preferences;
         let empty = self.dock.entries.is_empty();
-        let shares_sidebar = self.dock_shares_sidebar();
+        let shares_sidebar = self.dock_beside_sidebar();
         let live = self.dock.strip.active().then(|| {
             let slots = dock::Slots::new(p, self.metrics, shares_sidebar);
             dock::geometry(

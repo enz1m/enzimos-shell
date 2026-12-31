@@ -1450,10 +1450,9 @@ impl Shell {
                             .iter()
                             .any(|item| item.enabled() && item.id() == dock)
                     });
-                let zone_limit = if has_dock && section == Section::Middle {
+                // The row keeps the middle to what the sides leave.
+                let zone_limit = if section == Section::Middle {
                     width
-                } else if section == Section::Middle {
-                    limit
                 } else {
                     limit.max(self.bar_side_room(width))
                 };

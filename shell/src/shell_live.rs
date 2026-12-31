@@ -424,13 +424,39 @@ impl Shell {
         stack![ring, glyph].into()
     }
 
-    fn live_words<'a>(&self, item: &Item<'_>, look: &Look) -> Element<'a, Message> {
-        let text = look.text;
-        let room = if self.bar_size.width < NARROW {
+    // The width for a name beside the clock, within what the sides of the bar leave.
+    fn live_room(&self, look: &Look, state: bool) -> f32 {
+        let most = if self.bar_size.width < NARROW {
             NARROW_WORDS
         } else {
             WORDS
         };
+        let Some((_, geometry)) = &self.bar_geometry else {
+            return most;
+        };
+        let (mut left, mut right) = (0.0_f32, geometry.size.width);
+        for island in &geometry.islands {
+            let within = |section| {
+                let items = self.desired_settings.layout.items(section);
+                items.iter().any(|item| item.id() == island.key)
+            };
+            if within(Section::Start) {
+                left = left.max(island.clip.x + island.clip.width);
+            } else if !within(Section::Middle) && island.key != "builtin.sharing" {
+                right = right.min(island.clip.x);
+            }
+        }
+        // The time, the symbol and the space around them, in heights of the text.
+        let rest = if state { 14.0 } else { 11.0 } * look.text;
+        (right - left - rest).clamp(0.0, most)
+    }
+
+    fn live_words<'a>(&self, item: &Item<'_>, look: &Look) -> Element<'a, Message> {
+        let text = look.text;
+        let state = matches!(&item.what, What::Note(_))
+            || matches!(&item.what, What::Job(row) if row.phase != Phase::Running
+                || figure(row).is_some());
+        let room = self.live_room(look, state);
         let label = |label: &str, weight| {
             container(
                 enz_text(label.to_owned())
@@ -611,11 +637,7 @@ impl Shell {
         } else {
             tr!("shell-shared-with-phone", "phone" => first.clone())
         };
-        let room = if self.bar_size.width < NARROW {
-            NARROW_WORDS
-        } else {
-            WORDS
-        };
+        let room = self.live_room(look, true);
         let shown = row![
             recording_dot(self.tokens().palette.destructive),
             container(

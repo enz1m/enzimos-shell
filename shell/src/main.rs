@@ -30,6 +30,7 @@ mod shell_controls;
 mod shell_diagnostics;
 mod shell_dictation;
 mod shell_emoji;
+mod shell_focus;
 mod shell_remove_app;
 mod shell_light_bar;
 mod shell_media;
@@ -193,6 +194,7 @@ struct Shell {
     control_visible: bool,
     control_started: bool,
     pending_surface_focus: std::collections::HashSet<window::Id>,
+    panel_focus: shell_focus::State,
     pending_surface_requests: std::collections::HashSet<window::Id>,
     volume_draft: Option<u8>,
     app_audio: app_audio::State,
@@ -520,6 +522,7 @@ impl Shell {
             control_visible: false,
             control_started: false,
             pending_surface_focus: std::collections::HashSet::new(),
+            panel_focus: shell_focus::State::default(),
             pending_surface_requests: std::collections::HashSet::new(),
             volume_draft: None,
             app_audio: app_audio::State::default(),
@@ -1230,6 +1233,8 @@ impl Shell {
             Message::ReduceMotion(reduced) => self.set_reduced_motion(reduced),
             Message::HideLauncher => self.close_launcher(),
             Message::RegionInterior => Task::none(),
+            Message::PanelFocusDue(id) => self.panel_focus_due(id),
+            Message::AssistantLeft(id, press) => self.assistant_left(id, press),
             msg @ (Message::Window(..) | Message::Opened(..) | Message::Escape(..)) => {
                 if let Message::Window(id, window::Event::Closed) = &msg {
                     self.glass_windows.remove(id);
@@ -1249,7 +1254,8 @@ impl Shell {
                     Message::Window(id, window::Event::Closed) => self.focus_panels.remove(id),
                     _ => false,
                 };
-                let task = self.update_windows(msg.clone());
+                let focus = self.observe_panel_focus(&msg);
+                let task = Task::batch([self.update_windows(msg.clone()), focus]);
                 if let Message::Opened(id) = &msg
                     && is_panel(self, *id)
                 {

@@ -173,6 +173,7 @@ impl Shell {
             Command::PowerMenu => self.update(Message::TogglePowerMenu),
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => self.zoom_command(command),
             Command::PointerPress => self.search_pointer_press(),
+            Command::PanelLeft => self.panel_left(),
             Command::OutputRescaling => self.begin_rescale_hold(),
             Command::OutputRescaled => self.rescale_applied(),
             Command::PublishLoginAppearance => self.publish_login_appearance(),

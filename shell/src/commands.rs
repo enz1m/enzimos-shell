@@ -48,6 +48,8 @@ pub enum Command {
     /// A left press anywhere (a non-consuming compositor bind); the click
     /// itself still reaches whatever is under the pointer.
     PointerPress,
+    /// The user left the panel the compositor watches; see `watch_panel_leave`.
+    PanelLeft,
     /// Settings is about to change a display's scale: the shell hides its
     /// chrome first and answers once it is hidden.
     OutputRescaling,
@@ -67,7 +69,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 51] = [
+    const ALL: [(Self, &'static str); 52] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -111,6 +113,7 @@ impl Command {
         (Self::Lock, "lock"),
         (Self::PowerMenu, "power-menu"),
         (Self::PointerPress, "pointer-press"),
+        (Self::PanelLeft, "panel-left"),
         (Self::OutputRescaling, "output-rescaling"),
         (Self::OutputRescaled, "output-rescaled"),
         (Self::PublishLoginAppearance, "publish-login-appearance"),

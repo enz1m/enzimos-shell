@@ -602,6 +602,18 @@ impl SurfaceInput {
         // Commit regions explicitly because the renderer can reuse the pixel buffer.
         self.commit() && !empty
     }
+    /// Whether the surface takes input at this surface-local point.
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        match self.0.last.lock().ok().and_then(|mask| mask.clone()) {
+            Some(Mask::Spans(spans)) => spans.iter().any(|span| {
+                x >= f64::from(span.x)
+                    && y >= f64::from(span.y)
+                    && x < f64::from(span.x + span.width)
+                    && y < f64::from(span.y + span.height)
+            }),
+            _ => x >= 0.0 && y >= 0.0,
+        }
+    }
     fn apply(&self, mask: Mask) -> bool {
         if !self.0.active.load(Ordering::Acquire)
             || !self.0.surface.is_alive()

@@ -256,6 +256,8 @@ pub(super) enum Message {
     Opened(window::Id),
     Window(window::Id, window::Event),
     Escape(window::Id),
+    PanelFocusDue(window::Id),
+    AssistantLeft(window::Id, Option<(f64, f64)>),
     Renderer(String, String),
 }
 

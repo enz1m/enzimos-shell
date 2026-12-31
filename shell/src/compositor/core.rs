@@ -740,6 +740,30 @@ impl Compositor {
         }
         result
     }
+    /// Reports `Command::PanelLeft` when the user presses or goes to something outside the
+    /// Shell's window of this class, until called with `None`.
+    pub async fn watch_panel_leave(&self, class: Option<&str>) -> Result<(), String> {
+        let watched = class.map_or_else(
+            || "nil".to_owned(),
+            |class| format!("{{owner={},class=\"{class}\"}}", std::process::id()),
+        );
+        let lua = format!(
+            "{}\nenzui_watched_panel={watched} return true",
+            include_str!("../../../config/control-center.lua")
+        );
+        self.request(&["eval", &lua]).await.map(drop)
+    }
+    /// The press that left the watched panel, relative to the Shell's window of this class.
+    /// It is negative when it missed that window or another window was activated without one.
+    pub async fn panel_left_at(&self, class: &str) -> Option<(f64, f64)> {
+        let lua = format!(
+            "local p=enzui_panel_left_at;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"{class}\" then local x,y=p and p.x-w.at.x or -1,p and p.y-w.at.y or -1;if x<0 or y<0 or x>=w.size.x or y>=w.size.y then x,y=-1,-1 end;return x..\" \"..y end end;return \"none\"",
+            std::process::id()
+        );
+        let reply = self.request(&["repl", &lua]).await.ok()?;
+        let (x, y) = reply.trim().split_once(' ')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    }
     async fn cache_control_center(&self, visible: &str) -> Result<(), String> {
         let lua = format!(
             "assert(enzui_control_center_cache({}, {visible}));return true",

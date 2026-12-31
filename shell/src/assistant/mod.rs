@@ -3115,7 +3115,7 @@ impl Shell {
             && !self.assistant_full()
     }
 
-    fn assistant_closes_on_blur(&self) -> bool {
+    pub(crate) fn assistant_closes_on_blur(&self) -> bool {
         self.assistant_transient()
             && !self.assistant.attachment_loader.choosing()
             && self

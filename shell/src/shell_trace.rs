@@ -192,6 +192,8 @@ impl Message {
             Self::ControlBodyRetry => "ControlBodyRetry",
             Self::SettingsChanged => "SettingsChanged",
             Self::Opened(..) => "Opened",
+            Self::PanelFocusDue(..) => "PanelFocusDue",
+            Self::AssistantLeft(..) => "AssistantLeft",
             Self::Window(..) => "Window",
             Self::ShortcutOverlay(..) => "ShortcutOverlay",
             Self::Escape(..) => "Escape",

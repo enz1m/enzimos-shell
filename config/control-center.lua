@@ -1,4 +1,4 @@
-if enzui_control_dismiss_version ~= 9 then
+if enzui_control_dismiss_version ~= 10 then
     for _,binding in ipairs(enzui_control_center_dismiss or {}) do binding:remove() end
     local function inside(window,point)
         local at,size=window.at,window.size
@@ -18,10 +18,35 @@ if enzui_control_dismiss_version ~= 9 then
             end
         end
     end
+    -- The Shell watches a panel that no keyboard focus can close. Its other surfaces and the
+    -- prompts it opens do not count as leaving it. It reads the place of the press afterwards:
+    -- a touch never moves the pointer, and the mouse can have moved on.
+    local function leave_panel(kept,point)
+        local watched = enzui_watched_panel
+        if not watched then return end
+        for _, window in ipairs(hl.get_windows()) do
+            if window.mapped and (window.pid == watched.owner or window.class == "dev.enzim.AgentConsent"
+                or window.class == "dev.enzim.PortalAccess") and kept(window) then return end
+        end
+        enzui_panel_left_at = point
+        hl.dispatch(hl.dsp.event("enzui-command:panel-left"))
+    end
+    function enzui_panel_press(point)
+        leave_panel(function(window)
+            -- The Dock's window covers the output, a parked panel stays mapped, and the
+            -- sidebar's backing takes no input. The Shell knows the Assistant panel's shape.
+            if window.class == "dev.enzim.Dock" then
+                return enzui_dock_pointer_inside and enzui_dock_pointer_inside(window, point)
+            end
+            return window.visible ~= false and window.class ~= "dev.enzim.SidebarBacking"
+                and window.class ~= "dev.enzim.AssistantPanel" and inside(window, point)
+        end, point)
+    end
     local function dismiss_outside()
         dismiss_picker()
         local point = hl.get_cursor_pos()
         local windows = hl.get_windows()
+        enzui_panel_press(point)
         local spread = {}
         for _, window in ipairs(windows) do
             if window.mapped and window.class == "dev.enzim.Desktop" and inside(window,point) then return end
@@ -42,8 +67,17 @@ if enzui_control_dismiss_version ~= 9 then
         hl.bind("mouse:272", dismiss_outside, { non_consuming = true, ignore_mods = true }),
         hl.bind("mouse:273", dismiss_outside, { non_consuming = true, ignore_mods = true }),
         hl.bind("mouse:274", dismiss_picker, { non_consuming = true, ignore_mods = true }),
+        hl.on("window.active", function(active)
+            if active then leave_panel(function(window) return window.address == active.address end) end
+        end),
     }
-    enzui_control_dismiss_version = 9
+    enzui_control_dismiss_version = 10
+end
+-- The plugin that reports touches can load after this file first ran.
+if not enzui_panel_touch and hl.plugin and hl.plugin.enzui_pointer_events then
+    enzui_panel_touch = hl.on("enzui.window_touch", function(phase,x,y)
+        if phase == "down" then enzui_panel_press({x=x,y=y}) end
+    end)
 end
 
 -- A key typed into the clipboard list at the pointer goes to the window that asked for it.

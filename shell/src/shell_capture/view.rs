@@ -122,8 +122,11 @@ impl Shell {
                 let (left, top) = (area.x, area.y);
                 let (right, bottom) = (area.x + area.width, area.y + area.height);
                 let label = format!("{} × {}", area.width.round(), area.height.round());
-                let label_y =
-                    size_label_y(top, bottom, frame.size.1 - self.capture_controls_height());
+                let label_y = size_label_y(
+                    top,
+                    bottom,
+                    frame.size.1 - self.capture_controls_height(frame.size.0),
+                );
                 let size = iced::widget::pin(
                     container(
                         enz_text(label)
@@ -413,9 +416,20 @@ impl Shell {
             .tooltip("")
             .into_element();
         let toolbar = container(
-            row![modes, kinds, pointer, shutter, settings, close]
-                .spacing(14)
-                .align_y(iced::Alignment::Center),
+            row![
+                row![modes, kinds]
+                    .spacing(TOOLBAR_SPACING)
+                    .align_y(iced::Alignment::Center)
+                    .wrap()
+                    .align_x(iced::alignment::Horizontal::Center),
+                row![pointer, shutter, settings, close]
+                    .spacing(TOOLBAR_SPACING)
+                    .align_y(iced::Alignment::Center),
+            ]
+            .spacing(TOOLBAR_SPACING)
+            .align_y(iced::Alignment::Center)
+            .wrap()
+            .align_x(iced::alignment::Horizontal::Center),
         )
         .padding([10, 18])
         .style(move |_| container::Style {
@@ -459,8 +473,25 @@ impl Shell {
     }
 
     /// How far up from the screen's bottom edge the hint and toolbar reach.
-    fn capture_controls_height(&self) -> f32 {
-        self.capture_controls_bottom() + TOOLBAR_HEIGHT + CONTROLS_SPACING + HINT_HEIGHT
+    fn capture_controls_height(&self, screen_width: f32) -> f32 {
+        let tokens = enzui_widgets::view_switcher::SwitcherTokens::PILL_STRIP;
+        let modes = [
+            tr("shell-screenshot"),
+            tr("shell-record"),
+            tr("shell-capture-text"),
+        ];
+        let kinds = [tr("shell-area"), tr("shell-screen"), tr("shell-window")];
+        let switchers = tokens.strip_width(&modes, true) + tokens.strip_width(&kinds, true);
+        let second_row = if switchers + TOOLBAR_OTHER_WIDTH > screen_width {
+            tokens.tab_pill_geometry().pill_height + 2.0 * tokens.padding + TOOLBAR_SPACING
+        } else {
+            0.0
+        };
+        self.capture_controls_bottom()
+            + TOOLBAR_HEIGHT
+            + second_row
+            + CONTROLS_SPACING
+            + HINT_HEIGHT
     }
 
     /// The pill above the toolbar in text mode: what to do next, progress
@@ -580,6 +611,11 @@ impl Shell {
 
 /// The toolbar's height: the shutter, its padding and border.
 const TOOLBAR_HEIGHT: f32 = 56.0 + 2.0 * 10.0 + 2.0;
+/// The gap between the toolbar's controls, and between its rows on a narrow screen.
+const TOOLBAR_SPACING: f32 = 14.0;
+/// What the toolbar and the margins beside it take besides the two switchers.
+const TOOLBAR_OTHER_WIDTH: f32 =
+    3.0 * 36.0 + 56.0 + 5.0 * TOOLBAR_SPACING + 2.0 * 18.0 + 2.0 * 32.0;
 /// The gap between the hint and the toolbar.
 const CONTROLS_SPACING: f32 = 10.0;
 /// The tallest hint pill.

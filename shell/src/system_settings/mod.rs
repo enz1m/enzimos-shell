@@ -221,7 +221,7 @@ pub enum Request {
         kind: crate::app_permissions::Kind,
         allowed: bool,
     },
-    /// Forgets a screen-sharing grant kept after a restart, by its id.
+    /// Forgets a screen-sharing grant by its id.
     ScreenSharingRevoke(String),
 }
 
@@ -1514,15 +1514,19 @@ fn screen_sharing() -> (
     crate::screencast_grants::Listing,
     std::collections::BTreeMap<String, String>,
 ) {
-    let listing = crate::screencast_grants::path()
-        .map(|path| crate::screencast_grants::read(&path))
-        .unwrap_or_default();
+    use crate::screencast_grants::{Source, path, read, session_path};
+    let mut listing = path().map(|path| read(&path)).unwrap_or_default();
+    let session = session_path().map(|path| read(&path)).unwrap_or_default();
+    listing.grants.extend(session.grants);
+    listing.error = listing.error.or(session.error);
     let names = listing
         .grants
         .iter()
-        .filter_map(|grant| {
-            crate::default_apps::name(&grant.app_id).map(|name| (grant.app_id.clone(), name))
+        .flat_map(|grant| match &grant.source {
+            Source::Window(class) => vec![&grant.app_id, class],
+            _ => vec![&grant.app_id],
         })
+        .filter_map(|id| crate::default_apps::name(id).map(|name| (id.clone(), name)))
         .collect();
     (listing, names)
 }

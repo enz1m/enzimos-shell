@@ -474,26 +474,33 @@ pub fn subscription() -> iced::Subscription<Usage> {
 fn stream() -> impl iced::futures::Stream<Item = Usage> {
     use iced::futures::SinkExt;
     iced::stream::channel(4, async |mut output| {
+        let mut last = Usage::default();
         loop {
+            let started = std::time::Instant::now();
             let mut command = std::process::Command::new("pw-dump");
             command.args(["--monitor", "--no-colors"]);
             // Dropping the subscription drops `observer`, which stops pw-dump
             // even while the graph is idle.
             if let Some((observer, mut latest)) = observe(command) {
-                let mut last = Usage::default();
                 while latest.changed().await.is_ok() {
-                    let usage = latest.borrow_and_update().clone();
-                    last = usage.clone();
-                    if output.send(usage).await.is_err() {
-                        return;
+                    let Some(usage) = latest.borrow_and_update().clone() else {
+                        continue;
+                    };
+                    if usage != last {
+                        last = usage.clone();
+                        if output.send(usage).await.is_err() {
+                            return;
+                        }
                     }
                 }
                 drop(observer);
-                if last != Usage::default() && output.send(Usage::default()).await.is_err() {
-                    return;
-                }
             }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            // Streams can outlive pw-dump, so the last usage stands until the
+            // next one reports.
+            let pause = std::time::Duration::from_secs(5);
+            if started.elapsed() < pause {
+                tokio::time::sleep(pause).await;
+            }
         }
     })
 }
@@ -515,11 +522,11 @@ impl Drop for Observer {
     }
 }
 
-// Starts `command` and keeps only its latest distinct usage: a slow
-// consumer sees the newest state, never a queue.
+// Starts `command` and keeps only its latest distinct usage, `None` until the
+// first report: a slow consumer sees the newest state, never a queue.
 fn observe(
     mut command: std::process::Command,
-) -> Option<(Observer, tokio::sync::watch::Receiver<Usage>)> {
+) -> Option<(Observer, tokio::sync::watch::Receiver<Option<Usage>>)> {
     let mut child = command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -531,7 +538,7 @@ fn observe(
         let _ = child.wait();
         return None;
     };
-    let (sender, receiver) = tokio::sync::watch::channel(Usage::default());
+    let (sender, receiver) = tokio::sync::watch::channel(None);
     let reader = std::thread::spawn(move || {
         let mut objects = Objects::new();
         for update in serde_json::Deserializer::from_reader(std::io::BufReader::new(stdout))
@@ -554,11 +561,11 @@ fn observe(
     ))
 }
 
-fn publish(sender: &tokio::sync::watch::Sender<Usage>, usage: Usage) -> bool {
+fn publish(sender: &tokio::sync::watch::Sender<Option<Usage>>, usage: Usage) -> bool {
     sender.send_if_modified(|current| {
-        let changed = *current != usage;
+        let changed = current.as_ref() != Some(&usage);
         if changed {
-            *current = usage;
+            *current = Some(usage);
         }
         changed
     })

@@ -72,7 +72,11 @@ impl SystemSettings {
                 tokio::task::spawn_blocking(move || {
                     let path = crate::screencast_grants::path()
                         .ok_or_else(|| tr("shell-screen-sharing-grants-unavailable").to_owned())?;
-                    crate::screencast_grants::revoke(&path, &id)
+                    let kept = crate::screencast_grants::revoke(&path, &id);
+                    match crate::screencast_grants::session_path() {
+                        Some(session) => crate::screencast_grants::revoke(&session, &id).and(kept),
+                        None => kept,
+                    }
                 })
                 .await
                 .map_err(|_| tr("shell-screen-sharing-grants-unavailable").to_owned())?

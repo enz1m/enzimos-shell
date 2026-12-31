@@ -1,4 +1,4 @@
-//! Lists persistent screen-sharing grants without their tokens and revokes them.
+//! Lists screen-sharing grants without their tokens and revokes them.
 //!
 //! Writers share the backend's exclusive lock. Revocation applies on the next restore request.
 
@@ -7,8 +7,10 @@ use std::io::{Read as _, Write as _};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
+const FORMAT: &str = "enzim-screencast-grants ";
 const HEADER: &str = "enzim-screencast-grants 1";
 const FIELDS: usize = 14;
+const SESSION_FIELDS: usize = 18;
 const MAX_BYTES: u64 = 1 << 20;
 
 /// What a grant shares.
@@ -22,6 +24,8 @@ pub enum Source {
         w: u32,
         h: u32,
     },
+    /// One window, named by its application ID.
+    Window(String),
 }
 
 /// One remembered grant.
@@ -38,6 +42,8 @@ pub struct Grant {
     pub devices: u32,
     /// Seconds since the Unix epoch.
     pub issued: u64,
+    /// Whether signing out ends the grant.
+    pub until_sign_out: bool,
 }
 
 impl Grant {
@@ -70,6 +76,19 @@ pub fn path() -> Option<PathBuf> {
     let base =
         absolute("XDG_STATE_HOME").or_else(|| absolute("HOME").map(|h| h.join(".local/state")))?;
     Some(base.join("xdg-desktop-portal-hyprland/screencast-grants"))
+}
+
+/// `$XDG_RUNTIME_DIR/xdg-desktop-portal-hyprland/session-grants-<instance>`, as the
+/// backend computes it.
+#[must_use]
+pub fn session_path() -> Option<PathBuf> {
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
+    (runtime.is_absolute() && !instance.is_empty() && !instance.contains('/')).then(|| {
+        runtime.join(format!(
+            "xdg-desktop-portal-hyprland/session-grants-{instance}"
+        ))
+    })
 }
 
 /// Lists the grants; a missing file lists none.
@@ -105,7 +124,7 @@ pub fn revoke(path: &Path, id: &str) -> Result<(), String> {
     let mut kept = String::new();
     let mut removed = false;
     for line in text.lines() {
-        if line_id(line).as_deref() == Some(id) {
+        if id_of(line).as_deref() == Some(id) {
             removed = true;
         } else {
             kept.push_str(line);
@@ -132,7 +151,9 @@ pub fn revoke(path: &Path, id: &str) -> Result<(), String> {
             .open(&tmp)?;
         file.write_all(kept.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(&tmp, path)
+        std::fs::rename(&tmp, path)?;
+        // The rename itself can still be lost to a power cut.
+        File::open(dir)?.sync_all()
     })();
     written.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -189,16 +210,23 @@ fn load(path: &Path) -> Result<Option<String>, String> {
     if !meta.is_file() || meta.uid() != uid || meta.permissions().mode() & 0o077 != 0 {
         return Err("The grants file is not private to this account".into());
     }
+    // A damaged file holds no grants, and the backend replaces it with its next one.
     if meta.len() > MAX_BYTES {
-        return Err("The grants file is too large".into());
+        return Ok(None);
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
         .map_err(|e| format!("The grants file cannot be read: {e}"))?;
-    if !text.is_empty() && text.lines().next() != Some(HEADER) {
+    let text = String::from_utf8_lossy(&bytes);
+    let header = text.lines().next().unwrap_or_default();
+    if header == HEADER {
+        return Ok(Some(text.into_owned()));
+    }
+    let version = header.strip_prefix(FORMAT).map(str::parse::<u32>);
+    if matches!(version, Some(Ok(version)) if version > 1) {
         return Err("The grants file has an unknown format".into());
     }
-    Ok(Some(text))
+    Ok(None)
 }
 
 fn unescape(field: &str) -> Option<String> {
@@ -218,9 +246,9 @@ fn unescape(field: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn line_id(line: &str) -> Option<String> {
+fn id_of(line: &str) -> Option<String> {
     let mut fields = line.split('\t');
-    (fields.next() == Some("grant")).then_some(())?;
+    matches!(fields.next(), Some("grant" | "session")).then_some(())?;
     unescape(fields.next()?)
 }
 
@@ -230,8 +258,12 @@ fn parse(text: &str) -> Vec<Grant> {
 
 fn parse_line(line: &str) -> Option<Grant> {
     let fields: Vec<&str> = line.split('\t').collect();
-    if fields.len() != FIELDS || fields[0] != "grant" {
-        return None;
+    let until_sign_out = fields[0] == "session";
+    match (fields[0], fields.len()) {
+        ("grant", FIELDS) => {}
+        // Only an app's own grants outlast the program that asked.
+        ("session", SESSION_FIELDS) if !fields[3].is_empty() && fields[14] == fields[3] => {}
+        _ => return None,
     }
     let number = |i: usize| fields[i].parse::<u32>().ok();
     let source = match fields[4] {
@@ -242,6 +274,7 @@ fn parse_line(line: &str) -> Option<Grant> {
             w: number(9)?,
             h: number(10)?,
         },
+        "window" if until_sign_out => Source::Window(unescape(fields[17])?),
         _ => return None,
     };
     Some(Grant {
@@ -252,6 +285,7 @@ fn parse_line(line: &str) -> Option<Grant> {
         monitor: unescape(fields[6])?,
         devices: number(12)?,
         issued: fields[13].parse().ok()?,
+        until_sign_out,
     })
 }
 
@@ -262,6 +296,9 @@ mod tests {
     // A line in the backend's format; the token column must never surface.
     const SCREEN: &str = "grant\tab12\tSECRET-TOKEN\torg.obs.Studio\toutput\tDP-1\tDell Inc. U2720Q 7ZX1 (DP-1)\t0\t0\t0\t0\t1\t0\t1764000000";
     const REGION: &str = "grant\tcd34\tOTHER-TOKEN\tcom.rustdesk.RustDesk\tregion\tHDMI-A-1\tOdd%09name\t10\t20\t640\t480\t0\t3\t1764000100";
+
+    const WINDOW: &str = "session\tef56\tTHIRD-TOKEN\torg.obs.Studio\twindow\t\t\t0\t0\t0\t0\t1\t0\t1764000200\torg.obs.Studio\t0\t94\tdev.enzim.Text";
+    const SCRIPT: &str = "session\t0a1b\tFOURTH-TOKEN\t\toutput\tDP-1\tDell\t0\t0\t0\t0\t1\t0\t1764000300\tprogram:4:2\t41\t0\t";
 
     fn fixture(lines: &[&str]) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -282,6 +319,14 @@ mod tests {
     #[test]
     fn grants_are_private_and_revocation_preserves_the_other_grants() {
         let (_dir, path) = fixture(&[SCREEN, REGION, "grant\tbroken"]);
+        let (_session_dir, session) = fixture(&[WINDOW, SCRIPT]);
+        let window = read(&session).grants;
+        assert_eq!(window.len(), 1);
+        assert_eq!(window[0].source, Source::Window("dev.enzim.Text".into()));
+        assert!(window[0].until_sign_out);
+        revoke(&session, "ef56").expect("revoke the window");
+        let left = std::fs::read_to_string(&session).expect("read");
+        assert!(!left.contains("ef56") && left.contains("0a1b"));
         let listing = read(&path);
         assert_eq!(listing.error, None);
         assert_eq!(listing.grants.len(), 2);
@@ -314,10 +359,15 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_file_others_can_read() {
+    fn refuses_a_file_others_can_read_or_a_newer_one() {
         let (_dir, path) = fixture(&[SCREEN]);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("mode");
         assert!(read(&path).error.is_some());
         assert!(revoke(&path, "ab12").is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+        std::fs::write(&path, "enzim-screencast-grants 2\n").expect("write");
+        assert!(read(&path).error.is_some());
+        std::fs::write(&path, "damaged").expect("write");
+        assert_eq!(read(&path), Listing::default());
     }
 }

@@ -2,8 +2,8 @@
 //!
 //! The portal passes the request in the environment and reads one line from the
 //! picker's standard output: `[SELECTION]<flags>/<source>`, where flags are `r`
-//! (remember for this session), `p` (also after a restart) and `i` (presses and
-//! scrolls for the screen recorder, if the portal offered it), and the source is
+//! (until sign-out or the program closes), `p` (always) and `i` (presses and scrolls
+//! for the screen recorder, if the portal offered it), and the source is
 //! `screen:<output>`, `window:<handle>` or `region:<output>@<x>,<y>,<w>,<h>`.
 //! Anything else, including no output, cancels the request.
 
@@ -23,28 +23,42 @@ pub struct SharedWindow {
     pub title: String,
 }
 
+/// How long an app can go on without asking when it is not always allowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remember {
+    UntilSignOut,
+    UntilClose,
+}
+
 /// What the portal asked the picker to offer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Request {
     /// The requesting app's ID, empty for host apps without one.
     pub app_id: String,
+    /// How long the portal can remember the choice, if at all.
+    pub remember: Option<Remember>,
+    /// Whether the portal verified the app and can always allow it.
+    pub offer_always: bool,
     /// Whether "Allow after restart" may be offered.
     pub offer_persist: bool,
     /// Whether the verified screen recorder also asks for presses and scrolls.
     pub offer_input: bool,
-    /// Whether "Remember for this session" starts ticked.
-    pub remember_by_default: bool,
     pub windows: Vec<SharedWindow>,
 }
 
 impl Request {
-    /// Reads the request from the arguments and environment the portal passes.
-    pub fn new(args: &[String], env: impl Fn(&str) -> Option<String>) -> Self {
+    /// Reads the request from the environment the portal passes.
+    pub fn new(env: impl Fn(&str) -> Option<String>) -> Self {
         Self {
             app_id: env("XDPH_APP_ID").unwrap_or_default().trim().to_owned(),
+            remember: match env("XDPH_REMEMBER").as_deref() {
+                Some("signout") => Some(Remember::UntilSignOut),
+                Some("close") => Some(Remember::UntilClose),
+                _ => None,
+            },
+            offer_always: env("XDPH_OFFER_ALWAYS").as_deref() == Some("1"),
             offer_persist: env("XDPH_OFFER_PERSIST").as_deref() == Some("1"),
             offer_input: env("XDPH_OFFER_INPUT").as_deref() == Some("1"),
-            remember_by_default: args.iter().any(|arg| arg == "--allow-token"),
             windows: parse_window_list(&env("XDPH_WINDOW_SHARING_LIST").unwrap_or_default())
                 .into_iter()
                 .filter(|window| !crate::workspaces::is_shell_surface(&window.class))
@@ -93,16 +107,11 @@ impl Selection {
 }
 
 /// The reply line, newline included, for a selection and the grant choices.
-pub fn reply(
-    selection: &Selection,
-    remember: bool,
-    after_restart: bool,
-    offered: bool,
-    input: bool,
-) -> String {
-    let kept = if after_restart && offered && selection.persistable() {
-        "rp"
-    } else if remember || (after_restart && offered) {
+/// `always` wins over `remember` where the source can be kept.
+pub fn reply(selection: &Selection, remember: bool, always: bool, input: bool) -> String {
+    let kept = if always && selection.persistable() {
+        "p"
+    } else if remember {
         "r"
     } else {
         ""
@@ -337,16 +346,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn persistence_needs_the_portal_offer() {
+    fn a_window_is_never_always_allowed() {
         let screen = Selection::Screen("DP-1".into());
         assert_eq!(
-            reply(&screen, false, true, false, false),
-            "[SELECTION]/screen:DP-1\n"
+            reply(&screen, false, true, true),
+            "[SELECTION]pi/screen:DP-1\n"
         );
         assert_eq!(
-            reply(&screen, true, true, false, true),
-            "[SELECTION]ri/screen:DP-1\n"
+            reply(&Selection::Window(7), false, true, false),
+            "[SELECTION]/window:7\n"
         );
     }
-
 }

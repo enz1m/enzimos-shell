@@ -6,8 +6,11 @@
 
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
-use enzimos_shell::share_picker::{self, Output, Region, Request, Selection, SharedWindow};
+use enzimos_shell::share_picker::{
+    self, Output, Region, Remember, Request, Selection, SharedWindow,
+};
 use enzimos_shell::system_dialog;
+use enzimos_shell::system_settings::display::{self, Output as Display, Displays};
 use enzimos_shell::tr;
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_widgets::{
@@ -56,7 +59,7 @@ enum Message {
     Draw,
     Drawn(Option<(String, Region)>),
     Remember(bool),
-    AfterRestart(bool),
+    Always(bool),
     Input(bool),
     Theme(Box<ThemeEvent>),
     Share,
@@ -73,6 +76,7 @@ struct App {
     app_name: Option<String>,
     app_icon: Option<PathBuf>,
     outputs: Vec<Output>,
+    displays: Displays,
     window_names: HashMap<String, String>,
     window_icons: HashMap<String, Option<PathBuf>>,
     tab: Tab,
@@ -82,7 +86,7 @@ struct App {
     region: Region,
     drawing: bool,
     remember: bool,
-    after_restart: bool,
+    always: bool,
     input: bool,
     gate: ArmGate,
     window_id: Option<window::Id>,
@@ -120,8 +124,7 @@ fn slurp_available() -> bool {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        let request = Request::new(&args, |key| std::env::var(key).ok());
+        let request = Request::new(|key| std::env::var(key).ok());
         let outputs = share_picker::outputs().unwrap_or_else(|error| {
             eprintln!("enzimos-share-picker: outputs: {error}");
             Vec::new()
@@ -158,7 +161,7 @@ impl App {
             ..Default::default()
         });
         let app = Self {
-            remember: request.remember_by_default,
+            remember: false,
             screen: (outputs.len() == 1).then(|| outputs[0].name.clone()),
             region_output: first.as_ref().map(|(name, _)| name.clone()),
             region: first.map_or(
@@ -174,12 +177,13 @@ impl App {
             app_name,
             app_icon,
             outputs,
+            displays: display::read(),
             window_names,
             window_icons,
             tab: Tab::Screens,
             window: None,
             drawing: false,
-            after_restart: false,
+            always: false,
             input: true,
             gate: ArmGate::default(),
             window_id: Some(id),
@@ -262,12 +266,13 @@ impl App {
                 return system_dialog::change_theme(&mut self.themes, *event)
                     .map(|event| Message::Theme(Box::new(event)));
             }
-            Message::Remember(checked) => self.remember = checked,
-            Message::AfterRestart(checked) => {
-                self.after_restart = checked;
-                if checked {
-                    self.remember = true;
-                }
+            Message::Remember(checked) => {
+                self.remember = checked;
+                self.always &= !checked;
+            }
+            Message::Always(checked) => {
+                self.always = checked;
+                self.remember &= !checked;
             }
             Message::Input(checked) => self.input = checked,
             Message::Share => {
@@ -277,8 +282,7 @@ impl App {
                     let line = share_picker::reply(
                         &selection,
                         self.remember,
-                        self.after_restart,
-                        self.request.offer_persist,
+                        self.always,
                         self.request.offer_input && self.input,
                     );
                     self.reply.send(&line);
@@ -347,7 +351,10 @@ impl App {
         ]
         .spacing(2);
         enz_list_row_surface(
-            row![icon, text].spacing(12).align_y(Alignment::Center),
+            row![icon, text]
+                .spacing(12)
+                .padding([6, 0])
+                .align_y(Alignment::Center),
             message,
         )
         .selectable(true)
@@ -358,25 +365,33 @@ impl App {
         .into_element()
     }
 
-    fn screen_detail(output: &Output) -> String {
+    fn screen_detail(&self, output: &Output) -> String {
         let size = tr!(
             "shell-share-picker-screen-size",
             "width" => output.width.to_string(),
             "height" => output.height.to_string(),
             "scale" => i18n::number(format!("{}", output.scale())),
         );
-        if Self::screen_title(output) == output.name {
-            size
-        } else {
-            tr!("shell-share-picker-screen-detail", "name" => output.name.clone(), "size" => size)
+        match self.display(output).and_then(Display::diagonal_inches) {
+            Some(inches) => tr!(
+                "shell-share-picker-screen-detail",
+                "name" => format!("{inches:.0}″"),
+                "size" => size
+            ),
+            None => size,
         }
     }
 
-    fn screen_title(output: &Output) -> String {
-        if output.description.trim().is_empty() {
-            output.name.clone()
-        } else {
-            output.description.clone()
+    fn display(&self, output: &Output) -> Option<&Display> {
+        self.displays.outputs.iter().find(|d| d.name == output.name)
+    }
+
+    /// The name Settings shows for this screen.
+    fn screen_title(&self, output: &Output) -> String {
+        match self.display(output) {
+            Some(display) => self.displays.title(display),
+            None if output.description.trim().is_empty() => output.name.clone(),
+            None => output.description.clone(),
         }
     }
 
@@ -394,8 +409,8 @@ impl App {
         column(self.outputs.iter().map(|output| {
             self.source_row(
                 enz_icon("monitor").size(28.0).into_element(),
-                Self::screen_title(output),
-                Self::screen_detail(output),
+                self.screen_title(output),
+                self.screen_detail(output),
                 Message::Screen(output.name.clone()),
                 self.screen.as_deref() == Some(output.name.as_str()),
             )
@@ -445,8 +460,8 @@ impl App {
         let mut content = column(self.outputs.iter().map(|output| {
             self.source_row(
                 enz_icon("monitor").size(28.0).into_element(),
-                Self::screen_title(output),
-                Self::screen_detail(output),
+                self.screen_title(output),
+                self.screen_detail(output),
                 Message::RegionOutput(output.name.clone()),
                 self.region_output.as_deref() == Some(output.name.as_str()),
             )
@@ -526,6 +541,63 @@ impl App {
         content.spacing(10).into()
     }
 
+    fn grant_choices(&self) -> Vec<Element<'_, Message>> {
+        let mut choices = Vec::new();
+        if let Some(remember) = self.request.remember {
+            let detail = match &self.app_name {
+                None => tr("shell-share-picker-unknown-program").to_owned(),
+                Some(app) => tr!(
+                    match self.tab {
+                        Tab::Screens => "shell-share-picker-again-screen",
+                        Tab::Windows => "shell-share-picker-again-window",
+                        Tab::Region => "shell-share-picker-again-region",
+                    },
+                    "app" => app.clone()
+                ),
+            };
+            choices.push(
+                enz_checkbox(
+                    self.remember,
+                    tr(match remember {
+                        Remember::UntilSignOut => "shell-share-picker-until-sign-out",
+                        Remember::UntilClose => "shell-share-picker-until-close",
+                    }),
+                    Message::Remember,
+                )
+                .description(detail)
+                .wrap(true)
+                .id("share-remember".into())
+                .into_element(),
+            );
+        }
+        let always = match (&self.app_name, self.tab) {
+            (_, Tab::Windows) => None,
+            (Some(app), tab) if self.request.offer_always => Some((
+                tr!("shell-share-picker-always", "app" => app.clone()),
+                if tab == Tab::Screens {
+                    "shell-share-picker-always-screen"
+                } else {
+                    "shell-share-picker-always-region"
+                },
+            )),
+            _ if self.request.offer_persist => Some((
+                tr("shell-share-picker-after-restart").to_owned(),
+                "shell-share-picker-after-restart-detail",
+            )),
+            _ => None,
+        };
+        if let Some((label, detail)) = always {
+            choices.push(
+                enz_checkbox(self.always, label, Message::Always)
+                    .description(tr(detail))
+                    .wrap(true)
+                    .id("share-always".into())
+                    .into_element(),
+            );
+        }
+        choices
+    }
+
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
             let palette = &self.themes.theme().palette;
@@ -567,9 +639,6 @@ impl App {
                 Tab::Windows => self.windows(),
                 Tab::Region => self.region_view(),
             };
-            let persistable = self.tab != Tab::Windows;
-            let keeps_after_restart =
-                self.request.offer_persist && self.after_restart && persistable;
             let mut grants = column![].spacing(8);
             if self.request.offer_input {
                 grants = grants.push(
@@ -584,35 +653,8 @@ impl App {
                     .into_element(),
                 );
             }
-            grants = grants.push(
-                enz_checkbox(
-                    self.remember,
-                    tr("shell-share-picker-remember"),
-                    Message::Remember
-                )
-                .description(tr("shell-share-picker-remember-detail"))
-                .wrap(true)
-                .enabled(!keeps_after_restart)
-                .id("share-remember".into())
-                .into_element(),
-            );
-            if self.request.offer_persist {
-                grants = grants.push(
-                    enz_checkbox(
-                        keeps_after_restart,
-                        tr("shell-share-picker-after-restart"),
-                        Message::AfterRestart,
-                    )
-                    .description(tr(if persistable {
-                        "shell-share-picker-after-restart-detail"
-                    } else {
-                        "shell-share-picker-after-restart-windows"
-                    }))
-                    .wrap(true)
-                    .enabled(persistable)
-                    .id("share-after-restart".into())
-                    .into_element(),
-                );
+            for choice in self.grant_choices() {
+                grants = grants.push(choice);
             }
             let buttons = row![
                 Space::new().width(Length::Fill),

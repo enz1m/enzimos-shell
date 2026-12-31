@@ -586,8 +586,8 @@ impl SettingsApp {
                 route,
                 self.info_row(
                     "monitor-check",
-                    tr("shell-no-app-shares-your-screen-after-a-restart"),
-                    tr("shell-no-app-shares-your-screen-after-a-restart-detail"),
+                    tr("shell-no-app-shares-without-asking"),
+                    tr("shell-no-app-shares-without-asking-detail"),
                 ),
             ));
         }
@@ -608,9 +608,15 @@ impl SettingsApp {
                 Source::Region { w, h, .. } => {
                     tr!("shell-region-of", "arg0" => format!("{w}×{h}"), "arg1" => monitor)
                 }
+                Source::Window(class) => {
+                    tr!("shell-one-window-of", "arg0" => names.get(class).unwrap_or(class).clone())
+                }
             };
             if grant.keyboard() || grant.pointer() {
                 subtitle = format!("{subtitle} · {}", tr("shell-and-remote-control"));
+            }
+            if grant.until_sign_out {
+                subtitle = format!("{subtitle} · {}", tr("shell-share-until-sign-out"));
             }
             let revoke = enz_button(
                 tr("shell-revoke"),

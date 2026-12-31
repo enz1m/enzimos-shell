@@ -18,11 +18,16 @@ if enzui_control_dismiss_version ~= 10 then
             end
         end
     end
+    -- A press on the bare wallpaper leaves the keyboard focus with the Assistant panel.
+    local function focused_panel()
+        local active = hl.get_active_window()
+        return active and active.class == "dev.enzim.AssistantPanel" and {owner=active.pid}
+    end
     -- The Shell watches a panel that no keyboard focus can close. Its other surfaces and the
     -- prompts it opens do not count as leaving it. It reads the place of the press afterwards:
     -- a touch never moves the pointer, and the mouse can have moved on.
     local function leave_panel(kept,point)
-        local watched = enzui_watched_panel
+        local watched = enzui_watched_panel or focused_panel()
         if not watched then return end
         for _, window in ipairs(hl.get_windows()) do
             if window.mapped and (window.pid == watched.owner or window.class == "dev.enzim.AgentConsent"

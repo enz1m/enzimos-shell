@@ -88,9 +88,11 @@ impl Shell {
         .discard()
     }
 
-    /// The user pressed or went to something outside the panel shown without focus.
+    /// The user pressed or went to something outside the panel shown without focus, or
+    /// pressed where the Assistant panel keeps the focus.
     pub(crate) fn panel_left(&mut self) -> Task<Message> {
-        let Some(id) = self.panel_focus.unfocused else {
+        let assistant = self.assistant.panel.as_ref().map(|pane| pane.window);
+        let Some(id) = self.panel_focus.unfocused.or(assistant) else {
             return Task::none();
         };
         if !self.assistant.owns_panel(id) {

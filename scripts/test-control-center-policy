@@ -5,6 +5,7 @@ local point = {x=1100,y=100}
 local popup = {class="dev.enzim.ControlCenter",mapped=true,at={x=1028,y=44},size={x=400,y=520}}
 local app = {class="app",mapped=true,at={x=0,y=0},size={x=1440,y=900}}
 hl = {dsp={window={}}}
+function hl.get_active_window() return nil end
 function hl.get_cursor_pos() return point end
 local panel={class="dev.enzim.Desktop",mapped=true,at={x=0,y=0},size={x=1440,y=36}}
 function hl.get_windows() return {app,popup,panel} end
@@ -15,7 +16,8 @@ function hl.bind(key, callback, options)
     bindings[key]=callback
     return key
 end
-function hl.on() return {} end
+local subscriptions={}
+function hl.on(name, callback) subscriptions[name]=callback return {} end
 dofile(path)
 assert(bindings['mouse:272'] and bindings['mouse:273'])
 bindings['mouse:272'](); assert(#closed==0)
@@ -62,3 +64,16 @@ print('Classic Applications only uses shaped dismissal in Islands.')
 popup.class='dev.enzim.ClipboardPicker';point={x=1200,y=200};bindings['mouse:274']();assert(#closed==8)
 point={x=10,y=600};bindings['mouse:274']();assert(#closed==9);bindings['mouse:272']();assert(#closed==10)
 print('The clipboard list at the pointer closes for any press outside it.')
+local events={}
+local panel_window={class='dev.enzim.AssistantPanel',mapped=true,pid=888,at={x=1000,y=100},size={x=400,y=700}}
+local dock={class='dev.enzim.Dock',mapped=true,pid=888,at={x=0,y=0},size={x=1440,y=900}}
+hl.plugin={enzui_pointer_events={}}
+function hl.get_active_window() return panel_window end
+function hl.get_windows() return {app,panel_window,dock,panel} end
+function hl.dsp.event(name) return {event=name} end
+function hl.dispatch(args) table.insert(events,args.event) end
+dofile(path)
+point={x=10,y=10};bindings['mouse:272']();assert(#events==0)
+point={x=300,y=400};bindings['mouse:272']();assert(#events==1 and events[1]=='enzui-command:panel-left' and enzui_panel_left_at==point)
+subscriptions['enzui.window_touch']('down',500,600);assert(#events==2 and enzui_panel_left_at.x==500 and enzui_panel_left_at.y==600)
+print('A press or touch outside the focused Assistant panel is reported with its place.')

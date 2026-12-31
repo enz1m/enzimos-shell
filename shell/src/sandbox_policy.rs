@@ -149,6 +149,14 @@ impl Category {
         (Self::Filesystems, "filesystems"),
         (Self::Persistent, "persistent"),
     ];
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::LISTS
+            .iter()
+            .map(|(category, _)| *category)
+            .chain([Self::SessionBus, Self::SystemBus])
+            .find(|category| category.key() == key)
+    }
     /// The worker's name for edits.
     #[must_use]
     pub fn key(self) -> &'static str {
@@ -336,6 +344,56 @@ fn list(value: &str) -> Vec<String> {
         items.push(current);
     }
     items
+}
+
+/// The plain name of an access Flatpak calls `name`.
+#[must_use]
+pub fn known_access(category: Category, name: &str) -> Option<&'static str> {
+    Some(match (category, name) {
+        (Category::Shared, "network") => tr("shell-network"),
+        (Category::Shared, "ipc") => tr("shell-shared-memory-with-other-programs"),
+        (Category::Sockets, "x11") => "X11 display",
+        (Category::Sockets, "fallback-x11") => tr("shell-x11-display-when-wayland-is-missing"),
+        (Category::Sockets, "wayland") => tr("shell-wayland-display"),
+        (Category::Sockets, "pulseaudio") => tr("shell-sound-and-microphones-pulseaudio"),
+        (Category::Sockets, "session-bus") => tr("shell-every-session-service"),
+        (Category::Sockets, "system-bus") => tr("shell-every-system-service"),
+        (Category::Sockets, "ssh-auth") => tr("shell-ssh-keys"),
+        (Category::Sockets, "pcsc") => tr("shell-smart-cards"),
+        (Category::Sockets, "cups") => tr("shell-printing"),
+        (Category::Sockets, "gpg-agent") => tr("shell-gpg-keys"),
+        (Category::Devices, "all") => tr("shell-all-devices"),
+        (Category::Devices, "dri") => tr("shell-graphics-acceleration"),
+        (Category::Devices, "kvm") => tr("shell-virtual-machines"),
+        (Category::Devices, "shm") => tr("shell-shared-memory-devices"),
+        (Category::Devices, "input") => tr("shell-input-devices"),
+        (Category::Devices, "usb") => tr("shell-usb-devices"),
+        (Category::Features, "devel") => tr("shell-debugging-other-programs"),
+        (Category::Features, "multiarch") => tr("shell-32-bit-programs"),
+        (Category::Features, "bluetooth") => tr("shell-bluetooth"),
+        (Category::Features, "canbus") => tr("shell-can-bus"),
+        (Category::Features, "per-app-dev-shm") => tr("shell-private-shared-memory"),
+        (Category::Filesystems, "host") => tr("shell-all-files"),
+        (Category::Filesystems, "host-os") => tr("shell-system-files"),
+        (Category::Filesystems, "host-etc") => tr("shell-system-settings-files"),
+        (Category::Filesystems, "home") => tr("shell-home-folder"),
+        (Category::Filesystems, "xdg-download") => tr("shell-downloads"),
+        (Category::Filesystems, "xdg-documents") => tr("shell-documents"),
+        (Category::Filesystems, "xdg-music") => tr("shell-music"),
+        (Category::Filesystems, "xdg-pictures") => tr("shell-pictures"),
+        (Category::Filesystems, "xdg-videos") => tr("shell-videos"),
+        (Category::Filesystems, "xdg-desktop") => tr("shell-desktop-folder"),
+        (Category::SystemBus, "org.freedesktop.Avahi") => tr("shell-find-network-devices"),
+        (Category::SystemBus, "org.bluez") => tr("shell-bluetooth"),
+        (Category::SystemBus, "org.freedesktop.GeoClue2") => tr("shell-location"),
+        (Category::SessionBus, "org.freedesktop.Notifications") => tr("shell-notifications"),
+        (Category::SessionBus, "org.a11y.Bus") => tr("shell-accessibility-services"),
+        (Category::SessionBus, "com.canonical.Unity") => tr("shell-access-icon-progress"),
+        (Category::SessionBus, "org.freedesktop.Flatpak" | "org.freedesktop.systemd1") => {
+            tr("shell-access-outside-sandbox")
+        }
+        _ => return None,
+    })
 }
 
 fn bare(item: &str) -> &str {
@@ -637,6 +695,34 @@ pub async fn inspect(app_id: String) -> Result<Snapshot, String> {
         parse(&call(json!({"schema_version": 1, "method": "inspect", "subject": {"app_id": app_id, "scope": scope}})).await?, &app_id, &scope)
     })
     .await
+}
+
+/// What each second metadata gives an app that the first did not, by the
+/// comparison the service uses for its own reviews.
+pub async fn new_access(pairs: &[(&str, &str)]) -> Result<Vec<Vec<(Category, String)>>, String> {
+    let mut found = Vec::new();
+    for pairs in pairs.chunks(64) {
+        let apps: Vec<Value> = pairs
+            .iter()
+            .map(|(previous, current)| json!({"previous": previous, "current": current}))
+            .collect();
+        let request = json!({"schema_version": 1, "method": "access.compare", "apps": apps});
+        let result = call(request).await?;
+        let added = result["added"]
+            .as_array()
+            .filter(|added| added.len() == pairs.len())
+            .ok_or_else(|| tr("shell-the-permissions-service-answered-in-an-unknown-form"))?;
+        found.extend(added.iter().map(|access| {
+            let access = access.as_array().into_iter().flatten();
+            access
+                .filter_map(|pair| {
+                    let category = Category::from_key(pair[0].as_str()?)?;
+                    Some((category, pair[1].as_str()?.to_owned()))
+                })
+                .collect()
+        }));
+    }
+    Ok(found)
 }
 
 /// One edit: allow or deny `value` in `category`.

@@ -85,6 +85,8 @@ pub struct Permissions {
     pub portal_error: Option<String>,
     /// Whether a location provider (GeoClue) can be started on this system.
     pub location_provider: bool,
+    /// Access updates brought that Settings has not shown yet.
+    pub new_access: std::collections::BTreeMap<String, crate::new_access::Unseen>,
 }
 
 /// The apps whose name or id contains `query`, ignoring case: names that
@@ -367,6 +369,7 @@ pub async fn read() -> Permissions {
             error: Some(tr("shell-app-inventory-took-too-long").into()),
             portal_error: None,
             location_provider: location_provider(),
+            new_access: Default::default(),
         },
     }
 }
@@ -381,6 +384,7 @@ async fn read_now(flatpak: &std::path::Path) -> Permissions {
                 error: None,
                 portal_error: None,
                 location_provider,
+                new_access: Default::default(),
             };
         }
         Err(Some(error)) => {
@@ -389,6 +393,7 @@ async fn read_now(flatpak: &std::path::Path) -> Permissions {
                 error: Some(error),
                 portal_error: None,
                 location_provider,
+                new_access: Default::default(),
             };
         }
     };
@@ -428,6 +433,7 @@ async fn read_now(flatpak: &std::path::Path) -> Permissions {
                     error: Some(error),
                     portal_error: None,
                     location_provider,
+                    new_access: Default::default(),
                 };
             }
         };
@@ -468,6 +474,7 @@ async fn read_now(flatpak: &std::path::Path) -> Permissions {
         error: None,
         portal_error,
         location_provider,
+        new_access: crate::new_access::unseen().await,
     }
 }
 

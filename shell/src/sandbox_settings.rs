@@ -1,5 +1,6 @@
 use super::{Message as ParentMessage, SettingsApp};
 use enzimos_shell::i18n::tr;
+use enzimos_shell::new_access::{self, Declared, Unseen};
 use enzimos_shell::sandbox_policy::{self, Category, Edit, Entry, Grant, Portals, Snapshot, Source};
 use enzimos_shell::tr;
 use enzui_widgets::{
@@ -8,9 +9,41 @@ use enzui_widgets::{
 };
 use iced::{Element, Task, widget::column};
 
+const FIRST_NEW: &str = "sandbox-new";
+
+/// The app list's marks for this visit, and what the dialogs already showed.
+#[derive(Default)]
+pub(super) struct NewAccess {
+    /// Apps listed first, with whether they are still highlighted.
+    marked: std::collections::BTreeMap<String, bool>,
+    shown: std::collections::BTreeMap<String, Declared>,
+}
+
+impl NewAccess {
+    pub(super) fn leave(&mut self) {
+        self.marked.clear();
+    }
+    pub(super) fn marks(&self, app: &str) -> bool {
+        self.marked.get(app) == Some(&true)
+    }
+    /// A reviewed app keeps its place until the page is left.
+    pub(super) fn first(&self, app: &str) -> bool {
+        self.marked.contains_key(app)
+    }
+}
+
+fn remember(declared: Declared, reviewed: bool) -> Task<ParentMessage> {
+    Task::future(tokio::task::spawn_blocking(move || {
+        new_access::mark_seen(declared, reviewed);
+    }))
+    .discard()
+}
+
 #[derive(Default)]
 pub(super) struct State {
     open: Option<String>,
+    /// Access an update brought, highlighted while this review is open.
+    new: Unseen,
     requested: Option<String>,
     generation: u64,
     snapshot: Option<Result<Snapshot, String>>,
@@ -54,42 +87,7 @@ fn label(entry: &Entry) -> String {
         .value
         .split_once(':')
         .map_or((entry.value.as_str(), ""), |(name, mode)| (name, mode));
-    let known = match (entry.category, name) {
-        (Category::Shared, "network") => tr("shell-network"),
-        (Category::Shared, "ipc") => tr("shell-shared-memory-with-other-programs"),
-        (Category::Sockets, "x11") => "X11 display",
-        (Category::Sockets, "fallback-x11") => tr("shell-x11-display-when-wayland-is-missing"),
-        (Category::Sockets, "wayland") => tr("shell-wayland-display"),
-        (Category::Sockets, "pulseaudio") => tr("shell-sound-and-microphones-pulseaudio"),
-        (Category::Sockets, "session-bus") => tr("shell-every-session-service"),
-        (Category::Sockets, "system-bus") => tr("shell-every-system-service"),
-        (Category::Sockets, "ssh-auth") => tr("shell-ssh-keys"),
-        (Category::Sockets, "pcsc") => tr("shell-smart-cards"),
-        (Category::Sockets, "cups") => tr("shell-printing"),
-        (Category::Sockets, "gpg-agent") => tr("shell-gpg-keys"),
-        (Category::Devices, "all") => tr("shell-all-devices"),
-        (Category::Devices, "dri") => tr("shell-graphics-acceleration"),
-        (Category::Devices, "kvm") => tr("shell-virtual-machines"),
-        (Category::Devices, "shm") => tr("shell-shared-memory-devices"),
-        (Category::Devices, "input") => tr("shell-input-devices"),
-        (Category::Devices, "usb") => tr("shell-usb-devices"),
-        (Category::Features, "devel") => tr("shell-debugging-other-programs"),
-        (Category::Features, "multiarch") => tr("shell-32-bit-programs"),
-        (Category::Features, "bluetooth") => tr("shell-bluetooth"),
-        (Category::Features, "canbus") => tr("shell-can-bus"),
-        (Category::Features, "per-app-dev-shm") => tr("shell-private-shared-memory"),
-        (Category::Filesystems, "host") => tr("shell-all-files"),
-        (Category::Filesystems, "host-os") => tr("shell-system-files"),
-        (Category::Filesystems, "host-etc") => tr("shell-system-settings-files"),
-        (Category::Filesystems, "home") => tr("shell-home-folder"),
-        (Category::Filesystems, "xdg-download") => tr("shell-downloads"),
-        (Category::Filesystems, "xdg-documents") => tr("shell-documents"),
-        (Category::Filesystems, "xdg-music") => tr("shell-music"),
-        (Category::Filesystems, "xdg-pictures") => tr("shell-pictures"),
-        (Category::Filesystems, "xdg-videos") => tr("shell-videos"),
-        (Category::Filesystems, "xdg-desktop") => tr("shell-desktop-folder"),
-        _ => "",
-    };
+    let known = sandbox_policy::known_access(entry.category, name).unwrap_or_default();
     let name = if known.is_empty() {
         name.to_owned()
     } else {
@@ -106,7 +104,79 @@ fn label(entry: &Entry) -> String {
     }
 }
 
+/// Whether this row shows access that an update brought.
+fn is_new(new: &Unseen, entry: &Entry) -> bool {
+    entry.allowed
+        && new
+            .access
+            .iter()
+            .any(|new| new_access::same(new, entry.category, &entry.value))
+}
+
 impl SettingsApp {
+    /// Marks the apps with new access in the list, on its first visit only.
+    pub(super) fn mark_new_access(&mut self) -> Task<ParentMessage> {
+        if self.page != enzimos_shell::settings_catalog::Category::PrivacySecurity {
+            return Task::none();
+        }
+        let Some(unseen) = self.unseen_access() else {
+            return Task::none();
+        };
+        let fresh: Vec<(String, Declared)> = unseen
+            .iter()
+            .filter(|(app, new)| {
+                !new.listed
+                    && !self.new_access.marked.contains_key(*app)
+                    && self.new_access.shown.get(*app) != Some(&new.declared)
+            })
+            .map(|(app, new)| (app.clone(), new.declared.clone()))
+            .collect();
+        if fresh.is_empty() {
+            return Task::none();
+        }
+        let mut declared = Declared::new();
+        for (app, refs) in fresh {
+            self.new_access.marked.insert(app, true);
+            declared.extend(refs);
+        }
+        remember(declared, false)
+    }
+
+    /// The new access to highlight in the review of `app`.
+    fn unshown_access(&self, app: &str) -> Unseen {
+        self.unseen_access()
+            .and_then(|unseen| unseen.get(app))
+            .filter(|new| self.new_access.shown.get(app) != Some(&new.declared))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Scrolls to the first new row once everything above it is known. Only
+    /// then has the person seen it, and it is not highlighted again.
+    fn reveal_new_access(&mut self) -> Task<ParentMessage> {
+        let (Some(app), Some(Ok(snapshot)), Some(_), Some(window)) = (
+            &self.sandbox.open,
+            &self.sandbox.snapshot,
+            &self.sandbox.portals,
+            self.window,
+        ) else {
+            return Task::none();
+        };
+        let new = &self.sandbox.new;
+        if !snapshot.entries.iter().any(|entry| is_new(new, entry)) {
+            return Task::none();
+        }
+        if let Some(highlighted) = self.new_access.marked.get_mut(app) {
+            *highlighted = false;
+        }
+        let shown = new.declared.clone();
+        self.new_access.shown.insert(app.clone(), shown.clone());
+        Task::batch([
+            iced_runtime::task::widget_in(window, enzui_core::focus::reveal_id(FIRST_NEW.into())),
+            remember(shown, true),
+        ])
+    }
+
     pub(super) fn request_permissions(&mut self, id: String) -> Task<ParentMessage> {
         self.sandbox.requested = Some(id);
         self.resume_permissions()
@@ -169,7 +239,10 @@ impl SettingsApp {
                 if self.closing {
                     return Task::none();
                 }
+                let new = self.unshown_access(&app);
+                let state = &mut self.sandbox;
                 let mut next = State::default();
+                next.new = new;
                 next.open = Some(app.clone());
                 next.generation = generation;
                 next.busy = worker;
@@ -230,7 +303,7 @@ impl SettingsApp {
             {
                 state.busy = false;
                 state.snapshot = Some(result);
-                Task::none()
+                self.reveal_new_access()
             }
             Message::Applied(generation, operation, app, result)
                 if !self.closing
@@ -260,7 +333,7 @@ impl SettingsApp {
                     && state.pending.is_none() =>
             {
                 state.portals = Some(result);
-                Task::none()
+                self.reveal_new_access()
             }
             Message::Portals(..) => Task::none(),
             Message::Answer(generation, token, grant, allow) => {
@@ -580,6 +653,7 @@ impl SettingsApp {
         body = body.push(note(
             tr("shell-access-the-app-was-installed-with-as-flatpak-computes-it-changes-are-yours-a").into()
         ));
+        let mut first_new = true;
         for category in [
             Category::Shared,
             Category::Sockets,
@@ -627,12 +701,11 @@ impl SettingsApp {
                         entry.value,
                         entry.detail.as_deref().unwrap_or("")
                     ),
-                    Category::SystemBus if entry.value == "org.freedesktop.Avahi" => {
-                        tr("shell-find-network-devices").to_owned()
+                    Category::SessionBus | Category::SystemBus => {
+                        sandbox_policy::known_access(category, &entry.value)
+                            .map_or_else(|| entry.value.clone(), str::to_owned)
                     }
-                    Category::SessionBus | Category::SystemBus | Category::Persistent => {
-                        entry.value.clone()
-                    }
+                    Category::Persistent => entry.value.clone(),
                     _ => label(entry),
                 };
                 let row = crate::settings_app::settings_row(title)
@@ -705,7 +778,18 @@ impl SettingsApp {
                         })
                     }
                 };
-                body = body.push(row.enabled(live || !entry.editable).into_element());
+                let row = row.enabled(live || !entry.editable).into_element();
+                let new = is_new(&self.sandbox.new, entry);
+                body = body.push(if new {
+                    let id = if std::mem::take(&mut first_new) {
+                        FIRST_NEW.to_owned()
+                    } else {
+                        format!("sandbox-new-{category:?}-{}", entry.value)
+                    };
+                    self.mark_new(id, row)
+                } else {
+                    row
+                });
             }
         }
         if !snapshot.unknown.is_empty() {

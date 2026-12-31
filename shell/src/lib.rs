@@ -137,6 +137,7 @@ pub mod recording;
 pub mod mesh;
 pub mod remote_access;
 pub mod reveal;
+pub mod new_access;
 pub mod sandbox_policy;
 pub mod screen_capture;
 pub mod screen_time;

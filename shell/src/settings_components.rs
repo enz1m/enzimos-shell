@@ -184,6 +184,27 @@ impl SettingsApp {
         if self.highlighted != Some(key) || opacity == 0.0 || self.in_popup() {
             return target.into();
         }
+        self.highlight_box(target, radius, opacity)
+    }
+    /// Highlights something an update brought, for as long as it is shown.
+    pub(super) fn mark_new<'a>(
+        &self,
+        id: String,
+        content: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let target = container(content).id(self.scoped(id)).width(Length::Fill);
+        if self.in_popup() {
+            return target.into();
+        }
+        let radius = enzui_theme::text_defaults::shape_radius(|shape| shape.row);
+        self.highlight_box(target, radius, 1.0)
+    }
+    fn highlight_box<'a>(
+        &self,
+        target: iced::widget::Container<'a, Message>,
+        radius: f32,
+        opacity: f32,
+    ) -> Element<'a, Message> {
         let accent = self.tokens().palette.accent;
         target
             .style(move |_| container::Style {

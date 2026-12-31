@@ -339,6 +339,7 @@ impl SettingsApp {
         self.storage.leave();
         if target != self.page {
             self.error = None;
+            self.new_access.leave();
         }
     }
 

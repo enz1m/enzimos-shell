@@ -930,6 +930,7 @@ impl SettingsApp {
                 }
                 if panel == Panel::Apps {
                     return Task::batch([
+                        self.mark_new_access(),
                         self.resume_permissions(),
                         self.read_page_left_waiting(panel),
                     ]);
@@ -1535,6 +1536,14 @@ impl SettingsApp {
             }
         }
         Some(reading)
+    }
+    pub(super) fn unseen_access(
+        &self,
+    ) -> Option<&std::collections::BTreeMap<String, enzimos_shell::new_access::Unseen>> {
+        match self.system.readings.get(&Panel::Apps)? {
+            Reading::Apps(apps) => Some(&apps.permissions.new_access),
+            _ => None,
+        }
     }
     fn system_writes(&self) -> bool {
         self.system.backend.writes_allowed && self.controls_live()

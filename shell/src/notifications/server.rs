@@ -131,7 +131,6 @@ pub enum Event {
     PostedSetupWork(Result<(), String>),
     Launch(crate::search::AppTarget),
     AppPermissions(String),
-    ReviewUpdate(String),
     ReviewRepair,
     Settings(&'static str),
     Confirm(crate::system_controls::Action),
@@ -246,7 +245,6 @@ struct Service {
     update_status: Option<super::maintenance::Update>,
     setup_notice: Option<u32>,
     setup_recovery: bool,
-    unread_access: access::Changes,
     alarms: BTreeMap<crate::alarms::Source, u32>,
 }
 impl Service {
@@ -1328,12 +1326,12 @@ pub async fn run_initialized(
         update_status: None,
         setup_notice: None,
         setup_recovery: false,
-        unread_access: Vec::new(),
         alarms: BTreeMap::new(),
     };
     events
         .try_send(Event::Ready(epoch))
         .map_err(|_| tr("shell-notification-consumer-is-unavailable"))?;
+    service.withdraw_access_reviews();
     service.publish(&snapshots, 0);
     // Expiry and toast motion tick every 250 ms while a notification shows;
     // with none, only history pruning remains, which a slow tick covers.
@@ -1345,7 +1343,7 @@ pub async fn run_initialized(
         })
     };
     let mut next = tokio::time::Instant::now() + period(&service);
-    let access = access::events();
+    let access = access::updates();
     tokio::pin!(access);
     let mut ticked = false;
     let dialog_changes = crate::workspaces::deferred_dialog_changes(
@@ -1362,7 +1360,7 @@ pub async fn run_initialized(
             () = service.connection.closed() => break Err(tr("shell-notification-bus-connection-closed").into()),
             () = service.identity.closed() => break Err(tr("shell-notification-identity-connection-closed").into()),
             () = tokio::time::sleep_until(next) => { ticked = true; service.bring_back_due().await; let closed = service.model.expire(Instant::now(), wall_ms()); close_signals(&service.connection, closed).await },
-            Some(()) = access.next() => service.access_notices().await,
+            Some(updates) = access.next() => service.access_notice(&updates).await,
             command = commands.recv() => match command { Some(command) => service.command(command, &events).await, None => break Ok(()) },
             Some(()) = dialog_changes.next() => service.refresh_prompts().await,
             message = incoming.next() => match message { Some(Ok(message)) => service.method(message, &events).await, _ => break Err(tr("shell-notification-method-stream-ended").into()) },

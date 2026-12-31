@@ -1018,23 +1018,6 @@ impl Shell {
                         ShellMessage::NoticePosted,
                     ),
                 ]),
-                Update::Operation(server::Event::ReviewUpdate(app)) => Task::batch([
-                    self.close_notifications(),
-                    self.close_controls_for_panel(),
-                    Task::perform(
-                        async move {
-                            let mut child = tokio::process::Command::new("/usr/bin/enzim-store")
-                                .arg(format!("enzim-store:review/{app}"))
-                                .spawn()
-                                .map_err(|error| error.to_string())?;
-                            tokio::spawn(async move {
-                                let _ = child.wait().await;
-                            });
-                            Ok(())
-                        },
-                        ShellMessage::NoticePosted,
-                    ),
-                ]),
                 Update::Operation(server::Event::AppPermissions(app)) => {
                     let compositor = self.compositor.clone();
                     let root = self.root.clone();

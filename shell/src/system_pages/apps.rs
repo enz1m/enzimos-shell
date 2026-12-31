@@ -473,7 +473,9 @@ impl SettingsApp {
                         },
                     ),
                 );
-                let shown = enzimos_shell::app_permissions::matching(apps, self.sandbox_filter());
+                let mut shown =
+                    enzimos_shell::app_permissions::matching(apps, self.sandbox_filter());
+                shown.sort_by_key(|app| !self.new_access.first(&app.id));
                 if shown.is_empty() {
                     rows = rows.push(self.info_row(
                         "search",
@@ -482,7 +484,12 @@ impl SettingsApp {
                     ));
                 }
                 for app in shown {
-                    rows = rows.push(self.permission_app_row(app));
+                    let row = self.permission_app_row(app);
+                    rows = rows.push(if self.new_access.marks(&app.id) {
+                        self.mark_new(format!("app-permissions-new-{}", app.id), row)
+                    } else {
+                        row
+                    });
                 }
             }
         }

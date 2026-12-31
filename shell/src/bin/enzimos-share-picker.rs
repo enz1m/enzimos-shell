@@ -601,9 +601,16 @@ impl App {
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
             let palette = &self.themes.theme().palette;
-            let heading = match &self.app_name {
+            let site = self.request.site.as_ref();
+            let heading = match site.or(self.app_name.as_ref()) {
                 Some(name) => tr!("shell-share-picker-title-app", "app" => name.clone()),
                 None => tr("shell-share-picker-title").to_owned(),
+            };
+            let subtitle = match (site, &self.app_name) {
+                (Some(_), Some(app)) => {
+                    tr!("shell-share-picker-subtitle-site", "app" => app.clone())
+                }
+                _ => tr("shell-share-picker-subtitle").to_owned(),
             };
             let header = row![
                 Self::icon(self.app_icon.as_ref(), "screen-share", 40.0),
@@ -611,12 +618,14 @@ impl App {
                     enz_text(heading)
                         .size(TextSize::Title3)
                         .weight_rung(enzui_theme::WeightRung::Semibold)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         .into_element(),
-                    enz_text(tr("shell-share-picker-subtitle"))
+                    enz_text(subtitle)
                         .size(TextSize::Footnote)
                         .muted_on(palette.surface)
                         .into_element(),
                 ]
+                .width(Length::Fill)
                 .spacing(2),
             ]
             .spacing(12)

@@ -5783,6 +5783,7 @@ shell-share-picker-window-title = Képernyő megosztása
 shell-share-picker-title = Egy alkalmazás látni szeretné a képernyőt
 shell-share-picker-title-app = A(z) { $app } látni szeretné a képernyőt
 shell-share-picker-subtitle = Válassza ki, mit láthat.
+shell-share-picker-subtitle-site = Itt: { $app }. Válassza ki, mit láthat a webhely.
 shell-share-picker-what = Mit szeretne megosztani
 shell-share-picker-screens = Képernyők
 shell-share-picker-windows = Ablakok

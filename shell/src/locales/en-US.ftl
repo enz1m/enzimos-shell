@@ -5864,6 +5864,7 @@ shell-share-picker-window-title = Share your screen
 shell-share-picker-title = An app wants to see your screen
 shell-share-picker-title-app = { $app } wants to see your screen
 shell-share-picker-subtitle = Choose what it can see.
+shell-share-picker-subtitle-site = In { $app }. Choose what the site can see.
 shell-share-picker-what = What to share
 shell-share-picker-screens = Screens
 shell-share-picker-windows = Windows

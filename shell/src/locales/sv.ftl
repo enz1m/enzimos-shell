@@ -5795,6 +5795,7 @@ shell-share-picker-window-title = Dela din skärm
 shell-share-picker-title = En app vill se din skärm
 shell-share-picker-title-app = { $app } vill se din skärm
 shell-share-picker-subtitle = Välj vad den får se.
+shell-share-picker-subtitle-site = I { $app }. Välj vad webbplatsen får se.
 shell-share-picker-what = Vad som ska delas
 shell-share-picker-screens = Skärmar
 shell-share-picker-windows = Fönster

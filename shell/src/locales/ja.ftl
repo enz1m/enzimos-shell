@@ -5822,6 +5822,7 @@ shell-share-picker-window-title = 画面を共有する
 shell-share-picker-title = アプリがあなたの画面を見ようとしています
 shell-share-picker-title-app = { $app } があなたの画面を見たいと言っています
 shell-share-picker-subtitle = 見えるものを選択してください。
+shell-share-picker-subtitle-site = { $app } で開いています。サイトに見せるものを選択してください。
 shell-share-picker-what = 何を共有するか
 shell-share-picker-screens = スクリーン
 shell-share-picker-windows = Windows

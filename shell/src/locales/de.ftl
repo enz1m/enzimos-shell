@@ -5795,6 +5795,7 @@ shell-share-picker-window-title = Bildschirm freigeben
 shell-share-picker-title = Eine App möchte Ihren Bildschirm sehen
 shell-share-picker-title-app = { $app } möchte Ihren Bildschirm sehen
 shell-share-picker-subtitle = Wählen Sie, was sie sehen darf.
+shell-share-picker-subtitle-site = In { $app }. Wählen Sie, was die Website sehen darf.
 shell-share-picker-what = Was freigegeben werden soll
 shell-share-picker-screens = Bildschirme
 shell-share-picker-windows = Fenster

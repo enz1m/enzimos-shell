@@ -35,6 +35,8 @@ pub enum Remember {
 pub struct Request {
     /// The requesting app's ID, empty for host apps without one.
     pub app_id: String,
+    /// The website a browser asks for, which the portal took from the browser's engine.
+    pub site: Option<String>,
     /// How long the portal can remember the choice, if at all.
     pub remember: Option<Remember>,
     /// Whether the portal verified the app and can always allow it.
@@ -51,6 +53,9 @@ impl Request {
     pub fn new(env: impl Fn(&str) -> Option<String>) -> Self {
         Self {
             app_id: env("XDPH_APP_ID").unwrap_or_default().trim().to_owned(),
+            site: env("XDPH_SITE")
+                .filter(|site| !site.is_empty())
+                .map(|site| recognizable_end(&site)),
             remember: match env("XDPH_REMEMBER").as_deref() {
                 Some("signout") => Some(Remember::UntilSignOut),
                 Some("close") => Some(Remember::UntilClose),
@@ -64,6 +69,15 @@ impl Request {
                 .filter(|window| !crate::workspaces::is_shell_surface(&window.class))
                 .collect(),
         }
+    }
+}
+
+/// A host with its end in view, which is what tells one site from another. A long one loses its start.
+fn recognizable_end(host: &str) -> String {
+    const LONGEST: usize = 64;
+    match host.char_indices().rev().nth(LONGEST - 1) {
+        Some((start, _)) if start > 0 => format!("…{}", host.split_at(start).1),
+        _ => host.to_owned(),
     }
 }
 
@@ -344,6 +358,18 @@ pub fn app_names(windows: &[SharedWindow]) -> HashMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_site_keeps_its_end() {
+        let request = |site: &str| {
+            let site = site.to_owned();
+            Request::new(move |key| (key == "XDPH_SITE").then(|| site.clone())).site
+        };
+        assert_eq!(request(""), None);
+        assert_eq!(request("meet.example").as_deref(), Some("meet.example"));
+        let shown = request(&format!("meet.example.{}evil.example", "a.".repeat(100))).unwrap();
+        assert!(shown.starts_with('…') && shown.ends_with("a.evil.example"));
+    }
 
     #[test]
     fn a_window_is_never_always_allowed() {

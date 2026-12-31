@@ -5846,6 +5846,7 @@ shell-share-picker-window-title = Поделитесь своим экраном
 shell-share-picker-title = Приложение хочет видеть ваш экран
 shell-share-picker-title-app = { $app } хочет видеть ваш экран
 shell-share-picker-subtitle = Выберите то, что он может видеть.
+shell-share-picker-subtitle-site = В приложении { $app }. Выберите, что может видеть сайт.
 shell-share-picker-what = Чем поделиться
 shell-share-picker-screens = Экраны
 shell-share-picker-windows = Windows

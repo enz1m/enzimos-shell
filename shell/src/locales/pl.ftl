@@ -5841,6 +5841,7 @@ shell-share-picker-window-title = Udostępnij ekran
 shell-share-picker-title = Aplikacja chce widzieć twój ekran
 shell-share-picker-title-app = { $app } chce widzieć twój ekran
 shell-share-picker-subtitle = Wybierz, co może widzieć.
+shell-share-picker-subtitle-site = W aplikacji { $app }. Wybierz, co może widzieć witryna.
 shell-share-picker-what = Co udostępnić
 shell-share-picker-screens = Ekrany
 shell-share-picker-windows = Okna

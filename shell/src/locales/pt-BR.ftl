@@ -5795,6 +5795,7 @@ shell-share-picker-window-title = Compartilhar sua tela
 shell-share-picker-title = Um app quer ver sua tela
 shell-share-picker-title-app = { $app } quer ver sua tela
 shell-share-picker-subtitle = Escolha o que ele pode ver.
+shell-share-picker-subtitle-site = No { $app }. Escolha o que o site pode ver.
 shell-share-picker-what = O que compartilhar
 shell-share-picker-screens = Telas
 shell-share-picker-windows = Janelas

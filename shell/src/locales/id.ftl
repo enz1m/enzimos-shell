@@ -5822,6 +5822,7 @@ shell-share-picker-window-title = Bagikan layar Anda
 shell-share-picker-title = Sebuah aplikasi ingin melihat layar Anda
 shell-share-picker-title-app = { $app } ingin melihat layar Anda
 shell-share-picker-subtitle = Pilih apa yang bisa dilihatnya.
+shell-share-picker-subtitle-site = Di { $app }. Pilih apa yang bisa dilihat situs ini.
 shell-share-picker-what = Apa yang harus dibagikan
 shell-share-picker-screens = Layar
 shell-share-picker-windows = Windows

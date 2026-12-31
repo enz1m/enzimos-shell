@@ -19,6 +19,24 @@ use iced::{
 
 pub(super) const FRAME_SIZES: [Metric; 4] = [Metric::Frame, Metric::Radius, Metric::Bar, Metric::Rail];
 
+const PAGE_PADDING: f32 = 24.0;
+/// The widest a page's cards grow, so a label stays near its value.
+const PAGE_WIDTH: f32 = 900.0;
+
+fn page_column<'a>(key: String, body: Column<'a, Message>) -> Element<'a, Message> {
+    let width = enzui_theme::text_scale::ui_px(PAGE_WIDTH).max(PAGE_WIDTH);
+    container(
+        container(enzui_widgets::keyed_column::keyed_column(vec![(
+            key,
+            body.into(),
+        )]))
+        .padding(PAGE_PADDING)
+        .width(Length::Fill.max(width + 2.0 * PAGE_PADDING)),
+    )
+    .center_x(Length::Fill)
+    .into()
+}
+
 impl SettingsApp {
     pub(super) fn metric_fields<'a>(&'a self, metrics: &[Metric]) -> Element<'a, Message> {
         let mut fields = column![].spacing(2);
@@ -1009,16 +1027,14 @@ impl SettingsApp {
             body = self.page_body(self.page, body, enabled);
         }
         let scroll = enz_scroll_view(
-            container(enzui_widgets::keyed_column::keyed_column(vec![(
+            page_column(
                 format!(
                     "{:?}:{}",
                     self.page,
                     self.subpage().unwrap_or_default(),
                 ),
-                body.into(),
-            )]))
-            .padding(24)
-            .width(Length::Fill),
+                body,
+            ),
         )
         .id("settings-scroll".into())
         .scrollbar_tokens(self.tokens().scrollbar)
@@ -1055,14 +1071,7 @@ impl SettingsApp {
             return None;
         }
         let body = self.page_body(page, column![].spacing(32), !self.closing);
-        let scroll = enz_scroll_view(
-            container(enzui_widgets::keyed_column::keyed_column(vec![(
-                format!("{page:?}:"),
-                body.into(),
-            )]))
-            .padding(24)
-            .width(Length::Fill),
-        )
+        let scroll = enz_scroll_view(page_column(format!("{page:?}:"), body))
         .id("settings-prewarm".into())
         .scrollbar_tokens(self.tokens().scrollbar)
         .backdrop(self.tokens().palette.background)

@@ -7721,6 +7721,7 @@ shell-search-mac-name = { $name } di Mac
 shell-search-windows-name = { $name } di Windows
 shell-app-not-updated = Tidak dapat memperbarui { $name }
 shell-app-update-no-space = Ruang disk kosong tidak cukup.
+shell-app-update-download-not-found = File unduhan tidak ditemukan. Sistem akan mencoba lagi nanti.
 shell-app-update-unknown = Penyebabnya tidak diketahui. Detailnya ada di jurnal sistem.
 shell-app-update-needs-missing = Sesuatu yang diperlukan aplikasi ini tidak tersedia.
 shell-app-update-not-offered = Aplikasi ini tidak ditawarkan lagi.

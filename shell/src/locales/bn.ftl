@@ -7740,6 +7740,7 @@ shell-search-mac-name = Mac-এ { $name }
 shell-search-windows-name = Windows-এ { $name }
 shell-app-not-updated = আপডেট করা যায়নি { $name }
 shell-app-update-no-space = ডিস্কে যথেষ্ট খালি জায়গা নেই।
+shell-app-update-download-not-found = ডাউনলোডের ফাইলটি পাওয়া যায়নি। সিস্টেম পরে আবার চেষ্টা করবে।
 shell-app-update-unknown = কারণ জানা যায়নি। বিস্তারিত সিস্টেম জার্নালে আছে।
 shell-app-update-needs-missing = এই অ্যাপের প্রয়োজনীয় কিছু পাওয়া যাচ্ছে না।
 shell-app-update-not-offered = এই অ্যাপটি আর দেওয়া হয় না।

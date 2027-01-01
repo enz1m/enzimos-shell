@@ -7788,6 +7788,7 @@ shell-search-mac-name = { $name } на Mac
 shell-search-windows-name = { $name } в Windows
 shell-app-not-updated = Не удалось обновить { $name }
 shell-app-update-no-space = Недостаточно свободного места на диске.
+shell-app-update-download-not-found = Файл для скачивания не найден. Система повторит попытку позже.
 shell-app-update-unknown = Причина неизвестна. Подробности есть в системном журнале.
 shell-app-update-needs-missing = Недоступно то, что нужно этому приложению.
 shell-app-update-not-offered = Это приложение больше не предлагается.

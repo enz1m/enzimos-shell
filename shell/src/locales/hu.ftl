@@ -7691,6 +7691,7 @@ shell-search-mac-name = { $name } Macen
 shell-search-windows-name = { $name } Windows alatt
 shell-app-not-updated = Nem sikerült frissíteni: { $name }
 shell-app-update-no-space = Nincs elég szabad hely a lemezen.
+shell-app-update-download-not-found = A letöltendő fájl nem található. A rendszer később újra megpróbálja.
 shell-app-update-unknown = Az ok nem ismert. A részletek a rendszernaplóban vannak.
 shell-app-update-needs-missing = Valami, amire az alkalmazásnak szüksége van, nem érhető el.
 shell-app-update-not-offered = Ez az alkalmazás már nem érhető el a kínálatban.

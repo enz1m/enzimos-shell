@@ -7721,6 +7721,7 @@ shell-search-mac-name = Mac 上的 { $name }
 shell-search-windows-name = Windows 中的 { $name }
 shell-app-not-updated = 无法更新 { $name }
 shell-app-update-no-space = 磁盘可用空间不足。
+shell-app-update-download-not-found = 找不到要下载的文件。系统稍后会自动重试。
 shell-app-update-unknown = 原因未知。系统日志中有详细信息。
 shell-app-update-needs-missing = 此应用所需的内容不可用。
 shell-app-update-not-offered = 此应用已不再提供。

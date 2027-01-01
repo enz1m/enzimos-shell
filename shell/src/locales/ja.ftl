@@ -7721,6 +7721,7 @@ shell-search-mac-name = Mac の { $name }
 shell-search-windows-name = Windows の { $name }
 shell-app-not-updated = { $name } を更新できませんでした
 shell-app-update-no-space = ディスクの空き容量が足りません。
+shell-app-update-download-not-found = ダウンロードするファイルが見つかりませんでした。後で自動的に再試行します。
 shell-app-update-unknown = 理由は不明です。詳細はシステムジャーナルにあります。
 shell-app-update-needs-missing = このアプリに必要なものが利用できません。
 shell-app-update-not-offered = このアプリは提供が終了しました。

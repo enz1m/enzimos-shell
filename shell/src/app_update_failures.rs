@@ -73,6 +73,7 @@ fn parse(list: &str) -> Vec<Failure> {
 
 fn reason(code: &str) -> &'static str {
     tr(match code {
+        "download-not-found" => "shell-app-update-download-not-found",
         "out-of-space" => "shell-app-update-no-space",
         "runtime-unavailable" => "shell-app-update-needs-missing",
         "app-not-found" | "app-not-resolved" | "remote-not-found" => "shell-app-update-not-offered",

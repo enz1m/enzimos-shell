@@ -7703,6 +7703,7 @@ shell-search-mac-name = { $name } op een Mac
 shell-search-windows-name = { $name } in Windows
 shell-app-not-updated = { $name } kon niet worden bijgewerkt
 shell-app-update-no-space = Er is niet genoeg vrije schijfruimte.
+shell-app-update-download-not-found = De download is niet gevonden. Het systeem probeert het later opnieuw.
 shell-app-update-unknown = De reden is niet bekend. De details staan in het systeemlogboek.
 shell-app-update-needs-missing = Iets wat deze app nodig heeft, is niet beschikbaar.
 shell-app-update-not-offered = Deze app wordt niet meer aangeboden.

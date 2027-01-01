@@ -7703,6 +7703,7 @@ shell-search-mac-name = { $name } på Mac
 shell-search-windows-name = { $name } i Windows
 shell-app-not-updated = Det gick inte att uppdatera { $name }
 shell-app-update-no-space = Det finns inte tillräckligt med ledigt diskutrymme.
+shell-app-update-download-not-found = Filen kunde inte hittas. Systemet försöker hämta den igen senare.
 shell-app-update-unknown = Orsaken är okänd. Detaljerna finns i systemjournalen.
 shell-app-update-needs-missing = Något som appen behöver är inte tillgängligt.
 shell-app-update-not-offered = Appen erbjuds inte längre.

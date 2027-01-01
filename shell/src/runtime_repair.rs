@@ -47,6 +47,7 @@ struct Plan {
     predicted: Option<Activation>,
     packages: Vec<Package>,
     removed: Vec<Package>,
+    held: Vec<String>,
     action: &'static str,
 }
 
@@ -199,6 +200,7 @@ fn plan(view: Overview) -> PlanOutcome {
         removed,
         review_sha256: Some(review_sha256),
         predicted,
+        held,
     } = view.review
     else {
         return PlanOutcome::Error(ErrorState {
@@ -228,6 +230,7 @@ fn plan(view: Overview) -> PlanOutcome {
         predicted,
         packages,
         removed,
+        held,
         action,
     }))
 }
@@ -863,6 +866,7 @@ impl Prompt {
                         "count" => plan.removals
                     ));
                 }
+                count_parts.extend(plan.held.iter().cloned());
                 let mut rows = column![self.detail_row(
                     "package",
                     palette.tone_warning_fg,
@@ -1130,6 +1134,7 @@ fn format_cli_plan(plan: &Plan) -> (String, String) {
     if plan.removals > 0 {
         detail.push(enzimos_shell::tr!("shell-live-removals", "count" => plan.removals));
     }
+    detail.extend(plan.held.iter().cloned());
     let mut packages = Vec::new();
     for pkg in &plan.packages {
         packages.push(format!("{}  {}", pkg.name, pkg.version));

@@ -6748,6 +6748,11 @@ shell-live-failed-network = 无法下载更新。检查您的互联网连接，�
 shell-live-failed-sync = 无法到达更新服务器。检查您的互联网连接，然后重试。
 shell-live-failed-clock = 无法验证更新，因为时钟似乎有误。在“设置”>“{ shell-language-and-time }”中更正它，然后重试。
 shell-live-failed-manual = 这些更新需要“设置”无法做出的决定。在终端中使用 Pacman 安装它们。
+shell-live-failed-file = { $file } 妨碍了更新。它不属于任何软件包。
+shell-live-failed-file-owned = { $file } 妨碍了更新。它属于 { $package }。
+shell-live-failed-file-twice = { $package } 和 { $other } 都包含 { $file }，因此无法同时安装。
+shell-live-failed-dependency = { $package } 需要 { $dependency }。这些更新无法满足该要求。
+shell-live-failed-option = 此处不支持 Pacman 选项 { $option }。
 shell-live-failed-generic = 再试一次。如果一直失败，系统日志会包含详细信息。
 shell-live-changed-title = 更新已更改
 shell-live-changed-detail = 更新列表已更改。未安装任何内容。
@@ -6758,6 +6763,8 @@ shell-live-available-title = { $count ->
     [one]1 个可用更新
    *[other]{ $count } 可用更新
     }
+shell-live-held = 还将更新：{ $packages }
+shell-live-held-remove = 还将移除： { $packages }
 shell-live-removals = { $count ->
     [one]1 个包将被删除
    *[other]{ $count } 包将被删除

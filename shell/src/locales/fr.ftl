@@ -6699,6 +6699,11 @@ shell-live-failed-network = Les mises à jour n’ont pas pu être téléchargé
 shell-live-failed-sync = Impossible de joindre le serveur de mises à jour. Vérifiez votre connexion Internet, puis réessayez.
 shell-live-failed-clock = Les mises à jour n’ont pas pu être vérifiées, car l’horloge semble incorrecte. Corrigez-la dans Paramètres › { shell-language-and-time }, puis réessayez.
 shell-live-failed-manual = Ces mises à jour demandent une décision que Paramètres ne peut pas prendre. Installez-les avec Pacman dans un terminal.
+shell-live-failed-file = { $file } gêne l’installation. Ce fichier n’appartient à aucun paquet.
+shell-live-failed-file-owned = { $file } gêne l’installation. Ce fichier appartient à { $package }.
+shell-live-failed-file-twice = { $package } et { $other } ne peuvent pas être installés ensemble, car ils contiennent tous deux { $file }.
+shell-live-failed-dependency = { $package } a besoin de { $dependency }. Ces mises à jour ne satisfont pas cette dépendance.
+shell-live-failed-option = L’option Pacman { $option } n’est pas prise en charge ici.
 shell-live-failed-generic = Réessayez. Si l’échec persiste, le journal du système contient les détails.
 shell-live-changed-title = Les mises à jour ont changé
 shell-live-changed-detail = La liste des mises à jour a changé. Rien n’a été installé.
@@ -6709,6 +6714,8 @@ shell-live-available-title = { $count ->
     [one] 1 mise à jour disponible
    *[other] { $count } mises à jour disponibles
     }
+shell-live-held = Également mis à jour : { $packages }
+shell-live-held-remove = Également supprimés : { $packages }
 shell-live-removals = { $count ->
     [one] 1 paquet sera supprimé
    *[other] { $count } paquets seront supprimés

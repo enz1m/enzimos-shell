@@ -6699,6 +6699,11 @@ shell-live-failed-network = Die Aktualisierungen konnten nicht heruntergeladen w
 shell-live-failed-sync = Der Aktualisierungsserver war nicht erreichbar. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.
 shell-live-failed-clock = Die Aktualisierungen konnten nicht überprüft werden, weil die Uhrzeit offenbar nicht stimmt. Stellen Sie die Uhr unter Einstellungen › { shell-language-and-time } richtig und versuchen Sie es erneut.
 shell-live-failed-manual = Diese Aktualisierungen erfordern eine Entscheidung, die Einstellungen nicht treffen kann. Installieren Sie sie mit Pacman in einem Terminal.
+shell-live-failed-file = { $file } ist im Weg. Die Datei gehört zu keinem Paket.
+shell-live-failed-file-owned = { $file } ist im Weg. Die Datei gehört zu { $package }.
+shell-live-failed-file-twice = { $package } und { $other } lassen sich nicht zusammen installieren, weil beide { $file } enthalten.
+shell-live-failed-dependency = { $package } benötigt { $dependency }. Diese Aktualisierungen erfüllen diese Abhängigkeit nicht.
+shell-live-failed-option = Die Pacman-Option { $option } wird hier nicht unterstützt.
 shell-live-failed-generic = Versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, enthält das Systemprotokoll Details.
 shell-live-changed-title = Aktualisierungen haben sich geändert
 shell-live-changed-detail = Die Liste der Aktualisierungen hat sich geändert. Es wurde nichts installiert.
@@ -6709,6 +6714,8 @@ shell-live-available-title = { $count ->
     [one] 1 Aktualisierung verfügbar
    *[other] { $count } Aktualisierungen verfügbar
     }
+shell-live-held = Werden ebenfalls aktualisiert: { $packages }
+shell-live-held-remove = Werden ebenfalls entfernt: { $packages }
 shell-live-removals = { $count ->
     [one] 1 Paket wird entfernt
    *[other] { $count } Pakete werden entfernt

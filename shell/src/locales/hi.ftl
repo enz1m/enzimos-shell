@@ -6750,6 +6750,11 @@ shell-live-failed-network = अपडेट डाउनलोड नहीं �
 shell-live-failed-sync = अद्यतन सर्वर तक नहीं पहुंच सका. अपना इंटरनेट कनेक्शन जांचें, फिर पुनः प्रयास करें।
 shell-live-failed-clock = अद्यतनों को सत्यापित नहीं किया जा सका क्योंकि घड़ी ग़लत लग रही है। सेटिंग › { shell-language-and-time } में इसे ठीक करें, फिर पुनः प्रयास करें।
 shell-live-failed-manual = इन अद्यतनों के लिए ऐसे निर्णय की आवश्यकता होती है जो सेटिंग्स नहीं कर सकतीं। उन्हें Pacman के साथ एक टर्मिनल में स्थापित करें।
+shell-live-failed-file = { $file } रास्ते में है। यह फ़ाइल किसी पैकेज की नहीं है।
+shell-live-failed-file-owned = { $file } रास्ते में है। यह फ़ाइल { $package } की है।
+shell-live-failed-file-twice = { $package } और { $other } एक साथ इंस्टॉल नहीं हो सकते, क्योंकि दोनों में { $file } है।
+shell-live-failed-dependency = { $package } को { $dependency } चाहिए। ये अपडेट यह आवश्यकता पूरी नहीं कर सकते।
+shell-live-failed-option = Pacman का विकल्प { $option } यहाँ समर्थित नहीं है।
 shell-live-failed-generic = पुनः प्रयास करें। यदि यह विफल रहता है, तो सिस्टम लॉग में विवरण होता है।
 shell-live-changed-title = अपडेट बदल गए
 shell-live-changed-detail = अपडेट की सूची बदल गई है। कुछ भी इंस्टॉल नहीं किया गया।
@@ -6760,6 +6765,8 @@ shell-live-available-title = { $count ->
     [one]1 अद्यतन उपलब्ध है
    *[other]{ $count } अपडेट उपलब्ध हैं
     }
+shell-live-held = ये भी अपडेट होंगे: { $packages }
+shell-live-held-remove = इन्हें भी हटाया जाएगा: { $packages }
 shell-live-removals = { $count ->
     [one]1 पैकेज हटा दिया जाएगा
    *[other]{ $count } पैकेज हटा दिए जाएंगे

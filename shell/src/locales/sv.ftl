@@ -6699,6 +6699,11 @@ shell-live-failed-network = Uppdateringarna kunde inte hämtas. Kontrollera inte
 shell-live-failed-sync = Det gick inte att nå uppdateringsservern. Kontrollera internetanslutningen och försök igen.
 shell-live-failed-clock = Uppdateringarna kunde inte verifieras eftersom klockan verkar gå fel. Rätta den i Inställningar › { shell-language-and-time } och försök igen.
 shell-live-failed-manual = De här uppdateringarna kräver ett beslut som Inställningar inte kan fatta. Installera dem med Pacman i en terminal.
+shell-live-failed-file = { $file } är i vägen. Filen tillhör inget paket.
+shell-live-failed-file-owned = { $file } är i vägen. Filen tillhör { $package }.
+shell-live-failed-file-twice = { $package } och { $other } kan inte installeras tillsammans eftersom båda innehåller { $file }.
+shell-live-failed-dependency = { $package } behöver { $dependency }. De här uppdateringarna uppfyller inte det kravet.
+shell-live-failed-option = Pacman-alternativet { $option } stöds inte här.
 shell-live-failed-generic = Försök igen. Om det fortsätter att misslyckas finns detaljer i systemloggen.
 shell-live-changed-title = Uppdateringarna har ändrats
 shell-live-changed-detail = Listan med uppdateringar har ändrats. Inget installerades.
@@ -6709,6 +6714,8 @@ shell-live-available-title = { $count ->
     [one] 1 uppdatering tillgänglig
    *[other] { $count } uppdateringar tillgängliga
     }
+shell-live-held = Uppdateras också: { $packages }
+shell-live-held-remove = Tas också bort: { $packages }
 shell-live-removals = { $count ->
     [one] 1 paket tas bort
    *[other] { $count } paket tas bort

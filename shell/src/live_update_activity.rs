@@ -95,7 +95,7 @@ fn failure(status: &Value, checking: bool) -> Status {
     let (label, detail) = if job["phase"] == "interrupted" {
         (
             "shell-live-interrupted-title",
-            tr("shell-live-interrupted-detail"),
+            tr("shell-live-interrupted-detail").into(),
         )
     } else {
         let label = if checking {
@@ -106,7 +106,7 @@ fn failure(status: &Value, checking: bool) -> Status {
         (label, failure_message(reason.unwrap_or_default()))
     };
     Status {
-        detail: fit(detail, 160),
+        detail: fit(&detail, 160),
         ..Status::running(fit(tr(label), 96))
     }
 }

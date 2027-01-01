@@ -6748,6 +6748,11 @@ shell-live-failed-network = アップデートをダウンロードできませ�
 shell-live-failed-sync = アップデートサーバーにアクセスできませんでした。インターネット接続を確認して、もう一度試してください。
 shell-live-failed-clock = 時計が間違っているようで更新を確認できませんでした。 [設定] › [{ shell-language-and-time }] で修正して、もう一度試してください。
 shell-live-failed-manual = これらの更新には、設定では決定できない決定が必要です。ターミナルの Pacman を使用してインストールします。
+shell-live-failed-file = { $file } が更新の妨げになっています。このファイルはどのパッケージにも属していません。
+shell-live-failed-file-owned = { $file } が更新の妨げになっています。このファイルは { $package } に属しています。
+shell-live-failed-file-twice = { $package } と { $other } はどちらも { $file } を含むため、一緒にインストールできません。
+shell-live-failed-dependency = { $package } には { $dependency } が必要です。これらの更新ではその要件を満たせません。
+shell-live-failed-option = Pacman のオプション { $option } はここでは使用できません。
 shell-live-failed-generic = もう一度やり直してください。失敗し続ける場合は、システム ログに詳細が記録されます。
 shell-live-changed-title = 更新内容が変更されました
 shell-live-changed-detail = アップデートの一覧が変更されました。何もインストールされていません。
@@ -6758,6 +6763,8 @@ shell-live-available-title = { $count ->
     [one]1 件のアップデートが利用可能
    *[other]{ $count } アップデートが利用可能です
     }
+shell-live-held = 次も更新されます: { $packages }
+shell-live-held-remove = 次も削除されます: { $packages }
 shell-live-removals = { $count ->
     [one]1 パッケージが削除されます
    *[other]{ $count } パッケージは削除されます

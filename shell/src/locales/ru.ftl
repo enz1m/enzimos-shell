@@ -6772,6 +6772,11 @@ shell-live-failed-network = Обновления не удалось загру�
 shell-live-failed-sync = Не удалось связаться с сервером обновлений. Проверьте подключение к Интернету и повторите попытку.
 shell-live-failed-clock = Обновления не удалось проверить, так как часы сбились. Исправьте это в «Настройки» > «{ shell-language-and-time }», затем повторите попытку.
 shell-live-failed-manual = Эти обновления требуют решения, которое настройки не могут принять. Установите их с помощью Pacman в терминале.
+shell-live-failed-file = Файл { $file } мешает обновлению. Он не принадлежит ни одному пакету.
+shell-live-failed-file-owned = Файл { $file } мешает обновлению. Он принадлежит пакету { $package }.
+shell-live-failed-file-twice = Пакеты { $package } и { $other } нельзя установить вместе, так как оба содержат файл { $file }.
+shell-live-failed-dependency = Пакету { $package } нужен { $dependency }. Эти обновления не выполняют это требование.
+shell-live-failed-option = Параметр Pacman { $option } здесь не поддерживается.
 shell-live-failed-generic = Попробуйте еще раз. Если сбой продолжится, подробности будут записаны в системном журнале.
 shell-live-changed-title = Обновления изменены
 shell-live-changed-detail = Список обновлений изменился. Ничего не было установлено.
@@ -6782,6 +6787,8 @@ shell-live-available-title = { $count ->
     [one]доступно 1 обновление
    *[other]Доступно { $count } обновлений
     }
+shell-live-held = Также будут обновлены: { $packages }
+shell-live-held-remove = Также будут удалены: { $packages }
 shell-live-removals = { $count ->
     [one]1 пакет будет удален
    *[other]Пакеты { $count } будут удалены.

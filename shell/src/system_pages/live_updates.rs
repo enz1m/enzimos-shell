@@ -27,6 +27,7 @@ pub(super) struct LiveUpdates {
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
     outcome: Option<Result<Installed, String>>,
+    install_review: Option<String>,
     /// The last install stopped because the updates changed. The check that
     /// follows it keeps this, so the new list says why nothing was installed.
     changed: bool,
@@ -481,6 +482,7 @@ impl SettingsApp {
                 self.live_read(true)
             }
             LiveMessage::Install(review) => {
+                state.install_review = Some(review.clone());
                 state.checked_provider = None;
                 state.install = Some(UpdateJobPhase::AwaitingApproval);
                 state.outcome = None;
@@ -1027,7 +1029,9 @@ impl SettingsApp {
                         writes,
                     )),
                 )
-            } else if let Some(Err(message)) = &state.outcome {
+            } else if let Some(Err(message)) = &state.outcome
+                && (available.is_none() || available == state.install_review)
+            {
                 let action = if message == tr("shell-live-failed-restart-first") {
                     primary(tr("shell-restart-now"), wrap(LiveMessage::Restart), writes)
                 } else if overview.removable_points > 0
@@ -1050,7 +1054,9 @@ impl SettingsApp {
             } else if let Some(Outcome::Failed(raw)) = &overview.last
                 && !state.list_changed(overview)
                 && state.pending.is_none()
-                && available.is_some()
+                && available
+                    .as_deref()
+                    .is_some_and(|digest| overview.receipt["review_sha256"] == digest)
                 && state.outcome.is_none()
             {
                 let message = failure_message(raw);
@@ -1068,11 +1074,7 @@ impl SettingsApp {
                 } else {
                     secondary(tr("shell-try-again"), retry(), writes)
                 };
-                (
-                    tr("shell-live-failed-title").into(),
-                    message.into(),
-                    Some(action),
-                )
+                (tr("shell-live-failed-title").into(), message, Some(action))
             } else if let Some(Ok(Installed::ReviewChanged)) = &state.outcome
                 && available.is_none()
             {
@@ -1129,6 +1131,7 @@ impl SettingsApp {
             } else if let Review::Available {
                 count,
                 removals,
+                held,
                 download_bytes,
                 predicted,
                 review_sha256,
@@ -1142,6 +1145,7 @@ impl SettingsApp {
                 if *removals > 0 {
                     detail.push(tr!("shell-live-removals", "count" => *removals));
                 }
+                detail.extend(held.iter().cloned());
                 match download_bytes {
                     Some(0) => detail.push(tr("shell-live-downloaded").to_owned()),
                     Some(bytes) => detail.push(enzimos_shell::disks::size_text(*bytes)),
@@ -1893,6 +1897,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_review_replaces_the_failed_install_action() {
+        let (mut app, _dir) = app();
+        let view = Overview::managed(&json!({
+            "mode":"managed", "status":{"interrupted":false},
+            "job":{"phase":"failed", "result":"failed", "review_sha256":"a".repeat(64),
+                   "boot_id":std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap().trim()},
+            "review":{"status":"available","count":1,"removal_count":1,"held":["consumer"],
+                      "held_removals":["consumer"],"review_sha256":"b".repeat(64)}
+        })).unwrap();
+        app.system.live.install_review = Some("a".repeat(64));
+        for error in [None, Some(Err("Old error".into()))] {
+            app.system.live.outcome = error;
+            let row = labels(app.live_status_row(&view));
+            assert!(row.iter().any(|label| label.contains("consumer")));
+            assert!(
+                row.iter()
+                    .any(|label| label.contains(tr("shell-install-updates")))
+            );
+            assert!(
+                !row.iter()
+                    .any(|label| label.contains(tr("shell-try-again")))
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_changed_list_says_why_nothing_was_installed() {
         let (mut app, _dir) = app();
         let view = Overview::managed(&json!({
@@ -2045,6 +2075,7 @@ mod tests {
         view.review = Review::Available {
             count: 1,
             removals: 0,
+            held: vec![],
             download_bytes: None,
             packages: vec![],
             removed: vec![],

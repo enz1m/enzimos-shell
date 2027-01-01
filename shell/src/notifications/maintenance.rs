@@ -7,7 +7,7 @@ use crate::system_settings::{
 use iced::futures::SinkExt;
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Update(Option<Update>),
     Storage(bool),
@@ -22,7 +22,7 @@ pub enum TemporarySettings {
     Crashes,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
     Damaged(RuntimeDamage),
     Incomplete(Option<RuntimeDamage>),
@@ -38,7 +38,7 @@ pub enum Update {
     },
     Attention,
     /// Why the last update did not finish.
-    Failed(&'static str),
+    Failed(String),
     Available {
         count: u64,
         removals: u64,
@@ -153,7 +153,7 @@ pub fn changes() -> impl iced::futures::Stream<Item = Change> {
             if let Some(Ok(view)) = settings.live_updates().await {
                 let current = update(&view);
                 if current != last {
-                    last = current;
+                    last = current.clone();
                     if output.send(Change::Update(current)).await.is_err() {
                         return;
                     }

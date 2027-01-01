@@ -6698,6 +6698,11 @@ shell-live-failed-network = No se pudieron descargar las actualizaciones. Compru
 shell-live-failed-sync = No se pudo conectar con el servidor de actualizaciones. Comprueba tu conexión a Internet e inténtalo de nuevo.
 shell-live-failed-clock = No se pudieron verificar las actualizaciones porque el reloj parece incorrecto. Corrígelo en Ajustes › { shell-language-and-time } e inténtalo de nuevo.
 shell-live-failed-manual = Estas actualizaciones necesitan una decisión que Configuración no puede tomar. Instálalas con Pacman en una terminal.
+shell-live-failed-file = { $file } estorba. No pertenece a ningún paquete.
+shell-live-failed-file-owned = { $file } estorba. Pertenece a { $package }.
+shell-live-failed-file-twice = { $package } y { $other } no se pueden instalar juntos porque ambos contienen { $file }.
+shell-live-failed-dependency = { $package } necesita { $dependency }. Estas actualizaciones no cumplen ese requisito.
+shell-live-failed-option = La opción { $option } de Pacman no es compatible aquí.
 shell-live-failed-generic = Inténtalo de nuevo. Si sigue fallando, el registro del sistema tiene los detalles.
 shell-live-changed-title = Las actualizaciones cambiaron
 shell-live-changed-detail = La lista de actualizaciones cambió. No se instaló nada.
@@ -6708,6 +6713,8 @@ shell-live-available-title = { $count ->
     [one] 1 actualización disponible
    *[other] { $count } actualizaciones disponibles
     }
+shell-live-held = También se actualizarán: { $packages }
+shell-live-held-remove = También se eliminarán: { $packages }
 shell-live-removals = { $count ->
     [one] Se eliminará 1 paquete
    *[other] Se eliminarán { $count } paquetes

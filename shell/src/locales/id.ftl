@@ -6748,6 +6748,11 @@ shell-live-failed-network = Pembaruan tidak dapat diunduh. Periksa koneksi inter
 shell-live-failed-sync = Tidak dapat menjangkau server pembaruan. Periksa koneksi internet Anda, lalu coba lagi.
 shell-live-failed-clock = Pembaruan tidak dapat diverifikasi karena sepertinya jamnya salah. Perbaiki di Pengaturan › { shell-language-and-time }, lalu coba lagi.
 shell-live-failed-manual = Pembaruan ini memerlukan keputusan yang tidak dapat dibuat oleh Pengaturan. Instal dengan Pacman di terminal.
+shell-live-failed-file = { $file } menghalangi. Berkas ini bukan milik paket mana pun.
+shell-live-failed-file-owned = { $file } menghalangi. Berkas ini milik { $package }.
+shell-live-failed-file-twice = { $package } dan { $other } tidak dapat dipasang bersamaan karena keduanya berisi { $file }.
+shell-live-failed-dependency = { $package } memerlukan { $dependency }. Pembaruan ini tidak memenuhi persyaratan tersebut.
+shell-live-failed-option = Opsi Pacman { $option } tidak didukung di sini.
 shell-live-failed-generic = Coba lagi. Jika terus gagal, log sistem memiliki detailnya.
 shell-live-changed-title = Pembaruan berubah
 shell-live-changed-detail = Daftar pembaruan berubah. Tidak ada yang diinstal.
@@ -6758,6 +6763,8 @@ shell-live-available-title = { $count ->
     [one]1 pembaruan tersedia
    *[other]{ $count } pembaruan tersedia
     }
+shell-live-held = Juga akan diperbarui: { $packages }
+shell-live-held-remove = Juga akan dihapus: { $packages }
 shell-live-removals = { $count ->
     [one]1 paket akan dihapus
    *[other]Paket { $count } akan dihapus

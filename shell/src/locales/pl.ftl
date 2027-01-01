@@ -6748,6 +6748,11 @@ shell-live-failed-network = Nie udało się pobrać aktualizacji. Sprawdź poł�
 shell-live-failed-sync = Nie udało się połączyć z serwerem aktualizacji. Sprawdź połączenie z Internetem i spróbuj ponownie.
 shell-live-failed-clock = Nie udało się zweryfikować aktualizacji, ponieważ zegar jest prawdopodobnie źle ustawiony. Popraw go w Ustawienia › { shell-language-and-time } i spróbuj ponownie.
 shell-live-failed-manual = Te aktualizacje wymagają decyzji, której Ustawienia nie mogą podjąć. Zainstaluj je Pacmanem w terminalu.
+shell-live-failed-file = Plik { $file } przeszkadza. Nie należy do żadnego pakietu.
+shell-live-failed-file-owned = Plik { $file } przeszkadza. Należy do pakietu { $package }.
+shell-live-failed-file-twice = Nie można zainstalować razem pakietów { $package } i { $other }, ponieważ oba zawierają plik { $file }.
+shell-live-failed-dependency = Pakiet { $package } wymaga { $dependency }. Te aktualizacje nie spełniają tego wymagania.
+shell-live-failed-option = Opcja Pacmana { $option } nie jest tu obsługiwana.
 shell-live-failed-generic = Spróbuj ponownie. Jeśli nadal się nie udaje, szczegóły są w dzienniku systemu.
 shell-live-changed-title = Aktualizacje się zmieniły
 shell-live-changed-detail = Lista aktualizacji się zmieniła. Nic nie zostało zainstalowane.
@@ -6760,6 +6765,8 @@ shell-live-available-title = { $count ->
     [many] Dostępnych jest { $count } aktualizacji
    *[other] Dostępne aktualizacje: { $count }
     }
+shell-live-held = Zostaną też zaktualizowane: { $packages }
+shell-live-held-remove = Zostaną też usunięte: { $packages }
 shell-live-removals = { $count ->
     [one] Zostanie usunięty { $count } pakiet
     [few] Zostaną usunięte { $count } pakiety

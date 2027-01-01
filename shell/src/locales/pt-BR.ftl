@@ -6699,6 +6699,11 @@ shell-live-failed-network = Não foi possível baixar as atualizações. Verifiq
 shell-live-failed-sync = Não foi possível acessar o servidor de atualizações. Verifique sua conexão com a Internet e tente novamente.
 shell-live-failed-clock = Não foi possível verificar as atualizações porque o relógio parece estar errado. Corrija-o em Configurações › { shell-language-and-time } e tente novamente.
 shell-live-failed-manual = Essas atualizações precisam de uma decisão que as Configurações não podem tomar. Instale-as com o Pacman em um terminal.
+shell-live-failed-file = { $file } está no caminho. O arquivo não pertence a nenhum pacote.
+shell-live-failed-file-owned = { $file } está no caminho. O arquivo pertence a { $package }.
+shell-live-failed-file-twice = { $package } e { $other } não podem ser instalados juntos porque ambos contêm { $file }.
+shell-live-failed-dependency = { $package } precisa de { $dependency }. Essas atualizações não atendem a esse requisito.
+shell-live-failed-option = A opção { $option } do Pacman não é compatível aqui.
 shell-live-failed-generic = Tente novamente. Se continuar falhando, o registro do sistema tem os detalhes.
 shell-live-changed-title = As atualizações mudaram
 shell-live-changed-detail = A lista de atualizações mudou. Nada foi instalado.
@@ -6709,6 +6714,8 @@ shell-live-available-title = { $count ->
     [one] 1 atualização disponível
    *[other] { $count } atualizações disponíveis
     }
+shell-live-held = Também serão atualizados: { $packages }
+shell-live-held-remove = Também serão removidos: { $packages }
 shell-live-removals = { $count ->
     [one] 1 pacote será removido
    *[other] { $count } pacotes serão removidos

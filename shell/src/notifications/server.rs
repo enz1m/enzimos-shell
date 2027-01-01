@@ -871,7 +871,7 @@ impl Service {
                         _ => LOG_OUT,
                     },
                 };
-                let draft = status.map(|change| match change {
+                let draft = status.clone().map(|change| match change {
                     Update::Restart { system_copy } => restart_draft(system_copy),
                     Update::RepairRestart { system_copy } => {
                         let mut draft = restart_draft(system_copy);
@@ -898,7 +898,7 @@ impl Service {
                     Update::Failed(reason) => settings_draft(
                         UPDATE_ATTENTION,
                         tr("shell-live-failed-title").into(),
-                        reason.into(),
+                        reason,
                     ),
                     Update::Attention => settings_draft(
                         UPDATE_ATTENTION,

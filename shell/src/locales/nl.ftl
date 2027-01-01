@@ -6699,6 +6699,11 @@ shell-live-failed-network = De updates konden niet worden gedownload. Controleer
 shell-live-failed-sync = De updateserver is niet bereikbaar. Controleer uw internetverbinding en probeer het opnieuw.
 shell-live-failed-clock = De updates konden niet worden geverifieerd omdat de klok niet lijkt te kloppen. Corrigeer deze in Instellingen › { shell-language-and-time } en probeer het opnieuw.
 shell-live-failed-manual = Deze updates vragen een keuze die Instellingen niet kan maken. Installeer ze met Pacman in een terminal.
+shell-live-failed-file = { $file } staat in de weg. Het bestand hoort bij geen enkel pakket.
+shell-live-failed-file-owned = { $file } staat in de weg. Het bestand hoort bij { $package }.
+shell-live-failed-file-twice = { $package } en { $other } kunnen niet samen worden geïnstalleerd, omdat ze allebei { $file } bevatten.
+shell-live-failed-dependency = { $package } heeft { $dependency } nodig. Deze updates voldoen niet aan die vereiste.
+shell-live-failed-option = De Pacman-optie { $option } wordt hier niet ondersteund.
 shell-live-failed-generic = Probeer het opnieuw. Als het blijft mislukken, staan de details in het systeemlogboek.
 shell-live-changed-title = Updates zijn gewijzigd
 shell-live-changed-detail = De lijst met updates is gewijzigd. Er is niets geïnstalleerd.
@@ -6709,6 +6714,8 @@ shell-live-available-title = { $count ->
     [one] 1 update beschikbaar
    *[other] { $count } updates beschikbaar
     }
+shell-live-held = Worden ook bijgewerkt: { $packages }
+shell-live-held-remove = Worden ook verwijderd: { $packages }
 shell-live-removals = { $count ->
     [one] 1 pakket wordt verwijderd
    *[other] { $count } pakketten worden verwijderd

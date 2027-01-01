@@ -6845,6 +6845,11 @@ shell-live-failed-network = The updates couldn't be downloaded. Check your inter
 shell-live-failed-sync = Couldn't reach the update server. Check your internet connection, then try again.
 shell-live-failed-clock = The updates couldn't be verified because the clock seems to be wrong. Correct it in Settings › { shell-language-and-time }, then try again.
 shell-live-failed-manual = These updates need a decision Settings can't make. Install them with Pacman in a terminal.
+shell-live-failed-file = { $file } is in the way. It belongs to no package.
+shell-live-failed-file-owned = { $file } is in the way. It belongs to { $package }.
+shell-live-failed-file-twice = { $package } and { $other } can't be installed together because both contain { $file }.
+shell-live-failed-dependency = { $package } needs { $dependency }. These updates can't satisfy that requirement.
+shell-live-failed-option = The Pacman option { $option } isn't supported here.
 shell-live-failed-generic = Try again. If it keeps failing, the system log has the details.
 shell-live-changed-title = Updates changed
 shell-live-changed-detail = The update list changed. Nothing was installed.
@@ -6855,6 +6860,8 @@ shell-live-available-title = { $count ->
     [one] 1 update available
    *[other] { $count } updates available
     }
+shell-live-held = Will also update: { $packages }
+shell-live-held-remove = Will also remove: { $packages }
 shell-live-removals = { $count ->
     [one] 1 package will be removed
    *[other] { $count } packages will be removed

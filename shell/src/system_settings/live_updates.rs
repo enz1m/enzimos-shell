@@ -129,6 +129,8 @@ pub enum Review {
     Available {
         count: u64,
         removals: u64,
+        /// Warnings for held packages in the update and removal lists.
+        held: Vec<String>,
         download_bytes: Option<u64>,
         packages: Vec<Package>,
         removed: Vec<Package>,
@@ -421,6 +423,24 @@ fn packages(value: &Value) -> Vec<Package> {
         .collect()
 }
 
+fn held_details(value: &Value) -> Vec<String> {
+    let removed = value["held_removals"].as_array();
+    let (remove, update): (Vec<_>, Vec<_>) = value["held"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|name| text(name, 160))
+        .partition(|name| removed.is_some_and(|rows| rows.iter().any(|row| row == name)));
+    let mut details = Vec::new();
+    if !update.is_empty() {
+        details.push(tr!("shell-live-held", "packages" => update.join(", ")));
+    }
+    if !remove.is_empty() {
+        details.push(tr!("shell-live-held-remove", "packages" => remove.join(", ")));
+    }
+    details
+}
+
 fn review(value: &Value) -> Review {
     match value["status"].as_str() {
         // "installed": the reviewed set was applied; nothing more until the next check.
@@ -433,6 +453,7 @@ fn review(value: &Value) -> Review {
             (Some(count), Some(removals), Some(review_sha256)) => Review::Available {
                 count,
                 removals,
+                held: held_details(value),
                 download_bytes: value["download_bytes"].as_u64(),
                 packages: packages(&value["packages"]),
                 removed: packages(&value["removals"]),
@@ -806,15 +827,49 @@ pub fn restart_self(page: Option<&str>) -> std::io::Error {
 }
 
 /// What a failed install means and what to do, from its backend diagnostic.
-pub fn failure_message(raw: &str) -> &'static str {
-    tr(failure_key(raw).unwrap_or("shell-live-failed-generic"))
+pub fn failure_message(raw: &str) -> String {
+    failure_detail(raw).unwrap_or_else(|| tr("shell-live-failed-generic").into())
+}
+
+fn failure_detail(raw: &str) -> Option<String> {
+    named_failure(raw).or_else(|| failure_key(raw).map(|key| tr(key).into()))
+}
+
+/// What a diagnostic that names the package, file or option in the way says about it.
+fn named_failure(raw: &str) -> Option<String> {
+    let after = |start| raw.split_once(start).map(|(_, rest)| rest);
+    if let Some((file, package)) =
+        after("file in the way: ").and_then(|rest| rest.rsplit_once(" owned by "))
+    {
+        Some(if package == "no package" {
+            crate::tr!("shell-live-failed-file", "file" => file)
+        } else {
+            crate::tr!("shell-live-failed-file-owned", "file" => file, "package" => package)
+        })
+    } else if let Some((file, (package, other))) = after("file in two packages: ")
+        .and_then(|rest| rest.rsplit_once(" in "))
+        .and_then(|(file, packages)| Some((file, packages.split_once(" and ")?)))
+    {
+        Some(
+            crate::tr!("shell-live-failed-file-twice", "file" => file, "package" => package, "other" => other),
+        )
+    } else if let Some((package, dependency)) =
+        after("dependency would break: ").and_then(|rest| rest.split_once(" needs "))
+    {
+        Some(
+            crate::tr!("shell-live-failed-dependency", "package" => package, "dependency" => dependency),
+        )
+    } else {
+        after("Pacman option not supported: ")
+            .map(|option| crate::tr!("shell-live-failed-option", "option" => option))
+    }
 }
 
 /// Whether an install ended with `message` because the service was busy.
 pub fn service_busy(message: &str) -> bool {
     [
         enzimos::code_message("service-busy"),
-        failure_message("service-busy"),
+        tr("shell-live-failed-busy"),
     ]
     .contains(&message)
 }
@@ -898,7 +953,9 @@ fn installed(result: &Value) -> Option<Result<Installed, String>> {
         "applied" | "applied-sign-out" => Ok(Installed::Applied),
         "review-changed" => Ok(Installed::ReviewChanged),
         "interrupted" => Err(tr("shell-live-interrupted-title").into()),
-        "failed" => Err(failure_message(result["message"].as_str().unwrap_or_default()).into()),
+        "failed" => Err(failure_message(
+            result["message"].as_str().unwrap_or_default(),
+        )),
         _ => return None,
     })
 }
@@ -1079,8 +1136,10 @@ impl SystemSettings {
                         ) {
                             return Ok(Check::Busy);
                         }
-                        let key = result["message"].as_str().and_then(failure_key);
-                        Err(tr(key.unwrap_or("shell-update-check-failed")).into())
+                        Err(result["message"]
+                            .as_str()
+                            .and_then(failure_detail)
+                            .unwrap_or_else(|| tr("shell-update-check-failed").into()))
                     }
                     Ok(_) => Ok(Check::Finished),
                 }
@@ -1163,7 +1222,9 @@ impl SystemSettings {
             }
         };
         installed(&result).unwrap_or_else(|| {
-            Err(failure_message(result["message"].as_str().unwrap_or_default()).into())
+            Err(failure_message(
+                result["message"].as_str().unwrap_or_default(),
+            ))
         })
     }
 
@@ -1281,6 +1342,30 @@ fn login1_path(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_names_what_is_in_the_way() {
+        for (raw, text) in [
+            (
+                "file in the way: /usr/bin/network owned by no package",
+                "/usr/bin/network is in the way. It belongs to no package.",
+            ),
+            (
+                "file in two packages: /usr/bin/a tool in one and other",
+                "one and other can't be installed together because both contain /usr/bin/a tool.",
+            ),
+            (
+                "dependency would break: old-tool needs icu=77",
+                "old-tool needs icu=77. These updates can't satisfy that requirement.",
+            ),
+            (
+                "enzimos-rolling-transaction exited 1: error: Pacman option not supported: XferCommand",
+                "The Pacman option XferCommand isn't supported here.",
+            ),
+        ] {
+            assert_eq!(failure_message(raw), text);
+        }
+    }
 
     #[test]
     fn progress_names_what_is_done_and_is_never_full() {

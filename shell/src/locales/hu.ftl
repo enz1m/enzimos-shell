@@ -6687,6 +6687,11 @@ shell-live-failed-network = A frissítéseket nem sikerült letölteni. Ellenőr
 shell-live-failed-sync = Nem sikerült elérni a frissítési kiszolgálót. Ellenőrizze az internetkapcsolatot, majd próbálja újra.
 shell-live-failed-clock = A frissítéseket nem sikerült ellenőrizni, mert az óra valószínűleg rosszul jár. Állítsa be a Beállítások › { shell-language-and-time } részben, majd próbálja újra.
 shell-live-failed-manual = Ezek a frissítések olyan döntést igényelnek, amelyet a Beállítások nem hozhat meg. Telepítse őket Pacmannal egy terminálban.
+shell-live-failed-file = A(z) { $file } fájl útban van. Egyetlen csomaghoz sem tartozik.
+shell-live-failed-file-owned = A(z) { $file } fájl útban van. A(z) { $package } csomaghoz tartozik.
+shell-live-failed-file-twice = A(z) { $package } és a(z) { $other } nem telepíthető együtt, mert mindkettő tartalmazza ezt a fájlt: { $file }.
+shell-live-failed-dependency = A(z) { $package } csomagnak szüksége van erre: { $dependency }. Ezek a frissítések nem teljesítik ezt a követelményt.
+shell-live-failed-option = A Pacman { $option } beállítása itt nem támogatott.
 shell-live-failed-generic = Próbálja újra. Ha továbbra sem sikerül, a rendszernaplóban találja a részleteket.
 shell-live-changed-title = A frissítések megváltoztak
 shell-live-changed-detail = A frissítések listája megváltozott. Semmi sem lett telepítve.
@@ -6697,6 +6702,8 @@ shell-live-available-title = { $count ->
     [one] 1 frissítés érhető el
    *[other] { $count } frissítés érhető el
     }
+shell-live-held = Ezek is frissülnek: { $packages }
+shell-live-held-remove = Ezek is el lesznek távolítva: { $packages }
 shell-live-removals = { $count ->
     [one] 1 csomag törlődik
    *[other] { $count } csomag törlődik

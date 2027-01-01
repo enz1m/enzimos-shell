@@ -490,7 +490,8 @@ class PlatformTests(unittest.TestCase):
         compositor, shell = self.process(), self.process(shell_duration)
         ready = {"shell_pid": shell[0].pid, "shell_start": shell[1] + shell_start_offset, "output": "owned-output"}
         platform.publish(runtime / "ready.json", ready)
-        config = {"runtime": str(runtime), "installed": True, "shell_bin_dir": str(self.root), "build": str(self.root)}
+        config = {"runtime": str(runtime), "installed": True, "shell_bin_dir": str(self.root), "build": str(self.root),
+                  "profile": str(self.root / "profile"), "settings": str(self.root / "profile/settings.json")}
         return runtime, config, compositor, shell
 
     def test_installed_startup_relocates_before_publishing_ready(self):
@@ -596,6 +597,24 @@ class PlatformTests(unittest.TestCase):
         self.assertFalse((runtime / "shell-exit.json").exists())
         command.assert_called_once_with(["owned-control", "-i", "owned-instance", "dispatch", "hl.dsp.exit()"])
         self.assertIsNone(compositor[0].poll())
+
+    def test_an_update_takes_over_a_login_that_holds_the_earlier_lock(self):
+        runtime, config, compositor, _ = self.installed_runtime()
+        config.update(unit="fixture", config_home=str(self.root))
+        earlier = self.root / "enzimos-shell/session.lock"
+        earlier.parent.mkdir()
+        earlier.touch(0o600)
+        identity = {"pid": compositor[0].pid, "start": compositor[1]}
+        with earlier.open("rb") as held, mock.patch.object(platform, "member", return_value=True), \
+                mock.patch.object(platform, "supervise_installed") as supervise:
+            platform.fcntl.flock(held, platform.fcntl.LOCK_EX)
+            with self.assertRaisesRegex(RuntimeError, "already running"):
+                with platform.session_locks(config, "already running"):
+                    pass
+            platform.resume_shell(str(os.dup(held.fileno())), json.dumps([config, identity, [], 41]))
+            supervise.assert_called_once()
+            with (self.root / "foreign").open("w+b") as foreign, self.assertRaisesRegex(RuntimeError, "Lost"):
+                platform.resume_shell(str(os.dup(foreign.fileno())), json.dumps([config, identity, [], 41]))
 
     def test_installed_supervision_never_adopts_a_recycled_shell_pid(self):
         runtime, config, compositor, foreign = self.installed_runtime(shell_start_offset=1)

@@ -12,7 +12,9 @@ The launcher refuses an inherited Wayland desktop or missing logind session.
 Installed component paths come from the exported `installed.json`.
 
 One per-account session lock, `$XDG_RUNTIME_DIR/enzui-shell-platform/session.lock`,
-prevents a second login from merging with an existing desktop. Each login
+prevents a second login from merging with an existing desktop. Where the earlier
+`session.lock` in the configuration directory exists, a login holds that one too, so
+an updated launcher recognizes a desktop that started before the update. Each login
 creates a fresh nonce under
 `$XDG_RUNTIME_DIR/enzui-shell-platform/desktop-<nonce>` and a delegated
 `enzui-platform-desktop-<nonce>.service`. The unit uses a supervisor leaf,

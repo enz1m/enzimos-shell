@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import collections
+import contextlib
 import ctypes
 import errno
 import fcntl
@@ -981,6 +982,31 @@ def session_lock(config):
     return parent / "session.lock"
 
 
+def earlier_session_lock(config):
+    # Launchers before the runtime lock held this one, and an update can leave such a login running.
+    home = config.get("config_home")
+    return (Path(home) / "enzimos-shell" if home else Path(config["profile"])) / "session.lock"
+
+
+@contextlib.contextmanager
+def session_locks(config, busy):
+    locks = []
+    try:
+        locks.append(private_file(session_lock(config), create=True))
+        if config.get("installed"):
+            with contextlib.suppress(OSError, RuntimeError):
+                locks.append(private_file(earlier_session_lock(config)))
+        for lock in locks:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError(busy) from error
+        yield locks
+    finally:
+        for lock in locks:
+            lock.close()
+
+
 def inner(path, digest):
     os.umask(0o077)
     data = read_private(Path(path))
@@ -992,11 +1018,7 @@ def inner(path, digest):
     delegated_root(config["unit"])
     profile = Path(config["profile"])
     private_directory(profile)
-    with private_file(session_lock(config), create=True) as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise RuntimeError("This profile is already in use; no existing session was changed") from error
+    with session_locks(config, "This profile is already in use; no existing session was changed") as locks:
         if not config.get("installed") and config.get("parent_socket") and parent_peer(Path(config["parent_socket"])) != config["parent_peer"]:
             raise RuntimeError("Parent Wayland process identity changed")
         runtime = Path(config["runtime"])
@@ -1021,7 +1043,7 @@ def inner(path, digest):
             if not retain:
                 raise
             identity = compositor(config)
-        supervise(config, identity, lock)
+        supervise(config, identity, locks)
 
 
 SHELL_RESTART_DELAY = 1
@@ -1055,10 +1077,10 @@ def shell_restart_delay(identity):
     return live(identity["pid"], identity["start"])
 
 
-def supervise(config, identity, lock=None):
+def supervise(config, identity, locks=None):
     runtime = Path(config["runtime"])
     if config.get("installed"):
-        return supervise_installed(config, identity, lock)
+        return supervise_installed(config, identity, locks)
     shell = json.loads(read_private(runtime / "ready.json")) if (runtime / "ready.json").exists() else None
     restarts = []
     restart_paused = False
@@ -1107,23 +1129,25 @@ def resident_wait(binaries, descriptors, unit, *resume):
             os.set_inheritable(fd, False)
 
 
-def wait_installed_pair(config, identity, ready, lock, restarts):
+def wait_installed_pair(config, identity, ready, locks, restarts):
     processes = [(identity["pid"], identity["start"]), (ready["shell_pid"], ready["shell_start"])]
-    if lock is not None:
+    if locks:
         descriptors = []
         try:
             for pid, ticks in processes:
                 descriptors.append(os.pidfd_open(pid))
                 if not live(pid, ticks):
                     return
-            # The pidfd pinned by the compositor, the direct parent and the flock must all survive.
-            os.set_inheritable(lock.fileno(), True)
+            # The pidfd pinned by the compositor, the direct parent and the locks must all survive.
+            for lock in locks:
+                os.set_inheritable(lock.fileno(), True)
             resident_wait(config["shell_bin_dir"], descriptors, "", "--resume-shell",
-                          str(lock.fileno()), json.dumps([config, identity, restarts, ready["shell_pid"]]))
+                          ",".join(str(lock.fileno()) for lock in locks), json.dumps([config, identity, restarts, ready["shell_pid"]]))
         except OSError:
             pass
         finally:
-            os.set_inheritable(lock.fileno(), False)
+            for lock in locks:
+                os.set_inheritable(lock.fileno(), False)
             for fd in descriptors:
                 os.close(fd)
     wait_for_exit(processes)
@@ -1132,17 +1156,20 @@ def wait_installed_pair(config, identity, ready, lock, restarts):
 ShellExit = collections.namedtuple("ShellExit", "pid returncode")
 
 
-def resume_shell(fd, state):
+def resume_shell(descriptors, state):
     config, identity, restarts, pid = json.loads(state)
-    os.set_inheritable(fd, False)
-    with os.fdopen(fd, "r+b") as lock:
-        if not member(os.getpid(), config["unit"]) or not os.path.samestat(
-                os.fstat(fd), session_lock(config).stat()):
+    with contextlib.ExitStack() as held:
+        locks = [held.enter_context(os.fdopen(int(fd), "rb")) for fd in descriptors.split(",")]
+        for lock in locks:
+            os.set_inheritable(lock.fileno(), False)
+        known = [path.stat() for path in (session_lock(config), earlier_session_lock(config)) if path.exists()]
+        if not member(os.getpid(), config["unit"]) or not any(
+                os.path.samestat(os.fstat(locks[0].fileno()), info) for info in known):
             raise RuntimeError("Lost installed supervisor identity")
-        supervise_installed(config, identity, lock, restarts, pid)
+        supervise_installed(config, identity, locks, restarts, pid)
 
 
-def supervise_installed(config, identity, lock=None, restarts=None, inherited_pid=None):
+def supervise_installed(config, identity, locks=None, restarts=None, inherited_pid=None):
     # Compositor exit ends the login; shell crashes restart with bounded retries while retaining
     # apps.
     runtime = Path(config["runtime"])
@@ -1150,7 +1177,7 @@ def supervise_installed(config, identity, lock=None, restarts=None, inherited_pi
     while live(identity["pid"], identity["start"]):
         ready = json.loads(read_private(runtime / "ready.json"))
         if live(ready["shell_pid"], ready["shell_start"]):
-            wait_installed_pair(config, identity, ready, lock, restarts)
+            wait_installed_pair(config, identity, ready, locks, restarts)
             continue
         child = OWNED_SHELL if OWNED_SHELL is not None and OWNED_SHELL.pid == ready["shell_pid"] else None
         now = time.monotonic()
@@ -1479,14 +1506,11 @@ def installed(args):
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
     runtime_parent = xdg / "enzui-shell-platform"
     private_directory(runtime_parent)
-    lock = private_file(runtime_parent / "session.lock", create=True)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as error:
-        raise RuntimeError("This account already has an enzUI desktop running") from error
-    lock.close()
     nonce = secrets.token_hex(8)
     runtime = runtime_parent / f"desktop-{nonce}"
+    with session_locks({"installed": True, "config_home": str(config_home), "runtime": str(runtime)},
+                       "This account already has an enzUI desktop running"):
+        pass
     runtime.mkdir(mode=0o700)
     try:
         profile = login_profile(config_home, runtime)
@@ -1853,7 +1877,7 @@ def main():
         watch_login(sys.argv[2], None, sys.argv[3] or None)
         return
     if len(sys.argv) == 4 and sys.argv[1] == "--resume-shell":
-        resume_shell(int(sys.argv[2]), sys.argv[3])
+        resume_shell(sys.argv[2], sys.argv[3])
         return
     if len(sys.argv) == 4 and sys.argv[1] == "--inner":
         inner(sys.argv[2], sys.argv[3])

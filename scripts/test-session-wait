@@ -49,7 +49,7 @@ if sys.argv[1] == "start":
     scope["fcntl"].flock(lock, scope["fcntl"].LOCK_EX)
     pid, ticks = scope["launch_shell"](config, identity)
     scope["publish"](Path(config["runtime"]) / "ready.json", {"shell_pid": pid, "shell_start": ticks})
-    scope["supervise_installed"](config, identity, lock)
+    scope["supervise_installed"](config, identity, [lock])
 elif sys.argv[1] == "login":
     scope["watch_login"]("1"*16, Path.cwd(), None)
 else:

@@ -1135,10 +1135,12 @@ impl SettingsApp {
         if let Some(network) = self.network_elsewhere() {
             system = system.push(self.property_row(tr("shell-network"), network));
         }
+        let googlebook = enzimos_shell::googlebook_light_bar::googlebook();
         if let Some(enzimos) = &about.enzimos {
             if !enzimos.firmware.is_empty() {
                 let firmware = match enzimos.firmware.as_str() {
                     "uefi" => "UEFI".to_owned(),
+                    "bios" if googlebook => "Depthcharge".to_owned(),
                     "bios" => "BIOS (legacy)".to_owned(),
                     other => other.to_owned(),
                 };
@@ -1181,6 +1183,7 @@ impl SettingsApp {
             |(total, free)| tr!("shell-free-of", "arg0" => bytes(free), "arg1" => bytes(total)),
         );
         let hardware = column![
+            googlebook.then(|| self.property_row(tr("shell-model"), "Googlebook")),
             self.mark_setting(
                 "about/hardware",
                 self.property_row(enzimos_shell::i18n::tr("shell-processor"), processor)

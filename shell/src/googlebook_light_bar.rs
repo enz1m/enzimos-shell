@@ -63,7 +63,7 @@ fn has_bar(ec: &Path) -> bool {
 }
 
 /// Detect the hardware identity independently of build or preview mode.
-pub(crate) fn googlebook() -> bool {
+pub fn googlebook() -> bool {
     static DETECTED: OnceLock<bool> = OnceLock::new();
     *DETECTED.get_or_init(|| verified_board(Path::new("/sys")).is_some())
 }

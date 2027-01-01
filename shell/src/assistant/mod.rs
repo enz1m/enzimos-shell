@@ -1405,8 +1405,14 @@ impl Shell {
                         }
                         readiness => readiness,
                     };
+                    let became_ready =
+                        readiness == Readiness::Ready && self.assistant.waiting_for_ai().is_some();
                     self.assistant.readiness = Some((key, readiness));
-                    Task::none()
+                    if became_ready {
+                        self.assistant.model_picker.refresh()
+                    } else {
+                        Task::none()
+                    }
                 } else {
                     self.check_readiness()
                 }

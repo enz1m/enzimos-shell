@@ -1187,7 +1187,7 @@ impl Shell {
             .collect()
     }
 
-    pub(crate) fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
+    pub(crate) fn bar_item(&self, id: &str, primary: bool, width: f32) -> Option<Element<'_, Message>> {
         if self
             .dock
             .surface_element
@@ -1242,7 +1242,7 @@ impl Shell {
                 Some(corner.push(control_center::status_button(self)).into())
             }
             "builtin.clock" if enzimos_shell::desktop_session::mode().managed() => {
-                Some(self.live_clock())
+                Some(self.live_clock(width))
             }
             "builtin.clock" => Some(
                 container(
@@ -1288,10 +1288,11 @@ impl Shell {
         width: f32,
         primary: bool,
     ) -> Option<Element<'_, Message>> {
+        let phone = self.phone_in(section);
         let middle = section == enzimos_shell::bar_layout::Section::Middle;
         let end = section == enzimos_shell::bar_layout::Section::End;
         let activity = end
-            .then(|| self.live_item())
+            .then(|| self.live_item(width))
             .flatten()
             .map(|view| ("builtin.activity", view));
         let sharing = middle
@@ -1320,7 +1321,7 @@ impl Shell {
                         let view = if i.id() == enzimos_shell::bar_layout::ASSISTANT {
                             Some(self.assistant_item(section, width, primary))
                         } else {
-                            self.bar_item(i.id(), primary)
+                            self.bar_item(i.id(), primary, width)
                         };
                         menu.into_iter()
                             .chain(keyboard)
@@ -1330,10 +1331,15 @@ impl Shell {
             .chain(sharing)
             .chain(capture)
             .map(|(id, view)| {
-                let island = container(view)
+                let mut island = container(view)
                     .id(iced::advanced::widget::Id::from(format!("bar-island-{id}")))
                     .height(f32::from(self.metrics.bar))
                     .align_y(iced::Alignment::Center);
+                if phone && matches!(id, "builtin.activity" | "builtin.clock") {
+                    island = island.width(Length::Fluid(
+                        iced::advanced::graphics::core::length::Constraint::Max,
+                    ));
+                }
                 match self.metrics.islands {
                     Some(style) if !style.joined_bar && (!primary || !self.bar_glass_on) => {
                         let surface = self.tokens().palette.surface;
@@ -1373,16 +1379,19 @@ impl Shell {
             })
             .collect();
         (!items.is_empty()).then(|| {
-            row(items)
-                .spacing(
-                    self.metrics
-                        .islands
-                        .filter(|style| !style.joined_bar)
-                        .map_or(18.0, |style| f32::from(style.gap)),
-                )
-                .height(f32::from(self.metrics.bar))
-                .align_y(iced::Alignment::Center)
-                .into()
+            let mut zone = row(items);
+            if phone {
+                zone = zone.width(Length::Fit);
+            }
+            zone.spacing(
+                self.metrics
+                    .islands
+                    .filter(|style| !style.joined_bar)
+                    .map_or(18.0, |style| f32::from(style.gap)),
+            )
+            .height(f32::from(self.metrics.bar))
+            .align_y(iced::Alignment::Center)
+            .into()
         })
     }
 
@@ -1399,7 +1408,7 @@ impl Shell {
                 .all(|item| {
                     item.id() == "builtin.clock"
                         || (item.id() != enzimos_shell::bar_layout::ASSISTANT
-                            && self.bar_item(item.id(), true).is_none())
+                            && self.bar_item(item.id(), true, width).is_none())
                 });
         // Without the ends and the gaps between the sections.
         let third = (width - 40.0).max(0.0) / 3.0;
@@ -1430,9 +1439,11 @@ impl Shell {
             enzui_theme::SpaceToken::Custom(f32::from(style.gap))
         });
         let separators = if separate.is_some() { count - 1.0 } else { 2.0 };
-        let limit = ((width - 2.0 * inset.resolve(&spacing) - separators * gap.resolve(&spacing))
-            / count)
-            .max(28.0);
+        let available = (width - 2.0 * inset.resolve(&spacing) - separators * gap.resolve(&spacing))
+            .max(0.0);
+        let limit = (available / count).max(28.0);
+        let phone_end = self.phone_in(Section::End);
+        let phone_elsewhere = self.phone_in(Section::Start) || self.phone_in(Section::Middle);
         let mut zones = enz_toolbar_row()
             .center_absolute(true)
             .inset(inset)
@@ -1452,18 +1463,35 @@ impl Shell {
                             .any(|item| item.enabled() && item.id() == dock)
                     });
                 // The row keeps the middle to what the sides leave.
+                let phone = self.phone_in(section);
                 let zone_limit = if section == Section::Middle {
                     width
+                } else if phone_end {
+                    // Stop and the status icons can need more than half a narrow
+                    // bar. Keep a third for the other side and move the middle as needed.
+                    if section == Section::End {
+                        available * 2.0 / 3.0
+                    } else {
+                        available / 3.0
+                    }
+                } else if phone_elsewhere && (phone || section == Section::End) {
+                    available / 2.0
                 } else {
                     limit.max(self.bar_side_room(width))
                 };
-                let scroll = enz_scroll_view(item)
-                    .axis(Axis::Horizontal)
-                    .width(Length::Shrink)
-                    .height(f32::from(self.metrics.bar))
-                    .id(format!("bar-scroll-{}", section.key()).into())
-                    .backdrop(self.tokens().palette.surface)
-                    .into_element();
+                // Measure the fixed icons before the phone name. A horizontal
+                // scroller would give the name unlimited room.
+                let scroll = if phone {
+                    item
+                } else {
+                    enz_scroll_view(item)
+                        .axis(Axis::Horizontal)
+                        .width(Length::Shrink)
+                        .height(f32::from(self.metrics.bar))
+                        .id(format!("bar-scroll-{}", section.key()).into())
+                        .backdrop(self.tokens().palette.surface)
+                        .into_element()
+                };
                 let scroll = if has_dock {
                     crate::plugin_applications::dock_scroll::dock_scroll(
                         scroll,

@@ -631,8 +631,19 @@ impl Shell {
         }
     }
 
+    pub(crate) fn phone_in(&self, section: Section) -> bool {
+        !self.live.phones.is_empty()
+            && (self.live_apart() && section == Section::End
+                || self
+                    .desired_settings
+                    .layout
+                    .items(section)
+                    .iter()
+                    .any(|item| item.enabled() && item.id() == CLOCK))
+    }
+
     /// What is going on, for the bar.
-    fn live_part(&self) -> Element<'_, Message> {
+    fn live_part(&self, width: f32) -> Element<'_, Message> {
         use crate::notification_panel::Message as Panel;
         let items = Item::together(self.live_items());
         let look = self.activity_look();
@@ -642,7 +653,7 @@ impl Shell {
         if !items.first().is_some_and(Item::on_call) {
             part = part.push(recording.take());
         }
-        part = part.push(self.phone_indicator(&look));
+        part = part.push(self.phone_indicator(&look, width));
         let in_words = usize::from(self.live_speaks(&items));
         if let Some(first) = items.first() {
             let size = f32::from(self.metrics.icon) + 7.0;
@@ -700,7 +711,7 @@ impl Shell {
     }
 
     /// Who sees or controls the computer from a phone, and the way to end that.
-    fn phone_indicator(&self, look: &Look) -> Option<Element<'_, Message>> {
+    fn phone_indicator(&self, look: &Look, width: f32) -> Option<Element<'_, Message>> {
         use crate::notification_panel::Message as Panel;
         let phones = &self.live.phones;
         let first = &phones.first()?.device_name;
@@ -710,7 +721,7 @@ impl Shell {
         } else {
             tr!("shell-shared-with-phone", "phone" => first.clone())
         };
-        let room = self.live_room(look, true);
+        let room = if width < NARROW { NARROW_WORDS } else { WORDS };
         let shown = row![
             recording_dot(self.tokens().palette.destructive),
             container(
@@ -733,11 +744,16 @@ impl Shell {
         ))
         .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
         .on_exit(Message::Notification(Panel::ActivityTriggerHover(false)));
-        let stop = stop_phones_button(phones.iter().map(|view| view.id.clone()).collect());
+        let stop = stop_phones_button(
+            phones.iter().map(|view| view.id.clone()).collect(),
+            width < NARROW,
+        );
         let end = f32::from(self.metrics.bar_padding(4));
         Some(
             row![
-                trigger,
+                container(trigger).width(Length::Fluid(
+                    iced::advanced::graphics::core::length::Constraint::Max
+                )),
                 container(stop).padding(iced::Padding::default().right(end))
             ]
             .align_y(Alignment::Center)
@@ -746,13 +762,13 @@ impl Shell {
     }
 
     /// What is going on, in a bar without the clock.
-    pub(crate) fn live_item(&self) -> Option<Element<'_, Message>> {
-        self.live_apart().then(|| self.live_part())
+    pub(crate) fn live_item(&self, width: f32) -> Option<Element<'_, Message>> {
+        self.live_apart().then(|| self.live_part(width))
     }
 
     /// The clock, which grows to show what is going on. The date makes room
     /// for it, and comes back while the panel below shows it all.
-    pub(crate) fn live_clock(&self) -> Element<'_, Message> {
+    pub(crate) fn live_clock(&self, width: f32) -> Element<'_, Message> {
         use crate::notification_panel::Message as Panel;
         let look = self.activity_look();
         let open =
@@ -798,7 +814,7 @@ impl Shell {
                         background: Some(line.into()),
                         ..Default::default()
                     }),
-                self.live_part(),
+                self.live_part(width),
             ]
             .spacing(4)
             .align_y(Alignment::Center)
@@ -806,9 +822,13 @@ impl Shell {
         } else {
             space().into()
         };
-        row![clock, reveal_width(part, grown)]
-            .align_y(Alignment::Center)
-            .into()
+        // The reveal measures without a width limit, which would hide Stop.
+        let detail = if grown && !self.live.phones.is_empty() {
+            part
+        } else {
+            reveal_width(part, grown)
+        };
+        row![clock, detail].align_y(Alignment::Center).into()
     }
 
     fn live_row_height(&self) -> f32 {
@@ -1058,7 +1078,7 @@ impl Shell {
                         ViewKind::App => view.app_name.as_deref().unwrap_or_else(|| tr("shell-app")),
                     },
                     Some(view.device_name.clone()),
-                    vec![stop_phones_button(vec![view.id.clone()])],
+                    vec![stop_phones_button(vec![view.id.clone()], false)],
                     &look,
                 ),
             );
@@ -1131,12 +1151,17 @@ impl Shell {
     }
 }
 
-fn stop_phones_button<'a>(views: Vec<String>) -> Element<'a, Message> {
+fn stop_phones_button<'a>(views: Vec<String>, compact: bool) -> Element<'a, Message> {
     let id = format!("live-stop-phone:{}", views.join(","));
-    enz_button(
-        tr("shell-stop"),
-        Message::Live(LiveMessage::StopPhones(views)),
-    )
+    let stop = Message::Live(LiveMessage::StopPhones(views));
+    if compact {
+        enz_button("", stop)
+            .icon("square")
+            .icon_position(enzui_widgets::button::ButtonIconPosition::Only)
+            .tooltip(tr("shell-stop-sharing"))
+    } else {
+        enz_button(tr("shell-stop"), stop)
+    }
     .kind(ButtonKind::Secondary)
     .size(ButtonSize::Sm)
     .aria_label(tr("shell-stop-sharing"))

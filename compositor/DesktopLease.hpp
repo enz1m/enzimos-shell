@@ -21,6 +21,7 @@ class CDesktopLease {
     bool acceptsUI(const std::string&) const;
     bool acceptsInput(const std::string&) const;
     void bindUI(int pid);
+    void updateUI(const nlohmann::json& request);
     void activate();
     void resize(SViewport);
     void contentSize(uint32_t width, uint32_t height, double scale);
@@ -57,6 +58,9 @@ class CDesktopLease {
     int m_originalInternalFS = 0, m_originalClientFS = 0;
     int m_restoreInternalFS = 0, m_restoreClientFS = 0;
     int m_uiPid = -1;
+    bool m_uiShown = false;
+    uint32_t m_backdrop = 0xedf0f5;
+    CHyprSignalListener m_renderStage;
     Phase m_phase = Phase::PREPARING;
     std::chrono::steady_clock::time_point m_deadline;
     std::string m_id, m_uiToken, m_inputToken, m_snapshotPath, m_directory, m_reason;
@@ -95,6 +99,7 @@ class CDesktopLease {
     void floating(PHLWINDOW, bool);
     bool matchesFrame(PHLWINDOW, Vector2D logical, double scale) const;
     void finishRestore(bool settled);
+    void uncover(PHLWINDOW, PHLWINDOW placeholder);
     void cleanupOutput();
 };
 

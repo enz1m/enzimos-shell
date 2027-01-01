@@ -22,7 +22,10 @@ list and prepare windows. Its persistent connection owns the loan. The protocol 
   `scale`, `refresh`). It returns a private snapshot path, capture handle and
   separate placeholder/input capabilities. The app is still in its desktop slot.
 - A UID/PID-checked placeholder client uses `ui_attach`. It decodes the captured
-  PNG before opening its first window on an inactive staging workspace.
+  PNG before opening its first window on an inactive staging workspace, and says
+  `shown` once a frame with the picture is out. Its requests also carry the
+  `background` colour of the current mode, which fills the phone's output behind
+  translucent apps.
 - `activate` requires a mapped desktop-sized placeholder frame. The placeholder
   takes the desktop layout/stacking slot, while the actual app moves to
   `ENZREMOTE-APP` in the same compositor. Mobile decorations are scoped to the
@@ -34,8 +37,11 @@ list and prepare windows. Its persistent connection owns the loan. The protocol 
   its output, including eligible already-open dialogs, work-area fitting and
   input routing. Remote input does not invoke desktop shortcuts.
 - `restore` revokes remote input, configures the same app on a desktop-scale
-  staging workspace, waits for its desktop-sized buffer, then uncovers it in the
-  placeholder's slot. The placeholder has an accessible **Resume here** action.
+  staging workspace, waits for its desktop-sized buffer, then puts it back in the
+  placeholder's slot. The placeholder has an accessible **Bring it back** action.
+  It stays above the returned app without taking input, fades out in 200 ms and
+  closes. The app already has its place and its input during that fade, and the
+  loan is over. With animations off, the placeholder closes at once.
 - Closing the owner or placeholder connection also restores. Input teardown
   sends Escape before releasing a held pointer button, so revocation can cancel
   a drag before release commits it.

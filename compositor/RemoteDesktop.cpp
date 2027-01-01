@@ -324,6 +324,7 @@ static SViewport viewport(const Json& value) {
 
 Json CRemoteDesktop::handle(SConnection& connection, const Json& request) {
     const auto operation = request.at("op").get<std::string>();
+    if (connection.fd==m_ui && m_lease && (operation=="status" || operation=="restore")) m_lease->updateUI(request);
     if (operation=="status" && connection.fd==m_ui) return status();
     if (operation=="ping" || operation=="list" || operation=="status" || operation=="prepare") {
         if (!EnzuiAdmission::phoneLinkController(connection.fd))
@@ -373,7 +374,7 @@ Json CRemoteDesktop::handle(SConnection& connection, const Json& request) {
     if (!m_lease || m_session != EnzuiAdmission::phoneLinkSession())
         throw std::runtime_error("Desktop session ended");
     if (operation=="ui_attach" && m_lease && m_lease->acceptsUI(request.at("token").get<std::string>())) {
-        m_lease->bindUI(connection.pid); m_ui=connection.fd;
+        m_lease->bindUI(connection.pid); m_lease->updateUI(request); m_ui=connection.fd;
         auto result=m_lease->description(true); result.erase("input_token"); return result;
     }
     if (operation=="input_bind" || operation=="content_size") {

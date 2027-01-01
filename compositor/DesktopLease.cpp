@@ -1,6 +1,7 @@
 #include "DesktopLease.hpp"
 #include "../vendor/json/single_include/nlohmann/json.hpp"
 #include "src/Compositor.hpp"
+#include "src/config/ConfigValue.hpp"
 #include "src/config/ConfigManager.hpp"
 #include "src/config/lua/ConfigManager.hpp"
 #include "src/desktop/state/WindowState.hpp"
@@ -14,6 +15,8 @@
 #include "src/layout/target/WindowTarget.hpp"
 #include "src/output/Monitor.hpp"
 #include "src/render/Renderer.hpp"
+#include "src/render/pass/RectPassElement.hpp"
+#include "src/event/EventBus.hpp"
 #include "src/workspace/query/Query.hpp"
 #include <aquamarine/backend/Backend.hpp>
 #include <aquamarine/output/Output.hpp>
@@ -85,6 +88,16 @@ CDesktopLease::CDesktopLease(PHLWINDOW window, SViewport viewport, CRemoteSeat& 
     m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
     m_committed = surface->m_events.commit.listen([this, weak=WP<CWLSurfaceResource>(surface)]() {
         if (weak && weak->m_current.updated.bits.buffer) ++m_bufferCommits;
+    });
+    // Translucent apps have no desktop behind them on the phone.
+    m_renderStage = Event::bus()->m_events.render.stage.listen([this](eRenderStage stage) {
+        if (stage != RENDER_PRE_WINDOWS) return;
+        const auto output = g_pHyprRenderer->m_renderData.pMonitor.lock();
+        if (!output || output != m_remoteMonitor.lock()) return;
+        CRectPassElement::SRectData fill;
+        fill.box = CBox{{}, output->m_transformedSize};
+        fill.color = CHyprColor(0xff000000ULL | m_backdrop);
+        g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(fill));
     });
 }
 
@@ -189,6 +202,13 @@ bool CDesktopLease::matchesFrame(PHLWINDOW w, Vector2D logical, double scale) co
 void CDesktopLease::bindUI(int pid) {
     if (m_uiPid != -1 || m_phase != Phase::PREPARING) throw std::runtime_error("Placeholder has already been registered");
     m_uiPid = pid;
+}
+void CDesktopLease::updateUI(const Json& request) {
+    m_uiShown = m_uiShown || request.value("shown", false);
+    const auto backdrop = request.value("background", m_backdrop) & 0xffffff;
+    if (backdrop == m_backdrop) return;
+    m_backdrop = backdrop;
+    if (m_remoteMonitor) g_pHyprRenderer->damageMonitor(m_remoteMonitor.lock());
 }
 bool CDesktopLease::acceptsUI(const std::string& value) const { return m_phase == Phase::PREPARING && m_uiPid == -1 && equalToken(value,m_uiToken); }
 bool CDesktopLease::acceptsInput(const std::string& value) const { return m_phase == Phase::ACTIVE && equalToken(value,m_inputToken); }
@@ -314,7 +334,7 @@ void CDesktopLease::returnDialogs() {
     }
 }
 
-bool CDesktopLease::uiReady() const { return m_placeholder && m_originalMonitor && matchesFrame(m_placeholder.lock(), m_originalBox.size(), m_originalMonitor->m_scale); }
+bool CDesktopLease::uiReady() const { return m_uiShown && m_placeholder && m_originalMonitor && matchesFrame(m_placeholder.lock(), m_originalBox.size(), m_originalMonitor->m_scale); }
 PHLWINDOW CDesktopLease::window() const { return m_window.lock(); }
 PHLMONITOR CDesktopLease::remoteMonitor() const { return m_remoteMonitor.lock(); }
 CDesktopLease::Phase CDesktopLease::phase() const { return m_phase; }
@@ -441,11 +461,55 @@ void CDesktopLease::finishRestore(bool settled) {
         Desktop::focusState()->fullWindowFocus(localFocus,Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
     }
     if (localFocus!=w) w->backend().setActive(false);
-    if (p && p->mapped()) { move(p,"name:"+m_stagingWorkspace); p->backend().close(); }
+    if (p && p->mapped()) {
+        static auto animations = CConfigValue<Config::INTEGER>("animations:enabled");
+        const auto monitor = w->m_monitor.lock();
+        if (settled && *animations && monitor && !monitor->m_isUnsafeFallback && monitor->m_activeWorkspace == w->m_workspace) uncover(w,p);
+        else { move(p,"name:"+m_stagingWorkspace); p->backend().close(); }
+    }
     m_moved=false; m_phase=Phase::RESTORED;
     if (!settled) m_reason="Restored geometry after app frame timeout";
     cleanupOutput();
     g_pInputManager->simulateMouseMovement();
+}
+
+// The app is back in its place. The placeholder leaves the layout, stays over the app
+// while it fades out, and closes on its own after the lease has ended.
+void CDesktopLease::uncover(PHLWINDOW w, PHLWINDOW p) {
+    using namespace Desktop::Types;
+    static const auto fade = []() {
+        auto config = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
+        config->overridden = true; config->internalEnabled = 1; config->internalSpeed = 2; config->internalBezier = "linear";
+        config->pValues = config;
+        return config;
+    }();
+    tag(p,"+enzremote-guard-"+m_id);
+    floating(p,true);
+    geometry(p,m_restoreBox);
+    p->fullscreenPolicy().setAllowedOverFullscreen(true);
+    p->m_ruleApplicator->noShadow().set(true,PRIORITY_SET_PROP);
+    p->m_ruleApplicator->rounding().set(std::lround(w->presentation().rounding()),PRIORITY_SET_PROP);
+    // Directly above the app, or below every floating window when the app is tiled.
+    auto& state = Desktop::windowState();
+    const auto index = [&](const PHLWINDOW& window) { return std::ranges::find(state->windows(),window) - state->windows().begin(); };
+    for (;;) {
+        const auto at = index(p), target = w->isFloating() ? index(w) + (at > index(w) ? 1 : 0) : 0;
+        if (at == target) break;
+        const auto next = state->windows()[at < target ? at + 1 : at - 1];
+        state->swapOrder(p,next);
+    }
+    p->m_ruleApplicator->noAnim().set(false,PRIORITY_SET_PROP);
+    auto& alpha = p->presentation().alpha(Desktop::View::WINDOW_ALPHA_FADE);
+    alpha->setConfig(fade);
+    alpha->setValueAndWarp(1.F);
+    *alpha = 0.F;
+    alpha->setCallbackOnEnd([weak=PHLWINDOWREF(p)](auto) {
+        const auto cover = weak.lock();
+        if (!cover || !cover->mapped()) return;
+        cover->m_ruleApplicator->noAnim().set(true,PRIORITY_SET_PROP);
+        cover->backend().close();
+    });
+    m_placeholder.reset();
 }
 
 void CDesktopLease::cleanupOutput() {
@@ -481,9 +545,10 @@ void CDesktopLease::tick() {
     const bool dialogsReady=m_phase==Phase::PREPARING || settleDialogs(m_phase==Phase::RESTORING);
     if (m_phase==Phase::ACTIVE && (!m_inputWindow || !m_inputWindow->mapped())) focusInput(inputWindow());
     // Hidden staging must complete frame callbacks even if the previous output disappeared.
-    if (m_phase==Phase::CONFIGURING || m_phase==Phase::RESTORING) {
-        m_window->setSuspended(false);
-        if (auto surface=m_window->backend().surface()) surface->frame(Time::steadyNow());
+    const auto staged=m_phase==Phase::PREPARING ? m_placeholder.lock() : m_phase==Phase::CONFIGURING || m_phase==Phase::RESTORING ? m_window.lock() : nullptr;
+    if (staged && staged->mapped()) {
+        staged->setSuspended(false);
+        if (auto surface=staged->backend().surface()) surface->frame(Time::steadyNow());
     }
     if (m_phase==Phase::CONFIGURING && m_remoteMonitor) {
         auto w=m_window.lock();
@@ -511,6 +576,8 @@ Json CDesktopLease::description(bool secrets) const {
     if (secrets) {
         result["ui_token"]=m_uiToken; result["input_token"]=m_inputToken; result["snapshot_path"]=m_snapshotPath;
         result["desktop_width"]=m_originalBox.w; result["desktop_height"]=m_originalBox.h;
+        result["app_id"]=m_window?m_window->metadata().appID().substr(0,200):"";
+        result["title"]=m_window?m_window->metadata().title().substr(0,200):"";
         result["capture_handle"]=m_window?std::format("0x{:x}",reinterpret_cast<uintptr_t>(m_window.get())):"";
     }
     return result;

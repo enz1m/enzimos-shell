@@ -109,6 +109,7 @@ def exercise(root, case):
     runtime.mkdir(parents=True)
     (runtime / "startup.log").write_text("started")
     env = dict(os.environ, PATH=f"{root}:/usr/bin", XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root),
+               DBUS_SESSION_BUS_ADDRESS=f"unix:path={root}/bus",
                CASE=case, NESTED="yes" if nested else "no")
     compositor_args = ["sleep", "30"]
     display = "wayland-owned"
@@ -166,7 +167,7 @@ def exercise(root, case):
             replaced(initial)
             assert not (runtime / "shell-exit.json").exists()
             assert json.loads((runtime / "output.json").read_text())["output"] == "owned"
-            for _ in range(3):
+            for _ in range(7):
                 started = time.monotonic()
                 replaced(crash())
                 assert time.monotonic() - started >= 1
@@ -185,7 +186,7 @@ def exercise(root, case):
         compositor.wait(timeout=3)
         launches = [line.split() for line in (root / "launches").read_text().splitlines()]
         assert [layout for _, layout in launches] == {
-            "budget": ["0", "1", "0", "0", "0"], "logout": ["0"], "replacement": ["0", "0"]
+            "budget": ["0", "1"] + ["0"] * 7, "logout": ["0"], "replacement": ["0", "0"]
         }[case]
         until(lambda: all(not Path(f"/proc/{child}").exists() for child, _ in launches))
         assert not runtime.exists()
@@ -203,7 +204,7 @@ def exercise(root, case):
             assert json.loads(notice.read_text())["failure"] == "shell-keeps-exiting"
             bundle, = (state / "desktop-failures").iterdir()
             assert json.loads((bundle / "shell-exit.json").read_text()) == dict(pid=last, returncode=-9)
-            assert (bundle / "shell.log").read_text().count("started ") == 5
+            assert (bundle / "shell.log").read_text().count("started ") == 9
         else:
             assert not notice.exists()
         print(case, "passed", flush=True)

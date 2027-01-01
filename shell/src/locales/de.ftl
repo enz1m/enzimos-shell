@@ -7094,6 +7094,7 @@ shell-storage-low-body = Geben Sie Speicherplatz frei, um Dateien zu speichern u
 shell-disk-full-title = Die Festplatte ist voll
 shell-disk-full-temporary-settings = Speicher freigeben und neu anmelden. Bis dahin gehen Änderungen verloren.
 shell-default-settings-unusable = Einstellungen nicht lesbar. Änderungen gelten nur bis zur Abmeldung.
+shell-default-settings-crashes = Nach Abstürzen gelten Standardwerte. Ihre Einstellungen bleiben erhalten.
 shell-memory-app-closed = { $app } wurde wegen Speichermangels geschlossen
 shell-memory-apps-closed = Apps wurden wegen Speichermangels geschlossen
 shell-memory-names-and-more = { $names } und { $count } weitere

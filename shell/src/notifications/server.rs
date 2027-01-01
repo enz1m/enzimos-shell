@@ -842,6 +842,10 @@ impl Service {
                         draft.body = tr("shell-default-settings-unusable").into();
                         "settings"
                     }
+                    TemporarySettings::Crashes => {
+                        draft.body = tr("shell-default-settings-crashes").into();
+                        "settings"
+                    }
                 };
                 let result = self.replace_notice(FILES, icon, Some(draft)).await;
                 events

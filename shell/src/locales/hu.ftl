@@ -7082,6 +7082,7 @@ shell-storage-low-body = Szabadítson fel helyet a fájlok mentéséhez és a fr
 shell-disk-full-title = A lemez megtelt
 shell-disk-full-temporary-settings = Szabadítson fel helyet, majd lépjen be újra. Addig a módosítások elvesznek.
 shell-default-settings-unusable = A beállítások nem olvashatók. A módosítások csak kilépésig élnek.
+shell-default-settings-crashes = Az asztal többször leállt, ezért alapértékeket használ. Saját beállításai megmaradtak.
 shell-memory-app-closed = A(z) { $app } bezárult, mert kevés volt a memória
 shell-memory-apps-closed = Alkalmazások zárultak be, mert kevés volt a memória
 shell-memory-names-and-more = { $names } és még { $count }

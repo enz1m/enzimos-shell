@@ -19,6 +19,7 @@ pub enum Change {
 pub enum TemporarySettings {
     DiskFull,
     Unusable,
+    Crashes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +121,7 @@ fn take_temporary_settings() -> Option<TemporarySettings> {
     std::fs::remove_file(note).ok()?;
     Some(match reason.as_str() {
         "full" => TemporarySettings::DiskFull,
+        "crashes" => TemporarySettings::Crashes,
         _ => TemporarySettings::Unusable,
     })
 }

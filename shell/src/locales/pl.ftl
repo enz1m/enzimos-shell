@@ -7159,6 +7159,7 @@ shell-storage-low-body = Zwolnij miejsce, aby zapisywać pliki i instalować akt
 shell-disk-full-title = Dysk jest pełny
 shell-disk-full-temporary-settings = Zwolnij miejsce i zaloguj się ponownie. Do tego czasu zmiany nie będą zapisywane.
 shell-default-settings-unusable = Nie można odczytać ustawień. Zmiany obowiązują tylko do wylogowania.
+shell-default-settings-crashes = Po kilku awariach pulpitu użyto ustawień domyślnych. Twoje ustawienia zachowano.
 shell-memory-app-closed = Aplikacja { $app } została zamknięta z powodu braku pamięci
 shell-memory-apps-closed = Aplikacje zostały zamknięte z powodu braku pamięci
 shell-memory-names-and-more = { $names } i { $count } więcej

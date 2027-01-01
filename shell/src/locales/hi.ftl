@@ -7137,6 +7137,7 @@ shell-storage-low-body = फ़ाइलें सहेजने और अप�
 shell-disk-full-title = डिस्क भर गई है
 shell-disk-full-temporary-settings = जगह खाली करके फिर साइन इन करें। तब तक बदलाव सहेजे नहीं जाएँगे।
 shell-default-settings-unusable = सहेजी गई सेटिंग नहीं खुलीं। बदलाव केवल साइन आउट तक लागू रहेंगे।
+shell-default-settings-crashes = डेस्कटॉप बार-बार रुकने से डिफ़ॉल्ट सेटिंग लागू हैं। आपकी सेटिंग सुरक्षित हैं।
 shell-memory-app-closed = { $app } बंद हो गया क्योंकि मेमोरी कम थी
 shell-memory-apps-closed = मेमोरी कम होने के कारण ऐप्स बंद हो गए
 shell-memory-names-and-more = { $names } और { $count } और अधिक

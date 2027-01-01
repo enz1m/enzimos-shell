@@ -7094,6 +7094,7 @@ shell-storage-low-body = Libera spazio per salvare file e installare aggiornamen
 shell-disk-full-title = Il disco è pieno
 shell-disk-full-temporary-settings = Libera spazio e accedi di nuovo. Fino ad allora le modifiche non verranno salvate.
 shell-default-settings-unusable = Impossibile leggere le impostazioni. Le modifiche durano fino alla disconnessione.
+shell-default-settings-crashes = Dopo diversi arresti si usano i valori predefiniti. Le tue impostazioni restano salvate.
 shell-memory-app-closed = { $app } è stata chiusa per memoria insufficiente
 shell-memory-apps-closed = Alcune app sono state chiuse per memoria insufficiente
 shell-memory-names-and-more = { $names } e altre { $count }

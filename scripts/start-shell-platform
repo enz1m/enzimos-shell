@@ -703,19 +703,28 @@ def prepare_desktop(config):
         # Enrollment may activate the broker on a first login; put the wallpaper up first.
         enroll_components(Path(config["config_home"]))
         optional_app("idle-inhibit", binaries / "enzimos-idle-inhibit")
-    for restore_displays in (True, False):
+    restore_displays, exits = True, 0
+    while True:
         shell, ticks = launch_shell(config, identity, restore_displays=restore_displays)
         try:
             wait_for_desktop_frame(config, identity, binaries, output, shell, ticks)
-        except ShellStartupExit:
-            if not (config.get("installed") and restore_displays
-                    and take_output_restart(runtime, shell)
-                    and live(identity["pid"], identity["start"])):
-                raise
-            output = primary_output(config, identity)
-            publish(runtime / "output.json", {"output": output})
-        else:
             break
+        except ShellStartupExit:
+            if not config.get("installed") or not live(identity["pid"], identity["start"]):
+                raise
+            if restore_displays and take_output_restart(runtime, shell):
+                restore_displays = False
+                output = primary_output(config, identity)
+                publish(runtime / "output.json", {"output": output})
+                continue
+            record_shell_exit(runtime, OWNED_SHELL)
+            exits += 1
+            if exits > SHELL_RESTARTS:
+                if not use_default_settings(config):
+                    raise
+                exits = 0
+            if not shell_restart_delay(identity):
+                raise
     ready = {**identity, **shell_identity(config, shell, ticks), "unit": config["unit"], "runtime": config["runtime"], "settings": config["settings"], "output": output, "xdg_runtime": config["xdg_runtime"],
              "cgroup": next((line[3:] for line in Path(f"/proc/{identity['pid']}/cgroup").read_text().splitlines() if line.startswith("0::")), "")}
     if config.get("remote_session"):
@@ -1085,6 +1094,29 @@ def inner(path, digest):
 
 
 SHELL_RESTART_DELAY = 1
+SHELL_RESTARTS = 3
+
+
+def use_default_settings(config):
+    """Gives a Shell that keeps exiting one more round with default settings. The saved
+    ones stay as they are for the next login."""
+    if config.get("default_settings"):
+        return False
+    runtime = Path(config["runtime"])
+    try:
+        profile = temporary_profile(runtime, "crashes")
+        config.setdefault("config_home", str(Path(config["profile"]).parent))
+        config.update(default_settings=True, profile=str(profile), settings=str(profile / "settings.json"))
+        publish(runtime / "launch.json", config)
+    except OSError as error:
+        print("Cannot use default settings:", error, file=sys.stderr, flush=True)
+        return False
+    os.environ["ENZUI_SHELL_SETTINGS"] = config["settings"]
+    try:
+        command(["/usr/bin/dbus-update-activation-environment", "--systemd", "ENZUI_SHELL_SETTINGS=" + config["settings"]])
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print("Activated services keep the saved settings:", error, file=sys.stderr, flush=True)
+    return True
 
 
 def record_shell_exit(runtime, child):
@@ -1235,10 +1267,13 @@ def supervise_installed(config, identity, locks=None, restarts=None, inherited_p
         else:
             record_shell_exit(runtime, child)
             restarts = [at for at in restarts if now - at < 60] + [now]
-        if len(restarts) > 3:
-            publish(runtime / "ended.json", {"reason": "shell-keeps-exiting"})
-            command([str(control_binary(config)), "-i", identity["instance"], "dispatch", "hl.dsp.exit()"])
-            return
+        if len(restarts) > SHELL_RESTARTS:
+            if not use_default_settings(config):
+                publish(runtime / "ended.json", {"reason": "shell-keeps-exiting"})
+                command([str(control_binary(config)), "-i", identity["instance"], "dispatch", "hl.dsp.exit()"])
+                return
+            ready["settings"] = config["settings"]
+            restarts = []
         if not shell_restart_delay(identity):
             continue
         launch_shell(config, identity, restore_displays=not relocated)

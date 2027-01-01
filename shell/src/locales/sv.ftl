@@ -7094,6 +7094,7 @@ shell-storage-low-body = Frigör utrymme för att spara filer och installera upp
 shell-disk-full-title = Disken är full
 shell-disk-full-temporary-settings = Frigör utrymme och logga in igen. Tills dess sparas inga ändringar.
 shell-default-settings-unusable = Dina inställningar kan inte läsas. Ändringar gäller tills du loggar ut.
+shell-default-settings-crashes = Efter flera krascher används standardvärden. Dina inställningar finns kvar.
 shell-memory-app-closed = { $app } stängdes på grund av för lite minne
 shell-memory-apps-closed = Appar stängdes på grund av för lite minne
 shell-memory-names-and-more = { $names } och { $count } till

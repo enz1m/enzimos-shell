@@ -75,7 +75,9 @@ passwords. Installed sessions never set the preview credential flag.
 
 Logout or compositor exit ends the desktop unit and returns control to greetd.
 The supervisor relaunches a failed shell while preserving the compositor and
-applications; more than three crash restarts in a minute ends an installed login.
+applications. After more than three crash restarts in a minute an installed login
+switches once to a temporary directory with default settings, and ends when the
+shell keeps crashing there too. The same budget applies while the desktop starts.
 A primary-output relocation is a planned restart and does not consume that budget.
 
 The launcher removes the per-login runtime directory when the desktop ends and

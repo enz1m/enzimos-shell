@@ -7159,6 +7159,7 @@ shell-storage-low-body = Освободите место для сохранен
 shell-disk-full-title = Диск заполнен
 shell-disk-full-temporary-settings = Освободите место и войдите снова. До тех пор изменения не сохраняются.
 shell-default-settings-unusable = Не удалось прочитать настройки. Изменения действуют до выхода.
+shell-default-settings-crashes = После сбоев рабочего стола включены стандартные настройки. Ваши сохранены.
 shell-memory-app-closed = { $app } закрыт из-за нехватки памяти
 shell-memory-apps-closed = Приложения закрыты из-за нехватки памяти
 shell-memory-names-and-more = { $names } и { $count } ещё

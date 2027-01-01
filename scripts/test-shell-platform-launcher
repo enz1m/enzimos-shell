@@ -583,20 +583,49 @@ class PlatformTests(unittest.TestCase):
                                                 runtime, "fixture-output", shell.pid, ticks)
         self.assertEqual(shell.wait(timeout=2), 0)
 
-    def test_installed_shell_relaunch_budget_spares_output_moves_and_then_ends_the_login(self):
+    def test_installed_shell_relaunch_budget_spares_output_moves_then_tries_default_settings_once(self):
         runtime, config, compositor, shell = self.installed_runtime(shell_duration=.3)
         (runtime / "outputs-changed").touch()
         calls, launch = self.relaunching(runtime, seconds=.3)
         with mock.patch.object(platform, "launch_shell", side_effect=launch), mock.patch.object(platform, "primary_output", return_value="moved-output"), \
                 mock.patch.object(platform, "control_binary", return_value="owned-control"), mock.patch.object(platform, "command") as command:
-            self.assertLess(self.supervised(config, compositor, shell[0]), 10)
-        self.assertEqual(calls, [False, True, True, True])
+            with mock.patch.dict(os.environ):
+                self.assertLess(self.supervised(config, compositor, shell[0]), 15)
+                self.assertEqual(os.environ["ENZUI_SHELL_SETTINGS"], config["settings"])
+        self.assertEqual(calls, [False] + [True] * 7)
+        self.assertEqual(config["settings"], str(runtime / "settings-crashes/settings.json"))
+        for record in ("launch.json", "ready.json"):
+            self.assertEqual(json.loads(platform.read_private(runtime / record))["settings"], config["settings"])
+        self.assertEqual((runtime / "temporary-settings").read_text(), "crashes")
         self.assertFalse((runtime / "outputs-changed").exists())
         self.assertEqual(json.loads(platform.read_private(runtime / "output.json")), {"output": "moved-output"})
         self.assertEqual(json.loads(platform.read_private(runtime / "ended.json")), {"reason": "shell-keeps-exiting"})
         self.assertFalse((runtime / "shell-exit.json").exists())
-        command.assert_called_once_with(["owned-control", "-i", "owned-instance", "dispatch", "hl.dsp.exit()"])
+        self.assertEqual([call.args[0] for call in command.call_args_list], [
+            ["/usr/bin/dbus-update-activation-environment", "--systemd", "ENZUI_SHELL_SETTINGS=" + config["settings"]],
+            ["owned-control", "-i", "owned-instance", "dispatch", "hl.dsp.exit()"]])
         self.assertIsNone(compositor[0].poll())
+
+    def test_a_shell_that_keeps_exiting_at_startup_gets_default_settings_once(self):
+        runtime, config, compositor, _ = self.installed_runtime()
+        (runtime / "ready.json").unlink()
+        config.update(headless=False, output=None, unit="fixture", xdg_runtime=str(runtime), config_home=str(self.root))
+        identity = {"pid": compositor[0].pid, "start": compositor[1], "instance": "owned-instance"}
+        used = []
+
+        def frame(config, *_):
+            used.append(Path(config["settings"]).parent.name)
+            if len(used) <= 4:
+                raise platform.ShellStartupExit("fixture")
+
+        with mock.patch.multiple(
+                platform, OWNED_SHELL=None, SHELL_RESTART_DELAY=0, start_compositor=mock.DEFAULT, compositor=mock.Mock(return_value=identity),
+                command=mock.DEFAULT, control=mock.Mock(return_value="[]"), primary_output=mock.Mock(return_value="owned-output"),
+                bind_activation_environment=mock.DEFAULT, enroll_components=mock.DEFAULT, start_ready_target=mock.DEFAULT,
+                launch_shell=mock.Mock(return_value=(compositor[0].pid, compositor[1])), wait_for_desktop_frame=frame), mock.patch.dict(os.environ):
+            platform.prepare_desktop(config)
+        self.assertEqual(used, ["profile"] * 4 + ["settings-crashes"])
+        self.assertEqual(json.loads(platform.read_private(runtime / "ready.json"))["settings"], config["settings"])
 
     def test_an_update_takes_over_a_login_that_holds_the_earlier_lock(self):
         runtime, config, compositor, _ = self.installed_runtime()

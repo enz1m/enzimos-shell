@@ -7135,6 +7135,7 @@ shell-storage-low-body = ファイルを保存し、アップデートをイン�
 shell-disk-full-title = ディスクがいっぱいです
 shell-disk-full-temporary-settings = 空き容量を増やして再ログインしてください。それまで設定の変更は保存されません。
 shell-default-settings-unusable = 保存済みの設定を開けません。変更はログアウトするまで有効です。
+shell-default-settings-crashes = デスクトップが何度も停止したため初期設定を使用中です。元の設定は保存されています。
 shell-memory-app-closed = { $app } メモリが不足しているため閉じました
 shell-memory-apps-closed = メモリ不足のためアプリが終了しました
 shell-memory-names-and-more = { $names } と { $count } 詳細

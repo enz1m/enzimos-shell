@@ -7233,6 +7233,7 @@ shell-storage-low-body = Free up space to save files and install updates.
 shell-disk-full-title = Your disk is full
 shell-disk-full-temporary-settings = Free up space and sign in again. Until then, changed settings are not kept.
 shell-default-settings-unusable = Your saved settings can't be opened. Changes last only until you sign out.
+shell-default-settings-crashes = Default settings are on because the desktop kept stopping. Your own settings are saved.
 shell-memory-app-closed = { $app } closed because memory was low
 shell-memory-apps-closed = Apps closed because memory was low
 shell-memory-names-and-more = { $names } and { $count } more

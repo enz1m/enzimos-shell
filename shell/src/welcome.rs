@@ -41,6 +41,8 @@ pub struct Session {
     pub installed: bool,
     /// A remote-access desktop, which is not the account's first sitting.
     pub remote: bool,
+    /// Settings that end with this login, so nothing chosen now would last.
+    pub temporary: bool,
 }
 
 impl Session {
@@ -49,6 +51,7 @@ impl Session {
         Self {
             installed: std::env::var("ENZUI_DESKTOP_SESSION").as_deref() == Ok("installed"),
             remote: std::env::var("ENZUI_REMOTE_SESSION").as_deref() == Ok("1"),
+            temporary: crate::desktop_session::temporary_settings(),
         }
     }
 }
@@ -59,7 +62,9 @@ impl Session {
 pub fn opens(launch: Launch, session: Session, completed: bool) -> bool {
     match launch {
         Launch::Manual => true,
-        Launch::FirstLogin => session.installed && !session.remote && !completed,
+        Launch::FirstLogin => {
+            session.installed && !session.remote && !session.temporary && !completed
+        }
     }
 }
 
@@ -323,6 +328,22 @@ mod tests {
         assert_eq!(local_choice(None, false, false).0, None);
         assert_eq!(local_choice(Some(false), false, true).0, Some(false));
         assert_eq!(local_choice(Some(true), false, true).0, Some(true));
+    }
+
+    #[test]
+    fn the_first_login_welcome_waits_for_lasting_settings() {
+        let lasting = Session {
+            installed: true,
+            remote: false,
+            temporary: false,
+        };
+        let temporary = Session {
+            temporary: true,
+            ..lasting
+        };
+        assert!(opens(Launch::FirstLogin, lasting, false));
+        assert!(!opens(Launch::FirstLogin, temporary, false));
+        assert!(opens(Launch::Manual, temporary, false));
     }
 
     #[test]

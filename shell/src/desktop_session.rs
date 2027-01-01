@@ -33,6 +33,15 @@ pub fn remote() -> bool {
     std::env::var("ENZUI_REMOTE_SESSION").as_deref() == Ok("1")
 }
 
+/// This login uses settings that end with it, because the saved ones could not be used.
+#[must_use]
+pub fn temporary_settings() -> bool {
+    let path = |name| std::env::var_os(name).map(std::path::PathBuf::from);
+    path("ENZUI_SHELL_SETTINGS")
+        .zip(path("ENZUI_HYPR_RUNROOT"))
+        .is_some_and(|(settings, runtime)| settings.starts_with(runtime))
+}
+
 pub fn mode() -> Mode {
     Mode::from_values(
         std::env::var("ENZUI_DESKTOP_SESSION").ok().as_deref(),

@@ -548,7 +548,7 @@ impl Welcome {
                     }
                     let path = welcome::record_path()
                         .ok_or_else(|| Failure::Record(tr("welcome-no-home").to_owned()))?;
-                    if skip && welcome::completed(&path) {
+                    if session.temporary || skip && welcome::completed(&path) {
                         return Ok(());
                     }
                     welcome::record(&path, &Completion { ai, queued })

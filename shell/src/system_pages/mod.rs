@@ -1186,7 +1186,7 @@ impl SettingsApp {
                     if let Some(earlier) = self.system.display_revert.replace(revert) {
                         earlier.finished(true);
                     }
-                    self.system_message(Message::Request(Request::Display(layout)))
+                    self.system_message(Message::Request(Request::RestoreDisplay(layout)))
                 }
                 None => Task::none(),
             },
@@ -1353,7 +1353,7 @@ impl SettingsApp {
                 let handled = request
                     .as_ref()
                     .is_some_and(|request| self.finish_form(request, &result));
-                if let Some(Request::Display(layout)) = &request
+                if let Some(Request::RestoreDisplay(layout)) = &request
                     && self
                         .system
                         .display_revert

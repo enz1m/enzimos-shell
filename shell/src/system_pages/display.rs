@@ -179,7 +179,7 @@ impl SettingsApp {
         Some(
             Task::future(async move {
                 let applied = backend
-                    .apply(&Request::Display(revert.layout.clone()))
+                    .apply(&Request::RestoreDisplay(revert.layout.clone()))
                     .await
                     .is_ok();
                 revert.finished(applied);

@@ -81,6 +81,12 @@ impl SystemSettings {
                 .await
                 .map_err(|_| tr("shell-screen-sharing-grants-unavailable").to_owned())?
             }
+            Request::RestoreDisplay(previous) => {
+                let previous = previous.clone();
+                tokio::task::spawn_blocking(move || display::restore(&previous))
+                    .await
+                    .map_err(|_| tr("shell-display-change-stopped").to_owned())?
+            }
             Request::Display(layout) => {
                 let layout = layout.clone();
                 // Hide chrome until the bar is placed on the settled output.

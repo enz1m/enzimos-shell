@@ -47,5 +47,7 @@ fn restore_displays(
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
-    runtime.block_on(SystemSettings::from_environment().apply(&Request::Display(layout.to_vec())))
+    runtime.block_on(
+        SystemSettings::from_environment().apply(&Request::RestoreDisplay(layout.to_vec())),
+    )
 }

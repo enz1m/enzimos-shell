@@ -514,7 +514,7 @@ impl Welcome {
             blocking(
                 move || {
                     if let Some(previous) = revert {
-                        let _ = display::apply(&previous);
+                        let _ = display::restore(&previous);
                     }
                     if let Some(local_enabled) = choice
                         && session.installed
@@ -814,7 +814,7 @@ impl Welcome {
                 display::pack(&mut layout, &sides);
                 self.changing_scale = true;
                 Task::perform(
-                    async move { apply_scale(layout).await.map(|()| previous) },
+                    async move { apply_scale(layout, false).await.map(|()| previous) },
                     Message::ScaleApplied,
                 )
             }
@@ -851,7 +851,7 @@ impl Welcome {
                     return Task::none();
                 };
                 self.changing_scale = true;
-                Task::perform(apply_scale(pending.previous), Message::Reverted)
+                Task::perform(apply_scale(pending.previous, true), Message::Reverted)
             }
             Message::Reverted(result) => {
                 self.changing_scale = false;
@@ -1442,7 +1442,7 @@ async fn place_window() {
     }
 }
 
-async fn apply_scale(layout: Vec<display::Change>) -> Result<(), String> {
+async fn apply_scale(layout: Vec<display::Change>, revert: bool) -> Result<(), String> {
     let compositor = enzimos_shell::compositor::Compositor::from_environment().ok();
     if let Some(compositor) = &compositor {
         for change in layout.iter().filter(|change| change.enabled) {
@@ -1453,7 +1453,13 @@ async fn apply_scale(layout: Vec<display::Change>) -> Result<(), String> {
         compositor.hide_chrome_for_rescale().await;
     }
     let applied = blocking(
-        move || display::apply(&layout),
+        move || {
+            if revert {
+                display::restore(&layout)
+            } else {
+                display::apply(&layout)
+            }
+        },
         Err(tr("welcome-could-not-save").to_owned()),
     )
     .await;

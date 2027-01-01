@@ -206,7 +206,7 @@ fn set_scale(output: &str, scale: f64) -> Result<()> {
         )
         .is_err()
     {
-        let _ = display::apply(&previous);
+        let _ = display::restore(&previous);
         return Err(UNAVAILABLE);
     }
     Ok(())

@@ -51,6 +51,22 @@ pub enum Reading {
 }
 
 impl Reading {
+    fn apply_display(d: &mut display::Displays, layout: &[display::Change]) {
+        for change in layout {
+            for output in d.outputs.iter_mut().filter(|o| o.name == change.output) {
+                output.current = output
+                    .modes
+                    .iter()
+                    .position(|m| *m == change.mode)
+                    .or(output.current);
+                output.scale = change.scale;
+                output.rotation = change.rotation;
+                output.position = change.position;
+                output.enabled = change.enabled;
+            }
+        }
+    }
+
     /// Preserve the last valid reading when a busy backend refuses refresh.
     #[must_use]
     pub fn refused_over(&self, previous: &Reading) -> bool {
@@ -69,6 +85,7 @@ const MICROPHONE_CLEANUP_UNIT: &str = "enzimos-microphone-cleanup.service";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Display(Vec<display::Change>),
+    RestoreDisplay(Vec<display::Change>),
     OutputVolume(u8),
     PlaybackVolume {
         index: u32,
@@ -263,6 +280,7 @@ impl Request {
         matches!(
             self,
             Self::Display(_)
+                | Self::RestoreDisplay(_)
                 | Self::OutputVolume(_)
                 | Self::PlaybackVolume { .. }
                 | Self::OutputMute(_)
@@ -282,6 +300,10 @@ impl Request {
     }
     pub fn same_slot(&self, other: &Self) -> bool {
         match (self, other) {
+            (
+                Self::Display(_) | Self::RestoreDisplay(_),
+                Self::Display(_) | Self::RestoreDisplay(_),
+            ) => true,
             (Self::AudioDevice(a), Self::AudioDevice(b)) => a.kind == b.kind,
             (
                 Self::PlaybackVolume {
@@ -317,8 +339,7 @@ impl Request {
             )
             | (Self::Metered { connection: a, .. }, Self::Metered { connection: b, .. }) => a == b,
             (
-                Self::Display(_)
-                | Self::OutputVolume(_)
+                Self::OutputVolume(_)
                 | Self::OutputMute(_)
                 | Self::InputVolume(_)
                 | Self::InputMute(_)
@@ -421,20 +442,12 @@ impl Reading {
                     grant.1 = *allowed;
                 }
             }
+            (Self::Display(d), Request::RestoreDisplay(previous)) => {
+                let layout = display::rollback(d, previous);
+                Self::apply_display(d, &layout);
+            }
             (Self::Display(d), Request::Display(layout)) => {
-                for change in layout {
-                    for output in d.outputs.iter_mut().filter(|o| o.name == change.output) {
-                        output.current = output
-                            .modes
-                            .iter()
-                            .position(|m| *m == change.mode)
-                            .or(output.current);
-                        output.scale = change.scale;
-                        output.rotation = change.rotation;
-                        output.position = change.position;
-                        output.enabled = change.enabled;
-                    }
-                }
+                Self::apply_display(d, layout);
             }
             (Self::Sound(s), Request::OutputVolume(v)) => {
                 s.output.get_or_insert_default().percent = *v;

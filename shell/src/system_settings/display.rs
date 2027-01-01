@@ -206,6 +206,8 @@ fn logical(mode: Mode, scale: f64, rotation: Rotation) -> (f64, f64) {
 /// The requested state of one output. A layout lists every output.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Change {
+    #[serde(default)]
+    pub key: String,
     pub output: String,
     pub enabled: bool,
     pub mode: Mode,
@@ -216,6 +218,7 @@ pub struct Change {
 impl Change {
     pub fn of(output: &Output) -> Option<Self> {
         Some(Self {
+            key: output.key(),
             output: output.name.clone(),
             enabled: output.enabled,
             mode: output
@@ -259,6 +262,113 @@ impl Side {
 /// The current layout of every output that can be configured.
 pub fn layout(displays: &Displays) -> Vec<Change> {
     displays.outputs.iter().filter_map(Change::of).collect()
+}
+
+/// Reconcile a preview snapshot with the heads present at the time of rollback.
+pub fn rollback(displays: &Displays, previous: &[Change]) -> Vec<Change> {
+    let mut next = layout(displays);
+    let mut arrived = Vec::new();
+    for (i, change) in next.iter_mut().enumerate() {
+        let output = displays
+            .outputs
+            .iter()
+            .find(|o| o.name == change.output)
+            .unwrap();
+        let old = previous.iter().find(|c| c.key == change.key).or_else(|| {
+            let edid = output.edid_key()?;
+            if displays
+                .outputs
+                .iter()
+                .filter(|o| o.edid_key().as_ref() == Some(&edid))
+                .count()
+                != 1
+            {
+                return None;
+            }
+            let mut candidates = previous
+                .iter()
+                .filter(|c| c.key.split_once('|').is_some_and(|(_, id)| id == edid));
+            let candidate = candidates.next()?;
+            candidates.next().is_none().then_some(candidate)
+        });
+        let Some(old) = old else {
+            arrived.push(i);
+            continue;
+        };
+        change.enabled = old.enabled;
+        change.position = old.position;
+        change.scale = old.scale;
+        change.rotation = old.rotation;
+        if let Some(mode) = output
+            .modes
+            .iter()
+            .filter(|m| (m.width, m.height) == (old.mode.width, old.mode.height))
+            .min_by_key(|m| m.refresh_mhz.abs_diff(old.mode.refresh_mhz))
+        {
+            change.mode = *mode;
+        }
+    }
+    ensure_visible(displays, &mut next);
+    if !arrived.is_empty()
+        || previous.len() != next.len()
+        || previous
+            .iter()
+            .any(|old| !next.iter().any(|c| c.key == old.key))
+    {
+        for i in arrived {
+            if next[i].enabled
+                && next
+                    .iter()
+                    .enumerate()
+                    .any(|(j, c)| j != i && c.enabled && overlaps(c, &next[i]))
+            {
+                let right = next
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, c)| *j != i && c.enabled)
+                    .map(|(_, c)| {
+                        c.position
+                            .0
+                            .saturating_add(c.logical_size().0.ceil() as i32)
+                    })
+                    .max()
+                    .unwrap_or_default();
+                next[i].position = (right, 0);
+            }
+        }
+        repair_layout(&mut next);
+    }
+    next
+}
+
+fn ensure_visible(displays: &Displays, next: &mut [Change]) -> bool {
+    let real = |c: &Change| {
+        displays
+            .outputs
+            .iter()
+            .any(|o| o.name == c.output && o.is_display())
+    };
+    if next.iter().any(|c| c.enabled && real(c)) {
+        return false;
+    }
+    let Some(c) = next.iter_mut().find(|c| real(c)) else {
+        return false;
+    };
+    c.enabled = true;
+    c.position = (0, 0);
+    if let Some(mode) = displays
+        .outputs
+        .iter()
+        .find(|o| o.name == c.output)
+        .and_then(|o| o.modes.iter().find(|m| m.preferred))
+    {
+        c.mode = *mode;
+    }
+    true
+}
+
+pub fn restore(previous: &[Change]) -> Result<(), String> {
+    apply(&rollback(&read(), previous))
 }
 
 /// Which side of the main display each other enabled display is on.
@@ -685,6 +795,7 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
         };
         joint &= entry.monitors == monitors;
         *change = Change {
+            key: change.key.clone(),
             output: change.output.clone(),
             enabled: entry.enabled,
             mode,
@@ -1660,6 +1771,20 @@ mod tests {
             preserve_transform(Rotation::Right, Some(Transform::Flipped90)),
             Transform::Flipped90
         );
+    }
+
+    #[test]
+    fn rollback_tracks_survivors_and_leaves_a_replacement_alone() {
+        let mut d = two();
+        let previous = layout(&d);
+        d.outputs.remove(1);
+        d.outputs[0].scale = 1.0;
+        d.outputs[0].name = "DP-2".into();
+        assert_eq!(rollback(&d, &previous)[0].scale, 2.0);
+        d.outputs[0].serial = "replacement".into();
+        assert_eq!(rollback(&d, &previous), layout(&d));
+        d.outputs[0].enabled = false;
+        assert!(rollback(&d, &previous)[0].enabled);
     }
 
     fn two() -> Displays {

@@ -37,6 +37,7 @@ pub(super) struct Notice {
     pub handle: Option<Handle>,
     pub collecting: bool,
     pub text: Option<String>,
+    pub receipt: Option<(PathBuf, u64)>,
 }
 fn revoke(handle: &mut Option<Handle>) {
     if let Some(handle) = handle.take() {
@@ -120,6 +121,7 @@ async fn follow(
                     handle: None,
                     collecting: false,
                     text: None,
+                    receipt: None,
                 }
             }
             Update::Reply(Ok(reply)) if reply.0["ok"] == true && reply.0["available"] == true => {
@@ -133,6 +135,7 @@ async fn follow(
                 Notice {
                     handle: Some(handle.clone()),
                     collecting: reply.0["enabled"] == true,
+                    receipt: since.map(|revision| (path.clone(), revision)),
                     text: reply.0["text"]
                         .as_str()
                         .filter(|text| !text.is_empty() && text.len() <= 48 * 1024)
@@ -147,6 +150,7 @@ async fn follow(
                     handle: None,
                     collecting: false,
                     text: None,
+                    receipt: None,
                 }
             }
         };

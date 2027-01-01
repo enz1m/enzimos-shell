@@ -45,6 +45,8 @@ pub(super) struct State {
     phone: Option<crate::phone_clipboard::Handle>,
     phone_collecting: bool,
     phone_pending: Option<Arc<Content>>,
+    phone_receipt: Option<(std::path::PathBuf, u64)>,
+    phone_restoring: BTreeMap<u64, (std::path::PathBuf, u64)>,
     /// The desktop's own history needs the clipboard, to collect copies or to put one back.
     native: bool,
     /// Since when the desktop's own history collects copies.
@@ -442,6 +444,9 @@ impl Shell {
                 .is_ok()
             {
                 state.next_request = request;
+                if let Some(receipt) = state.phone_receipt.take() {
+                    state.phone_restoring.insert(request, receipt);
+                }
                 state.phone_pending = None;
             }
         }
@@ -477,6 +482,7 @@ impl Shell {
                 state.error = None;
             }
             if let Some(text) = notice.text {
+                state.phone_receipt = notice.receipt;
                 state.phone_pending = enzimos_shell::clipboard::content::Content::decode(
                     enzimos_shell::clipboard::content::Mime::Text,
                     text.into_bytes(),
@@ -513,6 +519,7 @@ impl Shell {
             }
             Message::Unavailable(_, error) => {
                 let state = &mut self.plugin.clipboard;
+                state.phone_restoring.clear();
                 state.error = Some(error.clone());
                 state.channel = None;
                 state.target = None;
@@ -532,6 +539,19 @@ impl Shell {
             }
             Message::Event(_, Event::Ready) => self.clipboard_collect(),
             Message::Event(_, Event::Restored { request, result }) => {
+                if let Some((path, revision)) =
+                    self.plugin.clipboard.phone_restoring.remove(&request)
+                {
+                    let accepted = result.is_ok();
+                    return Task::future(async move {
+                        let request = enzimos_phone_client::ControlRequest::ClipboardApplied {
+                            revision,
+                            accepted,
+                        };
+                        let _ = enzimos_phone_client::request(&path, &request).await;
+                    })
+                    .discard();
+                }
                 if let Some((owner, id)) = self.plugin.clipboard.pending.remove(&request) {
                     match result {
                         Ok(()) => self.plugin_reply(owner, id, true, ""),

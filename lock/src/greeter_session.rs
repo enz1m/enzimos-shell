@@ -32,8 +32,7 @@ fn apply_corners(choice: Option<u32>) {
 
 pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     let users = accounts::users();
-    let (last_user, last_session) = accounts::last();
-    let remembered = last_user.and_then(|n| users.iter().position(|u| u.name == n));
+    let remembered = accounts::last_user().and_then(|n| users.iter().position(|u| u.name == n));
     let user = remembered.unwrap_or(0);
     let preview = std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1");
     let primary_display = if !preview && let Some(account) = users.get(user) {
@@ -45,9 +44,9 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         None
     };
     let sessions = accounts::sessions();
-    let session = last_session
-        .and_then(|id| sessions.iter().position(|s| s.id == id))
-        .unwrap_or(0);
+    let session = remembered.map_or(0, |user| {
+        accounts::session_for(&users[user].name, &sessions)
+    });
     let (requests, receiver) = mpsc::channel();
     let (greetd_tx, greetd_rx) = mpsc::channel();
     let (sender, replies) = mpsc::channel();
@@ -76,6 +75,7 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         primary_display,
         sessions,
         session,
+        session_picked: false,
         prompt: None,
         notice: None,
         fingerprint: false,
@@ -208,6 +208,8 @@ pub(super) fn greeter_action(
         }
         ui::Message::Accounts => {
             let _ = requests.send(greetd::Request::Cancel);
+            greeter.session = 0;
+            greeter.session_picked = false;
             if greeter.power {
                 apply_users(ui, accounts::users(), requests);
             }
@@ -226,9 +228,11 @@ pub(super) fn greeter_action(
                         .unwrap_or(0);
                 }
             }
+            own_session(greeter);
             begin(ui, requests, Lookup::Own { activate: true });
         }
         ui::Message::NextSession if !greeter.sessions.is_empty() => {
+            greeter.session_picked = true;
             greeter.session = (greeter.session + 1) % greeter.sessions.len();
             ui.last_input = Some(Instant::now());
         }
@@ -332,6 +336,15 @@ fn apply_users(
     apply_users_inner(ui, users, requests).0
 }
 
+/// Selects the account's own session unless one was just picked by hand.
+fn own_session(greeter: &mut ui::Greeter) {
+    if !greeter.session_picked
+        && let Some(user) = greeter.users.get(greeter.user)
+    {
+        greeter.session = accounts::session_for(&user.name, &greeter.sessions);
+    }
+}
+
 fn apply_users_inner(
     ui: &mut ui::Ui,
     users: Vec<accounts::User>,
@@ -360,6 +373,9 @@ fn apply_users_inner(
     let choosing = greeter.choosing;
     greeter.users = users;
     greeter.user = preserved.unwrap_or(0);
+    if preserved.is_none() {
+        own_session(greeter);
+    }
     let mut began = false;
     if empty {
         greeter.choosing = false;
@@ -692,6 +708,7 @@ mod tests {
             primary_display: None,
             sessions: vec![],
             session: 0,
+            session_picked: false,
             prompt: None,
             notice: None,
             fingerprint: false,

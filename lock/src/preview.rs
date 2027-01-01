@@ -707,6 +707,7 @@ fn fixture() -> ui::Ui {
             })
             .collect(),
         session: 0,
+        session_picked: false,
         prompt: None,
         notice: None,
         fingerprint: false,

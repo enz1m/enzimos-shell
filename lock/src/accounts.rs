@@ -270,7 +270,7 @@ fn session_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-// Wayland sessions, enzUI first; an earlier data directory wins.
+// Wayland sessions, enzimOS first; an earlier data directory wins.
 pub(crate) fn sessions() -> Vec<Session> {
     let mut sessions: Vec<Session> = Vec::new();
     for dir in session_dirs() {
@@ -298,7 +298,7 @@ pub(crate) fn sessions() -> Vec<Session> {
             }
         }
     }
-    sessions.sort_by_key(|s| !s.id.starts_with("enzui"));
+    sessions.sort_by_key(|s| s.id != "enzimos");
     sessions.truncate(32);
     sessions
 }
@@ -312,13 +312,47 @@ fn state_file() -> PathBuf {
         .join("enzimos-greeter/last")
 }
 
-pub(crate) fn last() -> (Option<String>, Option<String>) {
+/// The state file holds the last user, their session, then a `user<TAB>session` line for each
+/// account that has signed in.
+fn choices(text: &str) -> Vec<(&str, &str)> {
+    let mut lines = text.lines();
+    let last = lines.next().zip(lines.next());
+    let mut choices: Vec<_> = last.into_iter().collect();
+    for (user, session) in lines.filter_map(|line| line.split_once('\t')) {
+        if choices.iter().all(|(known, _)| *known != user) {
+            choices.push((user, session));
+        }
+    }
+    choices
+}
+
+fn remembered(text: &str, user: &str, session: &str) -> String {
+    let others = choices(text)
+        .into_iter()
+        .filter(|(name, _)| *name != user)
+        .take(63)
+        .map(|(name, session)| format!("{name}\t{session}\n"));
+    std::iter::once(format!("{user}\n{session}\n"))
+        .chain(others)
+        .collect()
+}
+
+pub(crate) fn last_user() -> Option<String> {
     let text = std::fs::read_to_string(state_file()).unwrap_or_default();
-    let mut lines = text
-        .lines()
-        .map(|l| l.trim().to_owned())
-        .filter(|l| !l.is_empty());
-    (lines.next(), lines.next())
+    text.lines()
+        .next()
+        .filter(|user| !user.is_empty())
+        .map(str::to_owned)
+}
+
+/// The session this account used last, or the first one: another account's choice never applies.
+pub(crate) fn session_for(user: &str, sessions: &[Session]) -> usize {
+    let text = std::fs::read_to_string(state_file()).unwrap_or_default();
+    choices(&text)
+        .into_iter()
+        .find(|(name, _)| *name == user)
+        .and_then(|(_, id)| sessions.iter().position(|s| s.id == id))
+        .unwrap_or(0)
 }
 
 pub(crate) fn remember(user: &str, session: &str) {
@@ -326,12 +360,21 @@ pub(crate) fn remember(user: &str, session: &str) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(path, format!("{user}\n{session}\n"));
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::write(path, remembered(&text, user, session));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_choice_stays_with_the_account_that_made_it() {
+        let text = remembered("one\nplasma\n", "two", "enzimos");
+        assert_eq!(choices(&text), [("two", "enzimos"), ("one", "plasma")]);
+        let text = remembered(&text, "one", "sway");
+        assert_eq!(choices(&text), [("one", "sway"), ("two", "enzimos")]);
+    }
 
     // The fixture marks uid 1001 locked and uid 1002 as a system account.
     #[test]

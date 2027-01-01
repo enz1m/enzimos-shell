@@ -128,6 +128,7 @@ pub(crate) struct Greeter {
     pub primary_display: Option<String>,
     pub sessions: Vec<crate::accounts::Session>,
     pub session: usize,
+    pub session_picked: bool,
     /// The question PAM asked, and whether the answer is secret; `None`
     /// while greetd has not asked yet.
     pub prompt: Option<(String, bool)>,

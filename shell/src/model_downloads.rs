@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, ExitCode, Stdio};
 
-const UNIT: &str = "enzui-settings-model-downloads.service";
+const UNIT_PREFIX: &str = "enzui-settings-model-downloads-";
 /// Optional acceleration work runs in its own unit, so a retry of the models
 /// never waits for it.
 const ACCELERATION_UNIT: &str = "enzui-settings-ai-acceleration.service";
@@ -59,7 +59,7 @@ pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
         args.push("--default".to_owned());
     }
     args.extend_from_slice(ids);
-    start(&args, ids)
+    start(&args)
 }
 
 /// Fetches the missing suggested models in one job: those of `services`, or
@@ -69,7 +69,7 @@ pub(super) fn queue_recommended(services: &[ServiceId]) -> Result<(), String> {
         .chain(services.iter().map(|service| service.key()))
         .map(str::to_owned)
         .collect();
-    start(&args, &[BATCH.to_owned()])
+    start(&args)
 }
 
 /// Runs this program with `args` as the transient user unit `unit`.
@@ -78,53 +78,49 @@ fn run_unit(unit: &str, args: &[String]) -> Result<(), String> {
     agent_setup::run_unit(&exe, unit, args)
 }
 
-/// Starts the worker unit with `args` and waits until it records `ids`. A
-/// worker that has finished its downloads can still be showing its outcome in
-/// the bar for a few seconds; a new start waits for it.
-fn start(args: &[String], ids: &[String]) -> Result<(), String> {
-    const ENDING: std::time::Duration = std::time::Duration::from_secs(20);
-    let prior: Vec<_> = ids
-        .iter()
-        .map(|id| reading(id).map(|state| (state.worker, state.start)))
-        .collect();
+/// Type=exec confirms the worker has started. Each request owns its unit
+/// while it waits for the previous download to release the store.
+fn start(args: &[String]) -> Result<(), String> {
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/uuid")
+        .map_err(|error| error.to_string())?;
+    let unit = format!("{UNIT_PREFIX}{}.service", id.trim());
     let args: Vec<String> = std::iter::once("--model-download-worker".to_owned())
         .chain(args.iter().cloned())
         .collect();
-    let waiting = std::time::Instant::now();
-    let mut started = run_unit(UNIT, &args);
-    while started.is_err()
-        && waiting.elapsed() < ENDING
-        && !local_ai::download::readings().iter().any(Reading::pending)
-        && unit_active(UNIT)
-    {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        if !unit_active(UNIT) {
-            started = run_unit(UNIT, &args);
-        }
+    match run_unit(&unit, &args) {
+        Err(_) if unit_active(&unit) => Ok(()),
+        result => result,
     }
-    started?;
-    // The worker records its job before it reads the catalog.
-    for _ in 0..200 {
-        if ids.iter().zip(&prior).all(|(id, prior)| {
-            reading(id).is_some_and(|state| Some((state.worker, state.start)) != *prior)
-        }) {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    Err(tr("shell-model-download-interrupted").into())
+}
+
+fn download_lock() -> Result<std::fs::File, String> {
+    let runtime =
+        runtime_path().ok_or_else(|| tr("shell-model-download-interrupted").to_owned())?;
+    std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
+        .map_err(|error| error.to_string())
 }
 
 pub(super) fn cancel(id: &str) -> Result<(), String> {
     let Some(mut state) = reading(id).filter(Reading::pending) else {
         return Ok(());
     };
+    let group = std::fs::read_to_string(format!("/proc/{}/cgroup", state.worker))
+        .map_err(|error| error.to_string())?;
+    let unit = group.trim().rsplit('/').next().unwrap_or_default();
+    if !unit.starts_with(UNIT_PREFIX) || started(state.worker) != Some(state.start) {
+        return Err(tr("shell-model-download-interrupted").into());
+    }
     let status = Command::new("/usr/bin/systemctl")
-        .args(["--user", "stop", UNIT])
+        .args(["--user", "stop", unit])
         .status()
         .map_err(|error| error.to_string())?;
     if !status.success() {
         return Err(tr("shell-model-download-interrupted").into());
+    }
+    let lock = download_lock()?;
+    if lock.try_lock().is_err() {
+        // The next worker owns the partial files and progress records now.
+        return Ok(());
     }
     let _ = Command::new(local_ai::MODELS_TOOL)
         .arg("discard-partial")
@@ -346,13 +342,10 @@ fn fetched_after_all(batch: &Reading, readings: &[Reading]) -> bool {
 }
 
 fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
-    let choices = verify_choices(ids)?;
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
-    let runtime = runtime_path().ok_or_else(unavailable)?;
-    let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
-        .map_err(|error| error.to_string())?;
-    lock.try_lock()
-        .map_err(|_| tr("shell-model-download-active").to_owned())?;
+    let lock = download_lock()?;
+    lock.lock().map_err(|error| error.to_string())?;
+    let choices = verify_choices(ids)?;
     let worker = std::process::id();
     let start = started(worker).ok_or_else(unavailable)?;
     let activity = Activity::connect();
@@ -374,6 +367,11 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     for (model, state) in choices.iter().zip(&mut pending) {
         if stop.requested() {
             state.phase = Phase::Cancelled;
+            let _ = state.persist();
+            continue;
+        }
+        if model.added && (model.streaming || !make_default) {
+            state.phase = Phase::Installed;
             let _ = state.persist();
             continue;
         }
@@ -547,11 +545,8 @@ fn install_service_model(
 /// not stop the others.
 fn recommended_worker(only: &[&str]) -> Result<(), String> {
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
-    let runtime = runtime_path().ok_or_else(unavailable)?;
-    let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
-        .map_err(|error| error.to_string())?;
-    lock.try_lock()
-        .map_err(|_| tr("shell-model-download-active").to_owned())?;
+    let lock = download_lock()?;
+    lock.lock().map_err(|error| error.to_string())?;
     let worker = std::process::id();
     let start = started(worker).ok_or_else(unavailable)?;
     let reading = |model: &str| Reading {

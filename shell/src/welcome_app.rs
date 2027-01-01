@@ -115,7 +115,7 @@ pub(crate) enum Message {
     ProviderAdded(Result<String, String>),
     /// The suggested models still missing; `None` without a catalog.
     PlanRead(Option<Plan>),
-    Finished(Result<(), Failure>),
+    Finished(Result<Option<String>, Failure>),
     CloseAnyway,
     CloseRequested,
     /// The scale slider moved to this stop.
@@ -310,7 +310,8 @@ impl Welcome {
             ),
             Message::ThemeRead,
         );
-        let ai = app.ai && app.plan.is_none();
+        let mut app = app;
+        let plan = app.load_plan();
         let session = welcome::Session::from_environment();
         let disk_unlock = if session.installed && !session.remote {
             disk_unlock::query().map(Message::DiskUnlock)
@@ -327,7 +328,7 @@ impl Welcome {
                 disk_unlock,
                 read_displays(),
                 // The catalogs are fetched only once the account chooses AI.
-                if ai { read_plan() } else { Task::none() },
+                plan,
             ]),
         )
     }
@@ -474,8 +475,20 @@ impl Welcome {
     }
 
     fn finish(&mut self, skip: bool) -> Task<Message> {
-        if self.finishing || self.changing_scale || (!skip && self.ai && self.plan_loading) {
+        if self.tutorial.is_some()
+            || self.finishing
+            || self.changing_scale
+            || (!skip && self.ai && self.plan_loading)
+        {
             return Task::none();
+        }
+        if !skip && self.offline && (self.ai || self.dictation) {
+            self.error = Some(tr("welcome-ai-offline").to_owned());
+            return Task::none();
+        }
+        if !skip && self.ai && !matches!(self.plan, Some(Some(_))) {
+            self.error = Some(tr("welcome-models-unavailable").to_owned());
+            return self.load_plan();
         }
         self.finishing = true;
         self.finished_skip = skip;
@@ -492,6 +505,7 @@ impl Welcome {
         let mut services: Vec<_> = items.iter().map(|item| item.service).collect();
         services.dedup();
         let queued: Vec<_> = items.into_iter().map(|item| item.id.clone()).collect();
+        let voice_only = !self.ai;
         let dictation = (!skip && (self.dictation_changed || self.ai_choice.is_some()))
             .then_some(self.dictation);
         // The Assistant answers with an account when nothing on this computer can.
@@ -533,16 +547,18 @@ impl Welcome {
                         welcome::queue_recommended(&welcome::settings_program(), &services)
                             .map_err(Failure::Queue)?;
                     }
+                    let mut warning = None;
                     if let Some(on) = dictation
                         && session.installed
                         && !session.remote
                         && (on || local_ai::dictation_enabled())
                     {
-                        // The recommended models bring dictation's own files.
-                        if services.contains(&ServiceId::Transcription) {
-                            local_ai::switch_dictation(on).map_err(Failure::Ai)?;
-                        } else {
-                            local_ai::set_dictation_enabled(on).map_err(Failure::Queue)?;
+                        // Only Voice Typing on its own needs a separate request.
+                        if on && voice_only {
+                            local_ai::download_streaming_speech().map_err(Failure::Queue)?;
+                        }
+                        if let Err(reason) = local_ai::switch_dictation(on) {
+                            warning = Some(format!("{} — {reason}", tr("ai-dictation-title")));
                         }
                     }
                     if let Some(account) = answers {
@@ -554,9 +570,10 @@ impl Welcome {
                     let path = welcome::record_path()
                         .ok_or_else(|| Failure::Record(tr("welcome-no-home").to_owned()))?;
                     if session.temporary || skip && welcome::completed(&path) {
-                        return Ok(());
+                        return Ok(warning);
                     }
                     welcome::record(&path, &Completion { ai, queued })
+                        .map(|()| warning)
                         .map_err(|error| Failure::Record(error.to_string()))
                 },
                 Err(Failure::Record(tr("welcome-could-not-save").to_owned())),
@@ -612,9 +629,10 @@ impl Welcome {
     }
 
     fn load_plan(&mut self) -> Task<Message> {
-        if !self.ai || self.plan_loading || matches!(self.plan, Some(Some(_))) {
+        if !self.ai || self.offline || self.plan_loading || matches!(self.plan, Some(Some(_))) {
             return Task::none();
         }
+        self.plan = None;
         self.plan_loading = true;
         read_plan()
     }
@@ -895,6 +913,9 @@ impl Welcome {
                 if self.offline {
                     return Task::none();
                 }
+                if self.error.as_deref() == Some(tr("welcome-ai-offline")) {
+                    self.error = None;
+                }
                 self.load_plan()
             }
             Message::Provider(index) => {
@@ -945,13 +966,17 @@ impl Welcome {
             }
             Message::PlanRead(plan) => {
                 self.plan_loading = false;
+                if plan.is_some() && self.error.as_deref() == Some(tr("welcome-models-unavailable"))
+                {
+                    self.error = None;
+                }
                 self.plan = Some(plan);
                 Task::none()
             }
-            Message::Finished(Ok(())) if self.finished_skip => iced::exit(),
-            Message::Finished(Ok(())) => {
+            Message::Finished(Ok(_)) if self.finished_skip => iced::exit(),
+            Message::Finished(Ok(warning)) => {
                 self.finishing = false;
-                self.error = None;
+                self.error = warning;
                 self.tutorial = Some(self.first_card());
                 self.reload_for_tour()
             }

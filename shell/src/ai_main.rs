@@ -446,6 +446,9 @@ impl SettingsApp {
                     .into_element(),
             );
         } else {
+            if self.local_ai.enabled && self.local_ai.offers.is_empty() {
+                rows = self.catalog_retry_row(rows);
+            }
             for line in &LINES {
                 rows = rows.push(self.line_row(line, services, new));
             }

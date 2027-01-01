@@ -7322,6 +7322,7 @@ shell-assistant-ai-changed = В Настройках теперь выбран �
 shell-assistant-getting-ready-download = Подготовка ИИ… Загрузка модели ({ $percent } %)
 shell-assistant-getting-ready-optimize = Подготовка ИИ… Оптимизация для этого устройства
 shell-assistant-getting-ready-placeholder = Ассистент скоро будет готов
+shell-assistant-needs-model = Скачайте рекомендуемую модель, чтобы использовать помощника на этом устройстве.
 shell-assistant-setup-failed = Не удалось загрузить модель ИИ.
 shell-assistant-retry-download = Повторить попытку
 shell-assistant-open-ai-settings = Открыть настройки ИИ

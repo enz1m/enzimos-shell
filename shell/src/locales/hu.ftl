@@ -7238,6 +7238,7 @@ shell-assistant-ai-changed = A Beállításokban most másik MI van kiválasztva
 shell-assistant-getting-ready-download = Az MI előkészítése… Modell letöltése ({ $percent }%)
 shell-assistant-getting-ready-optimize = Az MI előkészítése… Optimalizálás erre az eszközre
 shell-assistant-getting-ready-placeholder = Az asszisztens hamarosan készen áll
+shell-assistant-needs-model = Töltsd le az ajánlott modellt az asszisztens használatához ezen az eszközön.
 shell-assistant-setup-failed = Nem sikerült letölteni az MI-modellt.
 shell-assistant-retry-download = Próbálja újra
 shell-assistant-open-ai-settings = MI-beállítások megnyitása

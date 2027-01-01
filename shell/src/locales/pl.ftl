@@ -7315,6 +7315,7 @@ shell-assistant-ai-changed = W Ustawieniach wybrano teraz inne AI dla Czatu. Wy�
 shell-assistant-getting-ready-download = Przygotowywanie AI… Pobieranie modelu ({ $percent }%)
 shell-assistant-getting-ready-optimize = Przygotowywanie AI… Optymalizacja dla tego urządzenia
 shell-assistant-getting-ready-placeholder = Asystent będzie za chwilę gotowy
+shell-assistant-needs-model = Pobierz zalecany model, aby korzystać z asystenta na tym urządzeniu.
 shell-assistant-setup-failed = Nie udało się pobrać modelu AI.
 shell-assistant-retry-download = Spróbuj ponownie
 shell-assistant-open-ai-settings = Otwórz ustawienia AI

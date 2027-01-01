@@ -1113,7 +1113,11 @@ impl Shell {
             .style(field_style(if in_bar { 22.0 } else { 16.0 }));
         let mut content = column![].spacing(6);
         if let Some(readiness) = state.waiting_for_ai() {
-            content = content.push(assistant_readiness(readiness, palette));
+            content = content.push(assistant_readiness(
+                readiness,
+                state.model_picker.catalog_unavailable(),
+                palette,
+            ));
         }
         if state.revision.is_some() {
             content = content.push(
@@ -2237,7 +2241,11 @@ fn assistant_row<'a>(
 
 /// A calm line above the composer while on-device AI is set up, with its
 /// progress; a failure offers to try again or open AI settings.
-fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<'a, ShellMessage> {
+fn assistant_readiness<'a>(
+    readiness: &Readiness,
+    catalog_unavailable: bool,
+    palette: &Palette,
+) -> Element<'a, ShellMessage> {
     let muted = palette.text_muted;
     let line = |text: String| {
         enz_text(text)
@@ -2247,31 +2255,43 @@ fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<
             .into_element()
     };
     let (text, fraction) = match readiness {
-        Readiness::Failed(reason) => {
+        Readiness::NeedsModel | Readiness::Failed(_) => {
+            let (title, action, detail) = if let Readiness::Failed(reason) = readiness {
+                (
+                    "shell-assistant-setup-failed",
+                    "shell-assistant-retry-download",
+                    Some(reason.as_str()),
+                )
+            } else if catalog_unavailable {
+                (
+                    "shell-assistant-needs-model",
+                    "shell-retry",
+                    Some(tr("shell-model-catalog-network")),
+                )
+            } else {
+                ("shell-assistant-needs-model", "shell-download", None)
+            };
             return column![
                 row![
                     enz_icon("cloud-off")
                         .size(ui_px(14.0))
                         .tint(muted)
                         .into_element(),
-                    line(tr("shell-assistant-setup-failed").to_owned()),
+                    line(tr(title).to_owned()),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
-                enz_text(reason.clone())
+                detail.map(|reason| enz_text(reason.to_owned())
                     .size_px(ui_px(SMALL))
                     .color(palette.text_subtle)
                     .wrap(true)
-                    .into_element(),
+                    .into_element()),
                 row![
-                    enz_button(
-                        tr("shell-assistant-retry-download"),
-                        message(Message::RetryDownloads)
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .id("assistant-retry-download".into())
-                    .into_element(),
+                    enz_button(tr(action), message(Message::RetryDownloads))
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id("assistant-retry-download".into())
+                        .into_element(),
                     enz_button(
                         tr("shell-assistant-open-ai-settings"),
                         message(Message::OpenSettings("ai/chat")),

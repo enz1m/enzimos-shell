@@ -7250,6 +7250,7 @@ shell-assistant-ai-changed = I Inställningar är nu en annan AI vald för Chatt
 shell-assistant-getting-ready-download = Förbereder AI… Hämtar modellen ({ $percent } %)
 shell-assistant-getting-ready-optimize = Förbereder AI… Optimerar för den här enheten
 shell-assistant-getting-ready-placeholder = Assistenten är snart redo
+shell-assistant-needs-model = Hämta den rekommenderade modellen för att använda assistenten på den här enheten.
 shell-assistant-setup-failed = Det gick inte att hämta AI-modellen.
 shell-assistant-retry-download = Försök igen
 shell-assistant-open-ai-settings = Öppna AI-inställningar

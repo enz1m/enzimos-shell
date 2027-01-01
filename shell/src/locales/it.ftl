@@ -7250,6 +7250,7 @@ shell-assistant-ai-changed = In Impostazioni ora è scelta un’altra IA per Cha
 shell-assistant-getting-ready-download = Preparazione dell’IA… Download del modello ({ $percent }%)
 shell-assistant-getting-ready-optimize = Preparazione dell’IA… Ottimizzazione per questo dispositivo
 shell-assistant-getting-ready-placeholder = L’assistente sarà pronto tra poco
+shell-assistant-needs-model = Scarica il modello consigliato per usare l’assistente su questo dispositivo.
 shell-assistant-setup-failed = Impossibile scaricare il modello di IA.
 shell-assistant-retry-download = Riprova
 shell-assistant-open-ai-settings = Apri le impostazioni IA

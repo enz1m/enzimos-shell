@@ -35,6 +35,7 @@ const FIRST_LEVEL: &str = "assistant-effort-current";
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     Open,
+    Refresh,
     Close,
     Effort,
     Level(String),
@@ -70,6 +71,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn catalog_unavailable(&self) -> bool {
+        self.catalogue
+            .provider("local")
+            .is_some_and(|v| v.data.catalog_unavailable)
+    }
+
     pub(super) fn needs_choice(&self) -> bool {
         self.blocked.is_some() || (self.selected.is_none() && self.default_is_empty())
     }
@@ -369,6 +376,7 @@ impl Shell {
                     Task::none()
                 }
             }
+            Message::Refresh if state.open => state.refresh(),
             Message::Open
                 if !state.open
                     && self.assistant.running.is_none()
@@ -903,6 +911,15 @@ impl Shell {
                 list.push((
                     format!("model:{}:{}", v.id, name),
                     model_row(c, (!query.is_empty() && mixed).then(|| v.label())),
+                ));
+            }
+            if v.data.catalog_unavailable && query.is_empty() {
+                list.push((
+                    format!("retry:{}", v.id),
+                    enz_menu_row(tr("shell-retry"), event(Message::Refresh))
+                        .description(tr("shell-model-catalog-network"))
+                        .id("assistant-catalog-retry".into())
+                        .into_element(),
                 ));
             }
             if s.download.is_none() {

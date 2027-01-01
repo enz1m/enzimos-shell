@@ -7253,6 +7253,7 @@ shell-assistant-ai-changed = In den Einstellungen ist jetzt eine andere KI für 
 shell-assistant-getting-ready-download = KI wird vorbereitet… Modell wird heruntergeladen ({ $percent } %)
 shell-assistant-getting-ready-optimize = KI wird vorbereitet… Optimierung für dieses Gerät läuft
 shell-assistant-getting-ready-placeholder = Der Assistent ist gleich bereit
+shell-assistant-needs-model = Lade das empfohlene Modell herunter, um den Assistenten auf diesem Gerät zu nutzen.
 shell-assistant-setup-failed = Das KI-Modell konnte nicht heruntergeladen werden.
 shell-assistant-retry-download = Erneut versuchen
 shell-assistant-open-ai-settings = KI-Einstellungen öffnen

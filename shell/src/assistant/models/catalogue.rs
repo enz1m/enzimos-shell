@@ -22,6 +22,7 @@ pub(crate) struct Index {
 pub(crate) struct Contents {
     pub(super) models: Vec<ChatModel>,
     pub(super) downloads: Vec<local_ai::ModelOffer>,
+    pub(super) catalog_unavailable: bool,
     pub(super) fallback: Option<String>,
     offline: Option<String>,
 }
@@ -104,8 +105,11 @@ fn discover() -> Result<Index, String> {
 fn fetch(gateway: &str, id: &str, local: bool) -> Result<Contents, String> {
     let models = agent_harness::model_catalogue(gateway, id);
     let mut downloads = Vec::new();
+    let mut catalog_unavailable = false;
     if local {
-        downloads = local_ai::read_model_catalog()
+        let offers = local_ai::read_model_catalog();
+        catalog_unavailable = offers.is_empty();
+        downloads = offers
             .into_iter()
             .filter(|m| {
                 !m.speech
@@ -118,9 +122,10 @@ fn fetch(gateway: &str, id: &str, local: bool) -> Result<Contents, String> {
             .collect();
     }
     let mut models = match models {
-        Err(e) if !downloads.is_empty() => {
+        Err(e) if !downloads.is_empty() || catalog_unavailable => {
             return Ok(Contents {
                 downloads,
+                catalog_unavailable,
                 offline: Some(e),
                 ..Default::default()
             });
@@ -141,6 +146,7 @@ fn fetch(gateway: &str, id: &str, local: bool) -> Result<Contents, String> {
     Ok(Contents {
         models,
         downloads,
+        catalog_unavailable,
         fallback,
         offline: None,
     })
@@ -424,6 +430,7 @@ impl Catalogue {
             match result {
                 Ok(data) if data.offline.is_some() => {
                     v.data.downloads = data.downloads;
+                    v.data.catalog_unavailable = data.catalog_unavailable;
                     v.error = data.offline;
                 }
                 Ok(data) => {

@@ -7250,6 +7250,7 @@ shell-assistant-ai-changed = As Configurações agora têm outra IA para a Conve
 shell-assistant-getting-ready-download = Preparando a IA… Baixando o modelo ({ $percent }%)
 shell-assistant-getting-ready-optimize = Preparando a IA… Otimizando para este dispositivo
 shell-assistant-getting-ready-placeholder = O assistente estará pronto em instantes
+shell-assistant-needs-model = Baixe o modelo recomendado para usar o assistente neste dispositivo.
 shell-assistant-setup-failed = Não foi possível baixar o modelo de IA.
 shell-assistant-retry-download = Tentar novamente
 shell-assistant-open-ai-settings = Abrir configurações de IA

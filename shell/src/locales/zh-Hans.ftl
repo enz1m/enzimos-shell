@@ -7298,6 +7298,7 @@ shell-assistant-ai-changed = “设置”中现已为“聊天”选择了另一
 shell-assistant-getting-ready-download = 正在准备 AI… 正在下载模型（{ $percent }%）
 shell-assistant-getting-ready-optimize = 正在准备 AI… 正在针对本设备进行优化
 shell-assistant-getting-ready-placeholder = 助手即将就绪
+shell-assistant-needs-model = 请下载推荐的模型，以便在此设备上使用助手。
 shell-assistant-setup-failed = 无法下载 AI 模型。
 shell-assistant-retry-download = 重试
 shell-assistant-open-ai-settings = 打开 AI 设置

@@ -7250,6 +7250,7 @@ shell-assistant-ai-changed = In Instellingen is nu een andere AI voor Chat gekoz
 shell-assistant-getting-ready-download = AI voorbereiden… Model downloaden ({ $percent }%)
 shell-assistant-getting-ready-optimize = AI voorbereiden… Optimaliseren voor dit apparaat
 shell-assistant-getting-ready-placeholder = De assistent is zo klaar
+shell-assistant-needs-model = Download het aanbevolen model om de assistent op dit apparaat te gebruiken.
 shell-assistant-setup-failed = Het AI-model kon niet worden gedownload.
 shell-assistant-retry-download = Opnieuw proberen
 shell-assistant-open-ai-settings = AI-instellingen openen

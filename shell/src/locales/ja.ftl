@@ -7298,6 +7298,7 @@ shell-assistant-ai-changed = 「設定」でチャット用に別のAIが選ば�
 shell-assistant-getting-ready-download = AI を準備中… モデルをダウンロードしています（{ $percent }%）
 shell-assistant-getting-ready-optimize = AI を準備中… このデバイスに合わせて最適化しています
 shell-assistant-getting-ready-placeholder = まもなくアシスタントを利用できます
+shell-assistant-needs-model = このデバイスでアシスタントを使うには、推奨モデルをダウンロードしてください。
 shell-assistant-setup-failed = AI モデルをダウンロードできませんでした。
 shell-assistant-retry-download = 再試行
 shell-assistant-open-ai-settings = AI の設定を開く

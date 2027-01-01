@@ -832,6 +832,9 @@ impl Welcome {
                 ..Default::default()
             });
         let content = column![
+            self.error
+                .as_ref()
+                .map(|message| enz_text(message.clone()).wrap(true).into_element()),
             illustration,
             column![
                 enz_text(tr(title))

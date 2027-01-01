@@ -7298,6 +7298,7 @@ shell-assistant-ai-changed = Pengaturan kini memilih AI lain untuk Obrolan. Kiri
 shell-assistant-getting-ready-download = Menyiapkan AI… Mengunduh model ({ $percent }%)
 shell-assistant-getting-ready-optimize = Menyiapkan AI… Mengoptimalkan untuk perangkat ini
 shell-assistant-getting-ready-placeholder = Asisten akan segera siap
+shell-assistant-needs-model = Unduh model yang disarankan untuk menggunakan asisten di perangkat ini.
 shell-assistant-setup-failed = Model AI tidak dapat diunduh.
 shell-assistant-retry-download = Coba lagi
 shell-assistant-open-ai-settings = Buka pengaturan AI

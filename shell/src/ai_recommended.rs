@@ -182,11 +182,7 @@ fn tool(args: &[&str]) -> Option<String> {
 /// when the model catalog is unavailable.
 #[must_use]
 pub fn read() -> Option<Plan> {
-    let mut catalog = local_ai::read_model_catalog();
-    if catalog.is_empty() {
-        let _ = local_ai::refresh_model_catalog();
-        catalog = local_ai::read_model_catalog();
-    }
+    let catalog = local_ai::read_model_catalog();
     if catalog.is_empty() {
         return None;
     }

@@ -7300,6 +7300,7 @@ shell-assistant-ai-changed = सेटिंग्स में अब चैट
 shell-assistant-getting-ready-download = AI तैयार हो रहा है… मॉडल डाउनलोड हो रहा है ({ $percent }%)
 shell-assistant-getting-ready-optimize = AI तैयार हो रहा है… इस डिवाइस के लिए अनुकूलित किया जा रहा है
 shell-assistant-getting-ready-placeholder = सहायक कुछ ही देर में तैयार हो जाएगा
+shell-assistant-needs-model = इस डिवाइस पर असिस्टेंट का इस्तेमाल करने के लिए सुझाया गया मॉडल डाउनलोड करें।
 shell-assistant-setup-failed = AI मॉडल डाउनलोड नहीं हो सका।
 shell-assistant-retry-download = फिर कोशिश करें
 shell-assistant-open-ai-settings = AI सेटिंग्स खोलें

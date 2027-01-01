@@ -7249,6 +7249,7 @@ shell-assistant-ai-changed = Ajustes tiene ahora otra IA para el Chat. Envía de
 shell-assistant-getting-ready-download = Preparando la IA… Descargando el modelo ({ $percent } %)
 shell-assistant-getting-ready-optimize = Preparando la IA… Optimizando para este dispositivo
 shell-assistant-getting-ready-placeholder = El asistente estará listo en un momento
+shell-assistant-needs-model = Descarga el modelo recomendado para usar el asistente en este dispositivo.
 shell-assistant-setup-failed = No se pudo descargar el modelo de IA.
 shell-assistant-retry-download = Reintentar
 shell-assistant-open-ai-settings = Abrir los ajustes de IA

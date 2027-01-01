@@ -12,6 +12,7 @@ use crate::local_ai::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
+    NeedsModel,
     /// The download job started and is reading the model catalog.
     Preparing,
     Downloading {
@@ -51,19 +52,37 @@ pub fn decide(
         },
         Some(Phase::Verifying) => Readiness::Downloading { percent: 100 },
         Some(Phase::Failed(reason)) => Readiness::Failed(reason.clone()),
-        _ => Readiness::Ready,
+        _ => Readiness::NeedsModel,
     }
 }
 
-/// Reads the current state; blocks briefly on the AI service. Without local
-/// AI, or with no setup under way, the Assistant is ready as it is.
+#[test]
+fn finishing_other_downloads_does_not_make_chat_ready() {
+    let batch = Reading {
+        model: BATCH.into(),
+        phase: Phase::Installed,
+        worker: 1,
+        start: 1,
+        members: vec!["ocr".into()],
+    };
+    for reading in [Some(&batch), None] {
+        assert_eq!(decide(reading, None, false), Readiness::NeedsModel);
+        assert_eq!(decide(reading, None, true), Readiness::Ready);
+    }
+}
+
+/// Reads the current state, blocking briefly on the AI service.
 #[must_use]
 pub fn read() -> Readiness {
     if !local_ai::enabled() {
         return Readiness::Ready;
     }
     let batch = local_ai::download::reading(BATCH);
-    let text_model = local_ai::read_inference().is_ok_and(|inference| !inference.models.is_empty());
+    let text_model = match local_ai::read_inference() {
+        Ok(inference) => !inference.models.is_empty(),
+        Err(_) if batch.is_none() => return Readiness::Preparing,
+        Err(_) => false,
+    };
     decide(
         batch.as_ref(),
         crate::ai_calibration_activity::current(),
@@ -123,21 +142,6 @@ fn set_up() -> SetUp {
 #[must_use]
 pub fn account_set_up() -> bool {
     set_up().account()
-}
-
-/// Whether on-device AI has a text model, or a first download that the
-/// Assistant reports; `None` if its service does not answer.
-fn local_ready() -> Option<bool> {
-    let batch = local_ai::download::reading(BATCH).map(|reading| reading.phase);
-    if matches!(
-        batch,
-        Some(Phase::Queued | Phase::Downloading { .. } | Phase::Verifying | Phase::Failed(_))
-    ) {
-        return Some(true);
-    }
-    local_ai::read_inference()
-        .ok()
-        .map(|inference| !inference.models.is_empty())
 }
 
 fn chatgpt_ready() -> Option<bool> {
@@ -212,16 +216,15 @@ pub async fn check(ask: Ask) -> Found {
     let setup = tokio::task::spawn_blocking(set_up)
         .await
         .unwrap_or_default();
-    let waits = setup.local || setup.chatgpt;
-    let mut ready = setup.online || setup.any() && before == Some(true) && ask != Ask::All;
+    // A person who chose local AI can get the missing model in the Assistant.
+    let waits = setup.chatgpt;
+    let mut ready =
+        setup.local || setup.online || setup.any() && before == Some(true) && ask != Ask::All;
     let mut unknown = false;
     let mut found = |answer: Option<bool>| {
         unknown |= answer.is_none();
         answer == Some(true)
     };
-    if !ready && setup.local {
-        ready = found(blocking(local_ready).await);
-    }
     if !ready && setup.chatgpt {
         ready = found(blocking(chatgpt_ready).await);
     }
@@ -267,7 +270,7 @@ async fn until(time: Option<tokio::time::Instant>) {
 /// What the Assistant can use now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usable {
-    /// An AI answers.
+    /// The Assistant can answer or offer its missing local model.
     pub ai: bool,
     /// Dictation is on.
     pub dictation: bool,

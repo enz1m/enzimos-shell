@@ -944,7 +944,7 @@ impl Shell {
                 iced::Subscription::none()
             },
             if (self.assistant.running.is_some() && self.assistant.panel.is_some())
-                || self.assistant.model_picker.progress.is_some()
+                || self.assistant.model_picker.download.is_some()
             {
                 iced::time::every(Duration::from_millis(500)).map(|_| message(Message::Tick))
             } else {
@@ -1400,7 +1400,9 @@ impl Shell {
                 if key == self.assistant.readiness_key() {
                     // Until Try again has queued, the old failure is stale.
                     let readiness = match readiness {
-                        Readiness::Failed(_) if self.assistant.retrying => Readiness::Preparing,
+                        Readiness::Failed(_) | Readiness::NeedsModel if self.assistant.retrying => {
+                            Readiness::Preparing
+                        }
                         readiness => readiness,
                     };
                     self.assistant.readiness = Some((key, readiness));
@@ -1411,14 +1413,19 @@ impl Shell {
             }
             Message::RetryDownloads if self.assistant.retrying => Task::none(),
             Message::RetryDownloads => {
+                let missing = self.assistant.waiting_for_ai() == Some(&Readiness::NeedsModel);
                 self.assistant.retrying = true;
                 self.assistant.readiness =
                     Some((self.assistant.readiness_key(), Readiness::Preparing));
-                perform(async {
-                    let queued = tokio::task::spawn_blocking(|| {
+                perform(async move {
+                    let queued = tokio::task::spawn_blocking(move || {
                         enzimos_shell::welcome::queue_recommended(
                             &enzimos_shell::welcome::settings_program(),
-                            &[],
+                            if missing {
+                                &[enzimos_shell::ai_services::ServiceId::Chat]
+                            } else {
+                                &[]
+                            },
                         )
                     })
                     .await

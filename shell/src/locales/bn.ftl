@@ -7301,6 +7301,7 @@ shell-assistant-ai-changed = সেটিংসে এখন চ্যাটে�
 shell-assistant-getting-ready-download = AI প্রস্তুত হচ্ছে… মডেল ডাউনলোড হচ্ছে ({ $percent }%)
 shell-assistant-getting-ready-optimize = AI প্রস্তুত হচ্ছে… এই ডিভাইসের জন্য উপযোগী করা হচ্ছে
 shell-assistant-getting-ready-placeholder = সহকারী কিছুক্ষণের মধ্যেই প্রস্তুত হবে
+shell-assistant-needs-model = এই ডিভাইসে সহকারী ব্যবহার করতে প্রস্তাবিত মডেলটি ডাউনলোড করুন।
 shell-assistant-setup-failed = AI মডেল ডাউনলোড করা যায়নি।
 shell-assistant-retry-download = আবার চেষ্টা করুন
 shell-assistant-open-ai-settings = AI সেটিংস খুলুন

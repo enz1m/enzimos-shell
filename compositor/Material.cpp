@@ -335,7 +335,12 @@ static void managerGetSurfaceMaterial(wl_client* client, wl_resource* manager, u
     // Pending damage is available before the compositor applies the commit.
     material->precommit = surface->m_events.precommit.listen([raw] {
         const auto surface = raw->surface.lock();
-        const auto view = surface ? Desktop::View::CWLSurface::fromResource(surface) : nullptr;
+        if (!surface)
+            return;
+        // A material-only commit would otherwise be discarded as empty before the commit listener runs.
+        if (raw->dirty)
+            surface->m_pending.updated.bits.backgroundEffect = true;
+        const auto view = Desktop::View::CWLSurface::fromResource(surface);
         const auto box = view ? view->getSurfaceBoxGlobal() : std::nullopt;
         if (!box)
             return;

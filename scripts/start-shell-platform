@@ -1884,6 +1884,12 @@ def start(args):
     output = "ENZUI-" + args.profile.upper() + "-" + nonce[:8] if args.headless else "WAYLAND-1"
     config = {"unit": unit, "profile": str(profile), "runtime": str(runtime), "settings": str(profile / "settings.json"), "build": str(build), "xdg_runtime": str(client_runtime), "parent_socket": str(parent) if parent else None, "parent_peer": parent_identity, "headless": args.headless, "output": output, "wallpaper_version": 1}
     if remote:
+        # This login starts its own bus without the local session's user units.
+        activation = binaries.parent / "org.freedesktop.FileManager1.service"
+        if activation.is_file():
+            services = client_runtime / "dbus-1/services"
+            services.mkdir(parents=True)
+            (services / activation.name).symlink_to(activation)
         config.update({"standalone": True, "remote_session": remote, "render_node": str(node)})
     config["shell_bin_dir"] = str(binaries)
     config["exit_with_shell"] = bool(getattr(args, "exit_with_shell", False))

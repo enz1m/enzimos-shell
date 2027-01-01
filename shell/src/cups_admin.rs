@@ -341,7 +341,56 @@ pub struct Job {
     pub id: String,
     pub queue: String,
     pub size: String,
-    pub held: bool,
+    pub note: Option<JobNote>,
+}
+
+/// Why a job has not printed yet, most useful last.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum JobNote {
+    Printing,
+    /// The printer driver's own words.
+    Status(String),
+    PrinterStopped,
+    Held,
+    NeedsSignIn,
+}
+
+impl JobNote {
+    fn parse(line: &str) -> Option<Self> {
+        let line = line.trim();
+        if let Some(status) = line.strip_prefix("Status:") {
+            let status = status.trim().trim_end_matches('.');
+            if status.to_ascii_lowercase().contains("held") {
+                return Some(Self::Held);
+            }
+            let status: String = status.chars().filter(|c| !c.is_control()).take(120).collect();
+            return (!status.is_empty() && status != "none").then_some(Self::Status(status));
+        }
+        line.split_whitespace()
+            .filter_map(|reason| match reason {
+                "job-printing" => Some(Self::Printing),
+                "printer-stopped" | "printer-stopped-partly" => Some(Self::PrinterStopped),
+                "job-hold-until-specified" => Some(Self::Held),
+                "cups-held-for-authentication" | "job-held-for-authentication" => {
+                    Some(Self::NeedsSignIn)
+                }
+                _ => None,
+            })
+            .max()
+    }
+
+    /// The job's details followed by the reason.
+    #[must_use]
+    pub fn describe(&self, detail: &str) -> String {
+        let note = match self {
+            Self::Held => return enzimos_shell::tr!("shell-held", "arg0" => detail.to_owned()),
+            Self::Status(status) => status,
+            Self::Printing => tr("shell-printing"),
+            Self::PrinterStopped => tr("shell-print-job-printer-stopped"),
+            Self::NeedsSignIn => tr("shell-print-job-needs-sign-in"),
+        };
+        format!("{detail} · {note}")
+    }
 }
 
 /// Parses `lpstat -W not-completed -l -o -u USER` for that user's own jobs.
@@ -374,18 +423,10 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
                 id: id.to_owned(),
                 queue: queue.to_owned(),
                 size: human_size(size),
-                held: false,
+                note: None,
             });
-        } else if let Some(last) = current.and_then(|index| out.get_mut(index))
-            && (line
-                .split_whitespace()
-                .any(|word| word == "job-hold-until-specified")
-                || line
-                    .trim_start()
-                    .strip_prefix("Status:")
-                    .is_some_and(|status| status.to_ascii_lowercase().contains("held")))
-        {
-            last.held = true;
+        } else if let Some(last) = current.and_then(|index| out.get_mut(index)) {
+            last.note = last.note.take().max(JobNote::parse(line));
         }
     }
     out.truncate(64);

@@ -1579,6 +1579,23 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_print_job_keeps_its_reason() {
+        use crate::cups_admin::{JobNote, jobs};
+        let text = "Office-7 alice 1024 now\n\tStatus: Unable to locate printer.\n\tAlerts: job-printing\n\tqueued for Office\n\
+                    Office-8 alice 1024 now\n\tAlerts: cups-held-for-authentication job-hold-until-specified\n\tqueued for Office\n\
+                    Office-9 alice 1024 now\n\tAlerts: none\n\tqueued for Office\n";
+        let notes: Vec<_> = jobs(text, "alice").into_iter().map(|job| job.note).collect();
+        assert_eq!(
+            notes,
+            [
+                Some(JobNote::Status("Unable to locate printer".into())),
+                Some(JobNote::NeedsSignIn),
+                None
+            ]
+        );
+    }
+
+    #[test]
     fn networks_sharing_a_name_keep_their_own_security_and_profiles() {
         let saved = |name: &str, ssid: &str, security| SavedConnection {
             name: name.into(),

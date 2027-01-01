@@ -413,7 +413,7 @@ fn initial() -> State {
                 id: "Studio_LaserJet-41".into(),
                 queue: "Studio_LaserJet".into(),
                 size: "212 KB".into(),
-                held: false,
+                note: None,
             }],
             printers_unread: false,
             jobs_unread: false,

@@ -542,7 +542,7 @@ impl SettingsApp {
                         job.size
                     );
                     let row = crate::settings_app::settings_row(tr!("shell-job", "arg0" => job.id.rsplit('-').next().unwrap_or(&job.id).to_owned()))
-                        .subtitle(if job.held { tr!("shell-held", "arg0" => detail.clone()) } else { detail })
+                        .subtitle(job.note.as_ref().map_or_else(|| detail.clone(), |note| note.describe(&detail)))
                         .icon("file-text")
                         .control(
                             enz_button(tr("shell-cancel"), Self::request(Request::JobCancel(job.id.clone())))

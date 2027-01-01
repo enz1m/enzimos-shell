@@ -19,6 +19,7 @@ pub(crate) enum Level {
     Volume,
     Microphone,
     Brightness,
+    KeyboardLight,
 }
 
 /// What became of a clipboard entry when its panel has already closed.
@@ -60,6 +61,7 @@ pub(crate) struct Osd {
 pub(crate) enum OsdMessage {
     Placed(Result<ControlGeometry, String>),
     Expire(u64),
+    KeyboardLight(Option<u8>),
 }
 
 impl Shell {
@@ -105,6 +107,10 @@ impl Shell {
 
     pub(crate) fn osd_message(&mut self, message: OsdMessage) -> Task<Message> {
         match message {
+            OsdMessage::KeyboardLight(Some(percent)) => {
+                self.show_osd(Level::KeyboardLight, percent, false)
+            }
+            OsdMessage::KeyboardLight(None) => Task::none(),
             OsdMessage::Placed(result) => {
                 self.osd.placing = false;
                 if result.is_err() || self.osd.shown.is_none() || self.osd.window.is_some() {
@@ -162,11 +168,13 @@ impl Shell {
             (Level::Microphone, true) => "mic-off",
             (Level::Microphone, false) => "mic",
             (Level::Brightness, _) => "sun",
+            (Level::KeyboardLight, _) => "keyboard",
         };
         let what = match level {
             Level::Volume => tr("shell-volume"),
             Level::Microphone => tr("shell-microphone"),
             Level::Brightness => tr("shell-brightness"),
+            Level::KeyboardLight => tr("shell-keyboard"),
         };
         let value = if muted {
             tr("shell-muted").to_owned()

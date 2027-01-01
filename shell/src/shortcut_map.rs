@@ -108,6 +108,13 @@ pub const ACTIONS: &[Action] = actions![
     "media-stop", "Stop media", "Sound and Media", "XF86AudioStop";
 ];
 
+// These hardware keys appear in the shortcut overlay but have no editable Settings rows.
+const KEYBOARD_LIGHT: &[Action] = actions![
+    "keyboard-light-toggle", "Cycle keyboard light", "Keyboard", "XF86KbdLightOnOff";
+    "keyboard-light-up", "Increase keyboard brightness", "Keyboard", "XF86KbdBrightnessUp";
+    "keyboard-light-down", "Decrease keyboard brightness", "Keyboard", "XF86KbdBrightnessDown";
+];
+
 const NEW_DEFAULTS: &[&str] = &[
     "clipboard",
     "window-float",
@@ -701,6 +708,9 @@ pub(crate) fn validate(
 
 fn logical_label(chord: &str, key: &str) -> String {
     let key = match key {
+        "XF86KbdLightOnOff" => "shell-keyboard",
+        "XF86KbdBrightnessUp" => return format!("{} +", tr("shell-keyboard")),
+        "XF86KbdBrightnessDown" => return format!("{} −", tr("shell-keyboard")),
         "XF86MonBrightnessUp" => "shell-shortcut-key-brightness-up",
         "XF86MonBrightnessDown" => "shell-shortcut-key-brightness-down",
         "XF86AudioRaiseVolume" => "shell-shortcut-key-volume-up",
@@ -782,6 +792,7 @@ if next(map) or next(custom) then error({}) end"#,
 pub(crate) fn live_snapshot_lua() -> String {
     let keys = ACTIONS
         .iter()
+        .chain(KEYBOARD_LIGHT)
         .map(|action| lua_string(&lua_key(action)))
         .collect::<Vec<_>>()
         .join(",");
@@ -808,6 +819,14 @@ pub async fn live_bindings(
             entry.chord = (*live.get(key.as_str())?).into();
             Some(entry)
         })
+        .chain(KEYBOARD_LIGHT.iter().filter_map(|action| {
+            Some(Binding {
+                id: action.id.into(),
+                name: crate::i18n::label(action.name).into(),
+                section: crate::i18n::label(action.section).into(),
+                chord: (*live.get(action.default)?).into(),
+            })
+        }))
         .collect();
     Ok((bindings, keys))
 }

@@ -9,6 +9,9 @@ pub enum Command {
     MicrophoneMute,
     BrightnessUp,
     BrightnessDown,
+    KeyboardLightToggle,
+    KeyboardLightUp,
+    KeyboardLightDown,
     MediaPlayPause,
     MediaNext,
     MediaPrevious,
@@ -69,13 +72,16 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 52] = [
+    const ALL: [(Self, &'static str); 55] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
         (Self::MicrophoneMute, "microphone-mute"),
         (Self::BrightnessUp, "brightness-up"),
         (Self::BrightnessDown, "brightness-down"),
+        (Self::KeyboardLightToggle, "keyboard-light-toggle"),
+        (Self::KeyboardLightUp, "keyboard-light-up"),
+        (Self::KeyboardLightDown, "keyboard-light-down"),
         (Self::MediaPlayPause, "media-play-pause"),
         (Self::MediaNext, "media-next"),
         (Self::MediaPrevious, "media-previous"),

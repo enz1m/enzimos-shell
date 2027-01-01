@@ -8,6 +8,8 @@ use iced::Task;
 
 const STEP: u8 = 5;
 
+mod keyboard_light;
+
 impl Shell {
     pub(crate) fn command_subscription(&self) -> iced::Subscription<Message> {
         self.compositor.commands().map(|event| match event {
@@ -93,6 +95,13 @@ impl Shell {
                     self.enqueue_system(Action::Brightness(next)),
                     self.show_osd(Level::Brightness, next, false),
                 ])
+            }
+            Command::KeyboardLightToggle
+            | Command::KeyboardLightUp
+            | Command::KeyboardLightDown => {
+                Task::perform(keyboard_light::change(command), |percent| {
+                    Message::Osd(crate::shell_osd::OsdMessage::KeyboardLight(percent))
+                })
             }
             _ => self.run_later_command(command),
         }

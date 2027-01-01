@@ -474,7 +474,7 @@ impl SettingsApp {
         {
             app.backup_share_request(id);
         }
-        app.navigation.expanded = Some(page);
+        app.navigation.expand(page);
         if restored.is_none()
             && let Some(route) = section.filter(|route| {
                 enzimos_shell::settings_catalog::find(route)

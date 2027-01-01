@@ -259,6 +259,7 @@ impl SettingsApp {
             if (self.navigation.moving() && self.navigation_ready() && !self.reading)
                 || (self.controls.focus_pending.is_some()
                     || (self.reveal_pending && self.reveal_ready())
+                    || self.sidebar_reveal_ready()
                     || self.numeric.focus_pending.is_some()
                     || self.numeric.reveal_pending.is_some())
                     && !self.reading

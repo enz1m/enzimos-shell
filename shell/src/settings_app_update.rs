@@ -356,7 +356,7 @@ impl SettingsApp {
                     }
                     self.page = entry.category();
                     self.select_tab(entry.route);
-                    self.navigation.expanded = Some(self.page);
+                    self.navigation.expand(self.page);
                     self.highlight = navigation::Highlight::Pending;
                     self.highlighted = (!section).then_some(entry.route);
                     self.show_route_section(entry.route);
@@ -478,6 +478,7 @@ impl SettingsApp {
                     navigation,
                     focus,
                     numeric_reveal,
+                    self.reveal_sidebar_entry(),
                     reveal,
                     control_focus,
                     view,
@@ -608,7 +609,7 @@ impl SettingsApp {
                     self.disk_unlock_leave();
                 }
                 self.page = page;
-                self.navigation.expanded = Some(page);
+                self.navigation.expand(page);
                 self.leave_search();
                 self.navigation.selected = self.sections(page).first().map(|section| section.route);
                 self.menu = None;

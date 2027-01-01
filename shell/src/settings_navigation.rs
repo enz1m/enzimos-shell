@@ -195,7 +195,7 @@ impl SettingsApp {
         }
         self.leave_page_error(section.category);
         self.page = section.category;
-        self.navigation.expanded = Some(section.category);
+        self.navigation.expand(section.category);
         self.show_route_section(route);
         let shown = self.go_to_section(route, false);
         let ai = if section.category == Category::Ai {
@@ -279,6 +279,32 @@ impl SettingsApp {
             self.navigation.selected = Some(section.route);
         }
         self.navigation_frame()
+    }
+
+    pub(super) fn sidebar_reveal_ready(&self) -> bool {
+        self.navigation.reveal_sidebar && self.reveal_ready() && self.navigation_ready()
+    }
+
+    pub(super) fn reveal_sidebar_entry(&mut self) -> Task<Message> {
+        let Some(window) = self.window else {
+            return Task::none();
+        };
+        if !self.sidebar_reveal_ready() {
+            return Task::none();
+        }
+        self.navigation.reveal_sidebar = false;
+        let sections = self.sections(self.page);
+        let target = match self.navigation.selected {
+            Some(route)
+                if sections.len() > 1
+                    && super::tabs::tabs(self.page).is_empty()
+                    && sections.iter().any(|section| section.route == route) =>
+            {
+                format!("settings-section-{route}")
+            }
+            _ => format!("settings-category-{}", self.page.page()),
+        };
+        iced_runtime::task::widget_in(window, enzui_core::focus::reveal_id(target.into()))
     }
 
     pub(super) fn navigation_frame(&mut self) -> Task<Message> {
@@ -416,7 +442,7 @@ impl SettingsApp {
             self.disk_unlock_leave();
         }
         self.page = target.page;
-        self.navigation.expanded = Some(target.page);
+        self.navigation.expand(target.page);
         self.leave_search();
         self.menu = None;
         self.highlighted = None;
@@ -469,6 +495,7 @@ pub(super) struct Navigation {
     pub scroll: enzui_widgets::scroll_view::ScrollTranslation,
     pub scroll_generation: u64,
     pub expanded: Option<Category>,
+    reveal_sidebar: bool,
     pub selected: Option<&'static str>,
     pending: Option<&'static str>,
     locating: bool,
@@ -483,6 +510,11 @@ pub(super) struct Navigation {
     pub(super) forward: Vec<HistoryEntry>,
 }
 impl Navigation {
+    pub(super) fn expand(&mut self, page: Category) {
+        self.expanded = Some(page);
+        self.reveal_sidebar = true;
+    }
+
     pub(super) fn can_go_back(&self) -> bool {
         !self.back.is_empty()
     }

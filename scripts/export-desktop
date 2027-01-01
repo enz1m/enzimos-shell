@@ -495,7 +495,16 @@ def main():
     copy(ROOT / "config/portal/enzimos-portals.conf", at(prefix / "share/xdg-desktop-portal/enzimos-portals.conf"), 0o644)
     service = at(prefix / "share/dbus-1/services/org.freedesktop.impl.portal.desktop.enzui.service")
     service.parent.mkdir(parents=True, exist_ok=True)
-    service.write_text(f"[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.enzui\nExec={prefix}/lib/enzimos-desktop/bin/enzimos-portal\n")
+    # The login manager may keep the user's bus alive for a different desktop.
+    backend = "org.freedesktop.impl.portal.desktop.enzui"
+    executable = prefix / "lib/enzimos-desktop/bin/enzimos-portal"
+    unit = at(prefix / "lib/systemd/user/enzimos-portal.service")
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Unit]\nDescription=enzimOS desktop portal\nPartOf=enzimos-session.target\n"
+                    "Requisite=enzimos-session.target\nAfter=enzimos-session.target\n"
+                    f"\n[Service]\nType=dbus\nBusName={backend}\nExecStart={executable}\n")
+    track(unit, "portal")
+    service.write_text(f"[D-BUS Service]\nName={backend}\nExec={executable}\nSystemdService={unit.name}\n")
     # Use a separate portal bus name so the system backend retains screenshots and shortcuts.
     copy(ROOT / "config/portal/enzimos-remote.portal", at(prefix / "share/xdg-desktop-portal/portals/enzimos-remote.portal"), 0o644)
     remote = at(prefix / "share/dbus-1/services/org.freedesktop.impl.portal.desktop.enzuiremote.service")

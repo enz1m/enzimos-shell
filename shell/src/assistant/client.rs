@@ -329,6 +329,7 @@ pub(super) fn turn_limit(provider: Option<&str>) -> Duration {
 pub(super) fn turn(
     method: &'static str,
     mut payload: Value,
+    originals: Vec<super::attachments::Attachment>,
     limit: Duration,
     cancelled: tokio::sync::oneshot::Receiver<()>,
 ) -> impl iced::futures::Stream<Item = TurnEvent> {
@@ -347,6 +348,14 @@ pub(super) fn turn(
                     payload["approval_mode"] = json!(approval.wire());
                     payload["screenshots"] = json!(screenshots.wire());
                     let _ = output.send(TurnEvent::Resumed(approval, screenshots)).await;
+                }
+                for mut picture in originals
+                    .iter()
+                    .filter_map(super::attachments::Attachment::original)
+                {
+                    picture["session_id"] = payload["session_id"].clone();
+                    // Without the original, closer looks use the reduced picture.
+                    let _ = request("session.keep_picture", picture).await;
                 }
                 let mut stream = connect().await?;
                 tokio::time::timeout(

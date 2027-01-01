@@ -6180,6 +6180,7 @@ shell-agent-outside-action-reason = この会話には外部コンテンツが�
 shell-agent-outside-fetch-reason = この会話には外部コンテンツが含まれています。この URL を開くと、Web サイトに情報を送信できます。
 shell-agent-online-read-reason = このファイルを読み取ると、その内容が選択したオンライン プロバイダーに送信されます。
 shell-agent-tool-screenshot = スクリーンショットを撮る
+shell-agent-tool-zoom = 画像を拡大して見る
 shell-assistant-change-setting = デスクトップ設定を変更する
 shell-assistant-open-app = アプリまたはフォルダーを開く
 shell-assistant-start-timer = タイマーを開始する
@@ -7529,6 +7530,7 @@ shell-assistant-did-commands = { $count ->
 shell-assistant-did-screenshots = { $count ->
    *[other] スクリーンショットを{ $count }枚撮影
 }
+shell-assistant-did-zoom = 画像を拡大して確認
 shell-assistant-did-apps = { $apps }を使用
 shell-assistant-did-tools = { $count ->
    *[other] { $count }個の手順を実行

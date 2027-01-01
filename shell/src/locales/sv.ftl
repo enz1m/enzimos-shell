@@ -6146,6 +6146,7 @@ shell-agent-outside-action-reason = Den här konversationen innehåller innehål
 shell-agent-outside-fetch-reason = Den här konversationen innehåller innehåll utifrån. Att öppna den här URL:en kan skicka information till webbplatsen.
 shell-agent-online-read-reason = Om filen läses skickas dess innehåll till den valda onlineleverantören.
 shell-agent-tool-screenshot = Ta en skärmbild
+shell-agent-tool-zoom = Titta närmare på bilden
 shell-assistant-change-setting = Ändra en skrivbordsinställning
 shell-assistant-open-app = Öppna en app eller mapp
 shell-assistant-start-timer = Starta en timer
@@ -7504,6 +7505,7 @@ shell-assistant-did-screenshots = { $count ->
     [one] tog en skärmbild
    *[other] tog { $count } skärmbilder
 }
+shell-assistant-did-zoom = tittade närmare på bilden
 shell-assistant-did-apps = använde { $apps }
 shell-assistant-did-tools = { $count ->
     [one] tog { $count } steg

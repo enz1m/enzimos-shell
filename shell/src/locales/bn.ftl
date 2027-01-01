@@ -6182,6 +6182,7 @@ shell-agent-outside-action-reason = এই কথোপকথনে বাইর
 shell-agent-outside-fetch-reason = এই কথোপকথনে বাইরের বিষয়বস্তু রয়েছে। এই URL খুললে ওয়েবসাইটে তথ্য পাঠানো যাবে।
 shell-agent-online-read-reason = এই ফাইলটি পড়া এর বিষয়বস্তু নির্বাচিত অনলাইন প্রদানকারীর কাছে পাঠায়।
 shell-agent-tool-screenshot = একটি স্ক্রিনশট নিন
+shell-agent-tool-zoom = ছবিটি আরও কাছ থেকে দেখুন
 shell-assistant-change-setting = একটি ডেস্কটপ সেটিং পরিবর্তন করুন
 shell-assistant-open-app = একটি অ্যাপ বা ফোল্ডার খুলুন
 shell-assistant-start-timer = একটি টাইমার শুরু করুন
@@ -7541,6 +7542,7 @@ shell-assistant-did-screenshots = { $count ->
     [one] { $count }টি স্ক্রিনশট নিয়েছে
    *[other] { $count }টি স্ক্রিনশট নিয়েছে
 }
+shell-assistant-did-zoom = ছবিটি আরও কাছ থেকে দেখেছে
 shell-assistant-did-apps = { $apps } ব্যবহার করেছে
 shell-assistant-did-tools = { $count ->
     [one] { $count }টি ধাপ সম্পন্ন করেছে

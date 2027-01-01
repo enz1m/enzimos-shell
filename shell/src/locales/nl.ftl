@@ -6146,6 +6146,7 @@ shell-agent-outside-action-reason = Dit gesprek bevat inhoud van buitenaf. Contr
 shell-agent-outside-fetch-reason = Dit gesprek bevat inhoud van buitenaf. Het openen van deze URL kan informatie naar de website sturen.
 shell-agent-online-read-reason = Als dit bestand wordt gelezen, wordt de inhoud naar de geselecteerde onlineprovider gestuurd.
 shell-agent-tool-screenshot = Een schermafbeelding maken
+shell-agent-tool-zoom = De afbeelding van dichterbij bekijken
 shell-assistant-change-setting = Een bureaubladinstelling wijzigen
 shell-assistant-open-app = Een app of map openen
 shell-assistant-start-timer = Een timer starten
@@ -7504,6 +7505,7 @@ shell-assistant-did-screenshots = { $count ->
     [one] een schermafbeelding gemaakt
    *[other] { $count } schermafbeeldingen gemaakt
 }
+shell-assistant-did-zoom = de afbeelding van dichterbij bekeken
 shell-assistant-did-apps = { $apps } gebruikt
 shell-assistant-did-tools = { $count ->
     [one] { $count } stap gezet

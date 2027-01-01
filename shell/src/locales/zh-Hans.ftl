@@ -6180,6 +6180,7 @@ shell-agent-outside-action-reason = 此对话包含外部内容。在运行之�
 shell-agent-outside-fetch-reason = 此对话包含外部内容。打开这个URL可以向网站发送信息。
 shell-agent-online-read-reason = 读取此文件会将其内容发送到选定的在线提供商。
 shell-agent-tool-screenshot = 截图
+shell-agent-tool-zoom = 放大查看图片
 shell-assistant-change-setting = 更改桌面设置
 shell-assistant-open-app = 打开应用程序或文件夹
 shell-assistant-start-timer = 启动计时器
@@ -7529,6 +7530,7 @@ shell-assistant-did-commands = { $count ->
 shell-assistant-did-screenshots = { $count ->
    *[other] 截取了 { $count } 张屏幕截图
 }
+shell-assistant-did-zoom = 放大查看了图片
 shell-assistant-did-apps = 使用了 { $apps }
 shell-assistant-did-tools = { $count ->
    *[other] 执行了 { $count } 个步骤

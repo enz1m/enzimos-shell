@@ -39,6 +39,8 @@ enum Payload {
     Image {
         jpeg: String,
         preview: image::Handle,
+        /// The full-size PNG or JPEG, when the first look had to be reduced.
+        original: Option<Vec<u8>>,
     },
 }
 
@@ -47,6 +49,18 @@ impl Attachment {
         match &*self.payload {
             Payload::Text(text) => json!({"name": &*self.name, "text": text}),
             Payload::Image { jpeg, .. } => json!({"name": &*self.name, "jpeg": jpeg}),
+        }
+    }
+
+    /// The full-size picture with the preview it belongs to, for closer looks in this chat.
+    pub(super) fn original(&self) -> Option<Value> {
+        match &*self.payload {
+            Payload::Image {
+                jpeg,
+                original: Some(original),
+                ..
+            } => Some(json!({"preview": jpeg, "original": STANDARD.encode(original)})),
+            _ => None,
         }
     }
 
@@ -270,7 +284,7 @@ async fn load(path: PathBuf) -> Result<Attachment, String> {
         raster::guess_format(&bytes),
         Ok(raster::ImageFormat::Png | raster::ImageFormat::Jpeg | raster::ImageFormat::WebP)
     ) {
-        tokio::task::spawn_blocking(move || image_payload(&bytes))
+        tokio::task::spawn_blocking(move || image_payload(bytes))
             .await
             .map_err(|_| error("shell-assistant-attachment-unreadable"))?
             .map_err(error)?
@@ -298,9 +312,9 @@ fn text(bytes: Vec<u8>) -> Result<String, &'static str> {
         .ok_or("shell-assistant-attachment-format")
 }
 
-fn image_payload(bytes: &[u8]) -> Result<Payload, &'static str> {
+fn image_payload(bytes: Vec<u8>) -> Result<Payload, &'static str> {
     let invalid = "shell-assistant-attachment-image-invalid";
-    let mut reader = raster::ImageReader::new(Cursor::new(bytes))
+    let mut reader = raster::ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|_| invalid)?;
     let mut limits = raster::Limits::default();
@@ -321,10 +335,25 @@ fn image_payload(bytes: &[u8]) -> Result<Payload, &'static str> {
             return Ok(Payload::Image {
                 jpeg,
                 preview: image::Handle::from_bytes(encoded),
+                original: (decoded.width().max(decoded.height()) > edge)
+                    .then(|| full_size(bytes, &decoded))
+                    .flatten(),
             });
         }
     }
     Err(invalid)
+}
+
+/// The original as PNG or JPEG, which are the formats the service opens.
+fn full_size(bytes: Vec<u8>, decoded: &raster::DynamicImage) -> Option<Vec<u8>> {
+    if !matches!(raster::guess_format(&bytes), Ok(raster::ImageFormat::WebP)) {
+        return Some(bytes);
+    }
+    let mut encoded = Vec::new();
+    raster::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 92)
+        .encode_image(&decoded.to_rgb8())
+        .ok()?;
+    (encoded.len() <= MAX_FILE).then_some(encoded)
 }
 
 async fn pdf_text(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {

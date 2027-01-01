@@ -74,6 +74,7 @@ fn tool_icon(tool: &str) -> &'static str {
         "file_write" | "write_file" | "file_rename" => "file-pen",
         "files_list" | "search_files" => "folder-search",
         "screenshot" => "camera",
+        "zoom_picture" => "eye",
         "render_chart" => "chart-column",
         "web_search" => "globe",
         _ => "wrench",

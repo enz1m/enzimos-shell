@@ -343,6 +343,7 @@ fn done(calls: &[Call]) -> String {
             "bash" | "command" | "run_command" => "shell-assistant-did-commands",
             "web_search" => "shell-assistant-did-search",
             "screenshot" => "shell-assistant-did-screenshots",
+            "zoom_picture" => "shell-assistant-did-zoom",
             _ => "shell-assistant-did-tools",
         };
         match kinds.iter_mut().find(|(known, _)| *known == kind) {

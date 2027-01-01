@@ -6204,6 +6204,7 @@ shell-agent-outside-action-reason = Этот разговор содержит �
 shell-agent-outside-fetch-reason = Этот разговор содержит посторонний контент. Открытие этого URL может отправить информацию на веб-сайт.
 shell-agent-online-read-reason = При чтении этого файла его содержимое отправляется выбранному онлайн-провайдеру.
 shell-agent-tool-screenshot = Сделать снимок экрана
+shell-agent-tool-zoom = Рассмотреть изображение ближе
 shell-assistant-change-setting = Изменение настроек рабочего стола
 shell-assistant-open-app = Откройте приложение или папку
 shell-assistant-start-timer = Запустить таймер
@@ -7583,6 +7584,7 @@ shell-assistant-did-screenshots = { $count ->
     [many] сделано { $count } снимков экрана
    *[other] сделано { $count } снимка экрана
 }
+shell-assistant-did-zoom = изображение рассмотрено ближе
 shell-assistant-did-apps = использовано: { $apps }
 shell-assistant-did-tools = { $count ->
     [one] сделан { $count } шаг

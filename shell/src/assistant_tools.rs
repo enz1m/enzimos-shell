@@ -14,6 +14,7 @@ pub fn title(tool: &str) -> String {
         "bash" => "shell-agent-tool-terminal",
         "command" | "run_command" => "shell-agent-tool-command",
         "screenshot" => "shell-agent-tool-screenshot",
+        "zoom_picture" => "shell-agent-tool-zoom",
         "desktop_setting" => "shell-assistant-change-setting",
         "desktop_open" => "shell-assistant-open-app",
         "desktop_timer" => "shell-assistant-start-timer",

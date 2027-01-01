@@ -6192,6 +6192,7 @@ shell-agent-outside-action-reason = Ta rozmowa zawiera treści z zewnątrz. Spra
 shell-agent-outside-fetch-reason = Ta rozmowa zawiera treści z zewnątrz. Otwarcie tego adresu URL może wysłać informacje do witryny.
 shell-agent-online-read-reason = Odczytanie tego pliku wyśle jego zawartość do wybranego dostawcy online.
 shell-agent-tool-screenshot = Zrób zrzut ekranu
+shell-agent-tool-zoom = Przyjrzyj się obrazowi z bliska
 shell-assistant-change-setting = Zmień ustawienie pulpitu
 shell-assistant-open-app = Otwórz aplikację lub folder
 shell-assistant-start-timer = Uruchom minutnik
@@ -7589,6 +7590,7 @@ shell-assistant-did-screenshots = { $count ->
     [many] zrobiono { $count } zrzutów ekranu
    *[other] zrobiono { $count } zrzutu ekranu
 }
+shell-assistant-did-zoom = przyjrzano się obrazowi z bliska
 shell-assistant-did-apps = użyto: { $apps }
 shell-assistant-did-tools = { $count ->
     [one] wykonano { $count } krok

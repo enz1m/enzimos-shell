@@ -6180,6 +6180,7 @@ shell-agent-outside-action-reason = Percakapan ini mengandung konten luar. Tinja
 shell-agent-outside-fetch-reason = Percakapan ini mengandung konten luar. Membuka URL ini dapat mengirimkan informasi ke website.
 shell-agent-online-read-reason = Membaca file ini mengirimkan isinya ke penyedia online yang dipilih.
 shell-agent-tool-screenshot = Ambil tangkapan layar
+shell-agent-tool-zoom = Lihat gambar lebih dekat
 shell-assistant-change-setting = Mengubah pengaturan desktop
 shell-assistant-open-app = Buka aplikasi atau folder
 shell-assistant-start-timer = Mulai pengatur waktu
@@ -7529,6 +7530,7 @@ shell-assistant-did-commands = { $count ->
 shell-assistant-did-screenshots = { $count ->
    *[other] mengambil { $count } tangkapan layar
 }
+shell-assistant-did-zoom = melihat gambar lebih dekat
 shell-assistant-did-apps = menggunakan { $apps }
 shell-assistant-did-tools = { $count ->
    *[other] melakukan { $count } langkah

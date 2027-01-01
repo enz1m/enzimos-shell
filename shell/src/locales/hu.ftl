@@ -6134,6 +6134,7 @@ shell-agent-outside-action-reason = Ez a beszélgetés külső tartalmat tartalm
 shell-agent-outside-fetch-reason = Ez a beszélgetés külső tartalmat tartalmaz. Az URL megnyitása információt küldhet a webhelynek.
 shell-agent-online-read-reason = A fájl beolvasása elküldi a tartalmát a kiválasztott online szolgáltatónak.
 shell-agent-tool-screenshot = Képernyőkép készítése
+shell-agent-tool-zoom = A kép közelebbi megnézése
 shell-assistant-change-setting = Asztali beállítás módosítása
 shell-assistant-open-app = Alkalmazás vagy mappa megnyitása
 shell-assistant-start-timer = Időzítő indítása
@@ -7492,6 +7493,7 @@ shell-assistant-did-screenshots = { $count ->
     [one] képernyőképet készített
    *[other] { $count } képernyőképet készített
 }
+shell-assistant-did-zoom = közelebbről megnézte a képet
 shell-assistant-did-apps = használta: { $apps }
 shell-assistant-did-tools = { $count ->
     [one] { $count } lépést tett

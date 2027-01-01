@@ -6146,6 +6146,7 @@ shell-agent-outside-action-reason = Esta conversación incluye contenido externo
 shell-agent-outside-fetch-reason = Esta conversación incluye contenido externo. Abrir esta URL puede enviar información al sitio web.
 shell-agent-online-read-reason = Leer este archivo envía su contenido al proveedor en línea seleccionado.
 shell-agent-tool-screenshot = Hacer una captura de pantalla
+shell-agent-tool-zoom = Mirar la imagen más de cerca
 shell-assistant-change-setting = Cambiar un ajuste del escritorio
 shell-assistant-open-app = Abrir una aplicación o carpeta
 shell-assistant-start-timer = Iniciar un temporizador
@@ -7503,6 +7504,7 @@ shell-assistant-did-screenshots = { $count ->
     [one] hizo una captura de pantalla
    *[other] hizo { $count } capturas de pantalla
 }
+shell-assistant-did-zoom = miró la imagen más de cerca
 shell-assistant-did-apps = usó { $apps }
 shell-assistant-did-tools = { $count ->
     [one] dio { $count } paso

@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "9ba3fef254f8b579c9667820e92dd10a37ce5e89",
+    "revision": "7b2183b342d0db64fb0b93b8f7ce9e7045726336",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -41,7 +41,7 @@
   },
   "remote_desktop_portal": {
     "url": "https://github.com/enz1m/enzim-xdg-desktop-portal-hyprland.git",
-    "revision": "f0ca89fafbd97b32de5cf546dbe6372bdcc0961b",
+    "revision": "d73b99d6fbfd71d39603e3e8d0ba9fa34cbc5ee1",
     "upstream_revision": "0e832b50ecc49d4bae01a29845c1b3fafc5c5c99",
     "destination": "vendor/xdg-desktop-portal-hyprland"
   },

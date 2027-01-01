@@ -293,13 +293,30 @@ pub async fn pair(
             Ok(_) => {}
         }
         let _ = device.set_property("Trusted", true).await;
-        // Connecting is best effort: some devices connect on their own.
-        let _ = tokio::time::timeout(
-            Duration::from_secs(15),
-            device.call::<_, _, ()>("Connect", &()),
-        )
-        .await;
-        Ok(())
+        let connected = matches!(
+            tokio::time::timeout(
+                Duration::from_secs(15),
+                device.call::<_, _, ()>("Connect", &()),
+            )
+            .await,
+            Ok(Ok(()))
+        );
+        let icon = device.get_property::<String>("Icon").await.ok().filter(|s| !s.is_empty());
+        if connected || icon.as_ref().is_some_and(|kind| !kind.starts_with("audio")) {
+            return Ok(());
+        }
+        // Some devices refuse the request and connect on their own.
+        for _ in 0..10 {
+            if device.get_property::<bool>("Connected").await.unwrap_or(false) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        Err(tr(if icon.is_none() {
+            "shell-paired-disconnected"
+        } else {
+            "shell-paired-but-the-device-did-not-connect"
+        }).to_owned())
     }
     .await;
     let _ = agents.call::<_, _, ()>("UnregisterAgent", &(&path,)).await;

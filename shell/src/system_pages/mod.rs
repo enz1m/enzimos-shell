@@ -1362,7 +1362,10 @@ impl SettingsApp {
                     && let Some((failed, error)) = &self.system.failure
                     && request
                         .as_ref()
-                        .is_some_and(|request| request == failed || request.same_slot(failed))
+                        .is_some_and(|request| request == failed || request.same_slot(failed)
+                            // A paired device that did not connect is connected or removed later.
+                            || matches!((request, failed),
+                                (Request::BluetoothDevice(done, _) | Request::BluetoothRemove(done), Request::BluetoothPair(paired)) if done == paired))
                 {
                     if self.error.as_ref() == Some(error) {
                         self.error = None;

@@ -491,3 +491,4 @@ shell-service-phones =
        *[other] { $count } phones
     }
 shell-forget-failed = Couldn’t forget this network.
+shell-paired-disconnected = Paired, but not connected.

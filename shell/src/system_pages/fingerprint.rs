@@ -492,16 +492,24 @@ impl SettingsApp {
             .into_element()
     }
 
+    fn fingerprint_reader(&self) -> Option<(&Overview, &str)> {
+        let overview = self.system.fingerprint.overview.as_ref()?.as_ref().ok()?;
+        Some((overview, overview.reader.as_deref()?))
+    }
+
+    pub(in crate::settings_app) fn fingerprint_available(&self) -> bool {
+        self.system.fingerprint.overview.is_none() || self.fingerprint_reader().is_some()
+    }
+
+    pub(super) fn fingerprint_loading(&self) -> bool {
+        self.system.fingerprint.loading
+    }
+
     /// The Users page's fingerprint card.
     pub(in crate::settings_app) fn fingerprint_card<'a>(&'a self) -> Option<Element<'a, Parent>> {
         let route = "users/fingerprint";
         let state = &self.system.fingerprint;
-        let reader = state
-            .overview
-            .as_ref()
-            .and_then(|overview| overview.as_ref().ok())
-            .and_then(|overview| overview.reader.as_ref().map(|name| (overview, name)));
-        let Some((overview, name)) = reader else {
+        let Some((overview, name)) = self.fingerprint_reader() else {
             let writable = self.system.backend.writes_allowed
                 && !state.saving_approval
                 && !state.saving_keyring;
@@ -528,10 +536,12 @@ impl SettingsApp {
         } else {
             tr("shell-fingerprint-enrolled").to_owned()
         };
-        rows = rows.push(self.mark_setting(
-            route,
-            self.info_row("fingerprint-pattern", name.clone(), summary),
-        ));
+        let name = match name {
+            "Google FPMCU" => tr("shell-fingerprint-reader"),
+            other => other,
+        };
+        rows = rows
+            .push(self.mark_setting(route, self.info_row("fingerprint-pattern", name, summary)));
         for (index, finger) in overview.enrolled.iter().enumerate() {
             rows = rows.push(
                 crate::settings_app::settings_row(finger_label(finger))

@@ -106,11 +106,6 @@ fn sections() -> impl Iterator<Item = Section> {
         },
         Section {
             category: Category::Users,
-            label: "shell-fingerprint",
-            route: "users/fingerprint",
-        },
-        Section {
-            category: Category::Users,
             label: "shell-face-unlock",
             route: "users/face-unlock",
         },

@@ -400,6 +400,9 @@ impl SettingsApp {
         if route.starts_with("dock/") {
             return self.dock_settings_ready();
         }
+        if route == "users/fingerprint" && self.fingerprint_loading() {
+            return false;
+        }
         if route.starts_with("users/") {
             return self.users_ready();
         }

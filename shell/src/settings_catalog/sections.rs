@@ -28,6 +28,11 @@ pub const SECTIONS: &[Section] = &[
         route: "users/accounts",
     },
     Section {
+        category: Category::Users,
+        label: "shell-fingerprint",
+        route: "users/fingerprint",
+    },
+    Section {
         category: Category::Appearance,
         label: "shell-style-color",
         route: "appearance/theme",

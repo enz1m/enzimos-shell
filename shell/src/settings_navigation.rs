@@ -130,6 +130,7 @@ impl SettingsApp {
                     )
             })
             .filter(|s| s.route.strip_prefix("dock/").is_none_or(|key| self.dock_route_shown(key)))
+            .filter(|s| s.route != "users/fingerprint" || self.fingerprint_available())
             .filter(|s| s.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
             .filter(|s| s.route != "disks/list" || !self.route_refused(s.route))
             .filter(|s| s.route != "wallpaper/source" || self.wallpaper.supported)

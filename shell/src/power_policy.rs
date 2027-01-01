@@ -454,15 +454,19 @@ where
     )
     .await
     .map_err(|_| tr("shell-logind-is-not-available"))?;
-    let upower = zbus::Proxy::new(
-        connection,
-        "org.freedesktop.UPower",
-        "/org/freedesktop/UPower",
-        "org.freedesktop.UPower",
-    )
-    .await
-    .map_err(|_| tr("shell-logind-is-not-available"))?;
-    let mut changes = upower.receive_property_changed::<bool>("LidIsClosed").await;
+    // A cached property stream can coalesce a quick close and open.
+    // Listen before inhibiting logind, and act only on actual changes.
+    let properties = zbus::fdo::PropertiesProxy::builder(connection)
+        .destination("org.freedesktop.UPower")
+        .and_then(|builder| builder.path("/org/freedesktop/UPower"))
+        .map_err(|_| tr("shell-logind-is-not-available"))?
+        .build()
+        .await
+        .map_err(|_| tr("shell-logind-is-not-available"))?;
+    let mut changes = properties
+        .receive_properties_changed()
+        .await
+        .map_err(|_| tr("shell-logind-is-not-available"))?;
     let _lid_block = inhibit(
         &manager,
         "handle-lid-switch",
@@ -472,7 +476,14 @@ where
     .await
     .ok_or_else(|| tr("shell-logind-is-not-available"))?;
     while let Some(change) = changes.next().await {
-        if lid == LidAction::Lock && change.get().await.unwrap_or(false) {
+        if lid == LidAction::Lock
+            && let Ok(args) = change.args()
+            && args.interface_name().as_str() == "org.freedesktop.UPower"
+            && args
+                .changed_properties()
+                .get("LidIsClosed")
+                .is_some_and(|v| bool::try_from(v).unwrap_or(false))
+        {
             on_lock().await;
         }
     }

@@ -418,6 +418,13 @@ mod tests {
             .lid_is_closed_changed(iface.signal_emitter())
             .await
             .unwrap();
+        lid_closed.store(false, Ordering::SeqCst);
+        iface
+            .get()
+            .await
+            .lid_is_closed_changed(iface.signal_emitter())
+            .await
+            .unwrap();
         tokio::time::timeout(Duration::from_secs(3), async {
             while locks.load(Ordering::SeqCst) == 0 {
                 tokio::time::sleep(Duration::from_millis(10)).await;

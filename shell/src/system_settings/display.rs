@@ -269,11 +269,9 @@ pub fn rollback(displays: &Displays, previous: &[Change]) -> Vec<Change> {
     let mut next = layout(displays);
     let mut arrived = Vec::new();
     for (i, change) in next.iter_mut().enumerate() {
-        let output = displays
-            .outputs
-            .iter()
-            .find(|o| o.name == change.output)
-            .unwrap();
+        let Some(output) = displays.outputs.iter().find(|o| o.name == change.output) else {
+            continue;
+        };
         let old = previous.iter().find(|c| c.key == change.key).or_else(|| {
             let edid = output.edid_key()?;
             if displays
@@ -1189,10 +1187,12 @@ fn apply_layout(layout: &[Change], mirrors: &HashMap<String, String>) -> Result<
     let (Some(manager), Some(serial)) = (state.manager.clone(), state.serial) else {
         return Err(tr("shell-this-compositor-does-not-support-changing-displays").into());
     };
-    if layout
-        .iter()
-        .any(|c| !state.heads.iter().any(|(_, o, _)| o.name == c.output))
-    {
+    if layout.iter().any(|c| {
+        !state
+            .heads
+            .iter()
+            .any(|(_, o, _)| o.name == c.output && (c.key.is_empty() || c.key == o.key()))
+    }) {
         return Err(tr("shell-that-display-is-no-longer-connected").into());
     }
     let qh = queue.handle();

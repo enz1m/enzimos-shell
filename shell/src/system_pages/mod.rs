@@ -1364,6 +1364,7 @@ impl SettingsApp {
                     revert.finished(result.is_ok());
                 }
                 if result.is_ok()
+                    && !matches!(request, Some(Request::RestoreDisplay(_)))
                     && let Some((failed, error)) = &self.system.failure
                     && request
                         .as_ref()
@@ -1386,19 +1387,24 @@ impl SettingsApp {
                 // Applying closes the editor along with its focused fields.
                 let clock_set = result.is_ok() && matches!(&request, Some(Request::SetTime(_)));
                 if let Err(error) = result {
-                    // Only a failed display change ends its own confirmation; another
-                    // request failing meanwhile must leave the countdown and its revert.
+                    // A rejected edit may follow an applied, unconfirmed one.
+                    // Keep the independent guard armed until rollback succeeds.
                     let display = matches!(request, Some(Request::Display(_)));
+                    self.system.queue.retain(|queued| {
+                        matches!(queued, Request::RestoreDisplay(_))
+                            || (!display && matches!(queued, Request::Display(_)))
+                    });
                     if display && let Some(confirm) = self.system.display_confirm.take() {
-                        confirm.finish();
+                        let revert = confirm.revert(self.display_layout());
+                        self.system
+                            .queue
+                            .push_front(Request::RestoreDisplay(revert.layout.clone()));
+                        self.system.display_revert = Some(revert);
                     }
                     if !handled {
                         self.system.failure = request.map(|request| (request, error.clone()));
                         self.error = Some(error);
                     }
-                    self.system
-                        .queue
-                        .retain(|queued| !display && matches!(queued, Request::Display(_)));
                     self.system.drafts.clear();
                 }
                 let next = if self.system.queue.is_empty() {

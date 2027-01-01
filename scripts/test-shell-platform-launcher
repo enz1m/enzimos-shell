@@ -1111,7 +1111,8 @@ class PlatformTests(unittest.TestCase):
              "refresh_mhz": 60000, "rotation": "normal", "scale": 1, "x": 0, "y": 0},
             {"enabled": True, "key": "Bad\"|x\n|y", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 1, "x": 0, "y": 0},
             {"enabled": False, "key": "Off|Mon|1", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 1, "x": 0, "y": 0},
-            {"enabled": True, "key": "A|B|C", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 9, "x": 0, "y": 0}]}))
+            {"enabled": True, "key": "A|B|C", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 9, "x": 0, "y": 0},
+            {"enabled": True, "key": "D|E|F", "width": 1920, "height": 1080, "refresh_mhz": 60000, "rotation": ["left"], "scale": 1}]}))
         lua = platform.saved_displays_lua(settings).decode()
         self.assertIn('hl.monitor({ output = "desc:Panasonic Industry Company VVX14T092N00 0x89210600", mode = "2256x1504@60.001", position = "auto", scale = 1.5, transform = 0, reserved = { top = 36 } })', lua)
         self.assertIn('hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60", position = "auto", scale = 1.0, transform = 3, reserved = { top = 36 } })', lua)

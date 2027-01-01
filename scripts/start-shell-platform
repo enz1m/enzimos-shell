@@ -899,14 +899,15 @@ def saved_displays_lua(settings):
     instead of changing scale after the first frames."""
     try:
         displays = json.loads(Path(settings).read_text()).get("displays") if settings else None
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         return b""
     rows, outputs, connected_rows = [], [], []
     for entry in displays if isinstance(displays, list) else []:
         if len(rows) + len(connected_rows) >= 32 or not isinstance(entry, dict) or entry.get("enabled") is not True:
             continue
         key, width, height, refresh = entry.get("key"), entry.get("width"), entry.get("height"), entry.get("refresh_mhz")
-        scale, transform = entry.get("scale"), SAVED_DISPLAY_TRANSFORMS.get(entry.get("rotation", "normal"))
+        scale, rotation = entry.get("scale"), entry.get("rotation", "normal")
+        transform = SAVED_DISPLAY_TRANSFORMS.get(rotation) if isinstance(rotation, str) else None
         if not (isinstance(key, str) and 0 < len(key) <= 320 and key.isprintable() and transform is not None
                 and all(type(value) is int for value in (width, height, refresh))
                 and 1 <= width <= 16384 and 1 <= height <= 16384 and 1000 <= refresh <= 1_000_000

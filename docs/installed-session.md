@@ -26,6 +26,7 @@ Signing in does not depend on the saved settings being usable:
   settings in a new one, the login uses a temporary one in its runtime
   directory. The shell says so once and offers Files. The next login tries the
   real directory again.
+- Invalid values in `settings.json` are skipped, including single displays.
 
 Startup proceeds in this order:
 

@@ -115,6 +115,7 @@ pub enum Request {
         /// from a scan, so the user chooses it.
         wpa3: bool,
     },
+    /// Forgets the saved profiles of the Wi-Fi network with this SSID.
     Forget(String),
     WifiDisconnect,
     Airplane(bool),
@@ -627,10 +628,10 @@ impl Reading {
                     f.running = *on;
                 }
             }
-            (Self::Network(n), Request::Forget(name)) => {
+            (Self::Network(n), Request::Forget(ssid)) => {
                 n.wifi
-                    .retain(|c| c.name != *name && c.ssid.as_deref() != Some(name.as_str()));
-                for p in n.access_points.iter_mut().filter(|p| p.ssid == *name) {
+                    .retain(|c| c.ssid.as_ref().unwrap_or(&c.name) != ssid);
+                for p in n.access_points.iter_mut().filter(|p| p.ssid == *ssid) {
                     p.saved = false;
                     p.active = false;
                 }

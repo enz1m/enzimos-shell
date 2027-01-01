@@ -1261,8 +1261,8 @@ impl SettingsApp {
                 }
                 false
             }
-            (Request::Forget(name), Ok(())) => {
-                if forms.details.as_ref() == Some(name) {
+            (Request::Forget(ssid), Ok(())) => {
+                if forms.details.as_ref() == Some(ssid) {
                     forms.details = None;
                 }
                 false

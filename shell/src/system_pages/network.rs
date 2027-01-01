@@ -77,7 +77,7 @@ impl SettingsApp {
     fn connection_panel<'a>(
         &'a self,
         interface: &Interface,
-        forgettable: bool,
+        forgettable: Option<&AccessPoint>,
     ) -> Element<'a, Parent> {
         let connection = interface.connection.clone();
         let profile = interface.profile.clone().unwrap_or_default();
@@ -226,15 +226,15 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        if forgettable {
+        if let Some(point) = forgettable {
             actions = actions.push(
                 enz_button(
                     tr("shell-forget-network"),
                     crate::settings_app::removal::forget(
-                        &connection,
+                        &point.ssid,
                         tr("shell-forget-network-loss"),
                         "network-forget",
-                        Self::request(Request::Forget(connection.clone())),
+                        Self::request(Request::Forget(point.ssid.clone())),
                     ),
                 )
                 .kind(ButtonKind::Destructive)
@@ -1270,7 +1270,7 @@ impl SettingsApp {
                             if let Some(interface) = wifi {
                                 list.push((
                                     format!("{}/details", point.ssid),
-                                    self.connection_panel(interface, true),
+                                    self.connection_panel(interface, Some(point)),
                                 ));
                             }
                         }
@@ -1392,7 +1392,7 @@ impl SettingsApp {
                 row
             });
             if open {
-                rows = rows.push(self.connection_panel(interface, false));
+                rows = rows.push(self.connection_panel(interface, None));
             }
             // A network that requires 802.1X never connects without it, so
             // the sign-in is offered on a plugged-in link as well.

@@ -497,15 +497,10 @@ impl SystemSettings {
             Request::BluetoothAudioProfile { address, profile } => {
                 self.bluetooth_audio_profile(address, *profile).await
             }
-            Request::Forget(name) => {
+            Request::Forget(ssid) => {
                 // Delete by Wi-Fi profile UUID because a VPN can share the same name.
                 let network = self.network().await;
-                let profiles: Vec<String> = network
-                    .wifi
-                    .iter()
-                    .filter(|c| c.name == *name || c.ssid.as_deref() == Some(name.as_str()))
-                    .map(|c| c.uuid.clone())
-                    .collect();
+                let profiles = wifi_profiles(&network, ssid);
                 if profiles.is_empty() {
                     return Err(tr("shell-that-connection-is-no-longer-saved").into());
                 }

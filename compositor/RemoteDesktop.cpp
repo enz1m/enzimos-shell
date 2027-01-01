@@ -24,12 +24,17 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+namespace EnzuiAdmission {
+bool phoneLinkController(int fd);
+bool phoneLinkInput(int fd, pid_t controller);
+unsigned long long phoneLinkSession();
+}
+bool enzuiCanLend(PHLWINDOW window);
+
 namespace Enzremote {
 using Json = nlohmann::json;
 
 CRemoteDesktop::CRemoteDesktop() {
-    m_seat = std::make_unique<CRemoteSeat>();
-    if (!m_seat->good()) { LOG(Log::ERR, "[enzremote] Remote seat keymap setup failed"); return; }
     m_path = g_pCompositor->m_instancePath + "/.enzremote.sock";
     sockaddr_un address{}; address.sun_family = AF_UNIX;
     if (m_path.size() >= sizeof(address.sun_path)) { LOG(Log::ERR, "[enzremote] Control socket path is too long"); return; }
@@ -42,7 +47,7 @@ CRemoteDesktop::CRemoteDesktop() {
     }
     m_listenerSource = wl_event_loop_add_fd(g_pCompositor->m_wlEventLoop, m_listener, WL_EVENT_READABLE, acceptEvent, this);
     m_timer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, timerEvent, this);
-    if (m_timer) wl_event_source_timer_update(m_timer, 16);
+    if (!m_timer) return;
     m_opened=Event::bus()->m_events.window.openLate.listen([this](PHLWINDOW window) {
         if (!m_lease) return;
         try { m_lease->windowMapped(window); }
@@ -63,6 +68,58 @@ CRemoteDesktop::~CRemoteDesktop() {
     if (m_listener >= 0) { close(m_listener); unlink(m_path.c_str()); }
     m_lease.reset();
     m_seat.reset();
+}
+
+// A client may still bind an announcement queued before global_remove.
+void CRemoteDesktop::retireSeat() {
+    if (!m_seat) return;
+    m_seat->clear();
+    m_seat->removeGlobal();
+    auto client = m_seat->owner();
+    if (!client) { m_seat.reset(); return; }
+    auto& entry = m_retired.emplace_back(std::make_unique<SRetiredSeat>());
+    entry->desktop = this;
+    entry->client = client;
+    entry->seat = std::move(m_seat);
+    entry->seat->discardKeymap();
+    entry->destroy.notify = [](wl_listener* listener, void*) {
+        SRetiredSeat* old = wl_container_of(listener, old, destroy);
+        std::erase_if(old->desktop->m_retired, [old](const auto& seat) { return seat.get() == old; });
+    };
+    wl_client_add_destroy_listener(client, &entry->destroy);
+}
+
+bool CRemoteDesktop::seatClient(const wl_client* client, const wl_global* global) const {
+    for (const auto& old : m_retired)
+        if (old->seat->getGlobal() == global) return old->client == client;
+    if (m_seat && m_seat->getGlobal() == global) return m_seat->owner() == client;
+    return m_window && m_window->backend().surface() && m_window->backend().surface()->client() == client;
+}
+
+bool CRemoteDesktop::snapshotParent(pid_t pid) const {
+    auto controller = m_connections.find(m_controller);
+    return m_lease && m_lease->phase() == CDesktopLease::Phase::PREPARING && controller != m_connections.end() &&
+        controller->second->pid == pid && EnzuiAdmission::phoneLinkController(m_controller) && m_session == EnzuiAdmission::phoneLinkSession();
+}
+
+PHLMONITOR CRemoteDesktop::captureOutput() const {
+    if (!m_lease || m_lease->phase() != CDesktopLease::Phase::ACTIVE || m_session != EnzuiAdmission::phoneLinkSession())
+        return nullptr;
+    auto monitor = m_lease->remoteMonitor();
+    auto window = m_lease->window();
+    if (!monitor || !monitor->enabled() || !m_lease->eligible() || monitor->m_activeWorkspace != window->m_workspace)
+        return nullptr;
+    for (const auto& other : Desktop::windowState()->windows()) {
+        if (other && other->mapped() && !other->isHidden() && other->m_monitor.lock() == monitor &&
+            (!m_lease->ownsWindow(other) || !enzuiCanLend(other)))
+            return nullptr;
+    }
+    return monitor;
+}
+
+bool CRemoteDesktop::captureParent(pid_t pid) const {
+    auto controller = m_connections.find(m_controller);
+    return captureOutput() && controller != m_connections.end() && controller->second->pid == pid && EnzuiAdmission::phoneLinkController(m_controller);
 }
 
 bool CRemoteDesktop::ownsSeat(wl_resource* resource) const { return m_seat && m_seat->owns(resource); }
@@ -87,18 +144,47 @@ bool CRemoteDesktop::blocksLocalSurface(SP<CWLSurfaceResource> surface) const {
     return m_lease && !m_lease->finished() && m_lease->phase() != CDesktopLease::Phase::PREPARING && ownsSurface(surface);
 }
 
+// A fallback display can have a different size and a temporary active workspace.
+void CRemoteDesktop::finishOnReconnect() {
+    if (m_lease->phase() != CDesktopLease::Phase::RESTORED) return;
+    auto window = m_lease->window();
+    if (!window || !window->m_monitor || !window->m_monitor->m_isUnsafeFallback) return;
+    m_fallbackRemoved = Event::bus()->m_events.monitor.removed.listen(
+        [this, weak = PHLWINDOWREF(window), workspace = PHLWORKSPACEREF(window->m_workspace),
+         box = m_lease->m_originalBox, visible = m_lease->m_wasVisible](PHLMONITOR removed) {
+            if (!removed->m_isUnsafeFallback) return;
+            auto w = weak.lock();
+            if (w && w->mapped() && w->m_workspace == workspace.lock() && w->m_monitor && w->m_monitor->enabled()) {
+                auto monitor = w->m_monitor.lock();
+                if (visible) monitor->changeWorkspace(w->m_workspace, false, true, true);
+                if (w->isFloating() && monitor->logicalBox().containsPoint(box.middle())) {
+                    try { CDesktopLease::geometry(w, box); }
+                    catch (const std::exception& e) { LOG(Log::ERR, "[enzremote] Restore position: {}", e.what()); }
+                }
+            }
+            m_fallbackRemoved.reset();
+        });
+}
+
 int CRemoteDesktop::timerEvent(void* data) {
     auto self = static_cast<CRemoteDesktop*>(data);
     try {
         if (self->m_lease) {
+            if (self->m_session != EnzuiAdmission::phoneLinkSession())
+                self->m_lease->restore("Desktop session changed");
             self->m_lease->tick();
-            if (self->m_lease->finished() && self->m_window) {
-                self->m_seat->clear(); self->m_window.reset(); self->m_unmapped.reset(); self->m_popups.clear();
+            if (self->m_lease->finished()) {
+                self->m_seat->clear(); self->m_unmapped.reset(); self->m_popups.clear();
                 for (auto& [fd, connection] : self->m_connections) connection->inputBound = false;
+                self->finishOnReconnect();
+                self->m_lease.reset();
+                self->retireSeat(); self->m_window.reset();
+                return 0;
             }
         }
     } catch (const std::exception& error) {
         LOG(Log::ERR, "[enzremote] Lease transition: {}", error.what());
+        self->detach();
     }
     wl_event_source_timer_update(self->m_timer, 16);
     return 0;
@@ -106,12 +192,13 @@ int CRemoteDesktop::timerEvent(void* data) {
 
 bool CRemoteDesktop::popupGrab(wl_resource* seat, SP<CXDGPopupResource> popup) {
     if (!ownsSeat(seat)) return false;
+    if (!checkInput()) return true;
     if (!m_window || !popup || !popup->m_parent || !popup->m_parent->m_surface || !ownsSurface(popup->m_parent->m_surface.lock())) return true;
     std::erase_if(m_popups, [](const auto& entry) { return entry->popup.expired(); });
     if (m_popups.size() >= 32) { popup->done(); return true; }
     auto entry = std::make_unique<SPopup>(); entry->popup = popup;
     entry->destroyed = popup->m_events.destroy.listen([this]() {
-        if (m_lease && !m_lease->inputAllowed()) return;
+        if (!checkInput() || !m_lease->inputAllowed()) return;
         auto window=m_lease ? m_lease->inputWindow() : m_window.lock();
         if (window && window->mapped()) m_seat->focus(window->backend().surface());
     });
@@ -204,42 +291,17 @@ void CRemoteDesktop::disconnect(int fd) {
     wl_event_source_remove(found->second->source); close(fd); m_connections.erase(found);
 }
 
-// Wayland app IDs of the Shell's own surfaces and dialogs. Project apps share the dev.enzim. prefix,
-// so only these names are reserved for verified Shell executables.
-static bool shellAppId(std::string_view id) {
-    constexpr std::string_view PREFIX = "dev.enzim.";
-    if (!id.starts_with(PREFIX))
-        return false;
-    id.remove_prefix(PREFIX.size());
-    for (const std::string_view stem : {std::string_view{"SecondaryBar-"}, std::string_view{"Capture-"}}) {
-        if (id.starts_with(stem) && id.size() > stem.size() &&
-            std::ranges::all_of(id.substr(stem.size()), [](char c) { return c >= '0' && c <= '9'; }))
-            return true;
-    }
-    static constexpr std::array<std::string_view, 43> NAMES = {
-        "AgentConsent",  "AssistantPanel",    "AssistantTrigger", "Authentication",     "Capture",        "ClipboardPreview",
-        "ControlCenter", "Desktop",           "DevTools",         "Dictation",          "DictationPermission",
-        "Dock",          "DriveUnlock",       "EmojiPicker",      "FileChooser",        "GlassSample",    "Keyboard",
-        "KeyringPrompt", "Launcher",          "NetworkSecrets",   "NotificationCenter", "NotificationToasts",
-        "Osd",           "Pinentry",          "PluginPanel",      "PortalAccess",       "PortalDialog",   "PortalPrint",
-        "QuickSearch",   "RemoveApp", "RemotePlaceholder", "Settings",         "SharePicker",        "Shortcuts",      "Sidebar",
-        "SidebarBacking", "SidebarPane",      "Switcher",         "Welcome",            "WindowSpread",   "WorkspaceOverview",
-        "WritingTools",  "ClipboardPicker",
-    };
-    return std::ranges::find(NAMES, id) != NAMES.end();
-}
-
 Json CRemoteDesktop::list() const {
     Json windows = Json::array();
     for (const auto& window : Desktop::windowState()->windows()) {
-        if (!window || !window->mapped() || window->backend().isX11()) continue;
-        if (shellAppId(window->metadata().appID())) continue;
+        if (!window || !window->mapped()) continue;
+        if (!enzuiCanLend(window)) continue;
         auto position = window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL);
         auto size = window->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
         auto parent=window->backend().parent();
         windows.push_back({{"window_id", std::format("{:x}", window->metadata().stableID())}, {"pid", window->backend().pid()},
             {"parent_window_id",parent ? std::format("{:x}",parent->metadata().stableID()) : ""},
-            {"title", window->metadata().title().substr(0, 512)}, {"class", window->metadata().appID().substr(0, 128)},
+            {"xwayland", window->backend().isX11()}, {"title", window->metadata().title().substr(0, 512)}, {"class", window->metadata().appID().substr(0, 128)},
             {"x", position.x}, {"y", position.y}, {"width", size.x}, {"height", size.y}, {"floating", window->isFloating()}});
         if (windows.size() == 256) break;
     }
@@ -248,7 +310,7 @@ Json CRemoteDesktop::list() const {
 
 Json CRemoteDesktop::status() const {
     if (m_lease) return m_lease->description();
-    return {{"ok", true}, {"v", 1}, {"active", !!m_window}, {"input_ready", m_seat && m_seat->ready()},
+    return {{"ok", true}, {"v", 1}, {"phase","closed"}, {"active", !!m_window}, {"input_ready", m_seat && m_seat->ready()},
         {"window_id", m_window ? std::format("{:x}", m_window->metadata().stableID()) : ""}};
 }
 
@@ -262,47 +324,63 @@ static SViewport viewport(const Json& value) {
 
 Json CRemoteDesktop::handle(SConnection& connection, const Json& request) {
     const auto operation = request.at("op").get<std::string>();
-    if (operation == "ping") return {{"ok",true},{"v",1},{"remote_seat",m_seat->good()},{"handoff",true}};
-    if (operation == "list") return {{"ok",true},{"windows",list()}};
-    if (operation == "repaint") {
-        const auto output=request.at("output").get<std::string>();
-        if (output.empty() || output.size()>80) throw std::runtime_error("Invalid repaint output");
-        auto monitor=State::monitorState()->query().name(output).run();
-        if (!monitor || !monitor->enabled()) throw std::runtime_error("Repaint output is unavailable");
-        g_pHyprRenderer->damageMonitor(monitor);
-        monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_CLIENT_UNKNOWN);
-        return {{"ok",true}};
-    }
-    if (operation == "status") return status();
-    if (operation == "prepare" || operation == "probe_attach") {
-        if ((m_lease && !m_lease->finished()) || (!m_lease && m_controller>=0)) throw std::runtime_error("A window is already controlled");
-        if (operation=="probe_attach") {
-            const auto allowed=getenv("ENZREMOTE_ALLOW_INPUT_PROBE");
-            if (!allowed || std::string_view(allowed)!="1") throw std::runtime_error("Input probe is disabled");
-        }
-        m_lease.reset(); detach(); m_ui=-1;
+    if (operation=="status" && connection.fd==m_ui) return status();
+    if (operation=="ping" || operation=="list" || operation=="status" || operation=="prepare") {
+        if (!EnzuiAdmission::phoneLinkController(connection.fd))
+            throw std::runtime_error("Phone Link service required");
+        if (operation=="status") return status();
+        const auto session = EnzuiAdmission::phoneLinkSession();
+        if (!session) throw std::runtime_error("Unlock your computer to use this app.");
+        if (operation=="ping") return {{"ok",true},{"v",1},{"remote_seat",true},{"handoff",true}};
+        if (operation=="list") return {{"ok",true},{"windows",list()}};
+        if (!m_timer || m_lease) throw std::runtime_error("A window is already controlled");
+        m_session=session;
+        m_ui=-1;
         const auto id=request.at("window_id").get<std::string>();
         for (const auto& window : Desktop::windowState()->windows()) {
             if (!window || !window->mapped() || window->backend().isX11() || std::format("{:x}",window->metadata().stableID())!=id) continue;
-            if (shellAppId(window->metadata().appID())) throw std::runtime_error("Shell surfaces are not app sources");
-            m_window=window; m_controller=connection.fd;
+            if (!enzuiCanLend(window) || window->backend().parent()) throw std::runtime_error("This window must stay on the computer.");
+            auto surface = window->backend().surface();
+            if (!surface || !surface->client()) throw std::runtime_error("Window is no longer available");
+            m_window=window;
+            m_seat=std::make_unique<CRemoteSeat>(surface->client());
+            try {
+                if (!m_seat->good()) throw std::runtime_error("Remote input is unavailable");
+                m_lease=std::make_unique<CDesktopLease>(window,viewport(request.at("viewport")),*m_seat);
+            } catch (...) {
+                retireSeat();
+                m_window.reset();
+                throw;
+            }
+            wl_event_source_timer_update(m_timer, 16);
+            m_controller=connection.fd;
             m_unmapped=window->m_events.unmap.listen([this]() { if (m_lease) m_lease->windowClosed(); else detach(); });
-            if (operation=="prepare") {
+            try {
                 unsigned handles=0;
                 const auto handle=static_cast<uint32_t>(reinterpret_cast<uintptr_t>(window.get()));
                 for (const auto& candidate : Desktop::windowState()->windows())
                     if (candidate && candidate->mapped() && static_cast<uint32_t>(reinterpret_cast<uintptr_t>(candidate.get()))==handle) ++handles;
                 if (handles!=1) throw std::runtime_error("Ambiguous window capture handle");
-                m_lease=std::make_unique<CDesktopLease>(window,viewport(request.at("viewport")),*m_seat);
+
                 m_lease->prepare(); return m_lease->description(true);
+            } catch (...) {
+                detach();
+                throw;
             }
-            window->backend().setActive(true); m_seat->focus(window->backend().surface()); return status();
         }
         throw std::runtime_error("Window is no longer available");
     }
+    if (!m_lease || m_session != EnzuiAdmission::phoneLinkSession())
+        throw std::runtime_error("Desktop session ended");
     if (operation=="ui_attach" && m_lease && m_lease->acceptsUI(request.at("token").get<std::string>())) {
         m_lease->bindUI(connection.pid); m_ui=connection.fd;
         auto result=m_lease->description(true); result.erase("input_token"); return result;
+    }
+    if (operation=="input_bind" || operation=="content_size") {
+        auto controller = m_connections.find(m_controller);
+        if (controller == m_connections.end() || !EnzuiAdmission::phoneLinkController(m_controller) ||
+            !EnzuiAdmission::phoneLinkInput(connection.fd, controller->second->pid) || !checkInput())
+            throw std::runtime_error("Phone Link input is unavailable");
     }
     if (operation=="input_bind" && m_lease && m_lease->acceptsInput(request.at("token").get<std::string>())) {
         for (const auto& [fd, other] : m_connections) if (other->inputBound) throw std::runtime_error("Input is already connected");
@@ -337,7 +415,15 @@ void CRemoteDesktop::detach() {
     m_window.reset(); m_pointerWindow.reset(); m_controller = -1;
 }
 
+bool CRemoteDesktop::checkInput() {
+    if (!m_lease || m_lease->phase() != CDesktopLease::Phase::ACTIVE) return false;
+    if (m_lease->eligible() && m_session == EnzuiAdmission::phoneLinkSession()) return true;
+    m_lease->restore("Desktop window is no longer available");
+    return false;
+}
+
 bool CRemoteDesktop::input(const Json& event) {
+    if (!checkInput()) return false;
     if (m_lease && m_lease->inputAllowed() && !m_seat->ready()) m_lease->focusInput(m_lease->inputWindow());
     if (!m_window || !m_seat->ready() || (m_lease && !m_lease->inputAllowed())) return false;
     const auto type = event.at("type").get<std::string>();

@@ -14,6 +14,11 @@ class CRemoteDesktop {
   public:
     CRemoteDesktop();
     ~CRemoteDesktop();
+    bool seatClient(const wl_client*, const wl_global*) const;
+    bool isLoanOutput(std::string_view name) const { return m_lease && name == "ENZREMOTE-APP"; }
+    bool snapshotParent(pid_t) const;
+    bool captureParent(pid_t) const;
+    PHLMONITOR captureOutput() const;
     bool ownsSeat(wl_resource*) const;
     bool ownsSurface(SP<CWLSurfaceResource>) const;
     bool blocksLocalSurface(SP<CWLSurfaceResource>) const;
@@ -29,6 +34,16 @@ class CRemoteDesktop {
         std::string input;
         std::string output;
     };
+    struct SRetiredSeat {
+        wl_listener destroy{};
+        wl_client* client;
+        CRemoteDesktop* desktop;
+        std::unique_ptr<CRemoteSeat> seat;
+        ~SRetiredSeat() { wl_list_remove(&destroy.link); }
+    };
+    std::vector<std::unique_ptr<SRetiredSeat>> m_retired;
+    void retireSeat();
+    bool checkInput();
     std::unique_ptr<CRemoteSeat> m_seat;
     std::unique_ptr<CDesktopLease> m_lease;
     wl_event_source* m_timer = nullptr;
@@ -38,9 +53,12 @@ class CRemoteDesktop {
     std::string m_path;
     std::unordered_map<int, std::unique_ptr<SConnection>> m_connections;
     int m_controller = -1;
+    unsigned long long m_session = 0;
     PHLWINDOWREF m_window;
     CHyprSignalListener m_unmapped;
     CHyprSignalListener m_opened;
+    CHyprSignalListener m_fallbackRemoved;
+    void finishOnReconnect();
     PHLWINDOWREF m_pointerWindow;
     struct SPopup { WP<CXDGPopupResource> popup; CHyprSignalListener destroyed; };
     std::vector<std::unique_ptr<SPopup>> m_popups;

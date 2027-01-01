@@ -1,33 +1,23 @@
-# Existing-window mobile handoff (opt-in)
+# Lending an open window to Phone Link
 
-The separately built shared-desktop compositor can loan a running native Wayland
-window to a density-aware headless output. It does not reopen the document or
-start another app/compositor. This is an experimental integration; ordinary
-`enzui-hypr start` still preserves the prepared desktop stack.
+The installed desktop build includes the companion sources, matching scene
+plugin, window snapshot helper and placeholder. The compositor opens its
+private endpoint when the installed session starts. Turning on Phone Link
+then starts the signalling service without restarting the desktop. A desktop
+already running an older compositor needs a new login after the update.
 
-## Build and isolation
-
-1. Prepare the normal pinned desktop stack and apps.
-2. Run `scripts/build-shared-compositor` under the build budget. This uses
-   `.build/shared-desktop`, not `.build/desktop` or a running user's libraries.
-3. Build `cargo build -p enzimos-shell --bin enzui-remote-placeholder` under the
-   budget. The image/controls use the pinned framework and its accessibility
-   runtime.
-4. Start a separately selected runtime with
-   `ENZUI_HYPR_BUILDROOT=$PWD/.build/shared-desktop` and
-   `ENZREMOTE_SHARED_DESKTOP=1`.
-
-Prepare a separate stack and disposable runtime. Do not restart an existing
-desktop or replace its compositor while applications are open.
+The remote seat exists only for a loan and is visible only to the client
+whose window is lent. The transition timer sleeps between loans. Clients
+that ignore additional seats cannot receive phone input and are returned.
 
 ## Transaction
 
 The compositor's same-UID, mode-0600 `.enzremote.sock` owns the transaction.
-Messages are newline-delimited JSON with `v: 1`. A persistent controller connection
-owns the loan. The protocol is local, not an unauthenticated network API.
+Messages are newline-delimited JSON with `v: 1`. Only the installed signalling executable in the Phone Link user unit can
+list and prepare windows. Its persistent connection owns the loan. The protocol is local, not an unauthenticated network API.
 
-- `list` returns stable window IDs and bounded metadata; X11 and shell surfaces
-  are excluded.
+- `list` returns stable window IDs and bounded metadata; X11 entries are marked so the phone can explain the limitation.
+  Protected windows are excluded.
 - `prepare` takes `window_id` and a physical `viewport` (`width`, `height`,
   `scale`, `refresh`). It returns a private snapshot path, capture handle and
   separate placeholder/input capabilities. The app is still in its desktop slot.
@@ -50,9 +40,7 @@ owns the loan. The protocol is local, not an unauthenticated network API.
   sends Escape before releasing a held pointer button, so revocation can cancel
   a drag before release commits it.
 
-`status` exposes phases and readiness, not capability secrets. `repaint` with an
-explicit output name schedules a repaint without moving a cursor or changing
-window geometry. A pending prepare
+`status` exposes phases and readiness, not capability secrets. A pending prepare
 is bounded to eight seconds; resize/restore frame waits are bounded to four.
 An unresponsive client ultimately gets its desktop geometry back even if a new
 buffer did not arrive: status reports a frame-timeout reason. That degraded case

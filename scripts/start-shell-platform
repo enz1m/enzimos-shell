@@ -1600,7 +1600,7 @@ def installed(args):
     clean = {key: os.environ[key] for key in SESSION_ENVIRONMENT if key in os.environ}
     clean.update({"XDG_RUNTIME_DIR": str(xdg), "XDG_SESSION_TYPE": "wayland", "DBUS_SESSION_BUS_ADDRESS": address,
                   "XDG_CURRENT_DESKTOP": "enzimOS:enzUI:Hyprland", "XDG_SESSION_DESKTOP": "enzimOS",
-                  "ENZUI_DESKTOP_SESSION": "installed", "ENZUI_PLUGIN_ISOLATION": "delegated", "ENZUI_ALLOW_SYSTEM_POWER": "1",
+                  "ENZREMOTE_SHARED_DESKTOP": "1", "ENZUI_DESKTOP_SESSION": "installed", "ENZUI_PLUGIN_ISOLATION": "delegated", "ENZUI_ALLOW_SYSTEM_POWER": "1",
                   "ENZUI_MANAGED_LOCK": "1", "ENZUI_SLEEP_COVER_LOGIND": "1",
                   "ENZUI_HYPR_RUNROOT": str(runtime), "ENZUI_HYPR_BUILDROOT": str(build), "ENZUI_HYPR_CONFIG": str(runtime / "config/hyprland.lua"),
                   "ENZUI_SHELL_SETTINGS": config["settings"], "ENZUI_SHELL_BIN_DIR": str(binaries), "ENZUI_DESKTOP_ROOT": str(ROOT),

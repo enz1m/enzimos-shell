@@ -27,6 +27,7 @@ class CDesktopLease {
     void restore(const std::string& reason);
     void tick();
     void windowClosed();
+    bool eligible() const;
     bool inputAllowed() const;
     bool finished() const;
     bool uiReady() const;
@@ -48,6 +49,7 @@ class CDesktopLease {
     PHLMONITORREF m_remoteMonitor;
     CRemoteSeat& m_seat;
     SViewport m_viewport;
+    double m_requestedScale = 1;
     CBox m_originalBox;
     CBox m_restoreBox;
     bool m_originalFloating = true;
@@ -59,6 +61,7 @@ class CDesktopLease {
     std::chrono::steady_clock::time_point m_deadline;
     std::string m_id, m_uiToken, m_inputToken, m_snapshotPath, m_directory, m_reason;
     std::string m_mobileOutput, m_mobileWorkspace, m_stagingWorkspace;
+    bool m_wasVisible = false;
     bool m_moved = false;
     bool m_createdOutput = false;
     unsigned m_stableFrames = 0, m_matchingCommits = 0;
@@ -85,7 +88,8 @@ class CDesktopLease {
     bool frameReady(bool matches);
     void configureOutput();
     void tag(PHLWINDOW, const std::string&);
-    void geometry(PHLWINDOW, const CBox&);
+    friend class CRemoteDesktop;
+    static void geometry(PHLWINDOW, const CBox&);
     void move(PHLWINDOW, const std::string&);
     void fullscreen(PHLWINDOW, int internal, int client);
     void floating(PHLWINDOW, bool);

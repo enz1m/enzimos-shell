@@ -12,7 +12,9 @@ namespace Enzremote {
 
 class CRemoteSeat final : public IWaylandProtocol {
   public:
-    CRemoteSeat();
+    explicit CRemoteSeat(wl_client*);
+    wl_client* owner() const { return m_owner.client; }
+    void discardKeymap();
     ~CRemoteSeat() override;
     void bindManager(wl_client*, void*, uint32_t, uint32_t) override;
 
@@ -29,6 +31,7 @@ class CRemoteSeat final : public IWaylandProtocol {
     bool text(std::string_view utf8);
 
   private:
+    struct SOwner { wl_listener destroy{}; wl_client* client; } m_owner;
     struct SSeat { SP<CWlSeat> resource; wl_client* client = nullptr; };
     struct SPointer { SP<CWlPointer> resource; wl_client* client = nullptr; WP<CWLSurfaceResource> entered; };
     struct SKeyboard { SP<CWlKeyboard> resource; wl_client* client = nullptr; WP<CWLSurfaceResource> entered; };

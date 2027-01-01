@@ -68,7 +68,15 @@ bool decode(std::string_view text, std::vector<uint32_t>& result) {
 }
 }
 
-CRemoteSeat::CRemoteSeat() : IWaylandProtocol(&wl_seat_interface, 9, "enzremote-seat") {
+CRemoteSeat::CRemoteSeat(wl_client* owner) : IWaylandProtocol(&wl_seat_interface, 9, "enzremote-seat") {
+    m_owner.client = owner;
+    m_owner.destroy.notify = [](wl_listener* listener, void*) {
+        SOwner* owner = wl_container_of(listener, owner, destroy);
+        owner->client = nullptr;
+        wl_list_remove(&listener->link);
+        wl_list_init(&listener->link);
+    };
+    wl_client_add_destroy_listener(owner, &m_owner.destroy);
     m_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (!m_context) return;
     xkb_rule_names names = {.rules = "evdev", .model = "pc105", .layout = "us", .variant = "", .options = ""};
@@ -81,10 +89,16 @@ CRemoteSeat::CRemoteSeat() : IWaylandProtocol(&wl_seat_interface, 9, "enzremote-
 CRemoteSeat::~CRemoteSeat() {
     clear();
     m_keyboards.clear(); m_pointers.clear(); m_seats.clear();
+    wl_list_remove(&m_owner.destroy.link);
+    discardKeymap();
+}
+
+void CRemoteSeat::discardKeymap() {
     if (m_keymapFd >= 0) close(m_keymapFd);
     if (m_state) xkb_state_unref(m_state);
     if (m_keymap) xkb_keymap_unref(m_keymap);
     if (m_context) xkb_context_unref(m_context);
+    m_keymapFd = -1; m_context = nullptr; m_state = nullptr; m_keymap = nullptr;
 }
 
 bool CRemoteSeat::good() const { return m_keymapFd >= 0 && m_state; }

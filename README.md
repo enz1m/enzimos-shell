@@ -149,3 +149,7 @@ and [documentation index](docs/README.md).
 
 The shell's original code is licensed under MIT. Dependencies, fonts and
 wallpapers carry their own notices. [MIT license](LICENSE) · [Third-party notices](third-party/README.md)
+
+## Community
+
+Questions, ideas or something to show? Join the [enzimOS forum](https://forum.enzim.dev).

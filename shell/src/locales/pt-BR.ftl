@@ -3670,7 +3670,6 @@ shell-right-of = À direita de
 shell-left-of = À esquerda de
 shell-above = Acima de
 shell-below = Abaixo de
-shell-invalid-display-layouts = Layouts de tela inválidos
 shell-invalid-display-layout = Layout de tela inválido
 shell-the-display-rejected-that-setting = A tela rejeitou essa configuração
 shell-displays-changed-try-again = As telas mudaram; tente novamente

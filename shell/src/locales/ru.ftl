@@ -3695,7 +3695,6 @@ shell-right-of = Право на
 shell-left-of = Слева от
 shell-above = Выше
 shell-below = Ниже
-shell-invalid-display-layouts = Неверные макеты дисплея
 shell-invalid-display-layout = Неверный макет дисплея
 shell-the-display-rejected-that-setting = Дисплей отклонил эту настройку
 shell-displays-changed-try-again = Дисплеи изменены; Попробуйте еще раз

@@ -3684,7 +3684,6 @@ shell-right-of = Na prawo od
 shell-left-of = Na lewo od
 shell-above = Nad
 shell-below = Pod
-shell-invalid-display-layouts = Nieprawidłowe układy ekranów
 shell-invalid-display-layout = Nieprawidłowy układ ekranu
 shell-the-display-rejected-that-setting = Ekran odrzucił to ustawienie
 shell-displays-changed-try-again = Ekrany zmieniły się; spróbuj ponownie

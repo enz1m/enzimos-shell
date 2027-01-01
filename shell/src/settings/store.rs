@@ -281,7 +281,7 @@ impl Store {
                 }
                 Change::Displays(ref layout) => {
                     let mut saved =
-                        crate::system_settings::display::saved_from_json(value.get("displays"))?;
+                        crate::system_settings::display::saved_from_json(value.get("displays"));
                     crate::system_settings::display::remember(&mut saved, layout)?;
                     value["displays"] = serde_json::to_value(saved)
                         .map_err(|_| tr("shell-cannot-encode-display-layouts"))?;

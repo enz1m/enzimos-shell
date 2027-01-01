@@ -3673,7 +3673,6 @@ shell-right-of = এর অধিকার
 shell-left-of = এর বাম
 shell-above = উপরে
 shell-below = নিচে
-shell-invalid-display-layouts = অবৈধ প্রদর্শন বিন্যাস
 shell-invalid-display-layout = অবৈধ প্রদর্শন বিন্যাস
 shell-the-display-rejected-that-setting = ডিসপ্লে সেই সেটিং প্রত্যাখ্যান করেছে
 shell-displays-changed-try-again = পরিবর্তিত প্রদর্শন; আবার চেষ্টা করুন

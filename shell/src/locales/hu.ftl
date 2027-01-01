@@ -3658,7 +3658,6 @@ shell-right-of = Jobbra ettől:
 shell-left-of = Balra ettől:
 shell-above = Fölötte
 shell-below = Alatta
-shell-invalid-display-layouts = Érvénytelen kijelzőelrendezések
 shell-invalid-display-layout = Érvénytelen kijelzőelrendezés
 shell-the-display-rejected-that-setting = A kijelző elutasította ezt a beállítást
 shell-displays-changed-try-again = A kijelzők megváltoztak; próbálja újra

@@ -3670,7 +3670,6 @@ shell-right-of = Till höger om
 shell-left-of = Till vänster om
 shell-above = Ovanför
 shell-below = Nedanför
-shell-invalid-display-layouts = Ogiltiga skärmlayouter
 shell-invalid-display-layout = Ogiltig skärmlayout
 shell-the-display-rejected-that-setting = Skärmen avvisade inställningen
 shell-displays-changed-try-again = Skärmarna har ändrats; försök igen

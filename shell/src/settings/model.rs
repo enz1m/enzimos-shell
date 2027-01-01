@@ -718,7 +718,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         capture: crate::capture::Preferences::from_json(value.get("capture"))?,
         clipboard: crate::clipboard::preferences::Preferences::from_json(value.get("clipboard"))?,
         light_bar: crate::googlebook_light_bar::Preferences::from_json(value.get("light_bar")),
-        displays: crate::system_settings::display::saved_from_json(value.get("displays"))?,
+        displays: crate::system_settings::display::saved_from_json(value.get("displays")),
         icon_theme: match value.get("icon_theme") {
             None | Some(serde_json::Value::Null) => None,
             Some(serde_json::Value::String(id)) if icon_theme_id(id) => Some(id.clone()),

@@ -3684,7 +3684,6 @@ shell-right-of = Right of
 shell-left-of = Left of
 shell-above = Above
 shell-below = Below
-shell-invalid-display-layouts = Invalid display layouts
 shell-invalid-display-layout = Invalid display layout
 shell-the-display-rejected-that-setting = The display rejected that setting
 shell-displays-changed-try-again = Displays changed; try again

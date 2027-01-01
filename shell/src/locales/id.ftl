@@ -3671,7 +3671,6 @@ shell-right-of = Benar dari
 shell-left-of = Kiri dari
 shell-above = Di atas
 shell-below = Di bawah
-shell-invalid-display-layouts = Tata letak tampilan tidak valid
 shell-invalid-display-layout = Tata letak tampilan tidak valid
 shell-the-display-rejected-that-setting = Layar menolak pengaturan itu
 shell-displays-changed-try-again = Tampilan berubah; coba lagi

@@ -3670,7 +3670,6 @@ shell-right-of = Rechts von
 shell-left-of = Links von
 shell-above = Über
 shell-below = Unter
-shell-invalid-display-layouts = Ungültige Anzeigelayouts
 shell-invalid-display-layout = Ungültiges Anzeigelayout
 shell-the-display-rejected-that-setting = Die Anzeige hat diese Einstellung abgelehnt
 shell-displays-changed-try-again = Die Anzeigen haben sich geändert; versuchen Sie es erneut

@@ -3670,7 +3670,6 @@ shell-right-of = Rechts van
 shell-left-of = Links van
 shell-above = Boven
 shell-below = Onder
-shell-invalid-display-layouts = Ongeldige beeldschermindelingen
 shell-invalid-display-layout = Ongeldige beeldschermindeling
 shell-the-display-rejected-that-setting = Het beeldscherm heeft die instelling geweigerd
 shell-displays-changed-try-again = Beeldschermen zijn gewijzigd; probeer het opnieuw

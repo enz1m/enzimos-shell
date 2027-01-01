@@ -3673,7 +3673,6 @@ shell-right-of = का अधिकार
 shell-left-of = के बाएँ
 shell-above = ऊपर
 shell-below = नीचे
-shell-invalid-display-layouts = अमान्य प्रदर्शन लेआउट
 shell-invalid-display-layout = अमान्य प्रदर्शन लेआउट
 shell-the-display-rejected-that-setting = डिस्प्ले ने उस सेटिंग को अस्वीकार कर दिया
 shell-displays-changed-try-again = प्रदर्शन बदल गए; पुनः प्रयास करें

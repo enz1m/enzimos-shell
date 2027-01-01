@@ -3671,7 +3671,6 @@ shell-right-of = 的权利
 shell-left-of = 左边的
 shell-above = 多于
 shell-below = 以下
-shell-invalid-display-layouts = 显示布局无效
 shell-invalid-display-layout = 显示布局无效
 shell-the-display-rejected-that-setting = 显示屏拒绝该设置
 shell-displays-changed-try-again = 显示已更改；再试一次

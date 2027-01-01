@@ -3671,7 +3671,6 @@ shell-right-of = の右側
 shell-left-of = の左側
 shell-above = その上
 shell-below = 下に
-shell-invalid-display-layouts = 無効な表示レイアウト
 shell-invalid-display-layout = 無効な表示レイアウト
 shell-the-display-rejected-that-setting = ディスプレイがその設定を拒否しました
 shell-displays-changed-try-again = 表示が変更されました。もう一度やり直してください

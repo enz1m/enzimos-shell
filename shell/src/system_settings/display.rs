@@ -380,17 +380,17 @@ impl Saved {
 
 const REMEMBERED: usize = 32;
 
-/// Reads the remembered layouts; an absent key means none.
-pub fn saved_from_json(value: Option<&serde_json::Value>) -> Result<Vec<Saved>, String> {
-    let Some(value) = value else {
-        return Ok(Vec::new());
-    };
-    let saved: Vec<Saved> =
-        serde_json::from_value(value.clone()).map_err(|_| tr("shell-invalid-display-layouts"))?;
-    if saved.len() > REMEMBERED || saved.iter().any(|s| !s.valid()) {
-        return Err(tr("shell-invalid-display-layouts").into());
-    }
-    Ok(saved)
+/// Reads the remembered layouts that are valid, so a damaged one costs only itself.
+pub fn saved_from_json(value: Option<&serde_json::Value>) -> Vec<Saved> {
+    let mut saved: Vec<Saved> = value
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Saved::deserialize(entry).ok())
+        .filter(Saved::valid)
+        .collect();
+    forget_oldest(&mut saved);
+    saved
 }
 
 /// Updates one monitor set, evicting whole layouts when space runs out.
@@ -404,13 +404,17 @@ pub fn remember(existing: &mut Vec<Saved>, update: &[Saved]) -> Result<(), Strin
             .any(|new| new.key == old.key && new.monitors == old.monitors)
     });
     existing.extend(update.iter().cloned());
-    while existing.len() > REMEMBERED {
-        let oldest = existing.remove(0);
+    forget_oldest(existing);
+    Ok(())
+}
+
+fn forget_oldest(saved: &mut Vec<Saved>) {
+    while saved.len() > REMEMBERED {
+        let oldest = saved.remove(0);
         if !oldest.monitors.is_empty() {
-            existing.retain(|entry| entry.monitors != oldest.monitors);
+            saved.retain(|entry| entry.monitors != oldest.monitors);
         }
     }
-    Ok(())
 }
 
 fn monitor_set(displays: &Displays) -> Vec<String> {
@@ -1608,8 +1612,12 @@ mod tests {
         let mut history = Vec::new();
         remember(&mut history, &saved(&single, &solo)).unwrap();
         remember(&mut history, &saved(&docked, &extended)).unwrap();
-        let json = serde_json::to_value(&history).unwrap();
-        let mut history = saved_from_json(Some(&json)).unwrap();
+        let mut json = serde_json::to_value(&history).unwrap();
+        let rows = json.as_array_mut().unwrap();
+        let mut invalid = rows[0].clone();
+        invalid["scale"] = 0.into();
+        rows.extend([invalid, serde_json::json!({"key": 7})]);
+        assert_eq!(saved_from_json(Some(&json)), history);
         assert_eq!(restored(&single, &history), Some(solo.clone()));
         solo[0].scale = 1.5;
         remember(&mut history, &saved(&single, &solo)).unwrap();
@@ -1622,7 +1630,7 @@ mod tests {
         assert_eq!(restored(&moved, &history).unwrap()[0].scale, 1.5);
         let mut legacy = serde_json::to_value(&history[2..]).unwrap();
         legacy[0].as_object_mut().unwrap().remove("monitors");
-        let legacy = saved_from_json(Some(&legacy)).unwrap();
+        let legacy = saved_from_json(Some(&legacy));
         assert_eq!(restored(&moved, &legacy).unwrap()[0].scale, 1.5);
     }
 

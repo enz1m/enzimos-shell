@@ -7134,6 +7134,7 @@ shell-storage-low-title = ディスク容量が少なくなっています
 shell-storage-low-body = ファイルを保存し、アップデートをインストールするためのスペースを解放します。
 shell-disk-full-title = ディスクがいっぱいです
 shell-disk-full-temporary-settings = 空き容量を増やして再ログインしてください。それまで設定の変更は保存されません。
+shell-default-settings-unusable = 保存済みの設定を開けません。変更はログアウトするまで有効です。
 shell-memory-app-closed = { $app } メモリが不足しているため閉じました
 shell-memory-apps-closed = メモリ不足のためアプリが終了しました
 shell-memory-names-and-more = { $names } と { $count } 詳細

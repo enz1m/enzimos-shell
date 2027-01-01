@@ -7093,6 +7093,7 @@ shell-storage-low-title = Weinig schijfruimte
 shell-storage-low-body = Maak ruimte vrij om bestanden op te slaan en updates te installeren.
 shell-disk-full-title = De schijf is vol
 shell-disk-full-temporary-settings = Maak ruimte vrij en meld je opnieuw aan. Tot dan worden wijzigingen niet bewaard.
+shell-default-settings-unusable = Instellingen onleesbaar. Wijzigingen gelden tot je je afmeldt.
 shell-memory-app-closed = { $app } is gesloten wegens te weinig geheugen
 shell-memory-apps-closed = Apps zijn gesloten wegens te weinig geheugen
 shell-memory-names-and-more = { $names } en nog { $count }

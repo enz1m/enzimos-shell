@@ -90,7 +90,7 @@ pub enum Command {
     UpdateStatus(Option<super::maintenance::Update>),
     Memory(super::memory::Notice),
     LowStorage(bool),
-    TemporarySettings,
+    TemporarySettings(super::maintenance::TemporarySettings),
     Backup(
         Option<crate::backup_notices::Notice>,
         mpsc::Sender<Result<(), String>>,
@@ -825,15 +825,25 @@ impl Service {
                     .try_send(Event::PostedMaintenance(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
-            Command::TemporarySettings => {
+            Command::TemporarySettings(reason) => {
+                use super::maintenance::TemporarySettings;
                 let mut draft = system_draft();
-                draft.summary = tr("shell-disk-full-title").into();
-                draft.body = tr("shell-disk-full-temporary-settings").into();
-                draft.actions = vec![
-                    button("default", "shell-open-files"),
-                    button(FILES, "shell-open-files"),
-                ];
-                let result = self.replace_notice(FILES, "hard-drive", Some(draft)).await;
+                let icon = match reason {
+                    TemporarySettings::DiskFull => {
+                        draft.summary = tr("shell-disk-full-title").into();
+                        draft.body = tr("shell-disk-full-temporary-settings").into();
+                        draft.actions = vec![
+                            button("default", "shell-open-files"),
+                            button(FILES, "shell-open-files"),
+                        ];
+                        "hard-drive"
+                    }
+                    TemporarySettings::Unusable => {
+                        draft.body = tr("shell-default-settings-unusable").into();
+                        "settings"
+                    }
+                };
+                let result = self.replace_notice(FILES, icon, Some(draft)).await;
                 events
                     .try_send(Event::PostedMaintenance(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;

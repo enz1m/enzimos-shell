@@ -7093,6 +7093,7 @@ shell-storage-low-title = Spazio su disco quasi esaurito
 shell-storage-low-body = Libera spazio per salvare file e installare aggiornamenti.
 shell-disk-full-title = Il disco è pieno
 shell-disk-full-temporary-settings = Libera spazio e accedi di nuovo. Fino ad allora le modifiche non verranno salvate.
+shell-default-settings-unusable = Impossibile leggere le impostazioni. Le modifiche durano fino alla disconnessione.
 shell-memory-app-closed = { $app } è stata chiusa per memoria insufficiente
 shell-memory-apps-closed = Alcune app sono state chiuse per memoria insufficiente
 shell-memory-names-and-more = { $names } e altre { $count }

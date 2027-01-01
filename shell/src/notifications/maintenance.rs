@@ -11,8 +11,14 @@ use std::time::Duration;
 pub enum Change {
     Update(Option<Update>),
     Storage(bool),
-    /// The disk was too full to make a settings folder, so this login uses a temporary one.
-    TemporarySettings,
+    TemporarySettings(TemporarySettings),
+}
+
+/// Why this login uses settings that end with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemporarySettings {
+    DiskFull,
+    Unusable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,9 +113,14 @@ impl Space {
 }
 
 /// Takes the launcher's note, so a restarted Shell does not repeat the notice.
-fn take_temporary_settings() -> bool {
-    std::env::var_os("ENZUI_HYPR_RUNROOT").is_some_and(|runtime| {
-        std::fs::remove_file(std::path::Path::new(&runtime).join("temporary-settings")).is_ok()
+fn take_temporary_settings() -> Option<TemporarySettings> {
+    let note = std::path::PathBuf::from(std::env::var_os("ENZUI_HYPR_RUNROOT")?)
+        .join("temporary-settings");
+    let reason = std::fs::read_to_string(&note).ok()?;
+    std::fs::remove_file(note).ok()?;
+    Some(match reason.as_str() {
+        "full" => TemporarySettings::DiskFull,
+        _ => TemporarySettings::Unusable,
     })
 }
 
@@ -120,7 +131,9 @@ pub fn changes() -> impl iced::futures::Stream<Item = Change> {
         }
         // Let the notification service start first.
         tokio::time::sleep(Duration::from_secs(5)).await;
-        if take_temporary_settings() && output.send(Change::TemporarySettings).await.is_err() {
+        if let Some(reason) = take_temporary_settings()
+            && output.send(Change::TemporarySettings(reason)).await.is_err()
+        {
             return;
         }
         let settings = SystemSettings::from_environment();

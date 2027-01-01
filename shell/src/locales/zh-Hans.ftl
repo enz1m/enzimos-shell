@@ -7134,6 +7134,7 @@ shell-storage-low-title = 磁盘空间不足
 shell-storage-low-body = 释放空间来保存文件和安装更新。
 shell-disk-full-title = 磁盘已满
 shell-disk-full-temporary-settings = 请释放空间并重新登录。在此之前，设置更改不会保存。
+shell-default-settings-unusable = 无法打开已保存的设置。更改仅在退出登录前有效。
 shell-memory-app-closed = { $app } 由于内存不足而关闭
 shell-memory-apps-closed = 由于内存不足，应用程序关闭
 shell-memory-names-and-more = { $names } 和 { $count } 更多

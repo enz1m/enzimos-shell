@@ -7158,6 +7158,7 @@ shell-storage-low-title = На диске мало места
 shell-storage-low-body = Освободите место для сохранения файлов и установки обновлений.
 shell-disk-full-title = Диск заполнен
 shell-disk-full-temporary-settings = Освободите место и войдите снова. До тех пор изменения не сохраняются.
+shell-default-settings-unusable = Не удалось прочитать настройки. Изменения действуют до выхода.
 shell-memory-app-closed = { $app } закрыт из-за нехватки памяти
 shell-memory-apps-closed = Приложения закрыты из-за нехватки памяти
 shell-memory-names-and-more = { $names } и { $count } ещё

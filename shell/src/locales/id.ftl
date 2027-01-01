@@ -7134,6 +7134,7 @@ shell-storage-low-title = Ruang disk hampir habis
 shell-storage-low-body = Kosongkan ruang untuk menyimpan file dan menginstal pembaruan.
 shell-disk-full-title = Disk penuh
 shell-disk-full-temporary-settings = Kosongkan ruang lalu masuk lagi. Sampai saat itu, perubahan tidak disimpan.
+shell-default-settings-unusable = Pengaturan tidak bisa dibaca. Perubahan hanya berlaku sampai Anda keluar.
 shell-memory-app-closed = { $app } ditutup karena memori rendah
 shell-memory-apps-closed = Aplikasi ditutup karena memori rendah
 shell-memory-names-and-more = { $names } dan { $count } lainnya

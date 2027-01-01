@@ -7136,6 +7136,7 @@ shell-storage-low-title = ডিস্কের জায়গা কম
 shell-storage-low-body = ফাইল সংরক্ষণ এবং আপডেট ইনস্টল করার জন্য স্থান খালি করুন।
 shell-disk-full-title = ডিস্ক পূর্ণ
 shell-disk-full-temporary-settings = জায়গা খালি করে আবার সাইন ইন করুন। ততক্ষণ পরিবর্তন সেভ হবে না।
+shell-default-settings-unusable = সেভ করা সেটিংস খোলা যায়নি। পরিবর্তন শুধু সাইন আউট পর্যন্ত থাকবে।
 shell-memory-app-closed = { $app } বন্ধ হয়েছে কারণ মেমরি কম ছিল
 shell-memory-apps-closed = মেমরি কম থাকায় অ্যাপস বন্ধ
 shell-memory-names-and-more = { $names } এবং { $count } আরো

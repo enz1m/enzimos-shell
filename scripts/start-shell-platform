@@ -35,26 +35,61 @@ def private_directory(path):
         raise RuntimeError("Platform directories must be private, owned and not symlinks")
 
 
+def own_file(path, dir_fd=None):
+    """Opens an ordinary file of this account, also through a link, and never waits on a pipe."""
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=dir_fd)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        os.close(fd)
+        raise PermissionError(errno.EPERM, "Not an ordinary file of this account", str(path))
+    return os.fdopen(fd, "rb")
+
+
+def temporary_profile(runtime, reason):
+    """Settings that end with the login. The Shell reads the reason and says so once."""
+    profile = runtime / f"settings-{reason}"
+    profile.mkdir(mode=0o700)
+    publish_bytes(runtime / "temporary-settings", reason.encode())
+    return profile
+
+
 def login_profile(config_home, runtime):
-    """The account's settings directory, made private again if its rights were widened.
-    A disk too full for a new one gives a temporary one that ends with the login."""
+    """The account's settings directory, made private again if its rights were widened,
+    or a temporary one when the saved settings cannot be used."""
     profile = config_home / "enzimos-shell"
+    directory = -1
     try:
         profile.mkdir(mode=0o700, parents=True, exist_ok=True)
-        info = profile.lstat()
-        if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o077:
-            profile.chmod(0o700)
-        if not os.path.lexists(profile / "settings.json"):
-            # A full disk can still take folders but no file contents.
+        if profile.is_symlink():
+            if profile.lstat().st_uid != os.getuid():
+                raise PermissionError(errno.EPERM, "Another account made this link", str(profile))
+            profile = profile.resolve(strict=True)
+        directory = os.open(profile, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        info = os.fstat(directory)
+        if info.st_uid != os.getuid():
+            raise PermissionError(errno.EPERM, "Another account owns this directory", str(profile))
+        if info.st_mode & 0o077:
+            os.fchmod(directory, 0o700)
+        saved = []
+        for name in ("settings.json", "appearance.json"):
+            try:
+                own_file(name, directory).close()
+                saved.append(name)
+            except FileNotFoundError:
+                pass
+        if "settings.json" not in saved:
+            # A full disk can still take folders, and refuses file contents only when they are synced.
             with tempfile.TemporaryFile(dir=profile) as probe:
                 probe.write(b"{}")
+                probe.flush()
+                os.fsync(probe.fileno())
+        return profile
     except OSError as error:
-        if error.errno not in (errno.ENOSPC, errno.EDQUOT):
-            raise
-        profile = runtime / "profile"
-        (runtime / "temporary-settings").touch(mode=0o600)
-    private_directory(profile)
-    return profile
+        print("Using temporary settings:", error, file=sys.stderr, flush=True)
+        return temporary_profile(runtime, "full" if error.errno in (errno.ENOSPC, errno.EDQUOT) else "unusable")
+    finally:
+        if directory >= 0:
+            os.close(directory)
 
 
 def private_file(path, create=False):
@@ -899,7 +934,10 @@ def saved_displays_lua(settings):
     display comes up at its saved mode, scale and rotation in its first modeset
     instead of changing scale after the first frames."""
     try:
-        displays = json.loads(Path(settings).read_text()).get("displays") if settings else None
+        displays = None
+        if settings:
+            with own_file(settings) as source:
+                displays = json.loads(source.read(4 << 20)).get("displays")
     except (OSError, ValueError, AttributeError, RecursionError):
         return b""
     rows, outputs, connected_rows = [], [], []

@@ -23,11 +23,12 @@ creates a fresh nonce under
 Signing in does not depend on the saved settings being usable:
 
 - Rights on the account's own `enzimos-shell` configuration directory are
-  narrowed to 0700. A link, another file type or another owner is refused.
-- When the disk is too full to create or correct that directory, or to save
-  settings in a new one, the login uses a temporary one in its runtime
-  directory. The shell says so once and offers Files. The next login tries the
-  real directory again.
+  narrowed to 0700. The account's own links to another place are followed.
+- When that directory or the settings in it belong to another account, are not
+  ordinary files, or the disk is too full for new settings, the login uses a
+  temporary directory in its runtime directory. The shell says why once, and
+  Welcome waits for a login whose settings last. The next login tries the real
+  directory again.
 - Invalid values in `settings.json` are skipped, including single displays.
 
 Startup proceeds in this order:

@@ -231,10 +231,15 @@ impl Welcome {
         );
         let reopened = welcome::record_path().is_some_and(|path| welcome::completed(&path));
         let (keyboards, system_layouts) = enzimos_shell::system_settings::keyboard_layouts();
+        // The Arch desktop can be installed without the optional AI packages.
+        let preview = cfg!(feature = "welcome-capture");
+        let local = preview || std::path::Path::new(local_ai::MODELS_TOOL).is_file();
+        let accounts = preview || enzimos_shell::agent_harness::installed();
+        let steps = pages::Page::list(local, accounts, false, false);
         let app = Self {
             themes,
-            wizard: Wizard::new(pages::Page::list(false, false).len()),
-            steps: pages::Page::list(false, false),
+            wizard: Wizard::new(steps.len()),
+            steps,
             had_account: enzimos_shell::ai_readiness::account_set_up(),
             store: store.clone(),
             settings: Settings::default(),
@@ -252,8 +257,8 @@ impl Welcome {
             changing_scale: false,
             scale: None,
             now: Instant::now(),
-            ai: reopened && local_ai::chosen(),
-            dictation: reopened && local_ai::dictation_chosen(),
+            ai: local && reopened && local_ai::chosen(),
+            dictation: local && reopened && local_ai::dictation_chosen(),
             dictation_changed: false,
             accounts: agent_setup::State::temporary(),
             offline: false,
@@ -577,7 +582,12 @@ impl Welcome {
         } else {
             self.assistant_on()
         };
-        let steps = pages::Page::list(assistant, self.disk_unlock.is_some());
+        let steps = pages::Page::list(
+            self.steps.contains(&pages::Page::Ai),
+            self.steps.contains(&pages::Page::Accounts),
+            assistant,
+            self.disk_unlock.is_some(),
+        );
         if steps != self.steps {
             self.wizard = extended(&self.wizard, steps.len());
             self.steps = steps;

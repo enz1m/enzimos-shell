@@ -23,7 +23,7 @@ pub(super) enum Page {
 }
 
 impl Page {
-    const ALWAYS: [Self; 9] = [
+    const ALWAYS: [Self; 7] = [
         Self::Screen,
         Self::Layout,
         Self::BarDock,
@@ -31,13 +31,18 @@ impl Page {
         Self::Colours,
         Self::Windows,
         Self::Keyboard,
-        Self::Ai,
-        Self::Accounts,
     ];
 
-    pub(super) fn list(assistant: bool, disk_unlock: bool) -> Vec<Self> {
+    pub(super) fn list(
+        local: bool,
+        accounts: bool,
+        assistant: bool,
+        disk_unlock: bool,
+    ) -> Vec<Self> {
         let mut pages = Self::ALWAYS.to_vec();
-        pages.extend(assistant.then_some(Self::Assistant));
+        pages.extend(local.then_some(Self::Ai));
+        pages.extend(accounts.then_some(Self::Accounts));
+        pages.extend((accounts && assistant).then_some(Self::Assistant));
         pages.extend(disk_unlock.then_some(Self::DiskUnlock));
         pages
     }

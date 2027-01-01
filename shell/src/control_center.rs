@@ -1695,11 +1695,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         body = body.push(enz_text(notice).size_px(font).wrap(true).into_element());
     }
     if shell.system.platform.as_ref().is_some_and(|platform| {
-        !platform.system1
-            && (platform.enzimos
-                || platform.system1_advertised
-                || enzimos_shell::desktop_session::mode()
-                    == enzimos_shell::desktop_session::Mode::Installed)
+        !platform.system1 && (platform.enzimos || platform.system1_advertised)
     }) {
         body = body.push(
             enz_text(if shell.system.drives.is_none() {

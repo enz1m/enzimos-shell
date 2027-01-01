@@ -44,9 +44,9 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         None
     };
     let sessions = accounts::sessions();
-    let session = remembered.map_or(0, |user| {
-        accounts::session_for(&users[user].name, &sessions)
-    });
+    let session = users
+        .get(user)
+        .map_or(0, |account| accounts::session_for(account, &sessions));
     let (requests, receiver) = mpsc::channel();
     let (greetd_tx, greetd_rx) = mpsc::channel();
     let (sender, replies) = mpsc::channel();
@@ -341,7 +341,7 @@ fn own_session(greeter: &mut ui::Greeter) {
     if !greeter.session_picked
         && let Some(user) = greeter.users.get(greeter.user)
     {
-        greeter.session = accounts::session_for(&user.name, &greeter.sessions);
+        greeter.session = accounts::session_for(user, &greeter.sessions);
     }
 }
 
@@ -363,10 +363,13 @@ fn apply_users_inner(
         return (false, false);
     }
     let was_empty = greeter.users.is_empty();
-    let current = greeter.users.get(greeter.user).map(|u| u.name.clone());
+    let current = greeter
+        .users
+        .get(greeter.user)
+        .map(|u| (u.name.clone(), u.uid));
     let preserved = current
-        .as_deref()
-        .and_then(|name| users.iter().position(|u| u.name == name));
+        .as_ref()
+        .and_then(|(name, uid)| users.iter().position(|u| u.name == *name && u.uid == *uid));
     let removed = current.is_some() && preserved.is_none();
     let empty = users.is_empty();
     let many = users.len() > 1;
@@ -374,6 +377,7 @@ fn apply_users_inner(
     greeter.users = users;
     greeter.user = preserved.unwrap_or(0);
     if preserved.is_none() {
+        greeter.session_picked = false;
         own_session(greeter);
     }
     let mut began = false;
@@ -617,7 +621,7 @@ fn greetd_event(
                     greeter.sessions.get(greeter.session),
                 )
             {
-                accounts::remember(&user.name, &session.id);
+                accounts::remember(user, &session.id);
             }
             return true;
         }

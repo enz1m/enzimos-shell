@@ -312,27 +312,57 @@ fn state_file() -> PathBuf {
         .join("enzimos-greeter/last")
 }
 
-/// The state file holds the last user, their session, then a `user<TAB>session` line for each
-/// account that has signed in.
-fn choices(text: &str) -> Vec<(&str, &str)> {
-    let mut lines = text.lines();
-    let last = lines.next().zip(lines.next());
-    let mut choices: Vec<_> = last.into_iter().collect();
-    for (user, session) in lines.filter_map(|line| line.split_once('\t')) {
-        if choices.iter().all(|(known, _)| *known != user) {
-            choices.push((user, session));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Choice<'a> {
+    user: &'a str,
+    session: &'a str,
+    /// `None` in files written before choices recorded it.
+    uid: Option<u32>,
+}
+
+impl Choice<'_> {
+    fn belongs_to(&self, account: &User) -> bool {
+        self.user == account.name && self.uid.is_none_or(|uid| uid == account.uid)
+    }
+}
+
+/// The state file holds the last user, their session, then a `user<TAB>session<TAB>uid` line for
+/// each account that has signed in.
+fn choices(text: &str) -> Vec<Choice<'_>> {
+    let mut choices: Vec<Choice> = Vec::new();
+    for line in text.lines().skip(2) {
+        let mut fields = line.split('\t');
+        if let (Some(user), Some(session)) = (fields.next(), fields.next())
+            && choices.iter().all(|known| known.user != user)
+        {
+            let uid = fields.next().and_then(|uid| uid.parse().ok());
+            choices.push(Choice { user, session, uid });
         }
+    }
+    let mut last = text.lines();
+    if let (Some(user), Some(session)) = (last.next(), last.next())
+        && choices.iter().all(|known| known.user != user)
+    {
+        choices.push(Choice {
+            user,
+            session,
+            uid: None,
+        });
     }
     choices
 }
 
-fn remembered(text: &str, user: &str, session: &str) -> String {
+fn remembered(text: &str, account: &User, session: &str) -> String {
+    let User { name, uid, .. } = account;
     let others = choices(text)
         .into_iter()
-        .filter(|(name, _)| *name != user)
+        .filter(|choice| choice.user != name)
         .take(63)
-        .map(|(name, session)| format!("{name}\t{session}\n"));
-    std::iter::once(format!("{user}\n{session}\n"))
+        .map(|choice| {
+            let uid = choice.uid.map(|uid| format!("\t{uid}")).unwrap_or_default();
+            format!("{}\t{}{uid}\n", choice.user, choice.session)
+        });
+    std::iter::once(format!("{name}\n{session}\n{name}\t{session}\t{uid}\n"))
         .chain(others)
         .collect()
 }
@@ -346,45 +376,90 @@ pub(crate) fn last_user() -> Option<String> {
 }
 
 /// The session this account used last, or the first one: another account's choice never applies.
-pub(crate) fn session_for(user: &str, sessions: &[Session]) -> usize {
+pub(crate) fn session_for(account: &User, sessions: &[Session]) -> usize {
     let text = std::fs::read_to_string(state_file()).unwrap_or_default();
     choices(&text)
         .into_iter()
-        .find(|(name, _)| *name == user)
-        .and_then(|(_, id)| sessions.iter().position(|s| s.id == id))
+        .find(|choice| choice.belongs_to(account))
+        .and_then(|choice| sessions.iter().position(|s| s.id == choice.session))
         .unwrap_or(0)
 }
 
-pub(crate) fn remember(user: &str, session: &str) {
-    let path = state_file();
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+pub(crate) fn remember(account: &User, session: &str) {
+    if let Err(error) = remember_in(&state_file(), account, session) {
+        eprintln!("Cannot remember the session choice: {error}");
     }
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let _ = std::fs::write(path, remembered(&text, user, session));
+}
+
+/// Replaces the file in one step, so a full disk or an unreadable file costs nobody their choice.
+fn remember_in(path: &Path, account: &User, session: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let text = match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let next = path.with_extension("new");
+    let written = std::fs::File::create(&next)
+        .and_then(|mut file| {
+            file.write_all(remembered(&text, account, session).as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&next, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&next);
+    }
+    written
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn user(name: &str, uid: u32) -> User {
+        User {
+            name: name.into(),
+            display: name.into(),
+            uid,
+        }
+    }
+
     #[test]
     fn a_session_choice_stays_with_the_account_that_made_it() {
-        let text = remembered("one\nplasma\n", "two", "enzimos");
-        assert_eq!(choices(&text), [("two", "enzimos"), ("one", "plasma")]);
-        let text = remembered(&text, "one", "sway");
-        assert_eq!(choices(&text), [("one", "sway"), ("two", "enzimos")]);
+        let (one, two) = (user("one", 1000), user("two", 1001));
+        let choice = |text: &str, account: &User| {
+            choices(text)
+                .into_iter()
+                .find(|choice| choice.belongs_to(account))
+                .map(|choice| choice.session.to_owned())
+        };
+        let text = remembered("one\nplasma\n", &two, "enzimos");
+        assert!(text.starts_with("two\nenzimos\n"));
+        assert_eq!(choice(&text, &one).as_deref(), Some("plasma"));
+        let text = remembered(&text, &one, "sway");
+        assert_eq!(choice(&text, &one).as_deref(), Some("sway"));
+        assert_eq!(choice(&text, &two).as_deref(), Some("enzimos"));
+        assert_eq!(choice(&text, &user("one", 1002)), None);
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_saved_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("last");
+        remember_in(&path, &user("one", 1000), "sway").unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::create_dir(path.with_extension("new")).unwrap();
+        assert!(remember_in(&path, &user("two", 1001), "enzimos").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
     }
 
     // The fixture marks uid 1001 locked and uid 1002 as a system account.
     #[test]
     #[ignore = "needs an AccountsService fixture on DBUS_SYSTEM_BUS_ADDRESS"]
     fn accounts_service_lock_state_is_read() {
-        let user = |name: &str, uid| User {
-            name: name.into(),
-            display: name.into(),
-            uid,
-        };
         let users = vec![
             user("regular", 1000),
             user("locked", 1001),

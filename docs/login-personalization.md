@@ -93,7 +93,8 @@ covers storage, ordering and account removal.
 
 The greeter remembers the last successful sign-in in its own cache and opens that
 account's password field, or the only account's. Each account starts the session it
-used last, or enzimOS when it never chose another. With no remembered account, or
+used last, or enzimOS when it never chose another. The choice is bound to the user
+ID, so a new account that reuses a name starts with enzimOS. With no remembered account, or
 once it finds a locked session on the seat, it shows the picker over the background
 of the first account in UID order. Highlighting a tile leaves that background in
 place. The first frame shows the shared defaults; reading a published copy and

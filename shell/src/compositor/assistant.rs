@@ -1,5 +1,7 @@
 use super::{Compositor, policy::control_geometry};
-use crate::settings::{AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, Metrics};
+use crate::settings::{
+    AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, MIN_ASSISTANT_WIDTH, Metrics,
+};
 use enzimos_shell::i18n::tr;
 use iced::{Rectangle, Size};
 
@@ -320,8 +322,8 @@ pub fn panel_layout(
                     };
                     (inner + DOCK_GAP - side).max(0.0)
                 });
-            let width = f32::from(MAX_ASSISTANT_WIDTH)
-                .min(screen.width - 2.0 * side - beside - 24.0);
+            let mut width =
+                f32::from(MAX_ASSISTANT_WIDTH).min(screen.width - 2.0 * side - beside - 24.0);
             let body = Rectangle::new(
                 iced::Point::new(
                     if right {
@@ -338,7 +340,20 @@ pub fn panel_layout(
                 Size::new(width, height),
             );
             // A dock beside the corner keeps its place: the panel stands next to it.
-            let dock = around.dock.filter(|dock| dock.body.intersects(&body));
+            let mut dock = around.dock.filter(|dock| dock.body.intersects(&body));
+            // The window bounds the whole resize gesture, including the curved join.
+            if framed && let Some(horizontal) = dock.filter(|dock| !dock.vertical) {
+                let span = if right {
+                    screen.width - horizontal.body.x - horizontal.body.width
+                } else {
+                    horizontal.body.x
+                };
+                let room = span - side - radius - DOCK_GAP;
+                if room >= f32::from(MIN_ASSISTANT_WIDTH) {
+                    width = room.floor();
+                    dock = None;
+                }
+            }
             let (aside, lifted) = match dock.map(|dock| (dock.body, dock.vertical)) {
                 Some((_, true)) => (beside, 0.0),
                 Some((dock, _)) if corner.bottom() => (0.0, screen.height - dock.y + DOCK_GAP - edge),

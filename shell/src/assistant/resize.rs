@@ -100,14 +100,17 @@ impl Shell {
         };
         let width = self.assistant_body_width();
         let preferred = self.desired_settings.assistant_width;
+        let (left, right) = pane
+            .layout
+            .attachment
+            .insets(f32::from(self.metrics.radius));
+        let current = (width - left - right).round() as u16;
+        let limit = ((pane.layout.body.width - left - right) as u16)
+            .clamp(MIN_ASSISTANT_WIDTH, MAX_ASSISTANT_WIDTH);
         let next = match event {
             Message::Start => {
-                let (left, right) = pane
-                    .layout
-                    .attachment
-                    .insets(f32::from(self.metrics.radius));
                 self.assistant.drag = Some(Drag {
-                    width: (width - left - right).round() as u16,
+                    width: current,
                     start: None,
                     current: 0.0,
                 });
@@ -130,11 +133,11 @@ impl Shell {
                 {
                     return Task::none();
                 }
-                drag.width(on_right)
+                drag.width(on_right).min(limit)
             }
-            Message::Step(wide) if self.assistant.drag.is_none() => preferred
+            Message::Step(wide) if self.assistant.drag.is_none() => current
                 .saturating_add_signed(if wide { WIDTH_STEP } else { -WIDTH_STEP })
-                .clamp(MIN_ASSISTANT_WIDTH, MAX_ASSISTANT_WIDTH),
+                .clamp(MIN_ASSISTANT_WIDTH, limit),
             _ => return Task::none(),
         };
         if next == preferred {

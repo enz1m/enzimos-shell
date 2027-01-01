@@ -122,6 +122,58 @@ fi
     assert_eq!(compositor.primary_change().await, OutputChange::Moved);
 }
 
+#[test]
+fn assistant_keeps_its_frame_join_while_there_is_room_beside_the_dock() {
+    use crate::settings::{AssistantCorner, BarEdge, Metrics};
+    use iced::{Rectangle, Size};
+
+    let screen = Size::new(1440.0, 900.0);
+    for corner in AssistantCorner::ALL {
+        let layout = |inset| {
+            let around = Surroundings {
+                metrics: Metrics {
+                    frame: 10,
+                    radius: 26,
+                    ..Metrics::default()
+                },
+                bar: if corner.bottom() {
+                    BarEdge::Top
+                } else {
+                    BarEdge::Bottom
+                },
+                sides: (10.0, 10.0),
+                dock: Some(Dock {
+                    body: Rectangle {
+                        x: inset,
+                        y: if corner.bottom() { 840.0 } else { 10.0 },
+                        width: screen.width - 2.0 * inset,
+                        height: 50.0,
+                    },
+                    vertical: false,
+                }),
+                talk: true,
+            };
+            assert!(trigger_layout(screen, &around, corner).joined);
+            panel_layout(
+                screen,
+                &around,
+                Spot::Corner {
+                    corner,
+                    full: false,
+                },
+            )
+            .unwrap()
+        };
+        let panel = layout(404.0);
+        assert!(panel.tall);
+        assert_eq!(panel.body.width, 360.0 + 26.0);
+        assert!(matches!(
+            layout(403.0).attachment,
+            crate::reveal::Attachment::Island { .. }
+        ));
+    }
+}
+
 #[tokio::test]
 async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
     use crate::settings::{AssistantCorner, BarEdge, Metrics};

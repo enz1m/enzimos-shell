@@ -14,6 +14,7 @@
 #include "src/render/OpenGL.hpp"
 #include "src/render/gl/GLFramebuffer.hpp"
 #include "src/render/pass/PassElement.hpp"
+#include "src/render/pass/RectPassElement.hpp"
 #include <GLES3/gl32.h>
 #include "material-shaders.h"
 #include "MaterialReadback.hpp"
@@ -1480,6 +1481,15 @@ void init(HANDLE handle) {
     stageListener = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) {
         if (stage == RENDER_PRE)
             glazed.clear();
+        if (stage == RENDER_PRE_WINDOWS) {
+            const auto output = renderer().m_renderData.pMonitor.lock();
+            if (output && output->isLoanOutput()) {
+                CRectPassElement::SRectData fill;
+                fill.box = CBox{{}, output->m_transformedSize};
+                fill.color = CHyprColor(0xffedf0f5);
+                renderer().addPassElement(makeUnique<CRectPassElement>(fill));
+            }
+        }
         if (stage != RENDER_PRE_WINDOW)
             return;
         const auto window = renderer().m_renderData.currentWindow.lock();

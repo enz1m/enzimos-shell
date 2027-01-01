@@ -438,10 +438,11 @@ pub fn refresh_model_catalog() -> Result<(), String> {
     if output.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&output.stderr)
-            .trim()
-            .trim_start_matches("enzimos-inference-models: ")
-            .to_owned())
+        eprintln!(
+            "model catalog: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        Err(tr("shell-model-catalog-network").to_owned())
     }
 }
 

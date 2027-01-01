@@ -1086,7 +1086,7 @@ impl SettingsApp {
                                     }
                                 }
                             }
-                        }.await.map_err(control::error_message);
+                        }.await.map_err(model_downloads::install_error);
                             let _ = messages.send(send(Message::ControlDone(result))).await;
                         }),
                         |message| message,

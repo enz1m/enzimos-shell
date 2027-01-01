@@ -270,6 +270,59 @@ fn result_status(
     }
 }
 
+// The models tool reports curl's exit status, the service its stderr.
+fn failure_key(message: &str, offline: impl FnOnce() -> bool) -> &'static str {
+    let code = ["exit status: ", "exit code ", "curl: ("]
+        .iter()
+        .find_map(|prefix| {
+            message
+                .split_once(prefix)?
+                .1
+                .split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse::<u16>()
+                .ok()
+        });
+    if code == Some(23) || message.contains("os error 28") || message.contains("No space left") {
+        "shell-model-download-disk-full"
+    } else if message.contains("does not match the catalog")
+        || message.contains("digest does not match")
+        || message.contains("does not match its digest")
+    {
+        "shell-model-download-damaged"
+    } else if message.contains("Network is unreachable") {
+        "shell-no-internet-access"
+    } else if matches!(code, Some(5..=7 | 18 | 22 | 28 | 35 | 52 | 55 | 56)) {
+        if offline() {
+            "shell-no-internet-access"
+        } else {
+            "shell-model-download-server"
+        }
+    } else {
+        "shell-model-download-stopped"
+    }
+}
+
+fn download_error(error: impl std::fmt::Display) -> String {
+    eprintln!("enzimos-settings: model download: {error}");
+    tr(failure_key(&error.to_string(), || {
+        Command::new("nmcli")
+            .args(["-w", "2", "-t", "-f", "CONNECTIVITY", "general"])
+            .env("LC_ALL", "C")
+            .output()
+            .is_ok_and(|out| matches!(out.stdout.trim_ascii(), b"none" | b"limited" | b"portal"))
+    }))
+    .to_owned()
+}
+
+pub(super) fn install_error(error: zbus::Error) -> String {
+    use super::local_ai_settings::control;
+    if control::busy(&error) {
+        return control::error_message(error);
+    }
+    download_error(control::error_message(error))
+}
+
 fn fetch(
     model: &local_ai::ModelOffer,
     make_default: bool,
@@ -277,7 +330,7 @@ fn fetch(
     stop: &Stop,
     observe: &mut dyn FnMut(&Phase),
 ) -> Result<(), String> {
-    let errors = tempfile::tempfile().map_err(|error| error.to_string())?;
+    let errors = tempfile::tempfile().map_err(download_error)?;
     let mut command = Command::new(local_ai::MODELS_TOOL);
     command.args(["fetch", &model.id]);
     if make_default && !model.streaming {
@@ -286,9 +339,9 @@ fn fetch(
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(errors.try_clone().map_err(|error| error.to_string())?)
+        .stderr(errors.try_clone().map_err(download_error)?)
         .spawn()
-        .map_err(|error| error.to_string())?;
+        .map_err(download_error)?;
     stop.running(Some(child.id()));
     if stop.requested() {
         let _ = child.kill();
@@ -303,7 +356,7 @@ fn fetch(
         }
     }
     stop.running(None);
-    if child.wait().map_err(|error| error.to_string())?.success() {
+    if child.wait().map_err(download_error)?.success() {
         return Ok(());
     }
     use std::io::{Read, Seek};
@@ -311,15 +364,7 @@ fn fetch(
     let _ = errors.rewind();
     let mut bytes = Vec::new();
     let _ = errors.take(4096).read_to_end(&mut bytes);
-    Err(String::from_utf8_lossy(&bytes).lines().last().map_or_else(
-        || tr("shell-model-download-interrupted").to_owned(),
-        |line| {
-            line.trim_start_matches("enzimos-inference-models: ")
-                .chars()
-                .take(300)
-                .collect()
-        },
-    ))
+    Err(download_error(String::from_utf8_lossy(&bytes).trim()))
 }
 
 /// Counts a stopped batch as complete once each of its models was fetched after all.
@@ -528,7 +573,7 @@ fn install_service_model(
         tokio::pin!(job);
         loop {
             tokio::select! {
-                result = &mut job => return result.map_err(control::error_message),
+                result = &mut job => return result.map_err(install_error),
                 Ok(()) = progress.changed() => {
                     let percent = *progress.borrow_and_update();
                     if let Some(percent) = percent {
@@ -965,6 +1010,38 @@ fn report_exit(result: Result<(), String>) -> ExitCode {
 #[cfg(test)]
 mod batch_tests {
     use super::{BATCH, Phase, Reading, fetched_after_all};
+
+    #[test]
+    fn download_errors_distinguish_connection_storage_and_verification() {
+        for (detail, offline, key) in [
+            (
+                "the download failed (exit status: 6)",
+                true,
+                "shell-no-internet-access",
+            ),
+            ("exit code 6", false, "shell-model-download-server"),
+            (
+                "curl: (7) Failed to connect",
+                false,
+                "shell-model-download-server",
+            ),
+            ("exit status: 28", false, "shell-model-download-server"),
+            ("os error 28", false, "shell-model-download-disk-full"),
+            (
+                "curl: (23) Failed writing",
+                false,
+                "shell-model-download-disk-full",
+            ),
+            (
+                "the download's SHA-256 does not match the catalog",
+                false,
+                "shell-model-download-damaged",
+            ),
+            ("exit status: 60", false, "shell-model-download-stopped"),
+        ] {
+            assert_eq!(super::failure_key(detail, || offline), key, "{detail}");
+        }
+    }
 
     #[test]
     fn a_batch_is_complete_only_with_every_model() {

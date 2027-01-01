@@ -182,6 +182,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "shell/assistant_place" => "message-square",
         "shell/assistant_full_height" => "panel-right",
         "shell/assistant_entry" => "mouse-pointer",
+        "ai/gpu" => "cpu",
         "ai/memory-limit" => "memory-stick",
         "ai/idle-unload" => "timer",
         "ai/threads" => "cpu",

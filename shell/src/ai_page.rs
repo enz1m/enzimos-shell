@@ -403,6 +403,7 @@ impl SettingsApp {
             .kind(ButtonKind::Secondary)
             .enabled(can_run);
         settings_row(tr("ai-speed-test"))
+            .icon("gauge")
             .subtitle(subtitle)
             .subtitle_wrap(true)
             .control(button)
@@ -542,6 +543,11 @@ impl SettingsApp {
                 tr(detail).to_owned()
             };
             let mut row = settings_row(component.title())
+                .icon(match component.unit.as_str() {
+                    "gpu" => "gpu",
+                    "npu" => "brain",
+                    _ => "cpu",
+                })
                 .subtitle(detail)
                 .subtitle_wrap(true);
             if !installed || component.removable {

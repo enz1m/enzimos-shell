@@ -188,6 +188,7 @@ fn initial() -> State {
                 vpn: Some(Vpn {
                     service: VpnService::WireGuard,
                     route_all: true,
+                    covers: Some([true; 2]),
                     metered: false,
                     split_by_peers: false,
                     sign_in: None,

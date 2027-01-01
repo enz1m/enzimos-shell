@@ -39,6 +39,15 @@ fn form(message: Form) -> Parent {
     Parent::System(Message::Form(message))
 }
 
+fn tunnel_coverage(covers: [bool; 2]) -> &'static str {
+    match covers {
+        [true, true] => "shell-everything-uses-the-tunnel",
+        [true, false] => "shell-ipv4-uses-the-tunnel-ipv6-may-not",
+        [false, true] => "shell-ipv6-uses-the-tunnel-ipv4-may-not",
+        [false, false] => "shell-only-the-vpn-s-own-networks-use-the-tunnel",
+    }
+}
+
 impl SettingsApp {
     fn details_rows<'a>(&self, details: &Details) -> Element<'a, Parent> {
         let mut rows = column![].spacing(0);
@@ -1514,6 +1523,7 @@ impl SettingsApp {
                                 .unwrap_or(enzimos_shell::system_settings::Vpn {
                                     service: enzimos_shell::system_settings::VpnService::Other,
                                     route_all: true,
+                                    covers: None,
                                     metered: false,
                                     split_by_peers: false,
                                     sign_in: None,
@@ -1547,10 +1557,12 @@ impl SettingsApp {
                             }
                             Element::from(container(block).padding([4, 12]))
                         });
+                        let mut routing = crate::settings_app::settings_row(tr("shell-send-all-traffic-through-the-vpn"));
+                        if let Some(covers) = details.covers.filter(|_| vpn.active) {
+                            routing = routing.subtitle(tr(tunnel_coverage(covers)));
+                        }
                         let options = column![
-                            crate::settings_app::settings_row(tr("shell-send-all-traffic-through-the-vpn"))
-                                .subtitle(if details.split_by_peers { tr("shell-only-the-vpn-s-own-networks-use-the-tunnel-as-the-provider-s-profile-sets") }
-                                    else if details.route_all { tr("shell-everything-uses-the-tunnel") } else { tr("shell-only-the-vpn-s-own-networks-use-the-tunnel") })
+                            routing
                                 .switch(details.route_all, move |on| Self::request(Request::VpnRouteAll { uuid: all.clone(), all: on }))
                                 .enabled(writes && !details.split_by_peers)
                                 .into_element(),

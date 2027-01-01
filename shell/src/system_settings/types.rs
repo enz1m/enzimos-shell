@@ -246,8 +246,10 @@ impl VpnService {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vpn {
     pub service: VpnService,
-    /// All traffic goes through the tunnel (rather than only its networks).
+    /// The profile asks for all traffic (rather than only its networks).
     pub route_all: bool,
+    /// Whether the tunnel is known to carry all IPv4 and all IPv6 traffic.
+    pub covers: Option<[bool; 2]>,
     pub metered: bool,
     /// A WireGuard profile whose peers carry only their own networks: the
     /// provider's AllowedIPs, not a switch here, decide that.

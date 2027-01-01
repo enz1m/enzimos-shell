@@ -250,10 +250,13 @@ pub(super) fn vpn(text: &str) -> Vpn {
     let mut vpn = Vpn {
         service: VpnService::Other,
         route_all: true,
+        covers: None,
         metered: false,
         split_by_peers: false,
         sign_in: None,
     };
+    // Present only while the connection is active.
+    let mut defaults = [None; 2];
     let mut data = std::collections::HashMap::new();
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
@@ -280,11 +283,14 @@ pub(super) fn vpn(text: &str) -> Vpn {
                 vpn.service = VpnService::Pptp;
             }
             ("ipv4.never-default", value) => vpn.route_all = value != "yes",
+            ("GENERAL.DEFAULT", value @ ("yes" | "no")) => defaults[0] = Some(value == "yes"),
+            ("GENERAL.DEFAULT6", value @ ("yes" | "no")) => defaults[1] = Some(value == "yes"),
             ("connection.metered", value) => vpn.metered = matches!(value, "yes" | "guess-yes"),
             ("vpn.data", value) => data = vpn_data_items(value),
             _ => {}
         }
     }
+    vpn.covers = defaults[0].zip(defaults[1]).map(|(v4, v6)| [v4, v6]);
     if vpn.service == VpnService::OpenVpn
         && matches!(
             data.get("connection-type").map(String::as_str),

@@ -489,6 +489,7 @@ impl Reading {
                     .filter_map(|v| v.vpn.as_mut())
                 {
                     vpn.route_all = *all;
+                    vpn.covers = None;
                 }
             }
             (Self::Network(n), Request::VpnMetered { uuid, metered }) => {

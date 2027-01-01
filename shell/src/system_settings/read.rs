@@ -257,7 +257,7 @@ impl SystemSettings {
         let vpns: Vec<_> = saved
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.kind == ConnectionKind::Vpn && c.vpn.is_none())
+            .filter(|(_, c)| c.kind == ConnectionKind::Vpn && (c.vpn.is_none() || c.active))
             .take(16)
             .map(|(index, vpn)| (index, vpn.uuid.clone()))
             .collect();
@@ -266,7 +266,7 @@ impl SystemSettings {
             let mut args = vec![
                 "-t",
                 "-f",
-                "connection.uuid,connection.type,vpn.service-type,ipv4.never-default,connection.metered,vpn.data",
+                "connection.uuid,connection.type,vpn.service-type,ipv4.never-default,ipv6.never-default,connection.metered,vpn.data,GENERAL.DEFAULT,GENERAL.DEFAULT6",
                 "connection",
                 "show",
             ];
@@ -276,7 +276,11 @@ impl SystemSettings {
             if let Ok(text) = run.run("nmcli", &args).await {
                 let details = parse::vpns(&text);
                 for (index, uuid) in &vpns {
-                    saved[*index].vpn = details.get(uuid).cloned();
+                    if let Some(profile) = &mut saved[*index].vpn {
+                        profile.covers = details.get(uuid).and_then(|live| live.covers);
+                    } else {
+                        saved[*index].vpn = details.get(uuid).cloned();
+                    }
                 }
             }
         }

@@ -279,19 +279,17 @@ fn wireguard(values: &Settings) -> super::Vpn {
         }
     }
     let split_by_peers = !defaults.contains(&true);
-    let route_all = !split_by_peers
-        && ["ipv4", "ipv6"]
-            .into_iter()
-            .zip(defaults)
-            .all(|(family, default)| {
-                !default
-                    || !get(family, "never-default")
-                        .and_then(|v| bool::try_from(v).ok())
-                        .unwrap_or(false)
-            });
+    let allowed = ["ipv4", "ipv6"].map(|family| {
+        !get(family, "never-default")
+            .and_then(|v| bool::try_from(v).ok())
+            .unwrap_or(false)
+    });
+    let route_all =
+        !split_by_peers && (0..2).all(|family| !defaults[family] || allowed[family]);
     super::Vpn {
         service: super::VpnService::WireGuard,
         route_all,
+        covers: None,
         split_by_peers,
         metered: matches!(
             get("connection", "metered").and_then(|v| u32::try_from(v).ok()),
@@ -332,6 +330,19 @@ mod tests {
     const PATH: &str = "/org/freedesktop/NetworkManager";
     const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
     const UUID: &str = "36ecc274-fb78-416f-bdde-e754549f079f";
+
+    #[test]
+    fn only_live_defaults_show_tunnel_coverage() {
+        let value = |v: zbus::zvariant::Value<'_>| OwnedValue::try_from(v).unwrap();
+        let peer = HashMap::from([("allowed-ips", zbus::zvariant::Value::from(vec!["0.0.0.0/0", "::/0"]))]);
+        let profile = wireguard(&HashMap::from([(
+            "wireguard".to_owned(),
+            HashMap::from([("peers".to_owned(), value(vec![peer].into()))]),
+        )]));
+        assert!(profile.route_all);
+        assert_eq!(profile.covers, None);
+        assert_eq!(super::super::parse::vpn("GENERAL.DEFAULT:yes\nGENERAL.DEFAULT6:no").covers, Some([true, false]));
+    }
 
     struct Manager;
     #[zbus::interface(name = "org.freedesktop.NetworkManager")]

@@ -173,6 +173,7 @@ pub fn features(route: &str) -> &'static [Feature] {
         "power/critical" | "power/memory" | "power/temporary_storage" => &[Feature::SystemService],
         "power/game_mode" | "power/game_priority" | "controls/game_mode" => &[Feature::GameMode],
         "disks/list" => &[Feature::Disks],
+        "updates/drivers" | "updates/generations" | "updates/recovery" => &[Feature::SystemService],
         "apps/background" => &[Feature::BackgroundApps],
         _ => match route.split('/').next().unwrap_or(route) {
             "network" => &[Feature::Network],

@@ -1469,6 +1469,7 @@ impl SettingsApp {
         body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {
         let state = &self.system.live;
+        let drivers = || self.drivers_available().then(|| self.drivers_card());
         let overview = match &state.overview {
             Some(Ok(Some(overview))) => overview,
             Some(Ok(None)) => {
@@ -1488,7 +1489,7 @@ impl SettingsApp {
                         .title(tr("shell-live-section"))
                         .into_element(),
                     )
-                    .push(self.drivers_card())
+                    .extend(drivers())
                     .push(self.firmware_card());
             }
             Some(Err(message)) => {
@@ -1511,7 +1512,7 @@ impl SettingsApp {
                         .title(tr("shell-live-section"))
                         .into_element(),
                     )
-                    .push(self.drivers_card())
+                    .extend(drivers())
                     .push(self.firmware_card());
             }
             _ => {
@@ -1524,7 +1525,7 @@ impl SettingsApp {
                         .title(tr("shell-live-section"))
                         .into_element(),
                     )
-                    .push(self.drivers_card())
+                    .extend(drivers())
                     .push(self.firmware_card());
             }
         };
@@ -1546,7 +1547,7 @@ impl SettingsApp {
                     .title(tr("shell-live-section"))
                     .into_element(),
                 )
-                .push(self.drivers_card())
+                .extend(drivers())
                 .push(self.firmware_card());
         }
         let clock = self.settings.session.clock_24h;
@@ -1833,7 +1834,7 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        body.push(self.drivers_card()).push(self.firmware_card())
+        body.extend(drivers()).push(self.firmware_card())
     }
 }
 

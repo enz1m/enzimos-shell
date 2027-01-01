@@ -123,11 +123,18 @@ fn kernels_line(driver: &Driver) -> Option<String> {
 }
 
 impl SettingsApp {
+    pub(super) fn drivers_available(&self) -> bool {
+        enzimos_shell::platform::shows(self.system.platform.as_ref(), hw::SETTINGS_ROUTE)
+    }
+
     pub(super) fn drivers_loaded(&self) -> bool {
-        self.system.drivers.status.is_some()
+        !self.drivers_available() || self.system.drivers.status.is_some()
     }
 
     pub(super) fn drivers_read(&mut self, force: bool) -> Task<Parent> {
+        if !self.drivers_available() {
+            return Task::none();
+        }
         let state = &mut self.system.drivers;
         if self.system.backend.demo {
             if state.status.is_some() {

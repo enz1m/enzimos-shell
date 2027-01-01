@@ -44,9 +44,9 @@ functions = scope["main"].__globals__
 functions["__file__"] = __file__
 functions["member"] = lambda pid, unit: True
 if sys.argv[1] == "start":
-    lock = scope["private_file"](Path("session.lock"), create=True)
-    scope["fcntl"].flock(lock, scope["fcntl"].LOCK_EX)
     config, identity = scope["json"].loads(sys.argv[2])
+    lock = scope["private_file"](scope["session_lock"](config), create=True)
+    scope["fcntl"].flock(lock, scope["fcntl"].LOCK_EX)
     pid, ticks = scope["launch_shell"](config, identity)
     scope["publish"](Path(config["runtime"]) / "ready.json", {"shell_pid": pid, "shell_start": ticks})
     scope["supervise_installed"](config, identity, lock)
@@ -144,7 +144,7 @@ def exercise(root, case):
             until(lambda: waiting(supervisor))
             assert not Path(f"/proc/{previous}").exists()
             assert int(Path(f"/proc/{pid()}/stat").read_text().split()[3]) == supervisor.pid
-            with (root / "session.lock").open() as lock:
+            with (runtime.parent / "session.lock").open() as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -193,7 +193,7 @@ def exercise(root, case):
         assert "--user stop enzui-platform-desktop-" in calls
         assert "--user stop enzimos-session-ready.target enzimos-session.target" in calls
         assert "--user unset-environment ENZUI_DESKTOP_SESSION" in calls
-        with (root / "session.lock").open() as lock:
+        with (runtime.parent / "session.lock").open() as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = root / "enzimos"
         assert (state / "last-desktop.log").read_text() == "started"

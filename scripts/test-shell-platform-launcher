@@ -764,6 +764,19 @@ class PlatformTests(unittest.TestCase):
             platform.private_directory(directory)
         self.assertEqual(regular.read_bytes(), b"fixture")
 
+    def test_login_profile_is_made_private_again(self):
+        runtime = self.root / "desktop-login"
+        runtime.mkdir(mode=0o700)
+        profile = self.root / "enzimos-shell"
+        profile.mkdir()
+        profile.chmod(0o755)
+        self.assertEqual(platform.login_profile(self.root, runtime), profile)
+        self.assertEqual(profile.stat().st_mode & 0o777, 0o700)
+        profile.rmdir()
+        profile.symlink_to(runtime)
+        with self.assertRaises((OSError, RuntimeError)):
+            platform.login_profile(self.root, runtime)
+
     def ended_desktop(self, pid=4242, lock=True, report=False):
         runtime = self.root / "runtime"
         instance = self.root / "xdg/hypr/sig_1_2"

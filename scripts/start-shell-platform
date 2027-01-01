@@ -33,6 +33,17 @@ def private_directory(path):
         raise RuntimeError("Platform directories must be private, owned and not symlinks")
 
 
+def login_profile(config_home, runtime):
+    """The account's settings directory, made private again if its rights were widened."""
+    profile = config_home / "enzimos-shell"
+    profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = profile.lstat()
+    if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o077:
+        profile.chmod(0o700)
+    private_directory(profile)
+    return profile
+
+
 def private_file(path, create=False):
     flags = os.O_RDWR if create else os.O_RDONLY
     fd = os.open(path, flags | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_CREAT if create else 0), 0o600)
@@ -951,6 +962,11 @@ def runtime_config(source, headless, installed=False, settings=None):
     return content
 
 
+def session_lock(config):
+    parent = Path(config["runtime"]).parent if config.get("installed") else Path(config["profile"])
+    return parent / "session.lock"
+
+
 def inner(path, digest):
     os.umask(0o077)
     data = read_private(Path(path))
@@ -962,7 +978,7 @@ def inner(path, digest):
     delegated_root(config["unit"])
     profile = Path(config["profile"])
     private_directory(profile)
-    with private_file(profile / "session.lock", create=True) as lock:
+    with private_file(session_lock(config), create=True) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
@@ -1107,7 +1123,7 @@ def resume_shell(fd, state):
     os.set_inheritable(fd, False)
     with os.fdopen(fd, "r+b") as lock:
         if not member(os.getpid(), config["unit"]) or not os.path.samestat(
-                os.fstat(fd), (Path(config["profile"]) / "session.lock").stat()):
+                os.fstat(fd), session_lock(config).stat()):
             raise RuntimeError("Lost installed supervisor identity")
         supervise_installed(config, identity, lock, restarts, pid)
 
@@ -1447,19 +1463,22 @@ def installed(args):
         if not item.is_file() or not os.access(item, os.X_OK):
             raise RuntimeError(f"Installed desktop is incomplete ({item})")
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-    profile = config_home / "enzimos-shell"
-    private_directory(profile)
-    lock = private_file(profile / "session.lock", create=True)
+    runtime_parent = xdg / "enzui-shell-platform"
+    private_directory(runtime_parent)
+    lock = private_file(runtime_parent / "session.lock", create=True)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as error:
         raise RuntimeError("This account already has an enzUI desktop running") from error
     lock.close()
     nonce = secrets.token_hex(8)
-    runtime_parent = xdg / "enzui-shell-platform"
-    private_directory(runtime_parent)
     runtime = runtime_parent / f"desktop-{nonce}"
     runtime.mkdir(mode=0o700)
+    try:
+        profile = login_profile(config_home, runtime)
+    except (OSError, RuntimeError):
+        shutil.rmtree(runtime, ignore_errors=True)
+        raise
     unit = f"enzui-platform-desktop-{nonce}.service"
     config = {"unit": unit, "profile": str(profile), "runtime": str(runtime), "settings": str(profile / "settings.json"),
               "build": str(build), "xdg_runtime": str(xdg), "installed": True, "session_bus": "user", "headless": False,

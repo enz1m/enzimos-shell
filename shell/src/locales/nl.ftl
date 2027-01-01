@@ -3133,6 +3133,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = Geen afdruktaken
 shell-your-documents-appear-here-while-they-wait-to-print = Uw documenten verschijnen hier terwijl ze wachten om te worden afgedrukt.
 shell-nothing-waiting-to-print = Niets wacht om te worden afgedrukt
+shell-printers-unread = Printers kunnen nu niet worden gelezen
+shell-print-jobs-unread = Afdruktaken kunnen nu niet worden gelezen
+shell-printing-did-not-answer = De afdrukservice reageerde niet
+shell-list-may-be-out-of-date = De lijst hieronder is mogelijk verouderd
 shell-your-documents-appear-here-until-they-have-printed = Uw documenten verschijnen hier totdat ze zijn afgedrukt.
 shell-print-jobs = Afdruktaken
 shell-only-your-own-documents-are-shown = Alleen uw eigen documenten worden getoond.

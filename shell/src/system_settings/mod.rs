@@ -1560,6 +1560,24 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn unreadable_print_jobs_are_not_an_empty_list() {
+        let root = tempfile::tempdir().unwrap();
+        script(
+            root.path(),
+            "lpstat",
+            "case \"$*\" in\n-r) echo 'scheduler is running';;\n*not-completed*) exit 1;;\nesac",
+        );
+        let mut printers = fixture(root.path()).printers().await;
+        assert!(printers.jobs_unread && !printers.printers_unread);
+        let job = crate::cups_admin::jobs("Office-7 alice 1024 now\n", "alice");
+        printers.keep_from(&Printers {
+            jobs: job.clone(),
+            ..Printers::default()
+        });
+        assert_eq!(printers.jobs, job);
+    }
+
     #[test]
     fn networks_sharing_a_name_keep_their_own_security_and_profiles() {
         let saved = |name: &str, ssid: &str, security| SavedConnection {

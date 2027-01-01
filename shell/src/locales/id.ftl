@@ -3119,6 +3119,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = Tidak ada pekerjaan pencetakan
 shell-your-documents-appear-here-while-they-wait-to-print = Dokumen Anda muncul di sini selagi menunggu untuk dicetak.
 shell-nothing-waiting-to-print = Tidak ada yang menunggu untuk dicetak
+shell-printers-unread = Printer tidak dapat dibaca saat ini
+shell-print-jobs-unread = Tugas cetak tidak dapat dibaca saat ini
+shell-printing-did-not-answer = Layanan pencetakan tidak menjawab
+shell-list-may-be-out-of-date = Daftar di bawah mungkin sudah usang
 shell-your-documents-appear-here-until-they-have-printed = Dokumen Anda muncul di sini hingga selesai dicetak.
 shell-print-jobs = Pekerjaan cetak
 shell-only-your-own-documents-are-shown = Hanya dokumen Anda sendiri yang ditampilkan.

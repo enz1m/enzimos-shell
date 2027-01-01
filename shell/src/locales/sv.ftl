@@ -3133,6 +3133,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = Inga utskriftsjobb
 shell-your-documents-appear-here-while-they-wait-to-print = Dina dokument visas här medan de väntar på utskrift.
 shell-nothing-waiting-to-print = Inget väntar på utskrift
+shell-printers-unread = Skrivarna kan inte läsas just nu
+shell-print-jobs-unread = Utskriftsjobben kan inte läsas just nu
+shell-printing-did-not-answer = Utskriftstjänsten svarade inte
+shell-list-may-be-out-of-date = Listan nedan kan vara inaktuell
 shell-your-documents-appear-here-until-they-have-printed = Dina dokument visas här tills de har skrivits ut.
 shell-print-jobs = Utskriftsjobb
 shell-only-your-own-documents-are-shown = Bara dina egna dokument visas.

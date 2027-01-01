@@ -855,15 +855,17 @@ impl SystemSettings {
         if run.tool("lpstat").is_none() {
             return Printers::default();
         }
-        let running = run
-            .run("lpstat", &["-r"])
-            .await
-            .is_ok_and(|t| t.contains("scheduler is running"));
-        if !running {
-            return Printers {
+        match run.run("lpstat", &["-r"]).await.as_deref().map(str::trim) {
+            Ok("scheduler is running") => {}
+            Ok("scheduler is not running") => return Printers {
                 scheduler: Some(false),
                 ..Printers::default()
-            };
+            },
+            _ => return Printers {
+                printers_unread: true,
+                jobs_unread: true,
+                ..Printers::default()
+            },
         }
         let user = std::env::var("USER")
             .or_else(|_| std::env::var("LOGNAME"))
@@ -871,13 +873,17 @@ impl SystemSettings {
         // Use only the user filter because lpstat lists jobs once per listing option.
         let job_args = ["-W", "not-completed", "-l", "-u", user.as_str()];
         let (status, default, jobs, admin) = tokio::join!(
-            run.run("lpstat", &["-l", "-p"]),
+            run.run_with("lpstat", &["-l", "-p"], None, std::time::Duration::from_secs(3)),
             run.run("lpstat", &["-d"]),
             run.run("lpstat", &job_args),
             crate::cups_admin::available(),
         );
+        // lpstat fails with this message when there are no printers.
+        let no_printers = matches!(&status, Err(crate::system_controls::Failure::Rejected(line)) if line.contains("No destinations"));
         Printers {
             scheduler: Some(true),
+            printers_unread: status.is_err() && !no_printers,
+            jobs_unread: jobs.is_err() && !no_printers && !user.is_empty(),
             printers: parse::printers(
                 status.as_deref().unwrap_or_default(),
                 default.as_deref().unwrap_or_default(),

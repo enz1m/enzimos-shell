@@ -3121,6 +3121,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = Nincsenek nyomtatási feladatok
 shell-your-documents-appear-here-while-they-wait-to-print = A dokumentumai itt jelennek meg, amíg nyomtatásra várnak.
 shell-nothing-waiting-to-print = Semmi sem vár nyomtatásra
+shell-printers-unread = A nyomtatók most nem olvashatók be
+shell-print-jobs-unread = A nyomtatási feladatok most nem olvashatók be
+shell-printing-did-not-answer = A nyomtatási szolgáltatás nem válaszolt
+shell-list-may-be-out-of-date = Az alábbi lista elavult lehet
 shell-your-documents-appear-here-until-they-have-printed = A dokumentumai itt jelennek meg, amíg ki nem nyomtatódnak.
 shell-print-jobs = Nyomtatási feladatok
 shell-only-your-own-documents-are-shown = Csak a saját dokumentumai láthatók.

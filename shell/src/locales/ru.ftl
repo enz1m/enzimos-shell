@@ -3143,6 +3143,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = Нет заданий на печать
 shell-your-documents-appear-here-while-they-wait-to-print = Ваши документы появляются здесь, пока они ожидают печати.
 shell-nothing-waiting-to-print = Ничего не ждет печати
+shell-printers-unread = Сейчас не удаётся прочитать список принтеров
+shell-print-jobs-unread = Сейчас не удаётся прочитать задания печати
+shell-printing-did-not-answer = Служба печати не ответила
+shell-list-may-be-out-of-date = Список ниже может быть устаревшим
 shell-your-documents-appear-here-until-they-have-printed = Ваши документы будут отображаться здесь до тех пор, пока они не будут распечатаны.
 shell-print-jobs = Задания печати
 shell-only-your-own-documents-are-shown = Показаны только ваши собственные документы.

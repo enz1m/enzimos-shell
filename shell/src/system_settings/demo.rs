@@ -415,6 +415,8 @@ fn initial() -> State {
                 size: "212 KB".into(),
                 held: false,
             }],
+            printers_unread: false,
+            jobs_unread: false,
             admin: true,
         },
         updates: enzimos::SystemState {

@@ -599,8 +599,23 @@ pub struct Printers {
     pub printers: Vec<Printer>,
     /// This account's unfinished jobs; other accounts' jobs are not read.
     pub jobs: Vec<crate::cups_admin::Job>,
+    /// The queues or the jobs could not be read; their lists are the last ones read.
+    pub printers_unread: bool,
+    pub jobs_unread: bool,
     /// cups-pk-helper is there to add, remove, pause and resume queues.
     pub admin: bool,
+}
+
+impl Printers {
+    /// Keeps the earlier lists in place of those that could not be read.
+    pub fn keep_from(&mut self, previous: &Self) {
+        if self.printers_unread {
+            self.printers.clone_from(&previous.printers);
+        }
+        if self.jobs_unread {
+            self.jobs.clone_from(&previous.jobs);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

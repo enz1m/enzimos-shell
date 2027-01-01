@@ -3119,6 +3119,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = 印刷ジョブがありません
 shell-your-documents-appear-here-while-they-wait-to-print = 印刷を待機している間、文書がここに表示されます。
 shell-nothing-waiting-to-print = 印刷を待っているものはありません
+shell-printers-unread = 現在、プリンターを読み取れません
+shell-print-jobs-unread = 現在、印刷ジョブを読み取れません
+shell-printing-did-not-answer = 印刷サービスが応答しませんでした
+shell-list-may-be-out-of-date = 以下の一覧は最新でない場合があります
 shell-your-documents-appear-here-until-they-have-printed = 文書は印刷されるまでここに表示されます。
 shell-print-jobs = 印刷ジョブ
 shell-only-your-own-documents-are-shown = 自分のドキュメントのみが表示されます。

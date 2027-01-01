@@ -3121,6 +3121,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = কোন মুদ্রণ কাজ
 shell-your-documents-appear-here-while-they-wait-to-print = প্রিন্টের জন্য অপেক্ষা করার সময় আপনার নথিগুলি এখানে উপস্থিত হয়৷
 shell-nothing-waiting-to-print = প্রিন্ট করার জন্য কিছুই অপেক্ষা করছে না
+shell-printers-unread = এই মুহূর্তে প্রিন্টারগুলো পড়া যাচ্ছে না
+shell-print-jobs-unread = এই মুহূর্তে প্রিন্টের কাজগুলো পড়া যাচ্ছে না
+shell-printing-did-not-answer = প্রিন্টিং পরিষেবা সাড়া দেয়নি
+shell-list-may-be-out-of-date = নিচের তালিকাটি পুরোনো হতে পারে
 shell-your-documents-appear-here-until-they-have-printed = আপনার নথিগুলি মুদ্রিত না হওয়া পর্যন্ত এখানে উপস্থিত হবে৷
 shell-print-jobs = প্রিন্ট কাজ
 shell-only-your-own-documents-are-shown = শুধুমাত্র আপনার নিজের নথি দেখানো হয়.

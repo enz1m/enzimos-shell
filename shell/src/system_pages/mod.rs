@@ -913,6 +913,11 @@ impl SettingsApp {
                 if !refused {
                     self.system.read_at.insert(panel, Instant::now());
                     self.settle_interrupted_update(&reading);
+                    if let Reading::Printers(printers) = &mut *reading
+                        && let Some(Reading::Printers(previous)) = self.system.readings.get(&panel)
+                    {
+                        printers.keep_from(previous);
+                    }
                     if let Reading::Safety(Backed::Ready(safety)) = &mut *reading
                         && let Some(previous) = self.safety_now()
                     {
@@ -1518,7 +1523,7 @@ impl SettingsApp {
     pub(super) fn current_system_request(&self) -> Option<&Request> {
         self.system.current.as_ref()
     }
-    pub(super) fn store_system_reading(&mut self, reading: Reading) {
+    pub(super) fn store_system_reading(&mut self, mut reading: Reading) {
         let panel = reading.panel();
         if self
             .system
@@ -1527,6 +1532,11 @@ impl SettingsApp {
             .is_some_and(|previous| reading.refused_over(previous))
         {
             return;
+        }
+        if let Reading::Printers(printers) = &mut reading
+            && let Some(Reading::Printers(previous)) = self.system.readings.get(&panel)
+        {
+            printers.keep_from(previous);
         }
         self.system.read_at.insert(panel, Instant::now());
         self.system.readings.insert(panel, reading);

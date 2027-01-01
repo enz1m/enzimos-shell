@@ -3119,6 +3119,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = 没有打印任务
 shell-your-documents-appear-here-while-they-wait-to-print = 您的文档在等待打印时会显示在此处。
 shell-nothing-waiting-to-print = 没有等待打印的内容
+shell-printers-unread = 目前无法读取打印机
+shell-print-jobs-unread = 目前无法读取打印任务
+shell-printing-did-not-answer = 打印服务没有响应
+shell-list-may-be-out-of-date = 下面的列表可能不是最新的
 shell-your-documents-appear-here-until-they-have-printed = 您的文档在打印之前都会显示在此处。
 shell-print-jobs = 打印任务
 shell-only-your-own-documents-are-shown = 仅显示您自己的文档。

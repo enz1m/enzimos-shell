@@ -299,6 +299,27 @@ impl SettingsApp {
             None => body,
         }
     }
+    fn printing_unread_row<'a>(
+        icon: &'a str,
+        title: &'static str,
+        empty: bool,
+    ) -> Element<'a, Parent> {
+        crate::settings_app::settings_row(title)
+            .subtitle(tr(if empty {
+                "shell-printing-did-not-answer"
+            } else {
+                "shell-list-may-be-out-of-date"
+            }))
+            .icon(icon)
+            .control(
+                enz_button(tr("shell-try-again"), Parent::System(Message::RefreshPanel))
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id(format!("printing-read-again-{icon}").into())
+                    .into_element(),
+            )
+            .into_element()
+    }
     pub(super) fn printers_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -312,7 +333,7 @@ impl SettingsApp {
         match &printers {
             None => rows = rows.push(self.mark_setting(route, self.loading_row())),
             Some(Printers {
-                scheduler: None, ..
+                scheduler: None, printers_unread: false, ..
             }) => {
                 rows = rows.push(self.mark_setting(
                     route,
@@ -332,7 +353,7 @@ impl SettingsApp {
                     self.printing_off_row(),
                 ));
             }
-            Some(p) if p.printers.is_empty() => {
+            Some(p) if p.printers.is_empty() && !p.printers_unread => {
                 rows = rows.push(self.mark_setting(
                     route,
                     self.info_row(
@@ -343,6 +364,12 @@ impl SettingsApp {
                 ));
             }
             Some(p) => {
+                if p.printers_unread {
+                    rows = rows.push(self.mark_setting(
+                        route,
+                        Self::printing_unread_row("printer", tr("shell-printers-unread"), p.printers.is_empty()),
+                    ));
+                }
                 for (index, printer) in p.printers.iter().enumerate() {
                     let waiting = p
                         .jobs
@@ -457,7 +484,7 @@ impl SettingsApp {
                         .icon("printer")
                         .control(control)
                         .into_element();
-                    rows = rows.push(if index == 0 {
+                    rows = rows.push(if index == 0 && !p.printers_unread {
                         self.mark_setting(route, row)
                     } else {
                         row
@@ -480,7 +507,7 @@ impl SettingsApp {
         );
         let body = body.push(self.scanners_card());
         let mut jobs = column![].spacing(2);
-        match printers.as_ref().filter(|p| p.scheduler == Some(true)) {
+        match printers.as_ref().filter(|p| p.scheduler == Some(true) || p.jobs_unread) {
             None => {
                 jobs = jobs.push(self.mark_setting(
                     "printers/jobs",
@@ -492,7 +519,12 @@ impl SettingsApp {
                 ));
             }
             Some(p) => {
-                if p.jobs.is_empty() {
+                if p.jobs_unread {
+                    jobs = jobs.push(self.mark_setting(
+                        "printers/jobs",
+                        Self::printing_unread_row("file-text", tr("shell-print-jobs-unread"), p.jobs.is_empty()),
+                    ));
+                } else if p.jobs.is_empty() {
                     jobs = jobs.push(self.mark_setting(
                         "printers/jobs",
                         self.info_row(
@@ -521,7 +553,7 @@ impl SettingsApp {
                                 .into_element(),
                         )
                         .into_element();
-                    jobs = jobs.push(if index == 0 {
+                    jobs = jobs.push(if index == 0 && !p.jobs_unread {
                         self.mark_setting("printers/jobs", row)
                     } else {
                         row

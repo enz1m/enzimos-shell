@@ -3133,6 +3133,10 @@ shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-
 shell-no-print-jobs = Sin trabajos de impresión
 shell-your-documents-appear-here-while-they-wait-to-print = Tus documentos aparecen aquí mientras esperan para imprimirse.
 shell-nothing-waiting-to-print = Nada esperando para imprimir
+shell-printers-unread = Ahora no se pueden leer las impresoras
+shell-print-jobs-unread = Ahora no se pueden leer los trabajos de impresión
+shell-printing-did-not-answer = El servicio de impresión no respondió
+shell-list-may-be-out-of-date = Puede que la lista de abajo no esté actualizada
 shell-your-documents-appear-here-until-they-have-printed = Tus documentos aparecen aquí hasta que se imprimen.
 shell-print-jobs = Trabajos de impresión
 shell-only-your-own-documents-are-shown = Solo se muestran tus propios documentos.

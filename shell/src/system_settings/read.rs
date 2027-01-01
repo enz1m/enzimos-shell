@@ -294,11 +294,14 @@ impl SystemSettings {
                 let mut last = LAST_SCAN
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let due = last.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(30));
-                if points.is_empty() && due {
+                let due = points.is_empty()
+                    && wifi_radio == Some(true)
+                    && self.writes_allowed
+                    && last.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(30));
+                if due {
                     *last = Some(std::time::Instant::now());
                 }
-                points.is_empty() && due
+                due
             };
             if due {
                 let controls = self.controls.clone();

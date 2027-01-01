@@ -804,8 +804,17 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
             position: (entry.x, entry.y),
         };
     }
-    if !next.iter().any(|c| c.enabled) {
-        return None;
+    // A dock-only profile must not leave the panel dark after unplugging.
+    // Prefer a display that is already lit over switching to another one.
+    if !next.iter().any(|c| {
+        c.enabled
+            && displays
+                .outputs
+                .iter()
+                .any(|o| o.name == c.output && o.is_display())
+    }) {
+        let mut fallback = current;
+        return ensure_visible(displays, &mut fallback).then_some(fallback);
     }
 
     if !joint {
@@ -1276,12 +1285,20 @@ fn mirror_map(displays: &Displays, rows: &serde_json::Value) -> Option<HashMap<S
     Some(mirrors)
 }
 
+fn retry_delay(attempt: &mut u32) -> Duration {
+    let delay = (1_u64 << *attempt).min(15);
+    *attempt = (*attempt + 1).min(4);
+    Duration::from_secs(delay)
+}
+
 /// Restores layouts on connection changes, using the newest received list including at startup.
 pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restore_initial: bool) {
     let Ok(mut saved) = layouts.recv() else {
         return;
     };
     let mut connected: Option<Vec<String>> = None;
+    let mut failed: Option<(Vec<String>, Vec<Change>, Vec<Change>)> = None;
+    let mut attempt = 0;
     // Listen for head events as well as manager events. Without a live
     // connection, fall back to reading the layout every two seconds.
     let mut watch = connect().ok();
@@ -1300,9 +1317,28 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
         }
         let displays = read();
         if !displays.supported {
-            return;
+            watch = None;
+            match layouts.recv_timeout(Duration::from_secs(2)) {
+                Ok(next) => saved = next,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            continue;
         }
         let keys = monitor_set(&displays);
+        let mut retry = None;
+        if let Some((set, after, wanted)) = failed.take() {
+            if set != keys {
+                attempt = 0;
+            } else if layout(&displays) != after {
+                // Someone has edited the layout since the failed commit.
+                connected = Some(keys.clone());
+                attempt = 0;
+            } else {
+                // Some backends already advertise the rejected mode.
+                retry = Some(wanted);
+            }
+        }
         let changed_set = connected.as_ref() != Some(&keys);
         if !changed_set || restore_initial || connected.is_some() {
             let mirrors = if displays.outputs.iter().filter(|o| o.enabled).count() < 2 {
@@ -1314,15 +1350,39 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
                     .and_then(|(rt, c)| rt.block_on(c.request(&["-j", "monitors", "all"])).ok())
                     .and_then(|reply| mirror_map(&displays, &serde_json::from_str(&reply).ok()?))
             };
+            let mut wait = None;
             if let Some(mirrors) = mirrors {
                 let history = if changed_set { saved.as_slice() } else { &[] };
-                if let Some(next) = automatic_layout(&displays, history, &mirrors) {
-                    let _ = apply_layout(&next, &mirrors);
+                if let Some(next) = automatic_layout(&displays, history, &mirrors).or(retry)
+                    && apply_layout(&next, &mirrors).is_err()
+                {
+                    let after = read();
+                    if after.supported && monitor_set(&after) == keys {
+                        failed = Some((keys.clone(), layout(&after), next));
+                    }
+                    wait = Some(retry_delay(&mut attempt));
                 }
-                connected = Some(keys);
+            } else {
+                failed = retry.map(|wanted| (keys.clone(), layout(&displays), wanted));
+                wait = Some(retry_delay(&mut attempt));
             }
-        } else {
-            connected = Some(keys);
+            if let Some(delay) = wait {
+                match layouts.recv_timeout(delay) {
+                    Ok(next) => {
+                        saved = next;
+                        failed = None;
+                        connected = Some(keys);
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                continue;
+            }
+        }
+        attempt = 0;
+        connected = Some(keys);
+        if watch.is_none() {
+            watch = connect().ok();
         }
         let changed = watch.as_mut().is_some_and(|(_, queue, state)| {
             wait_for_output_event(|| queue.blocking_dispatch(state).is_ok())
@@ -1785,6 +1845,16 @@ mod tests {
         assert_eq!(rollback(&d, &previous), layout(&d));
         d.outputs[0].enabled = false;
         assert!(rollback(&d, &previous)[0].enabled);
+    }
+
+    #[test]
+    fn external_only_does_not_strand_the_remaining_panel() {
+        let mut d = two();
+        d.outputs[0].enabled = false;
+        let history = saved(&d, &layout(&d));
+        assert!(restored(&d, &history).is_none());
+        d.outputs.pop();
+        assert!(restored(&d, &history).unwrap()[0].enabled);
     }
 
     fn two() -> Displays {

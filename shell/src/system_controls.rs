@@ -745,6 +745,24 @@ impl SystemControls {
             estimate: crate::battery_estimate::Estimate::None,
         })
     }
+    /// The current default output, named so that a later change of default does not redirect it.
+    async fn default_output(&self) -> Result<String, String> {
+        use crate::audio_devices::Kind;
+        let output = if self.pulse_only() {
+            let name = self.run("pactl", &["get-default-sink"]).await?;
+            Some(name.trim().to_owned()).filter(|name| !name.is_empty() && !name.starts_with('-'))
+        } else {
+            let inspection = self
+                .run("wpctl", &["inspect", Kind::Output.default_target()])
+                .await?;
+            inspection
+                .strip_prefix("id ")
+                .and_then(|rest| rest.split(',').next())
+                .filter(|id| id.parse::<u32>().is_ok())
+                .map(str::to_owned)
+        };
+        output.ok_or_else(|| tr("shell-audio-device-changed-refresh-the-device-list").into())
+    }
     pub async fn apply(&self, action: &Action) -> Result<(), String> {
         use crate::audio_devices::Kind;
         let pulse = |verb: &str, kind: Kind, value: String| {
@@ -755,44 +773,34 @@ impl SystemControls {
                     .map(drop)
             }
         };
-        let mute_output = |muted| async move {
-            if self.pulse_only() {
-                pulse("mute", Kind::Output, u8::from(muted).to_string()).await
-            } else {
-                self.run(
-                    "wpctl",
-                    &[
-                        "set-mute",
-                        "@DEFAULT_AUDIO_SINK@",
-                        if muted { "1" } else { "0" },
-                    ],
-                )
-                .await
-                .map(drop)
-            }
+        let (tool, volume_verb, mute_verb, default_output) = if self.pulse_only() {
+            ("pactl", "set-sink-volume", "set-sink-mute", Kind::Output.pulse_default())
+        } else {
+            ("wpctl", "set-volume", "set-mute", Kind::Output.default_target())
         };
         match action {
             Action::Volume(value, unmute) if *value <= 100 => {
-                if self.pulse_only() {
-                    pulse("volume", Kind::Output, format!("{value}%")).await?;
+                // The default can change between the two commands.
+                let output = if *unmute {
+                    self.default_output().await?
                 } else {
-                    self.run(
-                        "wpctl",
-                        &[
-                            "set-volume",
-                            "--limit",
-                            "1.0",
-                            "@DEFAULT_AUDIO_SINK@",
-                            &format!("{value}%"),
-                        ],
-                    )
-                    .await?;
+                    default_output.to_owned()
+                };
+                let level = format!("{value}%");
+                let mut args = vec![volume_verb];
+                if tool == "wpctl" {
+                    args.extend(["--limit", "1.0"]);
                 }
+                args.extend([output.as_str(), level.as_str()]);
+                self.run(tool, &args).await?;
                 if *unmute {
-                    mute_output(false).await?;
+                    self.run(tool, &[mute_verb, &output, "0"]).await?;
                 }
             }
-            Action::Mute(value) => mute_output(*value).await?,
+            Action::Mute(value) => {
+                let value = if *value { "1" } else { "0" };
+                self.run(tool, &[mute_verb, default_output, value]).await?;
+            }
             Action::MicrophoneMute(value) if self.pulse_only() => {
                 pulse("mute", Kind::Input, u8::from(*value).to_string()).await?;
             }

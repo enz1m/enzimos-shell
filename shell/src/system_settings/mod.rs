@@ -1538,6 +1538,28 @@ fn screen_sharing() -> (
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn unmuting_reaches_the_output_whose_volume_was_set() {
+        let root = tempfile::tempdir().unwrap();
+        let log = root.path().join("log");
+        script(
+            root.path(),
+            "wpctl",
+            &format!(
+                "case \"$1\" in\ninspect) echo 'id 42, type PipeWire:Interface:Node';;\n*) echo \"$*\" >> '{}';;\nesac",
+                log.display()
+            ),
+        );
+        SystemControls::fixture(root.path())
+            .apply(&crate::system_controls::Action::Volume(20, true))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "set-volume --limit 1.0 42 20%\nset-mute 42 0\n"
+        );
+    }
+
     #[test]
     fn networks_sharing_a_name_keep_their_own_security_and_profiles() {
         let saved = |name: &str, ssid: &str, security| SavedConnection {

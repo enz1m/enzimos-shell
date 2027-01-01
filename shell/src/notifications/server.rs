@@ -593,11 +593,15 @@ impl Service {
                 }
             }
             "Notify" => {
-                let draft = match message
+                let (draft, quiet) = match message
                     .body()
                     .deserialize::<Arguments>()
                     .map_err(|_| tr("shell-invalid-notification-arguments").to_owned())
-                    .and_then(Draft::parse)
+                    .and_then(|args| {
+                        let quiet = args.6.get("x-enzimos-no-banner")
+                            .and_then(|value| bool::try_from(value).ok()).unwrap_or(false);
+                        Draft::parse(args).map(|draft| (draft, quiet))
+                    })
                 {
                     Ok(draft) => draft,
                     Err(error) => {
@@ -628,7 +632,12 @@ impl Service {
                     )
                     .await;
                 }
-                let posted = match self.post(origin, draft).await {
+                let result = if quiet {
+                    self.model.post_with_banner(origin, draft, Instant::now(), wall_ms(), false)
+                } else {
+                    self.post(origin, draft).await
+                };
+                let posted = match result {
                     Ok(posted) => posted,
                     Err(error) => {
                         return failure(&self.connection, &message, "AccessDenied", &error).await;

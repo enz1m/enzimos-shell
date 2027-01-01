@@ -60,6 +60,7 @@ impl SettingsApp {
     }
     pub(super) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            enzimos_shell::keyboard_light::subscription().map(Message::KeyboardLight),
             if self.storage.running() {
                 iced::time::every(std::time::Duration::from_millis(150))
                     .map(|_| Message::Storage(super::storage::Step::Tick))

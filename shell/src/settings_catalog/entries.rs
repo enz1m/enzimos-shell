@@ -1536,6 +1536,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-ime-fcitx-chinese-japanese-korean-pinyin-mozc-hangul-cjk-compose-candidate"
     ),
     entry!(
+        Keyboard,
+        "keyboard/backlight",
+        "shell-keyboard-backlight",
+        "shell-typing",
+        "shell-keyboard-backlight-search"
+    ),
+    entry!(
         Display,
         "display/night_light",
         "shell-night-light",

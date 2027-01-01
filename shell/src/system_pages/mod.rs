@@ -479,6 +479,7 @@ impl SettingsApp {
     /// Whether a catalog route is listed: its page and the setting itself.
     pub(super) fn route_shown(&self, entry: enzimos_shell::settings_catalog::Entry) -> bool {
         self.category_available(entry.category())
+            && (entry.route != "keyboard/backlight" || self.keyboard_light.value.is_some())
             && self.local_ai_route_shown(entry.route)
             && (entry.route != "privacy-security/disk-unlock" || self.disk_unlock_shown())
             && ((entry.route == "display/brightness" && self.system.is_demo())

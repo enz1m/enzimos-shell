@@ -991,6 +991,20 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
         }
         QuickAction::Keyboard => {
             let mut body = column![];
+            if let Some(light) = shell.keyboard_light.value {
+                body = body.push(
+                    container(
+                        light
+                            .slider(Message::KeyboardLight)
+                            .label(tr("shell-keyboard-backlight"))
+                            .show_value(true)
+                            .enabled(!shell.control_placing)
+                            .id("keyboard-backlight".into())
+                            .into_element(),
+                    )
+                    .padding([0, 8]),
+                );
+            }
             match keyboard(shell) {
                 Some(keyboard) => {
                     for (index, code) in keyboard.layouts.iter().enumerate() {

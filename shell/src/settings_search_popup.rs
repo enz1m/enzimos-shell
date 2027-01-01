@@ -982,14 +982,19 @@ impl SettingsApp {
                 OptionKey::DisableWhileTyping,
                 OptionKey::Gestures,
             ]),
-            "windows/repeat_delay" => options(&[
-                OptionKey::RepeatDelay,
-                OptionKey::RepeatRate,
-                OptionKey::CapsLock,
-                OptionKey::ComposeKey,
-                OptionKey::LayoutSwitch,
-                OptionKey::SuperKey,
-            ]),
+            "windows/repeat_delay" => column![
+                self.keyboard_backlight_row(),
+                options(&[
+                    OptionKey::RepeatDelay,
+                    OptionKey::RepeatRate,
+                    OptionKey::CapsLock,
+                    OptionKey::ComposeKey,
+                    OptionKey::LayoutSwitch,
+                    OptionKey::SuperKey,
+                ])
+            ]
+            .spacing(2)
+            .into(),
             "quick-search/enabled" => self.quick_search_rows().into(),
             "quick-search/apps" => self.quick_search_source_rows().into(),
             "quick-search/recent" => self.quick_search_privacy_rows().into(),

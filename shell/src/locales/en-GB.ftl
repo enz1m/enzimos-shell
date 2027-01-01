@@ -492,3 +492,5 @@ shell-service-phones =
     }
 shell-forget-failed = Couldn’t forget this network.
 shell-paired-disconnected = Paired, but not connected.
+shell-keyboard-backlight = Keyboard backlight
+shell-keyboard-backlight-search = backlight keyboard light illumination

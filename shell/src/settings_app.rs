@@ -127,6 +127,7 @@ const SEARCH_FIELD: &str = "settings-find";
 
 #[derive(Clone, Debug)]
 enum Message {
+    KeyboardLight(enzimos_shell::keyboard_light::Message),
     Storage(storage::Step),
     FileChooser(settings_file_chooser::Message),
     Startup(settings_startup::Message),
@@ -251,6 +252,7 @@ struct SettingsApp {
     example: examples::State,
     controls: control_editor::State,
     wallpaper: wallpaper_settings::State,
+    keyboard_light: enzimos_shell::keyboard_light::State,
     system: system_pages::State,
     storage: storage::State,
     agent: settings_app_center::Agent,
@@ -405,6 +407,7 @@ impl SettingsApp {
             themes: None,
             theme_editor_generation: 0,
             wallpaper: wallpaper_settings::State::for_environment(),
+            keyboard_light: Default::default(),
             system: system_pages::State::for_environment(),
             storage: storage::State::default(),
             agent: settings_app_center::Agent::start(),

@@ -30,6 +30,7 @@ pub(super) enum Message {
     Command(enzimos_shell::commands::Command),
     OverviewSwipe(enzimos_shell::commands::OverviewSwipe),
     ShortcutOverlay(shortcut_overlay::Message),
+    KeyboardLight(enzimos_shell::keyboard_light::Message),
     Osd(shell_osd::OsdMessage),
     Dictation(shell_dictation::Event),
     GlassBound(

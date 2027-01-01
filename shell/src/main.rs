@@ -162,6 +162,7 @@ struct Shell {
     renderer_logged: bool,
     error: Option<String>,
     controls: SystemControls,
+    keyboard_light: enzimos_shell::keyboard_light::State,
     system: SystemSnapshot,
     audio_devices: Option<Result<enzimos_shell::audio_devices::Devices, String>>,
     audio_request: u64,
@@ -492,6 +493,7 @@ impl Shell {
             renderer_logged: false,
             error: None,
             controls: SystemControls::from_environment(),
+            keyboard_light: Default::default(),
             system: SystemSnapshot::default(),
             audio_devices: None,
             audio_request: 0,
@@ -934,6 +936,10 @@ impl Shell {
             Message::Live(message) => self.live_message(message),
             Message::Command(command) => self.run_command(command),
             Message::OverviewSwipe(swipe) => self.activities_swipe(swipe),
+            Message::KeyboardLight(message) => self
+                .keyboard_light
+                .update(message)
+                .map(Message::KeyboardLight),
             Message::Osd(message) => self.osd_message(message),
             Message::Dictation(message) => self.dictation_message(message),
             Message::GlassBound(id, result) => self.glass_bound(id, result),

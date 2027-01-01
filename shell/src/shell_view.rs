@@ -18,12 +18,22 @@ use iced::{Color, Element, Length, Subscription, Task, window};
 use std::time::Duration;
 
 impl Shell {
+    fn keyboard_light_subscription(&self) -> Subscription<Message> {
+        if self.control_details_open
+            && self.control_details == Some(enzimos_shell::settings::QuickAction::Keyboard)
+        {
+            enzimos_shell::keyboard_light::subscription().map(Message::KeyboardLight)
+        } else {
+            Subscription::none()
+        }
+    }
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let _watch = crate::shell_watchdog::enter("subscription");
         Subscription::batch([
             enzimos_shell::tray::subscription()
                 .map(|event| Message::Tray(crate::shell_tray::TrayMessage::Event(event))),
             self.tick_subscription(),
+            self.keyboard_light_subscription(),
             crate::shell_clock::time_zone_subscription(),
             if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
                 iced::time::every(Duration::from_secs(1)).map(|_| Message::CheckHdr)

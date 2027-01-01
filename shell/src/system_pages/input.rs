@@ -308,6 +308,23 @@ impl SettingsApp {
                 .into_element(),
         )
     }
+    pub(in crate::settings_app) fn keyboard_backlight_row(
+        &self,
+    ) -> Option<iced::Element<'_, Parent>> {
+        let light = self.keyboard_light.value?;
+        let slider = light
+            .slider(Parent::KeyboardLight)
+            .show_value(false)
+            .enabled(self.controls_live())
+            .id(self.scoped("control-keyboard/backlight".into()).into())
+            .into_element();
+        let row = crate::settings_app::settings_row(tr("shell-keyboard-backlight"))
+            .icon("keyboard")
+            .control(self.slider_control(slider, format!("{}%", light.percent()), None))
+            .into_element();
+        Some(self.mark_setting("keyboard/backlight", row))
+    }
+
     pub(super) fn keyboard_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -318,6 +335,7 @@ impl SettingsApp {
                 .expect("the input catalog contains each displayed row")
         };
         let typing = column![
+            self.keyboard_backlight_row(),
             take("windows/repeat_delay"),
             take("windows/repeat_rate"),
             take("windows/caps_lock"),

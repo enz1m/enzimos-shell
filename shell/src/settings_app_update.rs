@@ -164,6 +164,10 @@ impl SettingsApp {
                 Task::none()
             }
             Message::AgentDeadline => self.agent_deadline(),
+            Message::KeyboardLight(message) => self
+                .keyboard_light
+                .update(message)
+                .map(Message::KeyboardLight),
             Message::Controls(message) => self.controls_message(message),
             Message::Numeric(message) => self.numeric_message(message),
             Message::Example(message) => self.example_message(message),

@@ -16,6 +16,7 @@ impl Message {
             Self::Activity(..) => "Activity",
             Self::Command(..) => "Command",
             Self::OverviewSwipe(..) => "OverviewSwipe",
+            Self::KeyboardLight(..) => "KeyboardLight",
             Self::Osd(..) => "Osd",
             Self::Dictation(..) => "Dictation",
             Self::GlassBound(..) => "GlassBound",

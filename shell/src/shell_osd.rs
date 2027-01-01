@@ -174,7 +174,7 @@ impl Shell {
             Level::Volume => tr("shell-volume"),
             Level::Microphone => tr("shell-microphone"),
             Level::Brightness => tr("shell-brightness"),
-            Level::KeyboardLight => tr("shell-keyboard"),
+            Level::KeyboardLight => tr("shell-keyboard-backlight"),
         };
         let value = if muted {
             tr("shell-muted").to_owned()

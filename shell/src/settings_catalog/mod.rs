@@ -245,6 +245,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "capture/copy" => "clipboard",
         "quick-search/web" | "quick-search/web-provider" => "globe",
         "quick-search/clear-usage" => "eraser",
+        "keyboard/backlight" => "keyboard",
         "keyboard/input_method" => "languages",
         "windows/layout_switch" => "arrow-right-left",
         "googlebook/mode" => "lightbulb",

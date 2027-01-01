@@ -95,6 +95,7 @@ pub mod idle_inhibit;
 pub mod inhibitors;
 pub mod input_method;
 pub mod installation;
+pub mod keyboard_light;
 pub mod keyring_prompt;
 pub mod keyring_reset;
 pub mod pinentry;

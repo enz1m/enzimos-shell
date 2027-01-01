@@ -8,7 +8,7 @@ use iced::Task;
 
 const STEP: u8 = 5;
 
-mod keyboard_light;
+use enzimos_shell::keyboard_light;
 
 impl Shell {
     pub(crate) fn command_subscription(&self) -> iced::Subscription<Message> {

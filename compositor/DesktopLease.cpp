@@ -372,7 +372,8 @@ void CDesktopLease::activate() {
     tag(w,"+enzremote-mobile-"+m_id);
     move(w,"name:"+m_mobileWorkspace);
     m_remoteMonitor->changeWorkspace(w->m_workspace,true,true,true);
-    fullscreen(w,1,2);
+    // Keep app toolbars available on the phone, including navigation and menus.
+    fullscreen(w,1,1);
     w->layoutTarget()->warpPositionSize();
     m_phase = Phase::CONFIGURING; resetFrameBarrier();
     for (auto& dialog : m_dialogs) if (dialog.window && dialog.window->mapped()) {

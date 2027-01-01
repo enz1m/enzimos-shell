@@ -17,6 +17,16 @@ your own pictures keep the normal fill.
 New profiles start with Graphite. `assets/wallpaper.png`, the picture shown
 where nothing else is available, is Graphite (dark) at 1920×1080.
 
+`desktops/` holds sets with another picture on each desktop: six per set, and
+desktop 7 starts again with the first. The files are
+`enzimos-<set>-<place>.webp` for 16:9 and `enzimos-<set>-<place>-<shape>.webp`
+for 16x10, 3x2, 4x3 and 9x16, with places 1 to 6. In `lagoon`, `silk` and
+`retro` one picture runs on across all six; in `lemons` the fruit changes at
+each edge. Neighbouring pictures of one shape meet at the sides, so never cut
+the sides: for another screen shape, take the next narrower one and cut from
+the top, which also keeps the mark. `enzimos-<set>-tile.webp` is the picture
+for the wallpaper chooser: desktop 1, a clear gap and the start of desktop 2.
+
 They are rendered by `tools/wallpapers/make-wallpapers.py` with Pillow and
 numpy from fixed seeds. The colourful drawings are vector pictures from
 `tools/wallpapers/drawings.py`, which rsvg-convert turns into pixels. No
@@ -29,6 +39,7 @@ declared license. To regenerate, give the generator an output directory:
 
 ```sh
 tools/wallpapers/make-wallpapers.py /path/to/output
+tools/wallpapers/make-wallpapers.py /path/to/output --loops lagoon silk lemons retro
 ```
 
 Settings › Wallpaper › Still lists these pictures before the user's own. A

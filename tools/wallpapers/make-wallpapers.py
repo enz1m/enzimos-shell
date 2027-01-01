@@ -25,6 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import drawings
+import loops
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -214,11 +215,36 @@ def grain_field(W, H, seed, amount):
     return s
 
 
-def finish(lab, seed, grain=2.0):
+def color_grain(W, H, seed, amount):
+    """Grain in the colour channels only, in the 2 x 2 blocks WebP stores colour in.
+
+    WebP rounds colour more coarsely than brightness, so a faint gradient under
+    grey grain alone comes out in bands.
+    """
+    blue, red = np.random.default_rng(seed).standard_normal((2, (H + 1) // 2, (W + 1) // 2), dtype=F32) * amount
+    rgb = np.stack([1.402 * red, -0.344 * blue - 0.714 * red, 1.772 * blue], -1)
+    return rgb.repeat(2, 0).repeat(2, 1)[:H, :W]
+
+
+def unstep(img, radius=32):
+    """Smooth the 8-bit steps of a rasterised gradient; anything stronger stays as it is."""
+    size = 2 * radius + 1
+    soft = np.empty_like(img)
+    for channel in range(3):
+        plane = img[..., channel]
+        for _ in range(4):  # twice along each axis
+            total = np.cumsum(np.pad(plane, ((0, 0), (radius + 1, radius)), mode="edge"), axis=1, dtype=np.float64)
+            plane = ((total[:, size:] - total[:, :-size]) / size).astype(F32).T
+        soft[..., channel] = plane
+    return np.where(np.abs(soft - img).max(axis=-1, keepdims=True) < 1.2 / 255, soft, img)
+
+
+def finish(lab, seed, grain=2.0, color=0.0):
     """OKLab -> 8-bit sRGB with grain (in code values) and TPDF dither."""
     H, W, _ = lab.shape
     out = np.empty((H, W, 3), np.uint8)
     g = grain_field(W, H, seed, grain / 255.0)
+    tint = color_grain(W, H, seed + 2, color / 255.0) if color else None
     rng = np.random.default_rng(seed + 1)
     step = 540
     for y0 in range(0, H, step):
@@ -227,6 +253,8 @@ def finish(lab, seed, grain=2.0):
         # Grain is a touch weaker in deep shadows and highlights, like film.
         lum = s.mean(axis=2, keepdims=True)
         s += g[sl][..., None] * (0.55 + 0.9 * lum * (1 - lum) * 1.8)
+        if tint is not None:
+            s += tint[sl]
         d = (rng.random(s.shape[:2] + (1,), dtype=F32) - rng.random(s.shape[:2] + (1,), dtype=F32)) / 255
         s = s * 255 + d * 255 + 0.5
         out[sl] = np.clip(s, 0, 255).astype(np.uint8)
@@ -349,11 +377,14 @@ WEBP = dict(quality=92, method=4)
 # Hard edges and strong colours take far more space than the soft designs, so
 # the drawn pictures carry less grain and pack harder.
 DRAWN = dict(grain=1.4, webp=dict(quality=90, method=6))
+# For drawings with wide faint gradients.
+FAINT = dict(DRAWN, color=1.25)
 
 
-def design(num, slug, name, variants, grain=2.0, webp=WEBP):
+def design(num, slug, name, variants, grain=2.0, webp=WEBP, color=0.0):
     def wrap(fn):
-        DESIGNS.append(dict(num=num, slug=slug, name=name, variants=variants, grain=grain, webp=webp, fn=fn))
+        DESIGNS.append(dict(num=num, slug=slug, name=name, variants=variants, grain=grain, webp=webp, color=color,
+                            fn=fn))
         return fn
     return wrap
 
@@ -581,7 +612,7 @@ def drawn(c: Canvas, picture, tone, strength, corner="br"):
     """A vector picture from drawings.py with the mark on it."""
     png = subprocess.run(["rsvg-convert"], input=picture(c.W, c.H).encode(), check=True, capture_output=True).stdout
     with Image.open(io.BytesIO(png)) as im:
-        img = lin2lab(s2l(np.asarray(im.convert("RGB"), F32) / 255))
+        img = lin2lab(s2l(unstep(np.asarray(im.convert("RGB"), F32) / 255)))
     place_mark(img, c, tone, strength, corner=corner)
     return img
 
@@ -592,7 +623,7 @@ def d_lemons(c: Canvas, var):
     return drawn(c, drawings.lemons, lch(0.45, 0.07, 215), 0.26)
 
 
-@design(11, "lagoon", "Lagoon", ["light"], **DRAWN)
+@design(11, "lagoon", "Lagoon", ["light"], **FAINT)
 def d_lagoon(c: Canvas, var):
     return drawn(c, drawings.lagoon, lch(0.35, 0.09, 250), 0.26)
 
@@ -602,7 +633,7 @@ def d_retro(c: Canvas, var):
     return drawn(c, drawings.retro, lch(0.45, 0.07, 55), 0.26, corner="bl")
 
 
-@design(13, "silk", "Silk", ["light"], **DRAWN)
+@design(13, "silk", "Silk", ["light"], **FAINT)
 def d_silk(c: Canvas, var):
     return drawn(c, drawings.silk, lch(0.32, 0.12, 290), 0.26)
 
@@ -612,11 +643,55 @@ def d_tulips(c: Canvas, var):
     return drawn(c, drawings.tulips, lch(0.38, 0.12, 5), 0.26)
 
 
+# One picture per desktop: drawing, mark tone and mark corner on desktops 1 to 6.
+SIDES = ("br", "bl") * 3
+LOOPS = {
+    "lagoon": (loops.lagoon, [(0.35, 0.09, 250), (0.33, 0.10, 262), (0.34, 0.11, 280), (0.33, 0.09, 240),
+                              (0.36, 0.08, 195), (0.37, 0.08, 220)], SIDES),
+    "silk": (loops.silk, [(0.32, 0.12, 290), (0.36, 0.13, 335), (0.40, 0.11, 40), (0.38, 0.13, 350),
+                          (0.32, 0.12, 280), (0.34, 0.12, 300)], SIDES),
+    "lemons": (loops.lemons, [(0.45, 0.07, 215), (0.45, 0.10, 15), (0.45, 0.07, 160), (0.45, 0.07, 70),
+                              (0.42, 0.08, 295), (0.45, 0.08, 50)], ("br",) * 6),
+    "retro": (loops.retro, [(0.45, 0.07, 55)] * 6, ("bl", "br") * 3),
+}
+# These drawings hold up when scaled, so the rarer shapes are smaller.
+LOOP_SIZES = {"16x9": FULL, "16x10": (3840, 2400), "3x2": (3840, 2560), "4x3": (2560, 1920), "9x16": (1440, 2560)}
+
+
+def make_loop(slug, output, aspects):
+    """<set>-<desktop>.webp, with the screen shape before the suffix where it is not 16:9."""
+    picture, tones, corners = LOOPS[slug]
+    color = FAINT["color"] if corners is SIDES else 0.0  # the other sets are flat colours
+    output.mkdir(parents=True, exist_ok=True)
+    for aspect in aspects:
+        size = LOOP_SIZES[aspect]
+        for desktop, (tone, corner) in enumerate(zip(tones, corners)):
+            if aspect == "9x16" and corners is SIDES and desktop == 0:
+                corner = "bl"  # a wave runs through the other corner
+            lab = drawn(Canvas(*size), lambda w, h: picture(w, h, desktop), lch(*tone), 0.26, corner=corner)
+            shape = "" if aspect == "16x9" else f"-{aspect}"
+            im = Image.fromarray(finish(lab, 2000 + desktop, DRAWN["grain"], color))
+            im.save(output / f"enzimos-{slug}-{desktop + 1}{shape}.webp", **DRAWN["webp"])
+
+
+def make_loop_tile(slug, output):
+    """The picture chooser's tile: desktop 1, a clear gap and the start of desktop 2."""
+    pair = [Image.open(output / f"enzimos-{slug}-{n}.webp").convert("RGB") for n in (1, 2)]
+    width, height, gap, split = 960, 400, 8, 672
+    zoom, cut = {"lemons": (0.2258, 0.45), "retro": (0.28, 1)}.get(slug, (0.28, 0.45))
+    first, second = (im.resize((round(im.width * zoom), round(im.height * zoom)), Image.LANCZOS) for im in pair)
+    top = round((first.height - height) * cut)
+    tile = Image.new("RGBA", (width, height))
+    tile.paste(first.crop((first.width - split + gap // 2, top, first.width, top + height)), (0, 0))
+    tile.paste(second.crop((0, top, width - split - gap // 2, top + height)), (split + gap // 2, 0))
+    tile.save(output / f"enzimos-{slug}-tile.webp", quality=88, method=6)
+
+
 def render(d, var, size):
     c = Canvas(*size)
     lab = d["fn"](c, var)
     seed = d["num"] * 100 + (1 if var == "light" else 0)
-    return Image.fromarray(finish(lab, seed, d["grain"]))
+    return Image.fromarray(finish(lab, seed, d["grain"], d["color"]))
 
 
 def main():
@@ -624,12 +699,19 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--only", type=int, nargs="*")
     parser.add_argument("--aspects", nargs="*", choices=["16x9", *ASPECTS], default=["16x9", *ASPECTS])
+    parser.add_argument("--loops", nargs="+", choices=LOOPS, help="draw these per-desktop sets instead")
     parser.add_argument("--label", help="release label beside the mark, such as Alpha")
     parser.add_argument("--label-style", choices=["inline", "stacked"], default="inline")
     args = parser.parse_args()
     global LABEL, LABEL_STYLE
     LABEL, LABEL_STYLE = args.label, args.label_style
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.loops:
+        for slug in args.loops:
+            make_loop(slug, args.output / "desktops", [a for a in args.aspects if a in LOOP_SIZES])
+            if "16x9" in args.aspects:
+                make_loop_tile(slug, args.output / "desktops")
+        return
     for d in DESIGNS:
         if args.only and d["num"] not in args.only:
             continue

@@ -234,7 +234,7 @@ impl SettingsApp {
                         &point.ssid,
                         tr("shell-forget-network-loss"),
                         "network-forget",
-                        Self::request(Request::Forget(point.ssid.clone())),
+                        Self::request(Request::Forget(point.ssid.clone(), point.security())),
                     ),
                 )
                 .kind(ButtonKind::Destructive)
@@ -1079,13 +1079,8 @@ impl SettingsApp {
         fields.into()
     }
     /// The listed network whose form is open.
-    fn joining_network(&self) -> Option<&str> {
-        self.system
-            .forms
-            .join
-            .as_ref()
-            .filter(|join| !join.hidden)
-            .map(|join| join.ssid.as_str())
+    fn joining_network(&self) -> Option<&AccessPoint> {
+        self.system.forms.join.as_ref()?.point.as_ref()
     }
     fn network_row<'a>(&self, point: &AccessPoint) -> Element<'a, Parent> {
         let subtitle = match (point.active, point.saved, point.secure) {
@@ -1099,8 +1094,10 @@ impl SettingsApp {
             (false, false, false) => tr("shell-open-network"),
         };
         let joining =
-            self.busy_with(|r| matches!(r, Request::WifiJoin { ssid, .. } if *ssid == point.ssid));
-        let asking = self.joining_network() == Some(point.ssid.as_str());
+            self.busy_with(|r| matches!(r, Request::WifiJoin { ssid, security: Some(security), .. } if point.is(ssid, *security)));
+        let asking = self
+            .joining_network()
+            .is_some_and(|joining| joining.key() == point.key());
         let trailing: Element<'a, Parent> = if point.active {
             let open = self.system.forms.details.as_deref() == Some(point.ssid.as_str());
             row![
@@ -1115,7 +1112,7 @@ impl SettingsApp {
                     tr("shell-show-network-details")
                 })
                 .tooltip("")
-                .id(format!("wifi-details-{}", point.ssid).into())
+                .id(format!("wifi-details-{}", point.key()).into())
                 .into_element(),
             ]
             .spacing(6)
@@ -1130,9 +1127,10 @@ impl SettingsApp {
                     hidden: false,
                     enterprise: None,
                     wpa3: false,
+                    security: Some(point.security()),
                 })
             } else {
-                form(Form::Join(Some((point.ssid.clone(), false))))
+                form(Form::JoinListed(point.clone()))
             };
             trailing = trailing.push(
                 enz_button(
@@ -1145,7 +1143,7 @@ impl SettingsApp {
                 )
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
-                .id(format!("wifi-connect-{}", point.ssid).into())
+                .id(format!("wifi-connect-{}", point.key()).into())
                 .enabled(self.system_writes() && !joining && !asking)
                 .into_element(),
             );
@@ -1160,11 +1158,11 @@ impl SettingsApp {
                             } else {
                                 tr("shell-forget-open-network-loss")
                             },
-                            format!("wifi-forget-{}", point.ssid),
-                            Self::request(Request::Forget(point.ssid.clone())),
+                            format!("wifi-forget-{}", point.key()),
+                            Self::request(Request::Forget(point.ssid.clone(), point.security())),
                         ),
                     )
-                    .id(format!("wifi-forget-{}", point.ssid).into())
+                    .id(format!("wifi-forget-{}", point.key()).into())
                     .aria_label(tr!("shell-forget-2", "arg0" => point.ssid.clone()))
                     .tooltip("")
                     .enabled(self.system_writes())
@@ -1231,9 +1229,9 @@ impl SettingsApp {
                         ));
                     }
                     const WIFI_INITIAL_OTHER: usize = 8;
-                    let joining_ssid = self.joining_network();
+                    let joining = self.joining_network();
                     let (compact, hidden) =
-                        network.visible_access_points(WIFI_INITIAL_OTHER, joining_ssid);
+                        network.visible_access_points(WIFI_INITIAL_OTHER, joining);
                     let visible: Vec<&AccessPoint> = if self.system.all_wifi {
                         network.access_points.iter().collect()
                     } else {
@@ -1247,15 +1245,15 @@ impl SettingsApp {
                         .as_ref()
                         .and_then(|join| join.point.as_ref())
                         .filter(|point| {
-                            !network.access_points.iter().any(|p| p.ssid == point.ssid)
+                            !network.access_points.iter().any(|p| p.key() == point.key())
                         });
                     // Networks keep their row, and a form its cursor, as the list is reordered.
                     let mut list: Vec<(String, Element<'a, Parent>)> = Vec::new();
                     for point in visible.into_iter().chain(lost) {
                         let row = self.network_row(point);
                         list.push((
-                            point.ssid.clone(),
-                            if joining_ssid == Some(point.ssid.as_str()) {
+                            point.key(),
+                            if joining.is_some_and(|joining| joining.key() == point.key()) {
                                 self.join_form(row)
                             } else {
                                 row
@@ -1269,7 +1267,7 @@ impl SettingsApp {
                             });
                             if let Some(interface) = wifi {
                                 list.push((
-                                    format!("{}/details", point.ssid),
+                                    format!("{}/details", point.key()),
                                     self.connection_panel(interface, Some(point)),
                                 ));
                             }

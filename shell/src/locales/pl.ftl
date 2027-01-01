@@ -7815,3 +7815,4 @@ shell-access-icon-progress = Pokazywanie postępu na ikonie
 shell-access-outside-sandbox = Programy poza piaskownicą
 shell-access-other = Inne usługi na tym komputerze
 shell-accessibility-services = Usługi ułatwień dostępu
+shell-forget-failed = Nie udało się zapomnieć tej sieci.

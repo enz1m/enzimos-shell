@@ -4,7 +4,7 @@ use enzimos_shell::{
     settings::QuickAction,
     system_settings::{
         AccessPoint, Bluetooth, Enterprise, InterfaceKind, LinkState, Network, Panel, Reading,
-        Request, Secret, ServerCheck, SystemSettings, pairing,
+        Request, Secret, ServerCheck, SystemSettings, WifiSecurity, pairing,
     },
 };
 use enzui_widgets::{
@@ -22,7 +22,7 @@ pub(crate) enum Event {
     Refresh(bool),
     DisconnectWifi,
     BluetoothDevice(String, bool),
-    ChooseNetwork(String),
+    ChooseNetwork(String, WifiSecurity),
     Password(Secret),
     Identity(String),
     Domain(String),
@@ -406,14 +406,14 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                 {
                     pair(shell, address)
                 }
-                Event::ChooseNetwork(ssid) => {
+                Event::ChooseNetwork(ssid, security) => {
                     let Some(Snapshot::Network(network)) = &state.reading else {
                         return Task::none();
                     };
                     let Some(point) = network
                         .access_points
                         .iter()
-                        .find(|point| point.ssid == ssid && !point.active)
+                        .find(|point| point.is(&ssid, security) && !point.active)
                     else {
                         return Task::none();
                     };
@@ -427,6 +427,7 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                                 enterprise: None,
                                 hidden: false,
                                 wpa3: false,
+                                security: Some(security),
                             }),
                             false,
                         );
@@ -480,6 +481,11 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                         }),
                         hidden: false,
                         wpa3: false,
+                        security: Some(if join.enterprise {
+                            WifiSecurity::Enterprise
+                        } else {
+                            WifiSecurity::Personal
+                        }),
                     };
                     start(shell, action, Some(request), false)
                 }
@@ -724,13 +730,13 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                             };
                             let item = option_row(
                                 shell,
-                                format!("quick-wifi-{}", point.ssid),
+                                format!("quick-wifi-{}", point.key()),
                                 wifi_icon(point),
                                 point.ssid.clone(),
                                 Some(tr(label).into()),
                                 point.active,
                                 writes,
-                                send(Event::ChooseNetwork(point.ssid.clone())),
+                                send(Event::ChooseNetwork(point.ssid.clone(), point.security())),
                             );
                             content = if point.active && can_disconnect_wifi(network) {
                                 content.push(
@@ -909,7 +915,7 @@ fn changing_panels_drops_credentials_and_late_results() {
         ..Network::default()
     }));
     shell.control_connections.reading = Some(wifi.clone());
-    let _ = update(&mut shell, Event::ChooseNetwork("Protected".into()));
+    let _ = update(&mut shell, Event::ChooseNetwork("Protected".into(), WifiSecurity::Personal));
     let _ = update(&mut shell, Event::Password(Secret("test-password".into())));
     assert!(shell.control_connections.join.as_ref().unwrap().ready());
 

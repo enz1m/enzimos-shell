@@ -7708,3 +7708,4 @@ shell-access-icon-progress = Fortschritt auf dem Symbol anzeigen
 shell-access-outside-sandbox = Programme außerhalb der Sandbox
 shell-access-other = Andere Dienste auf diesem Computer
 shell-accessibility-services = Barrierefreiheitsdienste
+shell-forget-failed = Dieses Netzwerk konnte nicht entfernt werden.

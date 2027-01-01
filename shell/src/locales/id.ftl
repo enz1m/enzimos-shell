@@ -7726,3 +7726,4 @@ shell-access-icon-progress = Menampilkan progres pada ikonnya
 shell-access-outside-sandbox = Program di luar sandbox
 shell-access-other = Layanan lain di komputer ini
 shell-accessibility-services = Layanan aksesibilitas
+shell-forget-failed = Jaringan ini tidak dapat dilupakan.

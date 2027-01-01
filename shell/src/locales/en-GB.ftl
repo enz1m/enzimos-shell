@@ -490,3 +490,4 @@ shell-service-phones =
         [one] 1 phone
        *[other] { $count } phones
     }
+shell-forget-failed = Couldn’t forget this network.

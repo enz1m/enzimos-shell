@@ -378,11 +378,6 @@ impl SystemSettings {
         saved: &[SavedConnection],
         rescan: bool,
     ) -> Result<Vec<AccessPoint>, String> {
-        let names = saved
-            .iter()
-            .filter(|c| c.kind == ConnectionKind::Wifi)
-            .map(|c| c.ssid.clone().unwrap_or_else(|| c.name.clone()))
-            .collect::<Vec<_>>();
         let args = [
             "-t",
             "-f",
@@ -401,7 +396,7 @@ impl SystemSettings {
         } else {
             self.controls.run("nmcli", &args).await?
         };
-        Ok(parse::access_points(&output, &names))
+        Ok(parse::access_points(&output, saved))
     }
 
     /// Read the links and access points used by the Control Center.

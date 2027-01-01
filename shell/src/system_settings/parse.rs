@@ -156,7 +156,7 @@ pub(super) fn details(text: &str) -> Details {
     details
 }
 
-pub(super) fn access_points(text: &str, saved: &[String]) -> Vec<AccessPoint> {
+pub(super) fn access_points(text: &str, saved: &[SavedConnection]) -> Vec<AccessPoint> {
     let mut points: Vec<AccessPoint> = Vec::new();
     for line in text.lines() {
         let fields = terse_fields(line);
@@ -166,20 +166,20 @@ pub(super) fn access_points(text: &str, saved: &[String]) -> Vec<AccessPoint> {
         if ssid.is_empty() || ssid.len() > 64 {
             continue;
         }
-        let point = AccessPoint {
+        let mut point = AccessPoint {
             ssid: ssid.clone(),
             signal: signal.parse::<u8>().unwrap_or(0).min(100),
-            secure: !security.trim().is_empty() && security != "--",
+            // Enhanced Open (OWE) encrypts without asking for a password.
+            secure: !matches!(security.trim(), "" | "--" | "OWE" | "OWE-TM"),
             enterprise: security.contains("802.1X"),
             active: in_use == "*",
-            saved: saved.iter().any(|name| name == ssid),
+            saved: false,
         };
-        match points.iter_mut().find(|p| p.ssid == point.ssid) {
+        let kind = point.security();
+        point.saved = saved.iter().any(|profile| profile.joins(ssid, kind));
+        match points.iter_mut().find(|p| p.is(ssid, kind)) {
             Some(existing) => {
                 existing.active |= point.active;
-                existing.saved |= point.saved;
-                existing.secure |= point.secure;
-                existing.enterprise |= point.enterprise;
                 existing.signal = existing.signal.max(point.signal);
             }
             None => points.push(point),
@@ -236,6 +236,7 @@ pub(super) fn connections(text: &str) -> Vec<SavedConnection> {
                 active: active == "yes",
                 uuid: uuid.clone(),
                 ssid: None,
+                security: None,
                 vpn: None,
             })
         })

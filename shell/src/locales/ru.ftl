@@ -7809,3 +7809,4 @@ shell-access-icon-progress = Показ хода выполнения на зн�
 shell-access-outside-sandbox = Программы вне песочницы
 shell-access-other = Другие службы на этом компьютере
 shell-accessibility-services = Службы специальных возможностей
+shell-forget-failed = Не удалось забыть эту сеть.

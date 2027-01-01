@@ -398,6 +398,7 @@ impl SystemSettings {
                 hidden,
                 enterprise: None,
                 wpa3: true,
+                ..
             } => {
                 self.join_chosen(ssid, password.as_ref(), *hidden, Some("sae"))
                     .await
@@ -410,6 +411,7 @@ impl SystemSettings {
                 hidden: true,
                 enterprise: None,
                 wpa3: false,
+                ..
             } => {
                 let security = password.as_ref().map(|_| "wpa-psk");
                 self.join_chosen(ssid, password.as_ref(), true, security)
@@ -418,10 +420,18 @@ impl SystemSettings {
             Request::WifiJoin {
                 ssid,
                 password,
-                hidden,
+                hidden: false,
                 enterprise: None,
                 wpa3: false,
-            } => self.join(ssid, password.as_ref(), *hidden).await,
+                security,
+            } => {
+                let security = security.unwrap_or(if password.is_some() {
+                    WifiSecurity::Personal
+                } else {
+                    WifiSecurity::Open
+                });
+                self.join(ssid, password.as_ref(), security).await
+            }
             Request::Ipv4 { connection, manual } => {
                 let (by, key) = self.known_connection(connection).await?;
                 let manual = manual.as_ref().map(ManualIpv4::validated).transpose()?;
@@ -497,10 +507,16 @@ impl SystemSettings {
             Request::BluetoothAudioProfile { address, profile } => {
                 self.bluetooth_audio_profile(address, *profile).await
             }
-            Request::Forget(ssid) => {
+            Request::Forget(ssid, security) => {
                 // Delete by Wi-Fi profile UUID because a VPN can share the same name.
                 let network = self.network().await;
-                let profiles = wifi_profiles(&network, ssid);
+                if ssid.is_empty() || network.wifi.iter().any(|profile| {
+                    profile.joins(ssid, *security)
+                        && (profile.ssid.is_none() || profile.security.is_none())
+                }) {
+                    return Err(tr("shell-forget-failed").into());
+                }
+                let profiles = wifi_profiles(&network, ssid, *security);
                 if profiles.is_empty() {
                     return Err(tr("shell-that-connection-is-no-longer-saved").into());
                 }
@@ -1111,17 +1127,16 @@ impl SystemSettings {
         &self,
         ssid: &str,
         password: Option<&Secret>,
-        hidden: bool,
+        security: WifiSecurity,
     ) -> Result<(), String> {
         if ssid.is_empty() || ssid.len() > 32 {
             return Err(tr("shell-network-names-are-1-to-32-characters").into());
         }
         let network = self.network().await;
-        let point = network.access_points.iter().find(|p| p.ssid == ssid);
-        if !hidden && point.is_none() {
+        if !network.access_points.iter().any(|p| p.is(ssid, security)) {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
-        let saved = wifi_profiles(&network, ssid);
+        let saved = wifi_profiles(&network, ssid, security);
         if password.is_none() && let Some(uuid) = saved.first() {
             return self
                 .controls
@@ -1138,12 +1153,14 @@ impl SystemSettings {
         if ssid.starts_with('-') {
             // nmcli reads an argument starting with "-" as one of its own
             // options (a network called "-a" would be taken for --ask).
-            return self.join_by_bus(&network, ssid, password, hidden).await;
+            return self.join_by_bus(&network, ssid, password, false).await;
+        }
+        if network.access_points.iter().any(|p| p.ssid == ssid && p.security() != security) {
+            // nmcli would take the first access point with the name, whatever its security.
+            let key_mgmt = password.map(|_| "wpa-psk");
+            return self.join_chosen(ssid, password, false, key_mgmt).await;
         }
         let mut args = vec!["--wait", WIFI_WAIT, "--ask", "device", "wifi", "connect", ssid];
-        if hidden {
-            args.extend(["hidden", "yes"]);
-        }
         // Give a first join its own profile name so cleanup cannot select a
         // connection that another client adds while activation is pending.
         let attempt = if saved.is_empty() {
@@ -1225,7 +1242,7 @@ impl SystemSettings {
         settings.extend(profile.into_iter().filter(|(_, value)| !value.is_empty()));
         let input = password.map_or_else(String::new, |secret| enterprise.secrets(secret));
         let result = self
-            .add_and_activate(ssid, hidden, &settings, &input)
+            .add_and_activate(ssid, hidden, &settings, &input, true)
             .await?;
         match result {
             Ok(_) => Ok(()),
@@ -1246,15 +1263,13 @@ impl SystemSettings {
     }
     /// Adds a profile for a network with the given security settings and
     /// activates exactly that profile with secrets read from standard input.
-    /// Other saved profiles are left alone: a profile's name or SSID alone
-    /// cannot show that it is a stale copy of this one. Only the new profile
-    /// is removed when it fails.
     async fn add_and_activate(
         &self,
         ssid: &str,
         hidden: bool,
         settings: &[(&str, String)],
         secrets: &str,
+        enterprise: bool,
     ) -> Result<Result<String, Failure>, String> {
         let uuid = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
         let mut add = vec![
@@ -1299,7 +1314,9 @@ impl SystemSettings {
                 Duration::from_secs(55),
             )
             .await;
-        if result.is_err() {
+        if result.is_err() && (enterprise
+            || matches!(&result, Err(Failure::Rejected(line)) if !secrets.is_empty() && bad_wifi_credentials(line)))
+        {
             self.forget_profile(&uuid).await;
         }
         Ok(result)
@@ -1341,7 +1358,7 @@ impl SystemSettings {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
         match self
-            .add_and_activate(ssid, hidden, &settings, &input)
+            .add_and_activate(ssid, hidden, &settings, &input, false)
             .await?
         {
             Ok(_) => Ok(()),
@@ -1767,13 +1784,12 @@ fn explain(tool: &str, line: &str) -> String {
     }
 }
 
-/// The UUIDs of the saved Wi-Fi profiles for the network `ssid`: by the
-/// network name each profile stores, or its own name when that was not read.
-fn wifi_profiles(network: &Network, ssid: &str) -> Vec<String> {
+/// The UUIDs of the saved profiles for the Wi-Fi network `ssid` with that security.
+fn wifi_profiles(network: &Network, ssid: &str, security: WifiSecurity) -> Vec<String> {
     network
         .wifi
         .iter()
-        .filter(|c| c.ssid.as_deref().unwrap_or(&c.name) == ssid)
+        .filter(|c| c.joins(ssid, security))
         .map(|c| c.uuid.clone())
         .collect()
 }

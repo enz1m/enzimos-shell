@@ -7708,3 +7708,4 @@ shell-access-icon-progress = Visa förlopp på sin ikon
 shell-access-outside-sandbox = Program utanför sandlådan
 shell-access-other = Andra tjänster på den här datorn
 shell-accessibility-services = Hjälpmedelstjänster
+shell-forget-failed = Det gick inte att glömma nätverket.

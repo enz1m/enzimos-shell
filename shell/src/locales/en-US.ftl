@@ -7904,3 +7904,4 @@ shell-access-icon-progress = Show progress on its icon
 shell-access-outside-sandbox = Programs outside the sandbox
 shell-access-other = Other services on this computer
 shell-accessibility-services = Accessibility services
+shell-forget-failed = Couldn’t forget this network.

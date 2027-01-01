@@ -7696,3 +7696,4 @@ shell-access-icon-progress = Folyamat megjelenítése az ikonján
 shell-access-outside-sandbox = Programok a homokozón kívül
 shell-access-other = A számítógép egyéb szolgáltatásai
 shell-accessibility-services = Akadálymentesítési szolgáltatások
+shell-forget-failed = Nem sikerült elfelejteni ezt a hálózatot.

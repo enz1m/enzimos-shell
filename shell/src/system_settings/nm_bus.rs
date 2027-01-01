@@ -1,7 +1,7 @@
 //! Reads network status and saved profiles over D-Bus without loading every object through nmcli.
 
 use super::parse::natural_key;
-use super::types::{ConnectionKind, Interface, InterfaceKind, LinkState, SavedConnection};
+use super::types::{ConnectionKind, Interface, InterfaceKind, LinkState, SavedConnection, WifiSecurity};
 use std::collections::{HashMap, HashSet};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
@@ -139,7 +139,10 @@ pub(super) async fn overview(system: &zbus::Connection) -> Option<Overview> {
                 .get("802-11-wireless")
                 .and_then(|section| section.get("ssid"))
                 .and_then(|value| Vec::<u8>::try_from(value.clone()).ok())
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+                .and_then(|bytes| String::from_utf8(bytes).ok());
+            if connection.kind == ConnectionKind::Wifi {
+                connection.security = wifi_security(&values);
+            }
             if kind == "wireguard" {
                 connection.vpn = Some(wireguard(&values));
             }
@@ -257,6 +260,19 @@ fn interface(device: String, kind: u32, state: u32, connection: String) -> Optio
     })
 }
 
+fn wifi_security(values: &Settings) -> Option<WifiSecurity> {
+    const SECTION: &str = "802-11-wireless-security";
+    if !values.contains_key(SECTION) {
+        return Some(WifiSecurity::Open);
+    }
+    match string(values, SECTION, "key-mgmt").as_deref() {
+        Some("owe") => Some(WifiSecurity::Open),
+        Some("wpa-eap" | "wpa-eap-suite-b-192" | "ieee8021x") => Some(WifiSecurity::Enterprise),
+        Some("none" | "wpa-psk" | "sae") => Some(WifiSecurity::Personal),
+        _ => None,
+    }
+}
+
 // nmcli does not expose the peer list as a connection field.
 fn wireguard(values: &Settings) -> super::Vpn {
     let get = |section: &str, key: &str| values.get(section)?.get(key)?.try_clone().ok();
@@ -317,6 +333,7 @@ fn saved_connection(
         kind,
         uuid,
         ssid: None,
+        security: None,
         vpn: None,
     })
 }

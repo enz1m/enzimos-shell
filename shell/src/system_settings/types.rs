@@ -200,6 +200,35 @@ pub struct AccessPoint {
     pub active: bool,
     pub saved: bool,
 }
+/// What joining a Wi-Fi network takes. Networks can share a name and differ in this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WifiSecurity {
+    /// No password, including Enhanced Open.
+    Open,
+    Personal,
+    Enterprise,
+}
+impl AccessPoint {
+    pub fn security(&self) -> WifiSecurity {
+        match (self.secure, self.enterprise) {
+            (_, true) => WifiSecurity::Enterprise,
+            (true, false) => WifiSecurity::Personal,
+            (false, false) => WifiSecurity::Open,
+        }
+    }
+    /// Whether this is the listed network with that name and security.
+    pub fn is(&self, ssid: &str, security: WifiSecurity) -> bool {
+        self.ssid == ssid && self.security() == security
+    }
+    /// Tells the network's row from others, also those with the same name.
+    pub fn key(&self) -> String {
+        match self.security() {
+            WifiSecurity::Personal => self.ssid.clone(),
+            WifiSecurity::Open => format!("{}/open", self.ssid),
+            WifiSecurity::Enterprise => format!("{}/enterprise", self.ssid),
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionKind {
     Wifi,
@@ -215,8 +244,18 @@ pub struct SavedConnection {
     /// A Wi-Fi profile's network name, which need not be its own name;
     /// `None` when it was not read (the `nmcli` fallback lists names only).
     pub ssid: Option<String>,
+    /// A Wi-Fi profile's security; `None` when it was not read.
+    pub security: Option<WifiSecurity>,
     /// A VPN's provider type and routing, once read.
     pub vpn: Option<Vpn>,
+}
+impl SavedConnection {
+    /// Whether this is a profile for the Wi-Fi network with that name and security.
+    pub fn joins(&self, ssid: &str, security: WifiSecurity) -> bool {
+        self.kind == ConnectionKind::Wifi
+            && self.ssid.as_deref().unwrap_or(&self.name) == ssid
+            && self.security.is_none_or(|saved| saved == security)
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VpnService {
@@ -293,10 +332,12 @@ impl Network {
     pub fn visible_access_points<'a>(
         &'a self,
         strongest: usize,
-        pinned_ssid: Option<&str>,
+        joining: Option<&AccessPoint>,
     ) -> (Vec<&'a AccessPoint>, usize) {
         let pinned = |point: &AccessPoint| {
-            point.active || point.saved || pinned_ssid == Some(point.ssid.as_str())
+            point.active
+                || point.saved
+                || joining.is_some_and(|joining| point.is(&joining.ssid, joining.security()))
         };
         let mut visible = Vec::new();
         for point in &self.access_points {

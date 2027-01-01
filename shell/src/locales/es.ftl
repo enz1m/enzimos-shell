@@ -7707,3 +7707,4 @@ shell-access-icon-progress = Mostrar el progreso en su icono
 shell-access-outside-sandbox = Programas fuera del entorno aislado
 shell-access-other = Otros servicios de este equipo
 shell-accessibility-services = Servicios de accesibilidad
+shell-forget-failed = No se pudo olvidar esta red.

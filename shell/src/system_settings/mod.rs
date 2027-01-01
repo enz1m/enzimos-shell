@@ -114,9 +114,11 @@ pub enum Request {
         /// WPA3 Personal (SAE). A hidden network's security cannot be read
         /// from a scan, so the user chooses it.
         wpa3: bool,
+        /// The listed network's security; `None` for a hidden one.
+        security: Option<WifiSecurity>,
     },
-    /// Forgets the saved profiles of the Wi-Fi network with this SSID.
-    Forget(String),
+    /// Forgets the saved profiles of the Wi-Fi network with this SSID and security.
+    Forget(String, WifiSecurity),
     WifiDisconnect,
     Airplane(bool),
     Trust {
@@ -628,10 +630,9 @@ impl Reading {
                     f.running = *on;
                 }
             }
-            (Self::Network(n), Request::Forget(ssid)) => {
-                n.wifi
-                    .retain(|c| c.ssid.as_ref().unwrap_or(&c.name) != ssid);
-                for p in n.access_points.iter_mut().filter(|p| p.ssid == *ssid) {
+            (Self::Network(n), Request::Forget(ssid, security)) => {
+                n.wifi.retain(|c| !c.joins(ssid, *security));
+                for p in n.access_points.iter_mut().filter(|p| p.is(ssid, *security)) {
                     p.saved = false;
                     p.active = false;
                 }
@@ -1537,6 +1538,36 @@ fn screen_sharing() -> (
 mod tests {
     use super::*;
 
+    #[test]
+    fn networks_sharing_a_name_keep_their_own_security_and_profiles() {
+        let saved = |name: &str, ssid: &str, security| SavedConnection {
+            name: name.into(),
+            kind: ConnectionKind::Wifi,
+            active: false,
+            uuid: name.into(),
+            ssid: Some(ssid.into()),
+            security: Some(security),
+            vpn: None,
+        };
+        // A profile's own name can be another network's.
+        let profiles = [
+            saved("Cafe", "Staff", WifiSecurity::Open),
+            saved("Home", "Cafe", WifiSecurity::Personal),
+        ];
+        let points = parse::access_points("*:Cafe:40:\n :Cafe:80:WPA2\n", &profiles);
+        let rows: Vec<_> = points
+            .iter()
+            .map(|p| (p.security(), p.active, p.saved))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (WifiSecurity::Open, true, false),
+                (WifiSecurity::Personal, false, true)
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn system_settings_behaviour() {
         {
@@ -1756,9 +1787,9 @@ esac"#,
                     .any(|point| { point.ssid == "Home" && point.active })
             );
             settings
-                .apply(&Request::Forget("Office".into()))
+                .apply(&Request::Forget("Office".into(), WifiSecurity::Personal))
                 .await
-                .unwrap();
+                .unwrap_err();
             let wrong = Secret("wrong-key".into());
             assert!(
                 settings
@@ -1768,6 +1799,7 @@ esac"#,
                         hidden: false,
                         enterprise: None,
                         wpa3: false,
+                        security: Some(WifiSecurity::Personal),
                     })
                     .await
                     .is_err()
@@ -1780,6 +1812,7 @@ esac"#,
                     hidden: false,
                     enterprise: None,
                     wpa3: false,
+                    security: Some(WifiSecurity::Personal),
                 })
                 .await
                 .unwrap_err();
@@ -1791,6 +1824,7 @@ esac"#,
                     hidden: false,
                     enterprise: None,
                     wpa3: false,
+                    security: Some(WifiSecurity::Personal),
                 })
                 .await
                 .unwrap();
@@ -1822,7 +1856,7 @@ esac"#,
                     "{log}"
                 );
             }
-            assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
+            assert!(!lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
             assert_eq!(
                 lines
                     .iter()
@@ -1892,6 +1926,7 @@ esac"#,
                 password: Some(Secret(password.into())),
                 hidden: false,
                 wpa3: false,
+                security: Some(WifiSecurity::Enterprise),
                 enterprise: Some(Enterprise {
                     identity: "alice".into(),
                     server,
@@ -1973,6 +2008,7 @@ esac"#,
                     hidden: true,
                     enterprise,
                     wpa3,
+                    security: None,
                 };
             assert!(settings.apply(&hidden("short", true, None)).await.is_err());
             assert!(!log.exists(), "a refused form changed a profile");
@@ -2052,6 +2088,7 @@ esac"#,
                     hidden: true,
                     enterprise: None,
                     wpa3: false,
+                    security: None,
                 })
                 .await;
             let log = std::fs::read_to_string(&log).unwrap();

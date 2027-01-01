@@ -177,6 +177,7 @@ fn initial() -> State {
                 active: true,
                 uuid: "0b3c1a52-7f1e-4c2d-9b8a-5e6f7a8b9c0d".into(),
                 ssid: Some("Harbour Studio".into()),
+                security: Some(WifiSecurity::Personal),
                 vpn: None,
             }],
             vpns: vec![SavedConnection {
@@ -185,6 +186,7 @@ fn initial() -> State {
                 active: false,
                 uuid: "6f2b1c1e-6d7c-4a39-9a2e-1d6f3c9b2a11".into(),
                 ssid: None,
+                security: None,
                 vpn: Some(Vpn {
                     service: VpnService::WireGuard,
                     route_all: true,

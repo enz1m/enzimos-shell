@@ -7708,3 +7708,4 @@ shell-access-icon-progress = Voortgang op het pictogram tonen
 shell-access-outside-sandbox = Programma’s buiten de sandbox
 shell-access-other = Andere diensten op deze computer
 shell-accessibility-services = Toegankelijkheidsdiensten
+shell-forget-failed = Dit netwerk kon niet worden vergeten.

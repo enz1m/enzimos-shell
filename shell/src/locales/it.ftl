@@ -7708,3 +7708,4 @@ shell-access-icon-progress = Mostrare l’avanzamento sulla sua icona
 shell-access-outside-sandbox = Programmi fuori dalla sandbox
 shell-access-other = Altri servizi di questo computer
 shell-accessibility-services = Servizi di accessibilità
+shell-forget-failed = Impossibile dimenticare questa rete.

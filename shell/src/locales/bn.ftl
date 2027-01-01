@@ -7745,3 +7745,4 @@ shell-access-icon-progress = আইকনে অগ্রগতি দেখা�
 shell-access-outside-sandbox = স্যান্ডবক্সের বাইরের প্রোগ্রাম
 shell-access-other = এই কম্পিউটারের অন্যান্য পরিষেবা
 shell-accessibility-services = সহজলভ্যতা পরিষেবা
+shell-forget-failed = এই নেটওয়ার্কটি ভোলা যায়নি।

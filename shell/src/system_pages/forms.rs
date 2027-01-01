@@ -115,6 +115,12 @@ pub(super) struct Join {
     pub error: Option<String>,
 }
 
+impl Join {
+    fn is(&self, ssid: &str, security: Option<enzimos_shell::system_settings::WifiSecurity>) -> bool {
+        self.ssid == ssid && self.point.as_ref().map(enzimos_shell::system_settings::AccessPoint::security) == security
+    }
+}
+
 /// How a network checks who joins it. A scan shows this for visible
 /// networks; for a hidden one the user chooses it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -314,6 +320,7 @@ pub(crate) enum VpnField {
 pub(crate) enum Form {
     Scanner(super::scanners::Action),
     Join(Option<(String, bool)>),
+    JoinListed(enzimos_shell::system_settings::AccessPoint),
     JoinSsid(String),
     JoinSecurity(Security),
     JoinPassword(String),
@@ -474,24 +481,23 @@ impl SettingsApp {
                 }
             }
             Form::Join(target) => {
-                forms.join = target.map(|(ssid, hidden)| {
-                    let point = network
-                        .as_ref()
-                        .filter(|_| !hidden)
-                        .and_then(|n| n.access_points.iter().find(|p| p.ssid == ssid))
-                        .cloned();
-                    let enterprise = point.as_ref().is_some_and(|p| p.enterprise);
-                    Join {
-                        ssid,
-                        point,
-                        hidden,
-                        security: if enterprise {
-                            Security::Enterprise
-                        } else {
-                            Security::Personal
-                        },
-                        ..Join::default()
-                    }
+                forms.join = target.map(|(ssid, hidden)| Join {
+                    ssid,
+                    hidden,
+                    security: Security::Personal,
+                    ..Join::default()
+                });
+            }
+            Form::JoinListed(point) => {
+                forms.join = Some(Join {
+                    ssid: point.ssid.clone(),
+                    security: if point.enterprise {
+                        Security::Enterprise
+                    } else {
+                        Security::Personal
+                    },
+                    point: Some(point),
+                    ..Join::default()
                 });
             }
             Form::JoinSsid(ssid) => {
@@ -613,6 +619,7 @@ impl SettingsApp {
                     hidden: join.hidden,
                     enterprise,
                     wpa3: join.security == Security::Wpa3Personal,
+                    security: join.point.as_ref().map(enzimos_shell::system_settings::AccessPoint::security),
                 };
                 return self.system_message(Message::Request(request));
             }
@@ -1146,8 +1153,10 @@ impl SettingsApp {
     pub(super) fn finish_form(&mut self, request: &Request, result: &Result<(), String>) -> bool {
         // The reading still describes the network as it was before the join.
         let known = match (request, self.system.readings.get(&Panel::Network)) {
-            (Request::WifiJoin { ssid, .. }, Some(Reading::Network(n))) => {
-                n.access_points.iter().any(|p| p.ssid == *ssid && p.saved)
+            (Request::WifiJoin { ssid, security, .. }, Some(Reading::Network(n))) => {
+                n.access_points.iter().any(|p| {
+                    p.saved && p.ssid == *ssid && security.is_none_or(|s| s == p.security())
+                })
             }
             _ => false,
         };
@@ -1176,16 +1185,16 @@ impl SettingsApp {
                 }
                 true
             }
-            (Request::WifiJoin { ssid, .. }, Err(error))
+            (Request::WifiJoin { ssid, security, .. }, Err(error))
                 if error.as_str() == enzimos_shell::system_settings::wifi_address_error() =>
             {
-                if forms.join.as_ref().is_some_and(|join| join.ssid == *ssid) {
+                if forms.join.as_ref().is_some_and(|join| join.is(ssid, *security)) {
                     forms.join = None;
                 }
                 false
             }
-            (Request::WifiJoin { ssid, .. }, Err(error)) => match forms.join.as_mut() {
-                Some(join) if join.ssid == *ssid => {
+            (Request::WifiJoin { ssid, security, .. }, Err(error)) => match forms.join.as_mut() {
+                Some(join) if join.is(ssid, *security) => {
                     join.error = Some(error.clone());
                     join.revealed = false;
                     true
@@ -1261,7 +1270,7 @@ impl SettingsApp {
                 }
                 false
             }
-            (Request::Forget(ssid), Ok(())) => {
+            (Request::Forget(ssid, _), Ok(())) => {
                 if forms.details.as_ref() == Some(ssid) {
                     forms.details = None;
                 }
@@ -1307,10 +1316,8 @@ impl SettingsApp {
             let (name, opener) = if join.hidden {
                 ("join-hidden".into(), "network-join-hidden".into())
             } else {
-                (
-                    format!("join/{}", join.ssid),
-                    format!("wifi-connect-{}", join.ssid),
-                )
+                let key = join.point.as_ref().map_or_else(|| join.ssid.clone(), enzimos_shell::system_settings::AccessPoint::key);
+                (format!("join/{key}"), format!("wifi-connect-{key}"))
             };
             open.push(form(
                 name,

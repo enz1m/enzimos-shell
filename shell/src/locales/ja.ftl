@@ -7726,3 +7726,4 @@ shell-access-icon-progress = アイコンに進行状況を表示
 shell-access-outside-sandbox = サンドボックス外のプログラム
 shell-access-other = このコンピューターのその他のサービス
 shell-accessibility-services = アクセシビリティサービス
+shell-forget-failed = このネットワークを削除できませんでした。

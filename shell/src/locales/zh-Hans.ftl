@@ -7726,3 +7726,4 @@ shell-access-icon-progress = 在图标上显示进度
 shell-access-outside-sandbox = 沙盒外的程序
 shell-access-other = 此电脑上的其他服务
 shell-accessibility-services = 辅助功能服务
+shell-forget-failed = 无法忘记此网络。

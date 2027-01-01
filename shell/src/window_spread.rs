@@ -1280,12 +1280,7 @@ impl Shell {
             .iter()
             .chain(self.spread.pages.values().flatten())
             .filter_map(|entry| entry.picture.clone())
-            .chain(
-                self.previews
-                    .first()
-                    .filter(|_| self.activities)
-                    .map(|p| p.background.clone()),
-            )
+            .chain(enzimos_shell::previews::backgrounds(&self.previews).filter(|_| self.activities))
             .map(|picture| image::allocate_in(id, picture))
             .collect();
         // Empty batches have no upload completion to await.

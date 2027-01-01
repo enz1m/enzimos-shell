@@ -134,4 +134,31 @@
       <entry name="invalid_cutouts" value="2" summary="the array is not a whole number of valid cutouts"/>
     </enum>
   </interface>
+  <interface name="enzui_wallpaper_manager_v1" version="1">
+    <event name="position">
+      <description summary="current zero-based desktop position on bind and change"/>
+      <arg name="output" type="string"/>
+      <arg name="position" type="uint"/>
+    </event>
+    <request name="get_set">
+      <arg name="position" type="uint"/>
+      <arg name="id" type="new_id" interface="enzui_wallpaper_set_v1"/>
+      <arg name="background" type="object" interface="wl_surface"/>
+    </request>
+    <request name="destroy" type="destructor"/>
+  </interface>
+  <interface name="enzui_wallpaper_set_v1" version="1">
+    <description summary="pictures for a mapped background layer">
+      The first committed picture corresponds to the supplied desktop position. The server retains its texture
+      and asks for neighbours by zero-based index. Each upload uses a fresh
+      committed surface which can be destroyed immediately after supply.
+    </description>
+    <event name="ready"/>
+    <event name="need"><arg name="index" type="uint"/></event>
+    <request name="supply">
+      <arg name="index" type="uint"/>
+      <arg name="picture" type="object" interface="wl_surface"/>
+    </request>
+    <request name="destroy" type="destructor"/>
+  </interface>
 </protocol>

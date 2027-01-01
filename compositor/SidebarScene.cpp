@@ -53,6 +53,9 @@
 #include <dlfcn.h>
 #include <map>
 #include <unordered_set>
+extern "C" {
+#include "enzui-material-v1-protocol.h"
+}
 
 namespace EnzMaterial {
 bool hasGlass(PHLWINDOW w);
@@ -1441,6 +1444,7 @@ static bool motionOwner(lua_State *L) {
 #include "DockTravel.inc"
 #include "SidebarDetachTab.inc"
 #include "WorkspaceTransition.inc"
+#include "WallpaperSet.inc"
 #include "OverviewBackdrop.inc"
 #include "PanelShape.inc"
 #include "PromptDim.inc"

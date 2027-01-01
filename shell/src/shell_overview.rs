@@ -192,7 +192,7 @@ impl Shell {
                 previews
                     .iter()
                     .map(|preview| preview.image.clone())
-                    .chain(previews.first().map(|p| p.background.clone()))
+                    .chain(enzimos_shell::previews::backgrounds(previews))
                     .map(|picture| iced::widget::image::allocate_in(id, picture)),
             )
             .collect()

@@ -75,10 +75,10 @@ class GalleryTests(unittest.TestCase):
         )
         self.assertEqual(len(result['entries']), 16)
         self.assertEqual(result['skipped'], 0)
-        self.assertEqual([entry['title'] for entry in result['entries']][:4],
-                         ['Deep Field', 'Deep Field', 'Veil', 'Swatches'])
-        self.assertEqual([entry['title'] for entry in result['entries']][-7:],
-                         ['Graphite', 'Paper', 'Lemons', 'Lagoon', 'Retro', 'Silk', 'Tulips'])
+        self.assertEqual([entry['title'] for entry in result['entries']],
+                         ['Lagoon', 'Lemons', 'Retro', 'Silk', 'Tulips', 'Graphite', 'Paper',
+                          'Deep Field', 'Deep Field', 'Drafting', 'Drafting', 'Glass Folds',
+                          'Glass Folds', 'Swatches', 'Swatches', 'Veil'])
 
     def test_symlinks_and_non_images_are_not_gallery_choices(self):
         path = self.picture()

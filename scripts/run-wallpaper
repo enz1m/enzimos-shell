@@ -42,11 +42,11 @@ loader.exec_module(platform)
 def preferences(value):
     if not isinstance(value, dict):
         raise ValueError("Invalid wallpaper preferences")
-    result = {"kind": value.get("kind", "default"), "color": value.get("color", "#172b40"),
+    result = {"different_desktops": value.get("different_desktops", True), "kind": value.get("kind", "default"), "color": value.get("color", "#172b40"),
               "image": value.get("image"), "fit": value.get("fit", "fill"), "revision": value.get("revision", 0),
               "scene": value.get("scene"), "motion": value.get("motion", "auto"),
               "pause_idle": value.get("pause_idle", False), "hide_clock": value.get("hide_clock",False), "hide_date": value.get("hide_date",False)}
-    if any(type(result[k]) is not bool for k in ("pause_idle","hide_clock","hide_date")):
+    if any(type(result[k]) is not bool for k in ("pause_idle","hide_clock","hide_date","different_desktops")):
         raise ValueError("Invalid wallpaper idle pause")
     if result["motion"] not in ("auto", "smooth", "balanced"):
         raise ValueError("Invalid wallpaper motion")
@@ -141,7 +141,10 @@ def static_arguments(value, binary, settings, runtime, animate, images):
         if entry["kind"] == "image" and bundled(entry["image"]) is None:
             image = image_snapshot(entry["image"], settings, runtime)
             images.append(image)
-        return arguments(entry, ROOT / "assets/wallpaper.png", binary, image, animate)
+        args = arguments(entry, ROOT / "assets/wallpaper.png", binary, image, animate)
+        if entry.get("different_desktops", True) and entry["kind"] == "image" and entry["fit"] == "fill" and image is None:
+            args[-1] += "-desktops"
+        return args
 
     args = render_args(value)
     for name, entry in value.get("outputs", {}).items():

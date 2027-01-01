@@ -221,6 +221,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Appearance,
+        "wallpaper/desktops",
+        "shell-different-desktops",
+        "shell-wallpaper",
+        "shell-different-desktops"
+    ),
+    entry!(
+        Appearance,
         "wallpaper/fit",
         "shell-wallpaper-fit",
         "shell-wallpaper",

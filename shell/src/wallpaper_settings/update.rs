@@ -336,6 +336,9 @@ impl SettingsApp {
             Message::HideClock(hide) if !self.closing => {
                 apply = Some(WallpaperChange::HideClock(hide));
             }
+            Message::DifferentDesktops(enabled) if !self.closing => {
+                apply = Some(WallpaperChange::DifferentDesktops(enabled));
+            }
             Message::HideDate(hide) if !self.closing => {
                 apply = Some(WallpaperChange::HideDate(hide));
             }

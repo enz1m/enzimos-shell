@@ -223,6 +223,32 @@ impl SettingsApp {
             );
         } else {
             body = body.push(self.mark_setting("wallpaper/still", self.still_gallery()));
+            if p.fit == WallpaperFit::Fill
+                && p.image
+                    .as_deref()
+                    .map(std::path::Path::new)
+                    .is_some_and(enzimos_shell::desktop_preferences::has_desktop_pictures)
+            {
+                let note = if p
+                    .image
+                    .as_deref()
+                    .is_some_and(|s| s.ends_with("enzimos-lemons.webp"))
+                {
+                    tr("shell-fruit-repeat").to_owned()
+                } else {
+                    let title = self
+                        .wallpaper
+                        .selected_still(p)
+                        .map_or_else(|| self.wallpaper_caption(kind).0, |e| e.title.clone());
+                    tr!("shell-picture-repeat", "arg0" => title)
+                };
+                body = body.push(self.switch_setting_noted(
+                    "wallpaper/desktops",
+                    p.different_desktops,
+                    note,
+                    |on| message(Message::DifferentDesktops(on)),
+                ));
+            }
         }
         if kind != WallpaperKind::Color && kind != WallpaperKind::Live {
             body = body.push(
@@ -288,11 +314,31 @@ impl SettingsApp {
         entry: &'a GalleryEntry,
         selected: bool,
     ) -> (String, CellFn<'a, AppMessage>) {
+        let source = std::path::Path::new(&entry.source);
+        let mut thumbnail = entry.thumbnail.clone();
+        let mut note = None;
+        if entry.included
+            && enzimos_shell::desktop_preferences::has_desktop_pictures(source)
+            && let Some(stem) = source.file_stem().and_then(|s| s.to_str())
+        {
+            let tile = source
+                .with_file_name("desktops")
+                .join(format!("{stem}-tile.webp"));
+            if tile.is_file() {
+                thumbnail = tile.to_string_lossy().into_owned();
+                note = Some(if stem == "enzimos-lemons" {
+                    tr("shell-fruit-next")
+                } else {
+                    tr("shell-picture-next")
+                });
+            }
+        }
         self.picture_tile(
             &entry.id,
             &entry.title,
             selected,
-            move || enz_image(entry.thumbnail.clone()),
+            note,
+            move || enz_image(thumbnail.clone()),
             Message::SelectGallery(self.wallpaper.gallery_generation, entry.id.clone()),
         )
     }
@@ -302,6 +348,7 @@ impl SettingsApp {
         id: &'a str,
         title: &'a str,
         selected: bool,
+        note: Option<&'static str>,
         image: impl Fn() -> enzui_widgets::image::EnzImage + 'a,
         action: Message,
     ) -> (String, CellFn<'a, AppMessage>) {
@@ -328,10 +375,20 @@ impl SettingsApp {
                     column![
                         image,
                         container(
-                            enz_text(title)
-                                .size_px(self.text_px(12.0))
-                                .single_line_elided()
-                                .into_element()
+                            column![
+                                enz_text(title)
+                                    .size_px(self.text_px(12.0))
+                                    .single_line_elided()
+                                    .into_element()
+                            ]
+                            .extend(note.map(|text| {
+                                enz_text(text)
+                                    .size_px(self.text_px(11.0))
+                                    .muted_on(palette.surface)
+                                    .single_line_elided()
+                                    .into_element()
+                            }))
+                            .spacing(1)
                         )
                         .padding(iced::Padding::ZERO.left(4).right(4)),
                     ]
@@ -465,6 +522,7 @@ impl SettingsApp {
                     "current",
                     tr("shell-custom-image"),
                     true,
+                    None,
                     move || enz_image_handle(handle.clone()),
                     Message::Kind(WallpaperKind::Image),
                 ),

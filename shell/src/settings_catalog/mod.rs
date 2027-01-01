@@ -135,6 +135,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "appearance/icon_theme" => "shapes",
         "sizing/icon_size" => "scaling",
         "fonts/weight" => "bold",
+        "wallpaper/desktops" => "gallery-horizontal-end",
         "wallpaper/source" => "image",
         "wallpaper/motion" => "film",
         "wallpaper/pause_idle" => "moon",

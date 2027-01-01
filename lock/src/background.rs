@@ -139,13 +139,20 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
     };
     let image = match wallpaper.kind {
         WallpaperKind::Color => None,
-        WallpaperKind::Image => wallpaper
-            .image
-            .as_deref()
-            .map(|p| {
-                enzimos_shell::desktop_preferences::bundled_for_shape(Path::new(p), width, height)
-            })
-            .and_then(|p| image_file(&p, width, height)),
+        WallpaperKind::Image => wallpaper.image.as_deref().and_then(|p| {
+            use enzimos_shell::desktop_preferences::{
+                bundled_for_shape, desktop_picture, fit_desktop_picture,
+            };
+            let path = Path::new(p);
+            if wallpaper.different_desktops
+                && wallpaper.fit == enzimos_shell::desktop_preferences::WallpaperFit::Fill
+                && let Some(file) = desktop_picture(path, 0, width, height)
+                && let Ok(image) = raster::open(file)
+            {
+                return Some(fit_desktop_picture(&image.into_rgba8(), width, height));
+            }
+            image_file(&bundled_for_shape(path, width, height), width, height)
+        }),
         WallpaperKind::Default | WallpaperKind::Live => default(),
     };
     match image {

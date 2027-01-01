@@ -35,6 +35,31 @@ use wayland_client::{
     protocol::{wl_output, wl_region, wl_shm, wl_surface},
 };
 
+#[allow(
+    dead_code,
+    non_camel_case_types,
+    non_upper_case_globals,
+    unused_imports,
+    clippy::all,
+    clippy::pedantic,
+    reason = "Wayland scanner generates protocol bindings with upstream naming and signatures."
+)]
+mod material_protocol {
+    use wayland_client;
+    use wayland_client::protocol::*;
+    pub(super) mod __interfaces {
+        use wayland_client::protocol::__interfaces::*;
+        wayland_scanner::generate_interfaces!("../protocols/enzui-material-v1.xml");
+    }
+    use self::__interfaces::*;
+    wayland_scanner::generate_client_code!("../protocols/enzui-material-v1.xml");
+}
+use enzimos_shell::desktop_preferences::{desktop_picture, fit_desktop_picture};
+use material_protocol::{
+    enzui_wallpaper_manager_v1::EnzuiWallpaperManagerV1,
+    enzui_wallpaper_set_v1::{EnzuiWallpaperSetV1, Event as PictureEvent},
+};
+
 const FADE: Duration = Duration::from_millis(280);
 
 #[derive(Clone)]
@@ -44,6 +69,7 @@ struct Preferences {
     fit: String,
     animate: bool,
     held: bool,
+    different: bool,
 }
 
 impl Preferences {
@@ -79,7 +105,8 @@ impl Preferences {
         if image.as_ref().is_some_and(|path| !path.is_absolute()) {
             return Err(tr("shell-wallpaper-image-must-be-absolute").into());
         }
-        let (animate, held) = match animate.as_str() {
+        let different = animate.ends_with("-desktops");
+        let (animate, held) = match animate.strip_suffix("-desktops").unwrap_or(&animate) {
             "fade" => (true, false),
             "immediate" => (false, false),
             "held" => (false, true),
@@ -91,6 +118,7 @@ impl Preferences {
             fit,
             animate,
             held,
+            different,
         })
     }
 }
@@ -298,6 +326,9 @@ struct Screen {
     pending_frame: Option<bool>,
     dirty: bool,
     completed: bool,
+    pictures: Option<EnzuiWallpaperSetV1>,
+    original: Option<PathBuf>,
+    position: u32,
 }
 
 struct Wallpaper {
@@ -306,6 +337,8 @@ struct Wallpaper {
     compositor: CompositorState,
     scale_protocols: Option<ScaleProtocols>,
     layer_shell: LayerShell,
+    manager: Option<EnzuiWallpaperManagerV1>,
+    positions: std::collections::HashMap<String, u32>,
     alpha_manager: Option<WpAlphaModifierV1>,
     shm: Shm,
     settings: Preferences,
@@ -359,6 +392,9 @@ impl Wallpaper {
             pending_frame: None,
             dirty: false,
             completed: false,
+            pictures: None,
+            original: None,
+            position: 0,
         });
     }
 
@@ -395,18 +431,43 @@ impl Wallpaper {
     fn prepare(&mut self, index: usize) {
         let screen = &mut self.screens[index];
         let (width, height) = screen.scale.scale().physical(screen.size);
-        let settings = self
-            .output
-            .info(&screen.output)
-            .and_then(|info| info.name)
-            .and_then(|name| self.overrides.get(&name));
-        screen.pixels = settings
-            .and_then(|override_settings| pixels(override_settings, width, height, index).ok())
+        let name = self.output.info(&screen.output).and_then(|info| info.name);
+        screen.position = name
+            .as_ref()
+            .and_then(|n| self.positions.get(n))
+            .copied()
+            .unwrap_or_default();
+        let settings = name.as_ref().and_then(|n| self.overrides.get(n));
+        if let Some(old) = screen.pictures.take() {
+            old.destroy();
+        }
+        let chosen = settings.unwrap_or(&self.settings);
+        screen.original = None;
+        screen.pixels = self
+            .manager
+            .as_ref()
+            .and_then(|_| {
+                let path = chosen
+                    .image
+                    .as_ref()
+                    .filter(|_| chosen.different && chosen.fit == "fill")?;
+                let image = load_page(path, screen.position as usize, width, height)?;
+                screen.original = Some(path.clone());
+                Some(image.pixels().map(|p| [p[0], p[1], p[2]]).collect())
+            })
+            .or_else(|| {
+                settings.and_then(|override_settings| {
+                    pixels(override_settings, width, height, index).ok()
+                })
+            })
             .unwrap_or_else(|| {
                 pixels(&self.settings, width, height, index)
                     .expect("Wallpaper image could not be rendered")
             });
-        screen.started = None;
+        // Resizing a mapped set replaces its texture in place. Restarting the fade would expose the layer below.
+        if screen.original.is_none() {
+            screen.started = None;
+        }
         // A callback for the previous size cannot acknowledge the replacement.
         screen.pending_frame = screen.pending_frame.map(|_| false);
         screen.completed = false;
@@ -557,6 +618,11 @@ impl CompositorHandler for Wallpaper {
         let opaque = screen.pending_frame.take() == Some(true);
         if !screen.dirty {
             if opaque {
+                if screen.original.is_some()
+                    && let Some(manager) = &self.manager
+                {
+                    screen.pictures = Some(manager.get_set(screen.position, surface, qh, ()));
+                }
                 screen.completed = true;
                 screen.pixels = Vec::new();
                 screen.fade_pool = None;
@@ -652,6 +718,108 @@ impl ScaleHandler for Wallpaper {
     }
 }
 
+fn load_page(path: &std::path::Path, index: usize, width: u32, height: u32) -> Option<RgbaImage> {
+    if u64::from(width) * u64::from(height) > 16 * 1024 * 1024 {
+        return None;
+    }
+    let file = desktop_picture(path, index, width, height)?;
+    let image = raster::open(file).ok()?.into_rgba8();
+    Some(fit_desktop_picture(&image, width, height))
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        if let Some(set) = self.pictures.take() {
+            set.destroy();
+        }
+    }
+}
+
+impl Dispatch<EnzuiWallpaperManagerV1, ()> for Wallpaper {
+    fn event(
+        state: &mut Self,
+        _: &EnzuiWallpaperManagerV1,
+        event: material_protocol::enzui_wallpaper_manager_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let material_protocol::enzui_wallpaper_manager_v1::Event::Position { output, position } =
+            event;
+        state.positions.insert(output, position);
+    }
+}
+
+impl Dispatch<EnzuiWallpaperSetV1, ()> for Wallpaper {
+    fn event(
+        state: &mut Self,
+        set: &EnzuiWallpaperSetV1,
+        event: PictureEvent,
+        (): &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        let Some(screen) = state
+            .screens
+            .iter_mut()
+            .find(|s| s.pictures.as_ref() == Some(set))
+        else {
+            return;
+        };
+        let Some(path) = screen.original.as_ref() else {
+            return;
+        };
+        match event {
+            PictureEvent::Ready => {
+                // The scene owns the full texture now. Keep the layer mapped for stacking.
+                if !matches!(
+                    screen.scale.scale(),
+                    enzimos_shell::surface_scale::Scale::Fractional(_)
+                ) {
+                    return;
+                }
+                let mut pool = SlotPool::new(4, &state.shm).expect("Wallpaper layer");
+                let (buffer, data) = pool
+                    .create_buffer(1, 1, 4, wl_shm::Format::Argb8888)
+                    .expect("Wallpaper placeholder");
+                data.fill(0);
+                let surface = screen.layer.wl_surface();
+                buffer.attach_to(surface).expect("Wallpaper attachment");
+                surface.damage_buffer(0, 0, 1, 1);
+                surface.commit();
+                screen.pool = None;
+            }
+            PictureEvent::Need { index } => {
+                let (w, h) = screen.scale.scale().physical(screen.size);
+                let Some(image) = load_page(path, index as usize, w, h) else {
+                    return;
+                };
+                let Ok(mut pool) = SlotPool::new(image.len(), &state.shm) else {
+                    return;
+                };
+                let Ok((buffer, data)) =
+                    pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Xrgb8888)
+                else {
+                    return;
+                };
+                for (out, p) in data.as_chunks_mut::<4>().0.iter_mut().zip(image.pixels()) {
+                    *out = [p[2], p[1], p[0], 255];
+                }
+                let surface = state.compositor.create_surface(qh);
+                buffer
+                    .attach_to(&surface)
+                    .expect("Desktop picture attachment");
+                surface.damage_buffer(0, 0, w as i32, h as i32);
+                surface.commit();
+                set.supply(index, &surface);
+                surface.destroy();
+                drop(image);
+                reclaim_heap();
+            }
+        }
+    }
+}
+
 delegate_surface_scale!(Wallpaper);
 delegate_compositor!(Wallpaper);
 delegate_output!(Wallpaper);
@@ -703,6 +871,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         compositor,
         scale_protocols: ScaleProtocols::bind(&globals, &qh),
         layer_shell,
+        positions: Default::default(),
+        manager: globals
+            .bind::<EnzuiWallpaperManagerV1, _, _>(&qh, 1..=1, ())
+            .ok(),
         alpha_manager: globals.bind::<WpAlphaModifierV1, _, _>(&qh, 1..=1, ()).ok(),
         shm,
         settings,

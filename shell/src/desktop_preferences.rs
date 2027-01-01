@@ -924,6 +924,7 @@ pub enum WallpaperChange {
     PauseIdle(bool),
     HideClock(bool),
     HideDate(bool),
+    DifferentDesktops(bool),
     Fit(WallpaperFit),
     Retry,
 }
@@ -954,6 +955,7 @@ pub struct Wallpaper {
     pub pause_idle: bool,
     pub hide_clock: bool,
     pub hide_date: bool,
+    pub different_desktops: bool,
 }
 impl Default for Wallpaper {
     fn default() -> Self {
@@ -968,6 +970,7 @@ impl Default for Wallpaper {
             pause_idle: false,
             hide_clock: false,
             hide_date: false,
+            different_desktops: true,
         }
     }
 }
@@ -1014,6 +1017,66 @@ pub const BUNDLED_PICTURES: &str = "assets/wallpapers";
 /// The picture a new profile starts with, under the desktop root; it follows
 /// the light or dark appearance like any bundled still.
 pub const FIRST_RUN_WALLPAPER: &str = "assets/wallpapers/enzimos-graphite-dark.webp";
+
+pub const DESKTOP_PICTURES: usize = 6;
+
+pub fn has_desktop_pictures(path: &std::path::Path) -> bool {
+    path.parent().is_some_and(|p| p.ends_with(BUNDLED_PICTURES))
+        && matches!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some(
+                "enzimos-lagoon.webp"
+                    | "enzimos-silk.webp"
+                    | "enzimos-retro.webp"
+                    | "enzimos-lemons.webp"
+            )
+        )
+}
+
+pub fn desktop_picture(
+    path: &std::path::Path,
+    index: usize,
+    width: u32,
+    height: u32,
+) -> Option<std::path::PathBuf> {
+    if !has_desktop_pictures(path) || width == 0 || height == 0 {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
+    let place = index % DESKTOP_PICTURES + 1;
+    let suffix = [
+        (16, 9, ""),
+        (16, 10, "-16x10"),
+        (3, 2, "-3x2"),
+        (4, 3, "-4x3"),
+    ]
+    .into_iter()
+    .find(|&(w, h, _)| u64::from(width) * h >= u64::from(height) * w)
+    .map_or("-9x16", |(_, _, s)| s);
+    let file = path
+        .parent()?
+        .join("desktops")
+        .join(format!("{stem}-{place}{suffix}.webp"));
+    file.is_file().then_some(file)
+}
+
+// Adjacent drawings meet along their entire sides. Keep the lower edge anchored.
+pub fn fit_desktop_picture(
+    image: &raster::RgbaImage,
+    width: u32,
+    height: u32,
+) -> raster::RgbaImage {
+    let rows = (u64::from(image.width()) * u64::from(height))
+        .div_ceil(u64::from(width))
+        .min(u64::from(image.height())) as u32;
+    let area = raster::imageops::crop_imm(image, 0, image.height() - rows, image.width(), rows);
+    raster::imageops::resize(
+        &*area,
+        width,
+        height,
+        raster::imageops::FilterType::Triangle,
+    )
+}
 
 /// The screen shapes a bundled still is also drawn for, as width over height.
 /// The plain file is 16:9; the others are `aspects/<name>-<shape>.webp`.
@@ -1129,6 +1192,7 @@ impl Wallpaper {
             WallpaperChange::HideClock(hide) => next.hide_clock = hide,
             WallpaperChange::HideDate(hide) => next.hide_date = hide,
             WallpaperChange::Fit(fit) => next.fit = fit,
+            WallpaperChange::DifferentDesktops(enabled) => next.different_desktops = enabled,
             WallpaperChange::Retry => {}
         }
         next.validate()?;

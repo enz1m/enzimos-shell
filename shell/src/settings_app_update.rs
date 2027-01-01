@@ -36,7 +36,7 @@ impl SettingsApp {
                 | "wallpaper/hide_date"
         ) {
             self.wallpaper.view_kind = Some(WallpaperKind::Live);
-        } else if route == "wallpaper/fit"
+        } else if matches!(route, "wallpaper/fit" | "wallpaper/desktops")
             && matches!(shown, WallpaperKind::Color | WallpaperKind::Live)
         {
             self.wallpaper.view_kind = Some(WallpaperKind::Image);

@@ -27,6 +27,16 @@ pub struct Preview {
     pub unavailable: usize,
     pub missing: Vec<u64>,
 }
+
+/// Allocate each distinct background once before a window can be dragged away.
+pub fn backgrounds(previews: &[Preview]) -> impl Iterator<Item = Handle> + '_ {
+    let mut seen = std::collections::HashSet::new();
+    previews
+        .iter()
+        .filter(move |p| seen.insert(p.background.id()))
+        .map(|p| p.background.clone())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Candidate {
     address: String,
@@ -295,7 +305,7 @@ pub async fn capture_window(
 /// size stay the same: every preview capture starts from it.
 fn wallpaper_thumbnail(path: &Path, width: u32, height: u32) -> Result<RgbaImage, String> {
     type Key = (PathBuf, Option<std::time::SystemTime>, u64, u32, u32);
-    static LAST: std::sync::Mutex<Option<(Key, RgbaImage)>> = std::sync::Mutex::new(None);
+    static LAST: std::sync::Mutex<Vec<(Key, RgbaImage)>> = std::sync::Mutex::new(Vec::new());
     let metadata = std::fs::metadata(path).ok();
     let key: Key = (
         path.to_owned(),
@@ -307,13 +317,24 @@ fn wallpaper_thumbnail(path: &Path, width: u32, height: u32) -> Result<RgbaImage
     let mut last = LAST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((cached, image)) = last.as_ref()
-        && *cached == key
-    {
+    if let Some((_, image)) = last.iter().find(|(cached, _)| *cached == key) {
         return Ok(image.clone());
     }
-    let image = resize(&read_image(path)?, width, height, FilterType::Triangle);
-    *last = Some((key, image.clone()));
+    let source = read_image(path)?;
+    let is_page = path
+        .parent()
+        .is_some_and(|p| p.ends_with("assets/wallpapers/desktops"));
+    let image = if is_page {
+        crate::desktop_preferences::fit_desktop_picture(&source, width, height)
+    } else {
+        resize(&source, width, height, FilterType::Triangle)
+    };
+    if !is_page {
+        last.clear();
+    } else if last.len() >= crate::desktop_preferences::DESKTOP_PICTURES {
+        last.remove(0);
+    }
+    last.push((key, image.clone()));
     Ok(image)
 }
 
@@ -480,7 +501,34 @@ pub async fn capture(
         .map_err(|_| tr("shell-cannot-create-private-preview-directory"))?;
     let backdrop_root = root.clone();
     let backdrop_directory = temporary.path().to_owned();
-    let background = tokio::task::spawn_blocking(move || {
+    let count = desktops
+        .entries
+        .len()
+        .min(crate::desktop_preferences::DESKTOP_PICTURES);
+    let different = desktops.pictures
+        && wallpaper.different_desktops
+        && wallpaper.fit == crate::desktop_preferences::WallpaperFit::Fill
+        && wallpaper.kind == crate::desktop_preferences::WallpaperKind::Image;
+    let backgrounds = tokio::task::spawn_blocking(move || {
+        if different
+            && let Some(path) = wallpaper.image.as_deref().map(Path::new)
+            && crate::desktop_preferences::has_desktop_pictures(path)
+        {
+            let pages: Option<Vec<_>> = (0..count)
+                .map(|i| {
+                    let file = crate::desktop_preferences::desktop_picture(
+                        path,
+                        i,
+                        width as u32,
+                        height as u32,
+                    )?;
+                    wallpaper_thumbnail(&file, thumb_width, thumb_height).ok()
+                })
+                .collect();
+            if let Some(pages) = pages {
+                return Ok(pages);
+            }
+        }
         backdrop(
             &backdrop_root,
             &wallpaper,
@@ -488,13 +536,20 @@ pub async fn capture(
             thumb_height,
             &backdrop_directory,
         )
+        .map(|image| vec![image])
     })
     .await
     .map_err(|_| tr("shell-preview-renderer-stopped"))??;
     let mut canvases: BTreeMap<u32, (RgbaImage, Vec<u64>)> = desktops
         .entries
         .iter()
-        .map(|d| (d.id, (background.clone(), Vec::new())))
+        .enumerate()
+        .map(|(i, d)| {
+            (
+                d.id,
+                (backgrounds[i % backgrounds.len()].clone(), Vec::new()),
+            )
+        })
         .collect();
     let mut unavailable: BTreeMap<u32, usize> = desktops
         .entries
@@ -594,13 +649,22 @@ pub async fn capture(
             *count = count.saturating_sub(1);
         }
     }
-    let background = Handle::from_rgba(thumb_width, thumb_height, background.into_raw());
+    let handles: Vec<_> = backgrounds
+        .into_iter()
+        .map(|image| Handle::from_rgba(thumb_width, thumb_height, image.into_raw()))
+        .collect();
+    let by_id: BTreeMap<_, _> = desktops
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, d)| (d.id, handles[i % handles.len()].clone()))
+        .collect();
     Ok(canvases
         .into_iter()
         .map(|(desktop, (image, missing))| Preview {
             desktop,
             missing,
-            background: background.clone(),
+            background: by_id[&desktop].clone(),
             image: Handle::from_rgba(image.width(), image.height(), image.into_raw()),
             unavailable: unavailable[&desktop],
         })

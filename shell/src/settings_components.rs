@@ -241,7 +241,7 @@ impl SettingsApp {
         &self,
         key: &'static str,
         value: bool,
-        note: &'static str,
+        note: impl Into<String>,
         on_change: impl Fn(bool) -> Message + 'a,
     ) -> Element<'a, Message> {
         let entry = enzimos_shell::settings_catalog::find(key).expect("Registered switch setting");
@@ -249,7 +249,7 @@ impl SettingsApp {
             key,
             crate::settings_app::settings_row(entry.title())
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
-                .subtitle(note)
+                .subtitle(note.into())
                 .id_prefix(self.scoped(format!("control-{key}")))
                 .switch(value, on_change)
                 .enabled(self.controls_live())

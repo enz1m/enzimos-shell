@@ -470,6 +470,7 @@ pub(crate) enum Message {
     PauseIdle(bool),
     HideClock(bool),
     HideDate(bool),
+    DifferentDesktops(bool),
     LiveLoaded(u64, Result<Vec<LiveScene>, String>),
     GalleryLoaded(u64, Result<Gallery, String>),
     Dropped(enzui_widgets::file_drop::FileDrop),

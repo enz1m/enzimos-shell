@@ -10,6 +10,7 @@ pub struct Desktop {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Desktops {
     pub active: u32,
+    pub pictures: bool,
     pub entries: Vec<Desktop>,
 }
 impl Desktops {
@@ -55,7 +56,11 @@ impl Desktops {
         {
             return Err(tr("shell-desktop-list-lacks-its-active-or-trailing-empty-slot").into());
         }
-        Ok(Self { active, entries })
+        Ok(Self {
+            active,
+            entries,
+            pictures: value["pictures"] == true,
+        })
     }
     pub fn active_index(&self) -> usize {
         self.entries

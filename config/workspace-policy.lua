@@ -87,7 +87,29 @@ function enzui_desktop_state(output)
     end
     local state=enzui_reconcile_workspaces(enzui_workspaces[output],workspace.id,counts,blocked)
     enzui_workspaces[output]=state
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+    if scene and scene.wallpaper_order then scene.wallpaper_order(output,state.order,state.active) end
     return state
+end
+if hl and hl.on and not enzui_picture_bindings then
+    local function refresh()
+        local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+        if not (scene and scene.wallpaper_order) then return end
+        for _,monitor in ipairs(hl.get_monitors()) do
+            if monitor.enabled and not monitor.name:match("^ENZREMOTE%-") then
+                pcall(enzui_desktop_state,monitor.name)
+            end
+        end
+    end
+    local queued=false
+    local function changed()
+        if queued then return end
+        queued=true
+        hl.timer(function() queued=false; refresh() end,{timeout=1,type="oneshot"})
+    end
+    enzui_picture_bindings={hl.on("workspace.active",refresh),hl.on("window.close",changed),
+        hl.on("window.move_to_workspace",changed),hl.on("monitor.layout_changed",changed)}
+    refresh()
 end
 function enzui_workspace_snapshot(output)
     local state=enzui_desktop_state(output)
@@ -95,7 +117,9 @@ function enzui_workspace_snapshot(output)
     for _,id in ipairs(state.order) do
         rows[#rows+1]=string.format('{"id":%d,"windows":%d,"placeholder":%s}',id,state.counts[id] or 0,tostring(id==state.ghost))
     end
-    return string.format('{"active":%d,"desktops":[%s]}',state.active,table.concat(rows,","))
+    local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
+    local pictures=scene and scene.wallpaper_order and ',"pictures":true' or ''
+    return string.format('{"active":%d,"desktops":[%s]%s}',state.active,table.concat(rows,","),pictures)
 end
 function enzui_workspace_id_at(output,index)
     assert(type(index)=="number" and index%1==0 and index>=1 and index<=128, "Invalid desktop ordinal")

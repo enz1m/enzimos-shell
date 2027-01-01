@@ -16,8 +16,8 @@ MAX_SCAN = 2048
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 16 * 1024 * 1024
 # Paired designs list both variants so Settings can choose by appearance.
-BUNDLED_ORDER = ('deep-field', 'veil', 'swatches', 'drafting', 'glass-folds', 'graphite',
-                 'lemons', 'lagoon', 'retro', 'silk', 'tulips')
+BUNDLED_ORDER = ('lagoon', 'lemons', 'retro', 'silk', 'tulips', 'graphite',
+                 'deep-field', 'drafting', 'glass-folds', 'swatches', 'veil')
 BUNDLED_TITLES = {'graphite-dark': 'Graphite', 'graphite-light': 'Paper'}
 
 

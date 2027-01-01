@@ -15,6 +15,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO pluginInit(HANDLE handle) {
     SidebarScene::init(handle);
     EnzMaterial::init(handle);
     NestedKeyboard::init(handle);
+    SidebarScene::Pictures::init();
     return description;
 }
 APICALL EXPORT void pluginExit() {

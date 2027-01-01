@@ -233,7 +233,7 @@ impl SettingsApp {
     fn segment_strip(&self) -> Element<'_, Message> {
         use enzui_widgets::tokens::ButtonTokens;
         let mut strip = row![].spacing(4).align_y(Alignment::Center);
-        // Preserve the saved EC indices and segment numbers when mirroring the strip.
+        // EC indices run from right to left on the lid.
         let segments = self.settings.light_bar.segments;
         for (index, [r, g, b]) in segments.into_iter().enumerate().rev() {
             let color = Color::from_rgb8(r, g, b);
@@ -257,11 +257,15 @@ impl SettingsApp {
                 primary_fg: ink,
                 primary_hover_bg: tint(0.08),
                 primary_pressed_bg: tint(0.16),
-                primary_border: if selected { ink } else { tint(0.22) },
+                primary_border: if selected {
+                    self.tokens().palette.text
+                } else {
+                    tint(0.22)
+                },
                 primary_border_width: if selected { 2.0 } else { 1.0 },
                 ..ButtonTokens::dark()
             };
-            let number = index + 1;
+            let number = segments.len() - index;
             let label = if selected {
                 format!("✓  {number}")
             } else {

@@ -22,6 +22,10 @@ Signing in does not depend on the saved settings being usable:
 
 - Rights on the account's own `enzimos-shell` configuration directory are
   narrowed to 0700. A link, another file type or another owner is refused.
+- When the disk is too full to create or correct that directory, or to save
+  settings in a new one, the login uses a temporary one in its runtime
+  directory. The shell says so once and offers Files. The next login tries the
+  real directory again.
 
 Startup proceeds in this order:
 

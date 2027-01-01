@@ -11,6 +11,8 @@ use std::time::Duration;
 pub enum Change {
     Update(Option<Update>),
     Storage(bool),
+    /// The disk was too full to make a settings folder, so this login uses a temporary one.
+    TemporarySettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,9 +106,21 @@ impl Space {
     }
 }
 
+/// Takes the launcher's note, so a restarted Shell does not repeat the notice.
+fn take_temporary_settings() -> bool {
+    std::env::var_os("ENZUI_HYPR_RUNROOT").is_some_and(|runtime| {
+        std::fs::remove_file(std::path::Path::new(&runtime).join("temporary-settings")).is_ok()
+    })
+}
+
 pub fn changes() -> impl iced::futures::Stream<Item = Change> {
     iced::stream::channel(2, async |mut output| {
         if mode() != Mode::Installed || remote() {
+            return;
+        }
+        // Let the notification service start first.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        if take_temporary_settings() && output.send(Change::TemporarySettings).await.is_err() {
             return;
         }
         let settings = SystemSettings::from_environment();

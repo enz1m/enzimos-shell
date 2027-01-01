@@ -501,7 +501,7 @@ class PlatformTests(unittest.TestCase):
                 (runtime / "enzimos-shell").symlink_to("/usr/bin/cat")
                 config = {"runtime": str(runtime), "installed": True, "shell_bin_dir": str(runtime),
                           "headless": False, "output": None, "unit": "fixture", "xdg_runtime": str(runtime),
-                          "settings": str(runtime / "settings"), "profile": str(runtime / "profile"), "build": str(runtime)}
+                          "settings": str(runtime / "settings"), "profile": str(runtime / "profile"), "config_home": str(runtime), "build": str(runtime)}
                 compositor, ticks = self.process()
                 identity = {"pid": compositor.pid, "start": ticks}
                 children, restores = [], []
@@ -764,7 +764,7 @@ class PlatformTests(unittest.TestCase):
             platform.private_directory(directory)
         self.assertEqual(regular.read_bytes(), b"fixture")
 
-    def test_login_profile_is_made_private_again(self):
+    def test_login_profile_is_made_private_again_and_survives_a_full_disk(self):
         runtime = self.root / "desktop-login"
         runtime.mkdir(mode=0o700)
         profile = self.root / "enzimos-shell"
@@ -776,6 +776,10 @@ class PlatformTests(unittest.TestCase):
         profile.symlink_to(runtime)
         with self.assertRaises((OSError, RuntimeError)):
             platform.login_profile(self.root, runtime)
+        profile.unlink()
+        with mock.patch.object(platform.tempfile, "TemporaryFile", side_effect=OSError(errno.ENOSPC, "full")):
+            self.assertEqual(platform.login_profile(self.root, runtime), runtime / "profile")
+        self.assertTrue((runtime / "temporary-settings").exists())
 
     def ended_desktop(self, pid=4242, lock=True, report=False):
         runtime = self.root / "runtime"

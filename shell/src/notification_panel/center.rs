@@ -807,6 +807,7 @@ impl Shell {
                 self.notification.send(match change {
                     Change::Update(value) => Command::UpdateStatus(value),
                     Change::Storage(value) => Command::LowStorage(value),
+                    Change::TemporarySettings => Command::TemporarySettings,
                 });
                 Task::none()
             }

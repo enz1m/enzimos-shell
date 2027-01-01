@@ -42,6 +42,7 @@ pub(super) const RESTART: &str = "restart";
 const BACKUPS: &str = "open-backups";
 const SERVERS: &str = "open-servers";
 const STORAGE: &str = "open-storage";
+const FILES: &str = "open-files";
 pub(super) const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
 const OPEN_DRIVERS: &str = "open-drivers";
@@ -89,6 +90,7 @@ pub enum Command {
     UpdateStatus(Option<super::maintenance::Update>),
     Memory(super::memory::Notice),
     LowStorage(bool),
+    TemporarySettings,
     Backup(
         Option<crate::backup_notices::Notice>,
         mpsc::Sender<Result<(), String>>,
@@ -823,6 +825,19 @@ impl Service {
                     .try_send(Event::PostedMaintenance(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
+            Command::TemporarySettings => {
+                let mut draft = system_draft();
+                draft.summary = tr("shell-disk-full-title").into();
+                draft.body = tr("shell-disk-full-temporary-settings").into();
+                draft.actions = vec![
+                    button("default", "shell-open-files"),
+                    button(FILES, "shell-open-files"),
+                ];
+                let result = self.replace_notice(FILES, "hard-drive", Some(draft)).await;
+                events
+                    .try_send(Event::PostedMaintenance(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
             Command::UpdateStatus(status) => {
                 if status.is_some() && self.update_status == status {
                     return Ok(());
@@ -1455,6 +1470,9 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
         MANAGER | "default" if draft.permits_action(MANAGER) => {
             Some(Event::Launch(super::memory::manager()))
         }
+        FILES | "default" if draft.permits_action(FILES) => Some(Event::Launch(
+            crate::search::AppTarget::Prepared("enzim-files".into()),
+        )),
         REVIEW_REPAIR | "default" if draft.permits_action(REVIEW_REPAIR) => {
             Some(Event::ReviewRepair)
         }

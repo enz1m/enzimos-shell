@@ -1497,13 +1497,42 @@ pub fn dock_with_lid(
     // the lid still brings them back.
     let mut parked = record.as_deref().map(load_parked).unwrap_or_default();
     let mut closed = false;
-    while let Ok(event) = events.recv() {
-        if let DockEvent::LidClosed(now) = event {
-            closed = now;
+    let mut retry: Option<Instant> = None;
+    let mut attempt = 0;
+    loop {
+        if let Some(deadline) = retry {
+            // Output events caused by the failed modeset must not drive retries.
+            let wait = deadline.saturating_duration_since(Instant::now());
+            if !wait.is_zero() {
+                match events.recv_timeout(wait) {
+                    Ok(DockEvent::LidClosed(now)) => {
+                        closed = now;
+                        continue;
+                    }
+                    Ok(DockEvent::OutputsChanged) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+        } else {
+            match events.recv() {
+                Ok(DockEvent::LidClosed(now)) => closed = now,
+                Ok(DockEvent::OutputsChanged) => {}
+                Err(_) => return,
+            }
         }
-        let displays = read();
+        let mut displays = read();
         if !displays.supported {
+            retry = Some(Instant::now() + retry_delay(&mut attempt));
             continue;
+        }
+        if retry.take().is_some() {
+            // A failed commit can still leave the head reporting 'enabled'.
+            for output in &mut displays.outputs {
+                if parked.iter().any(|panel| panel.output == output.name) {
+                    output.enabled = false;
+                }
+            }
         }
         // A panel turned back on some other way is no longer the Shell's to
         // restore, so a later choice to turn it off stays.
@@ -1530,15 +1559,20 @@ pub fn dock_with_lid(
                 }
             }
             Docking::Unpark(panels) => {
-                let mut layout = panels.clone();
-                for panel in &mut layout {
-                    panel.enabled = true;
+                let mut layout = rollback(&displays, &panels);
+                for change in &mut layout {
+                    if panels.iter().any(|panel| panel.output == change.output) {
+                        change.enabled = true;
+                    }
                 }
                 if apply(&layout).is_ok() {
+                    attempt = 0;
                     parked.retain(|old| panels.iter().all(|new| new.output != old.output));
                     if let Some(record) = &record {
                         save_parked(record, &parked);
                     }
+                } else {
+                    retry = Some(Instant::now() + retry_delay(&mut attempt));
                 }
             }
             Docking::Keep => {}

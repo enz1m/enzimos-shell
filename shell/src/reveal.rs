@@ -386,7 +386,7 @@ impl FrameJoin {
         } else {
             corners
         };
-        draw_join_shadow(edge, bounds, color, shadow_level, renderer);
+        draw_join_shadow(edge, bounds, corners, color, shadow_level, renderer);
         if solid {
             let fill = |renderer: &mut iced::Renderer| {
                 draw_fill(bounds, corners, color, iced::Shadow::default(), renderer);
@@ -477,6 +477,7 @@ fn shadow_opacity(color: Color, dark: f32, light: f32) -> f32 {
 fn draw_join_shadow(
     edge: JoinEdge,
     bounds: Rectangle,
+    corners: border::Radius,
     color: Color,
     level: u8,
     renderer: &mut iced::Renderer,
@@ -489,7 +490,11 @@ fn draw_join_shadow(
         return;
     };
     let depth = edge.depth(bounds);
-    let inset = blur_radius.min(depth / 3.0);
+    // The renderer caps radii at half the caster depth. Leave room for the dock's rounded end.
+    let radius = <[f32; 4]>::from(corners).into_iter().fold(0.0, f32::max);
+    let inset = blur_radius
+        .min(depth / 3.0)
+        .min((depth - 2.0 * radius).max(0.0));
     let caster = match edge {
         JoinEdge::Top => rect(
             bounds.x,
@@ -507,10 +512,16 @@ fn draw_join_shadow(
         JoinEdge::Right => rect(bounds.x, bounds.y, bounds.width - inset, bounds.height),
     };
     // Round the hidden end of the caster so the shadow fades into the frame at both shoulders.
-    let radius = blur_radius.min(caster.width.min(caster.height) / 2.0);
+    let hidden = blur_radius.min(caster.width.min(caster.height) / 2.0);
+    let radii = match edge {
+        JoinEdge::Top => corners.top(hidden),
+        JoinEdge::Bottom => corners.bottom(hidden),
+        JoinEdge::Left => corners.left(hidden),
+        JoinEdge::Right => corners.right(hidden),
+    };
     draw_fill(
         caster,
-        radius.into(),
+        radii,
         Color::TRANSPARENT,
         iced::Shadow {
             color: Color::from_rgba(0.0, 0.0, 0.0, shadow_opacity(color, dark, light)),
@@ -895,7 +906,7 @@ impl Reveal {
             shadow: panel,
         } = self.shape
             && let Some((blur, dark, light, distance)) = panel.look()
-            && let Some(&(bounds, _)) = frame.fills.first()
+            && let Some(&(bounds, corners)) = frame.fills.first()
             && frame.extended
         {
             let edge = if bottom {
@@ -910,7 +921,14 @@ impl Reveal {
                     blur_radius: blur,
                 };
             } else {
-                draw_join_shadow(edge, bounds + offset, self.color, panel.level, renderer);
+                draw_join_shadow(
+                    edge,
+                    bounds + offset,
+                    corners,
+                    self.color,
+                    panel.level,
+                    renderer,
+                );
             }
         }
         let fills = |renderer: &mut iced::Renderer| {

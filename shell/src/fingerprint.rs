@@ -124,15 +124,22 @@ pub(crate) async fn approval_chosen() -> bool {
 }
 
 /// Only a successful password check can enable fingerprint approval.
-pub async fn set_approval(password: Option<enzui_core::form::SecretText>) -> bool {
-    tokio::task::spawn_blocking(move || match password {
+///
+/// # Errors
+/// A sentence when the password is wrong or the choice could not be saved.
+pub async fn set_approval(password: Option<enzui_core::form::SecretText>) -> Result<(), String> {
+    let reply = tokio::task::spawn_blocking(move || match password {
         Some(text) => policy_byte(b'Y', text.expose_secret().as_bytes()),
         None => policy_byte(b'N', b""),
     })
     .await
     .ok()
-    .flatten()
-        == Some(b'1')
+    .flatten();
+    match reply {
+        Some(b'1') => Ok(()),
+        Some(b'2') => Err(tr("shell-that-password-is-not-correct-try-again").into()),
+        _ => Err(tr("shell-fingerprint-preference-failed").into()),
+    }
 }
 
 /// Whether the installed desktop can change greeter fingerprint policy.
@@ -320,7 +327,10 @@ pub enum Progress {
     Stage,
     /// A touch needs repeating, with the reason.
     Retry(Retry),
+    /// The finger is saved; the reader is still being released.
     Done,
+    /// The reader is free again after `Done`.
+    Released,
     Failed(String),
 }
 
@@ -565,7 +575,7 @@ pub fn enroll(finger: String) -> impl iced::futures::Stream<Item = Progress> {
             let result = enroll_into(&finger, &mut output).await;
             let _ = output
                 .send(match result {
-                    Ok(()) => Progress::Done,
+                    Ok(()) => Progress::Released,
                     Err(error) => Progress::Failed(error),
                 })
                 .await;
@@ -626,7 +636,10 @@ async fn enroll_into(
                 continue;
             };
             match result.as_str() {
-                "enroll-completed" => return Ok(()),
+                "enroll-completed" => {
+                    let _ = output.send(Progress::Done).await;
+                    return Ok(());
+                }
                 "enroll-stage-passed" => {
                     let _ = output.send(Progress::Stage).await;
                 }

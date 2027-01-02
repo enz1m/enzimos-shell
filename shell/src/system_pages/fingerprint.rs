@@ -1,25 +1,13 @@
+use super::fingerprint_dialog::{Adding, PASSWORD, Step};
 use super::*;
-use enzimos_shell::fingerprint::{
-    self as reader, FINGERS, Overview, Progress, Retry, finger_label,
-};
+use enzimos_shell::fingerprint::{self as reader, FINGERS, Overview, Progress, finger_label};
 use enzimos_shell::i18n::tr;
-use enzimos_shell::tr;
 use enzui_core::form::SecretText;
+use enzui_core::modal::DismissCause;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+use enzui_widgets::modal_host::{ModalHostEvent, focus_wrap_operation};
 use enzui_widgets::text_field::enz_text_field;
-use iced::Length;
 use iced::widget::{column, row};
-
-/// An enrollment in progress.
-pub(super) struct Enrolling {
-    finger: String,
-    stages: Option<i32>,
-    passed: i32,
-    hint: Option<Retry>,
-    retries: u32,
-    /// Finished: the drawing plays its success animation before the card returns.
-    done: bool,
-}
 
 #[derive(Default)]
 pub(super) struct Fingerprint {
@@ -27,21 +15,20 @@ pub(super) struct Fingerprint {
     loading: bool,
     epoch: u64,
     checked_at: Option<std::time::Instant>,
-    /// The finger chosen for the next enrollment.
-    finger: Option<String>,
-    enrolling: Option<Enrolling>,
-    enrollment_work: Option<iced::task::Handle>,
+    /// The open dialog that adds a finger.
+    pub(super) adding: Option<Adding>,
+    /// Kept after a finger is added until the reader is released.
+    enrollment_work: Option<(u64, iced::task::Handle)>,
     deleting: bool,
     signing_in: bool,
     unlock: bool,
     sign_in: bool,
     approval: reader::Approval,
-    password: Option<SecretText>,
-    saving_approval: bool,
+    pub(super) password: Option<SecretText>,
+    pub(super) saving_approval: bool,
     keyring: reader::KeyringStatus,
     saving_keyring: bool,
     error: Option<String>,
-    added: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -57,32 +44,41 @@ pub(in crate::settings_app) enum FingerprintMessage {
     Password(SecretText),
     SaveApproval,
     CancelApproval,
-    ApprovalSaved(bool, reader::Approval),
-    Choose(String),
+    ApprovalSaved(Result<(), String>, reader::Approval),
+    Add,
+    Choose(&'static str),
+    ChooseAgain,
     Enroll,
-    CancelEnrollment,
+    Close,
+    Host(ModalHostEvent),
     Progress(u64, Progress),
     Delete(Option<String>),
     Deleted(Result<(), String>),
     Unlock(bool),
     SignIn(bool),
     SignInSaved(Result<(), String>, bool),
-    Finished(u64),
+    Added(u64, reader::Approval),
     Keyring(bool),
     KeyringSaved(Result<(), String>, reader::KeyringStatus),
 }
 
-fn wrap(message: FingerprintMessage) -> Parent {
+pub(super) fn wrap(message: FingerprintMessage) -> Parent {
     Parent::System(Message::Fingerprint(message))
 }
 
 impl SettingsApp {
-    pub(in crate::settings_app) fn forget_approval_password(&mut self) {
+    /// Forgets a typed password and cancels an enrollment: fprintd keeps a finger only
+    /// after its last touch and drops the rest when its client disconnects.
+    pub(in crate::settings_app) fn fingerprint_leave(&mut self) {
         let state = &mut self.system.fingerprint;
         state.password = None;
-        state.added = None;
-        if state.approval == reader::Approval::Ask {
-            state.approval = reader::Approval::Disabled;
+        if state.adding.as_ref().is_some_and(|a| a.step == Step::Touch)
+            && let Some((_, work)) = state.enrollment_work.take()
+        {
+            work.abort();
+        }
+        if state.adding.take().is_some() {
+            state.checked_at = None;
         }
     }
 
@@ -109,7 +105,7 @@ impl SettingsApp {
             return Task::none();
         }
         if state.loading
-            || state.enrolling.is_some()
+            || state.adding.is_some()
             || state.deleting
             || state.saving_approval
             || state.signing_in
@@ -127,24 +123,14 @@ impl SettingsApp {
         state.loading = true;
         state.checked_at = Some(std::time::Instant::now());
         state.unlock = reader::unlock_enabled();
-        let added = state.added.is_some() && self.system.backend.writes_allowed;
-        let asking = state.approval == reader::Approval::Ask;
         Task::perform(
             async move {
-                let (result, sign_in, keyring, mut approval) = tokio::join!(
+                let (result, sign_in, keyring, approval) = tokio::join!(
                     reader::read(),
                     reader::startup_enabled(),
                     reader::keyring_status(),
                     reader::approval()
                 );
-                let enrolled = matches!(&result, Ok(info) if !info.enrolled.is_empty());
-                if approval == reader::Approval::Ask {
-                    if !added || !enrolled || !reader::claim_offer().await {
-                        approval = reader::Approval::Disabled;
-                    }
-                } else if asking && enrolled && approval == reader::Approval::Disabled {
-                    approval = reader::Approval::Ask;
-                }
                 (result, sign_in, keyring, approval)
             },
             move |(result, sign_in, keyring, approval)| {
@@ -161,7 +147,8 @@ impl SettingsApp {
         if !self.system.backend.writes_allowed
             && matches!(
                 message,
-                FingerprintMessage::Enroll
+                FingerprintMessage::Add
+                    | FingerprintMessage::Enroll
                     | FingerprintMessage::Delete(_)
                     | FingerprintMessage::Approval(_)
                     | FingerprintMessage::Password(_)
@@ -191,51 +178,50 @@ impl SettingsApp {
                 }
                 Task::none()
             }
+            FingerprintMessage::Add => {
+                if state.loading
+                    || state.adding.is_some()
+                    || state.enrollment_work.is_some()
+                    || state.deleting
+                    || state.signing_in
+                {
+                    return Task::none();
+                }
+                let Some(Ok(overview)) = &state.overview else {
+                    return Task::none();
+                };
+                state.error = None;
+                state.password = None;
+                state.adding = Adding::new(&overview.enrolled);
+                Task::none()
+            }
             FingerprintMessage::Choose(finger) => {
-                self.menu = None;
-                if FINGERS.contains(&finger.as_str()) {
-                    self.system.fingerprint.finger = Some(finger);
+                if let Some(adding) = state.adding.as_mut().filter(|a| a.step == Step::Choose) {
+                    adding.finger = finger;
+                }
+                Task::none()
+            }
+            FingerprintMessage::ChooseAgain => {
+                if let Some(adding) = &mut state.adding
+                    && matches!(adding.step, Step::Failed(_))
+                {
+                    adding.step = Step::Choose;
                 }
                 Task::none()
             }
             FingerprintMessage::Enroll => {
-                if state.loading
-                    || state.enrolling.is_some()
-                    || state.deleting
-                    || state.signing_in
-                    || self.closing
-                {
-                    return Task::none();
-                }
-                let enrolled = state
-                    .overview
-                    .as_ref()
-                    .and_then(|o| o.as_ref().ok())
-                    .map(|o| o.enrolled.clone())
-                    .unwrap_or_default();
-                let Some(finger) = state
-                    .finger
-                    .clone()
-                    .filter(|f| !enrolled.contains(f))
-                    .or_else(|| {
-                        FINGERS
-                            .iter()
-                            .find(|f| !enrolled.iter().any(|e| e == **f))
-                            .map(|f| (*f).to_owned())
-                    })
+                let Some(adding) = state
+                    .adding
+                    .as_mut()
+                    .filter(|a| matches!(a.step, Step::Choose | Step::Failed(_)))
                 else {
                     return Task::none();
                 };
-                state.error = None;
-                state.added = None;
-                state.enrolling = Some(Enrolling {
-                    finger: finger.clone(),
-                    stages: None,
-                    passed: 0,
-                    hint: None,
-                    retries: 0,
-                    done: false,
-                });
+                if self.closing {
+                    return Task::none();
+                }
+                adding.restart();
+                let finger = adding.finger.to_owned();
                 state.epoch = state.epoch.wrapping_add(1);
                 let epoch = state.epoch;
                 if demo {
@@ -252,65 +238,92 @@ impl SettingsApp {
                     wrap(FingerprintMessage::Progress(epoch, progress))
                 })
                 .abortable();
-                state.enrollment_work = Some(handle);
+                state.enrollment_work = Some((epoch, handle));
                 task
             }
-            FingerprintMessage::CancelEnrollment => {
-                if let Some(work) = state.enrollment_work.take() {
-                    work.abort();
+            // A stray press beside the dialog must not throw away the touches so far.
+            FingerprintMessage::Host(ModalHostEvent::Dismissed(DismissCause::Scrim))
+                if state
+                    .adding
+                    .as_ref()
+                    .is_some_and(|a| matches!(a.step, Step::Touch | Step::Password)) =>
+            {
+                Task::none()
+            }
+            FingerprintMessage::Close | FingerprintMessage::Host(ModalHostEvent::Dismissed(_)) => {
+                if state.adding.is_none() || state.saving_approval {
+                    return Task::none();
                 }
-                state.enrolling = None;
+                self.fingerprint_leave();
                 self.fingerprint_read(true)
             }
+            FingerprintMessage::Host(event) => {
+                focus_wrap_operation(event).map_or_else(Task::none, iced::advanced::widget::operate)
+            }
+            FingerprintMessage::Progress(epoch, Progress::Released) => {
+                state.enrollment_work.take_if(|(work, _)| *work == epoch);
+                Task::none()
+            }
             FingerprintMessage::Progress(epoch, progress) => {
-                let Some(enrolling) = state.enrolling.as_mut().filter(|_| epoch == state.epoch)
+                let Some(adding) = state
+                    .adding
+                    .as_mut()
+                    .filter(|a| epoch == state.epoch && a.step == Step::Touch)
                 else {
                     return Task::none();
                 };
                 match progress {
-                    Progress::Started(stages) => enrolling.stages = Some(stages),
+                    Progress::Started(stages) => adding.stages = Some(stages),
                     Progress::Stage => {
-                        enrolling.passed += 1;
-                        enrolling.hint = None;
+                        adding.passed += 1;
+                        adding.hint = None;
                     }
                     Progress::Retry(hint) => {
-                        enrolling.hint = Some(hint);
-                        enrolling.retries += 1;
+                        adding.hint = Some(hint);
+                        adding.retries += 1;
                     }
                     Progress::Done => {
-                        state.added = Some(finger_label(&enrolling.finger).to_owned());
-                        enrolling.done = true;
-                        enrolling.hint = None;
-                        enrolling.passed = enrolling.stages.unwrap_or(enrolling.passed);
-                        state.enrollment_work = None;
-                        state.finger = None;
-                        let epoch = state.epoch;
-                        let hold = if self.tokens().motion.reduced_motion {
-                            std::time::Duration::from_millis(1200)
-                        } else {
-                            std::time::Duration::from_millis(1700)
-                        };
-                        return Task::perform(tokio::time::sleep(hold), move |()| {
-                            wrap(FingerprintMessage::Finished(epoch))
-                        });
+                        adding.step = Step::Added;
+                        if let Some(Ok(overview)) = &mut state.overview {
+                            overview.enrolled.push(adding.finger.to_owned());
+                        }
+                        return Task::perform(
+                            async move {
+                                let approval = reader::approval().await;
+                                // This dialog asks, so the notification must not ask again.
+                                if approval == reader::Approval::Ask {
+                                    reader::claim_offer().await;
+                                }
+                                approval
+                            },
+                            move |approval| wrap(FingerprintMessage::Added(epoch, approval)),
+                        );
                     }
                     Progress::Failed(error) => {
-                        state.error = Some(error);
-                        state.enrolling = None;
+                        adding.fail(error);
                         state.enrollment_work = None;
-                        return self.fingerprint_read(true);
                     }
+                    Progress::Released => {}
+                }
+                Task::none()
+            }
+            FingerprintMessage::Added(epoch, approval) => {
+                if let Some(adding) = state.adding.as_mut().filter(|_| epoch == state.epoch) {
+                    adding.approval = Some(approval);
                 }
                 Task::none()
             }
             FingerprintMessage::Delete(finger) => {
-                if state.loading || state.enrolling.is_some() || state.deleting || state.signing_in
+                if state.loading
+                    || state.adding.is_some()
+                    || state.enrollment_work.is_some()
+                    || state.deleting
+                    || state.signing_in
                 {
                     return Task::none();
                 }
                 state.deleting = true;
                 state.error = None;
-                state.added = None;
                 if demo {
                     if let Some(Ok(overview)) = state.overview.as_mut() {
                         overview
@@ -360,9 +373,11 @@ impl SettingsApp {
             }
             FingerprintMessage::Approval(true) if !demo => {
                 state.error = None;
-                state.approval = reader::Approval::Disabled;
                 state.password = Some(SecretText::new(String::new()));
-                iced::widget::operation::focus("fingerprint-approval-password")
+                if let Some(adding) = &mut state.adding {
+                    adding.step = Step::Password;
+                }
+                iced::widget::operation::focus(PASSWORD)
             }
             FingerprintMessage::Approval(_) | FingerprintMessage::SaveApproval => {
                 let enable = !matches!(message, FingerprintMessage::Approval(false));
@@ -382,6 +397,9 @@ impl SettingsApp {
                 let password = state.password.take().filter(|_| enable);
                 state.saving_approval = true;
                 state.error = None;
+                if let Some(adding) = &mut state.adding {
+                    adding.error = None;
+                }
                 Task::perform(
                     async move {
                         let saved = reader::set_approval(password).await;
@@ -393,10 +411,18 @@ impl SettingsApp {
             FingerprintMessage::ApprovalSaved(saved, value) => {
                 state.saving_approval = false;
                 state.approval = value;
-                if !saved {
-                    state.error = Some(tr("shell-fingerprint-preference-failed").into());
+                let Some(adding) = state.adding.as_mut().filter(|a| a.step == Step::Password)
+                else {
+                    state.error = saved.err();
+                    return Task::none();
+                };
+                adding.error = saved.err();
+                if adding.error.is_none() {
+                    adding.step = Step::Approved;
+                    return Task::none();
                 }
-                Task::none()
+                state.password = Some(SecretText::new(String::new()));
+                iced::widget::operation::focus(PASSWORD)
             }
             FingerprintMessage::SignIn(enabled) if !state.signing_in => {
                 state.error = None;
@@ -414,13 +440,6 @@ impl SettingsApp {
                 )
             }
             FingerprintMessage::SignIn(_) => Task::none(),
-            FingerprintMessage::Finished(epoch) => {
-                if epoch != state.epoch || !state.enrolling.as_ref().is_some_and(|e| e.done) {
-                    return Task::none();
-                }
-                state.enrolling = None;
-                self.fingerprint_read(true)
-            }
             FingerprintMessage::SignInSaved(result, sign_in) => {
                 state.signing_in = false;
                 state.sign_in = sign_in;
@@ -497,6 +516,11 @@ impl SettingsApp {
         Some((overview, overview.reader.as_deref()?))
     }
 
+    pub(super) fn fingerprint_swipes(&self) -> bool {
+        self.fingerprint_reader()
+            .is_some_and(|(overview, _)| overview.swipe)
+    }
+
     pub(in crate::settings_app) fn fingerprint_available(&self) -> bool {
         self.system.fingerprint.overview.is_none() || self.fingerprint_reader().is_some()
     }
@@ -524,7 +548,8 @@ impl SettingsApp {
                 .then(|| rows.into());
         };
         let busy = state.loading
-            || state.enrolling.is_some()
+            || state.adding.is_some()
+            || state.enrollment_work.is_some()
             || state.deleting
             || state.saving_approval
             || state.signing_in
@@ -565,66 +590,28 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        if let Some(enrolling) = &state.enrolling {
-            rows = rows.push(self.enrollment_block(enrolling, overview.swipe));
-        } else {
-            let available: Vec<&str> = FINGERS
-                .iter()
-                .copied()
-                .filter(|f| !overview.enrolled.iter().any(|e| e == f))
-                .collect();
-            if let Some(first) = available.first() {
-                let chosen = state
-                    .finger
-                    .clone()
-                    .filter(|f| available.contains(&f.as_str()))
-                    .unwrap_or_else(|| (*first).to_owned());
-                let choices: Vec<(String, Parent)> = available
-                    .iter()
-                    .map(|f| {
-                        (
-                            finger_label(f).to_owned(),
-                            wrap(FingerprintMessage::Choose((*f).to_owned())),
-                        )
-                    })
-                    .collect();
-                let menu = "users/fingerprint-finger";
-                let add = crate::settings_app::settings_row(tr("shell-fingerprint-add"))
+        if FINGERS
+            .iter()
+            .any(|f| !overview.enrolled.iter().any(|e| e == f))
+        {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-fingerprint-add"))
                     .subtitle(tr("shell-fingerprint-add-detail"))
                     .icon("plus")
-                    .value_menu(
-                        finger_label(&chosen).to_owned(),
-                        self.menu.as_deref() == Some(menu),
-                        Parent::Menu(menu.into(), true),
-                        Parent::Menu(menu.into(), false),
-                        choices,
+                    .control(
+                        enz_button(tr("shell-add"), wrap(FingerprintMessage::Add))
+                            .kind(if overview.enrolled.is_empty() {
+                                ButtonKind::Accent
+                            } else {
+                                ButtonKind::Secondary
+                            })
+                            .size(ButtonSize::Sm)
+                            .id("fingerprint-enroll".into())
+                            .enabled(writable)
+                            .into_element(),
                     )
-                    .into_element();
-                rows = rows.push(
-                    row![
-                        iced::widget::container(add).width(Length::Fill),
-                        enz_button(
-                            tr("shell-fingerprint-start"),
-                            wrap(FingerprintMessage::Enroll)
-                        )
-                        .kind(if overview.enrolled.is_empty() {
-                            ButtonKind::Accent
-                        } else {
-                            ButtonKind::Secondary
-                        })
-                        .size(ButtonSize::Sm)
-                        .id("fingerprint-enroll".into())
-                        .enabled(writable)
-                        .into_element(),
-                    ]
-                    .spacing(4)
-                    .padding(iced::Padding {
-                        right: 10.0,
-                        ..iced::Padding::ZERO
-                    })
-                    .align_y(iced::Alignment::Center),
-                );
-            }
+                    .into_element(),
+            );
         }
         if !overview.enrolled.is_empty() {
             rows = rows
@@ -661,7 +648,7 @@ impl SettingsApp {
         if state.approval != reader::Approval::Unavailable
             && (!overview.enrolled.is_empty() || state.approval == reader::Approval::Enabled)
         {
-            if let Some(password) = &state.password {
+            if let Some(password) = state.password.as_ref().filter(|_| state.adding.is_none()) {
                 rows = rows
                     .push(
                         enz_text_field(
@@ -670,7 +657,7 @@ impl SettingsApp {
                             password.expose_secret(),
                             |text| wrap(FingerprintMessage::Password(SecretText::new(text))),
                         )
-                        .id("fingerprint-approval-password".into())
+                        .id(PASSWORD.into())
                         .secure(true)
                         .on_submit(wrap(FingerprintMessage::SaveApproval))
                         .into_element(),
@@ -690,34 +677,6 @@ impl SettingsApp {
                         ]
                         .spacing(8),
                     );
-            } else if state.approval == reader::Approval::Ask {
-                rows = rows.push(
-                    crate::settings_app::settings_row(tr("shell-fingerprint-ask-approval"))
-                        .subtitle(tr("shell-fingerprint-approval-detail"))
-                        .icon("shield-check")
-                        .control(
-                            row![
-                                enz_button(
-                                    tr("shell-not-now"),
-                                    wrap(FingerprintMessage::Approval(false))
-                                )
-                                .kind(ButtonKind::Secondary)
-                                .size(ButtonSize::Sm)
-                                .enabled(writable)
-                                .into_element(),
-                                enz_button(
-                                    tr("shell-fingerprint-use-sign-in-action"),
-                                    wrap(FingerprintMessage::Approval(true))
-                                )
-                                .kind(ButtonKind::Accent)
-                                .size(ButtonSize::Sm)
-                                .enabled(writable)
-                                .into_element(),
-                            ]
-                            .spacing(8),
-                        )
-                        .into_element(),
-                );
             } else {
                 rows = rows.push(self.approval_switch(writable));
             }
@@ -758,12 +717,6 @@ impl SettingsApp {
                     .tone(BannerTone::Danger)
                     .into_element(),
             );
-        } else if let Some(added) = state.added.as_ref().filter(|_| state.enrolling.is_none()) {
-            card = card.push(
-                enz_banner(tr!("shell-fingerprint-added", "arg0" => added.clone()))
-                    .tone(BannerTone::Success)
-                    .into_element(),
-            );
         }
         card = card.push(rows);
         Some(
@@ -775,86 +728,57 @@ impl SettingsApp {
     }
 }
 
-const CANCEL_HEIGHT: f32 = 24.0;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl SettingsApp {
-    fn enrollment_block<'a>(&self, enrolling: &Enrolling, swipe: bool) -> Element<'a, Parent> {
-        let tokens = self.tokens();
-        let finger = finger_label(&enrolling.finger).to_owned();
-        let total = enrolling.stages.filter(|total| *total > 0);
-        let instruction: String = match (enrolling.done, enrolling.hint, enrolling.stages) {
-            (true, _, _) => tr!("shell-fingerprint-added", "arg0" => finger.clone()),
-            (false, Some(hint), _) => hint.hint(swipe).to_owned(),
-            (false, None, None) => tr("shell-fingerprint-confirm-password").to_owned(),
-            (false, None, Some(_)) if enrolling.passed == 0 && swipe => {
-                tr("shell-fingerprint-swipe").to_owned()
-            }
-            (false, None, Some(_)) if enrolling.passed == 0 => {
-                tr("shell-fingerprint-touch").to_owned()
-            }
-            (false, None, Some(_)) if swipe => tr("shell-fingerprint-swipe-again").to_owned(),
-            (false, None, Some(stages))
-                if stages > 0 && enrolling.passed >= stages - stages / 2 =>
-            {
-                tr("shell-fingerprint-touch-edges").to_owned()
-            }
-            (false, None, Some(_)) => tr("shell-fingerprint-touch-again").to_owned(),
+    #[test]
+    fn a_cancelled_enrollment_ignores_late_touches_and_the_reader_is_released_before_the_next() {
+        let directory = tempfile::tempdir().unwrap();
+        let store =
+            enzimos_shell::settings::Store::at(directory.path().join("settings.json")).unwrap();
+        let mut app = SettingsApp::model(store);
+        app.system.backend.demo = true;
+        app.system.backend.writes_allowed = true;
+        let _ = app.fingerprint_read(true);
+        let send = |app: &mut SettingsApp, message| {
+            let _ = app.fingerprint_message(message);
         };
-        let detail = match total {
-            Some(total) => tr!(
-                "shell-fingerprint-enroll-step",
-                "arg0" => finger,
-                "arg1" => enrolling.passed.min(total).to_string(),
-                "arg2" => total.to_string()
-            ),
-            None => finger,
-        };
-        let progress = total.map_or(0.0, |total| {
-            enrolling.passed.min(total) as f32 / total as f32
-        });
-        let art = enzimos_shell::fingerprint_art::fingerprint_art(
-            enzimos_shell::fingerprint_art::FingerprintArt {
-                progress,
-                retries: enrolling.retries,
-                done: enrolling.done,
-                waiting: total.is_some() && enrolling.passed == 0,
-                reduced_motion: tokens.motion.reduced_motion,
-            },
-            self.text_px(104.0),
-            detail.clone(),
+        let enrolled = |app: &SettingsApp| app.fingerprint_reader().unwrap().0.enrolled.len();
+
+        send(&mut app, FingerprintMessage::Add);
+        send(&mut app, FingerprintMessage::Enroll);
+        let cancelled = app.system.fingerprint.epoch;
+        send(&mut app, FingerprintMessage::Close);
+        send(&mut app, FingerprintMessage::Add);
+        send(&mut app, FingerprintMessage::Enroll);
+        send(
+            &mut app,
+            FingerprintMessage::Progress(cancelled, Progress::Done),
         );
-        let mut block = column![
-            art,
-            enz_text(instruction)
-                .size(TextSize::Headline)
-                .align(enzui_widgets::text::TextAlign::Center)
-                .into_element(),
-        ]
-        .spacing(10)
-        .align_x(iced::Alignment::Center)
-        .width(Length::Fill);
-        block = block.push(
-            enz_text(detail)
-                .size(TextSize::Footnote)
-                .muted_on(tokens.palette.surface)
-                .align(enzui_widgets::text::TextAlign::Center)
-                .into_element(),
+        assert_eq!(enrolled(&app), 1);
+
+        let current = app.system.fingerprint.epoch;
+        send(
+            &mut app,
+            FingerprintMessage::Progress(current, Progress::Done),
         );
-        // Keeps Cancel's height so the drawing holds still during the success animation.
-        block = block.push(if enrolling.done {
-            Element::from(iced::widget::Space::new().height(CANCEL_HEIGHT))
-        } else {
-            enz_button(
-                tr("shell-cancel"),
-                wrap(FingerprintMessage::CancelEnrollment),
-            )
-            .kind(ButtonKind::Secondary)
-            .size(ButtonSize::Sm)
-            .into_element()
-        });
-        iced::widget::container(block)
-            .padding([18, 12])
-            .width(Length::Fill)
-            .into()
+        send(
+            &mut app,
+            FingerprintMessage::Added(current, reader::Approval::Ask),
+        );
+        assert_eq!(enrolled(&app), 2);
+        let (_, release) = Task::<()>::none().abortable();
+        app.system.fingerprint.enrollment_work = Some((current, release));
+        send(&mut app, FingerprintMessage::Close);
+        send(&mut app, FingerprintMessage::Add);
+        assert!(app.system.fingerprint.adding.is_none());
+        send(
+            &mut app,
+            FingerprintMessage::Progress(current, Progress::Released),
+        );
+        send(&mut app, FingerprintMessage::Add);
+        assert!(app.system.fingerprint.adding.is_some());
+        assert_eq!(app.system.fingerprint.approval, reader::Approval::Disabled);
     }
 }

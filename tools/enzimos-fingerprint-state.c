@@ -40,15 +40,15 @@ fail:
 static int verify_password(const char *user, char *password)
 {
     if (!*password)
-        return 0;
+        return PAM_AUTH_ERR;
     pam_handle_t *pam = NULL;
     const struct pam_conv conv = {password_conversation, password};
     int result = pam_start("enzimos-lock", user, &conv, &pam);
     if (result != PAM_SUCCESS)
-        return 0;
+        return result;
     result = pam_authenticate(pam, PAM_DISALLOW_NULL_AUTHTOK);
     pam_end(pam, result);
-    return result == PAM_SUCCESS;
+    return result;
 }
 
 static int save_admin(const struct fp_account *account, int enabled)
@@ -136,16 +136,18 @@ int main(void)
     if ((request[0] == 'Y' && length > 1) || (request[0] == 'N' && length == 1)) {
         struct fp_account current;
         int enable = request[0] == 'Y';
-        int ok = (!enable || (verify_password(account.name, request + 1) && enrollment(&account) == 1)) &&
+        int password = enable ? verify_password(account.name, request + 1) : PAM_SUCCESS;
+        int ok = password == PAM_SUCCESS && (!enable || enrollment(&account) == 1) &&
             fp_account(NULL, uid, &current) && !strcmp(account.name, current.name) &&
             !strcmp(account.verifier, current.verifier) && save_admin(&account, enable);
         explicit_bzero(request, sizeof(request));
-        return fputc(ok ? '1' : '0', stdout) == EOF;
+        // Only a refused password answers 2.
+        return fputc(ok ? '1' : password == PAM_AUTH_ERR ? '2' : '0', stdout) == EOF;
     }
     enum fp_status status = FP_NEEDS_PASSWORD;
     if (request[0] == 'P' && length > 1) {
         struct fp_account current;
-        if (verify_password(account.name, request + 1) && fp_account(NULL, uid, &current) &&
+        if (verify_password(account.name, request + 1) == PAM_SUCCESS && fp_account(NULL, uid, &current) &&
             !strcmp(account.name, current.name) && !strcmp(account.verifier, current.verifier))
             status = fp_receipt(&current, FP_PASSWORD);
     } else if (request[0] == 'O' && length == 1) {

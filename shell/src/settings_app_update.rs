@@ -912,6 +912,7 @@ impl SettingsApp {
                 let displays = self.revert_display_on_close();
                 self.file_chooser_leave();
                 self.startup.close();
+                self.fingerprint_leave();
                 self.sandbox_leave();
                 self.developer_leave();
                 self.remote_leave();

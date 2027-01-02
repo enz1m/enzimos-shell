@@ -17,6 +17,7 @@ mod drivers;
 mod enzimos;
 mod face_unlock;
 mod fingerprint;
+mod fingerprint_dialog;
 mod firmware;
 mod forms;
 pub(super) use forms::CertificateFor;
@@ -359,6 +360,10 @@ fn refresh(panel: Panel) -> Option<Duration> {
         Panel::Updates | Panel::Apps => Some(Duration::from_secs(30)),
         _ => Some(Duration::from_secs(5)),
     }
+}
+
+pub(super) fn fingerprint_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {
+    fingerprint::wrap(fingerprint::FingerprintMessage::Host(event))
 }
 
 pub(super) fn recovery_key_host(event: enzui_widgets::modal_host::ModalHostEvent) -> Parent {

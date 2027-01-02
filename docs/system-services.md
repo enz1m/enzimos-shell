@@ -204,7 +204,7 @@ and [compositor admission](privileged-clients.md).
   policy in PCR 7. NV-based unlock lacks a boot-policy binding and is off on
   boards that ship with an unlocked bootloader.
 - **Administrator prompts** offer fingerprints independently of sign-in. Settings
-  asks after enrollment. For existing prints the first successful approval with
+  asks in the dialog that adds a finger. For existing prints the first successful approval with
   the user's own password schedules a notification after the prompt closes.
   Settings posts it because the protected authentication process cannot
   expose its executable to the desktop notification identity check.

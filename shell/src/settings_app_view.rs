@@ -292,6 +292,7 @@ impl SettingsApp {
             Assistant,
             Background,
             RecoveryKey,
+            Fingerprint,
         }
         let (dialog, label, open) = if let Some(dialog) = self.background_details_dialog() {
             (
@@ -301,6 +302,8 @@ impl SettingsApp {
             )
         } else if let Some(dialog) = self.recovery_key_dialog() {
             (Some(dialog), tr("shell-recovery-key"), Open::RecoveryKey)
+        } else if let Some(dialog) = self.fingerprint_dialog() {
+            (Some(dialog), tr("shell-fingerprint-add"), Open::Fingerprint)
         } else if let Some(dialog) = self.app_permissions_dialog() {
             (Some(dialog), tr("shell-app-permissions"), Open::Permissions)
         } else if let Some(dialog) = self.plugin_details_dialog() {
@@ -334,6 +337,7 @@ impl SettingsApp {
                     Message::Background(background_settings::Message::DetailHost(event))
                 }
                 Open::RecoveryKey => system_pages::recovery_key_host(event),
+                Open::Fingerprint => system_pages::fingerprint_host(event),
             })
             .label(label);
         let page = match self

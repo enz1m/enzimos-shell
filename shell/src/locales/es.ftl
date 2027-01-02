@@ -5570,6 +5570,7 @@ shell-fingerprint-start = Empezar
 shell-fingerprint-touch = Toca el lector con este dedo
 shell-fingerprint-swipe = Desliza este dedo por el lector
 shell-fingerprint-touch-again = Levanta el dedo y vuelve a tocar el lector
+shell-fingerprint-touch-edges = Toca el lector en distintos ángulos para escanear los bordes del dedo.
 shell-fingerprint-swipe-again = Vuelve a deslizarlo
 shell-fingerprint-added = Se añadió { $arg0 }.
 shell-fingerprint-reader = Lector de huellas

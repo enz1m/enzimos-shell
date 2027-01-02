@@ -5594,6 +5594,7 @@ shell-fingerprint-start = Mulai
 shell-fingerprint-touch = Sentuh pembaca dengan jari ini
 shell-fingerprint-swipe = Geser jari ini ke pembaca
 shell-fingerprint-touch-again = Angkat jari Anda dan sentuh pembaca lagi
+shell-fingerprint-touch-edges = Sentuh pembaca dari berbagai sudut untuk memindai tepi jari Anda.
 shell-fingerprint-swipe-again = Geser lagi
 shell-fingerprint-added = { $arg0 } telah ditambahkan.
 shell-fingerprint-reader = Pembaca sidik jari

@@ -5597,6 +5597,7 @@ shell-fingerprint-start = শুরু করুন
 shell-fingerprint-touch = এই আঙুল দিয়ে পাঠককে স্পর্শ করুন
 shell-fingerprint-swipe = পাঠক জুড়ে এই আঙুল সোয়াইপ করুন
 shell-fingerprint-touch-again = আপনার আঙুল তুলুন এবং আবার পাঠক স্পর্শ করুন
+shell-fingerprint-touch-edges = আঙুলের প্রান্তগুলো স্ক্যান করতে বিভিন্ন কোণ থেকে সেন্সর স্পর্শ করুন।
 shell-fingerprint-swipe-again = আবার সোয়াইপ করুন
 shell-fingerprint-added = { $arg0 } যোগ করা হয়েছে।
 shell-fingerprint-reader = আঙুলের ছাপ পাঠক

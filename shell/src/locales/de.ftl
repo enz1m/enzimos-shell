@@ -5571,6 +5571,7 @@ shell-fingerprint-start = Starten
 shell-fingerprint-touch = Berühren Sie den Sensor mit diesem Finger
 shell-fingerprint-swipe = Ziehen Sie diesen Finger über den Sensor
 shell-fingerprint-touch-again = Heben Sie den Finger an und berühren Sie den Sensor erneut
+shell-fingerprint-touch-edges = Berühren Sie den Sensor aus verschiedenen Winkeln, um auch die Fingerränder zu erfassen.
 shell-fingerprint-swipe-again = Ziehen Sie den Finger erneut über den Sensor
 shell-fingerprint-added = { $arg0 } wurde hinzugefügt.
 shell-fingerprint-reader = Fingerabdrucksensor

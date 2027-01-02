@@ -5616,6 +5616,7 @@ shell-fingerprint-start = Rozpocznij
 shell-fingerprint-touch = Dotknij czytnika tym palcem
 shell-fingerprint-swipe = Przesuń tym palcem po czytniku
 shell-fingerprint-touch-again = Podnieś palec i ponownie dotknij czytnika
+shell-fingerprint-touch-edges = Przykładaj palec pod różnymi kątami, aby zeskanować jego krawędzie.
 shell-fingerprint-swipe-again = Przesuń ponownie
 shell-fingerprint-added = Dodano: { $arg0 }.
 shell-fingerprint-reader = Czytnik linii papilarnych

@@ -793,6 +793,11 @@ impl SettingsApp {
                 tr("shell-fingerprint-touch").to_owned()
             }
             (false, None, Some(_)) if swipe => tr("shell-fingerprint-swipe-again").to_owned(),
+            (false, None, Some(stages))
+                if stages > 0 && enrolling.passed >= stages - stages / 2 =>
+            {
+                tr("shell-fingerprint-touch-edges").to_owned()
+            }
             (false, None, Some(_)) => tr("shell-fingerprint-touch-again").to_owned(),
         };
         let detail = match total {

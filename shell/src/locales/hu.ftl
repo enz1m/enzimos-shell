@@ -5558,6 +5558,7 @@ shell-fingerprint-start = Kezdés
 shell-fingerprint-touch = Érintse meg az olvasót ezzel az ujjával
 shell-fingerprint-swipe = Húzza végig ezt az ujját az olvasón
 shell-fingerprint-touch-again = Emelje fel az ujját, és érintse meg újra az olvasót
+shell-fingerprint-touch-edges = Érintse meg az érzékelőt különböző szögekből, hogy az ujja széleit is beolvassa.
 shell-fingerprint-swipe-again = Húzza végig újra
 shell-fingerprint-added = { $arg0 } hozzáadva.
 shell-fingerprint-reader = Ujjlenyomat-olvasó

@@ -5594,6 +5594,7 @@ shell-fingerprint-start = 开始
 shell-fingerprint-touch = 用此手指触摸读卡器
 shell-fingerprint-swipe = 将此手指滑过阅读器
 shell-fingerprint-touch-again = 抬起手指并再次触摸读卡器
+shell-fingerprint-touch-edges = 请从不同角度触碰传感器，以扫描手指边缘。
 shell-fingerprint-swipe-again = 再次滑动
 shell-fingerprint-added = 添加了 { $arg0 }。
 shell-fingerprint-reader = 指纹识别器

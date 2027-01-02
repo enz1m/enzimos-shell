@@ -5620,6 +5620,7 @@ shell-fingerprint-start = Start
 shell-fingerprint-touch = Touch the reader with this finger
 shell-fingerprint-swipe = Swipe this finger across the reader
 shell-fingerprint-touch-again = Lift your finger and touch the reader again
+shell-fingerprint-touch-edges = Touch at different angles to scan the edges of your finger.
 shell-fingerprint-swipe-again = Swipe again
 shell-fingerprint-added = { $arg0 } was added.
 shell-fingerprint-reader = Fingerprint reader

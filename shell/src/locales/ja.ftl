@@ -5594,6 +5594,7 @@ shell-fingerprint-start = 開始
 shell-fingerprint-touch = この指でリーダーにタッチしてください
 shell-fingerprint-swipe = この指をリーダー上でスワイプします
 shell-fingerprint-touch-again = 指を離して、もう一度リーダーにタッチしてください
+shell-fingerprint-touch-edges = 指の端まで読み取れるように、角度を変えてセンサーに触れてください。
 shell-fingerprint-swipe-again = もう一度スワイプします
 shell-fingerprint-added = { $arg0 } が追加されました。
 shell-fingerprint-reader = 指紋リーダー

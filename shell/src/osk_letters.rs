@@ -75,6 +75,45 @@ pub fn shifted(key: &str) -> String {
     }
 }
 
+/// The accented forms of each plain letter, most used first.
+const ACCENTS: [(&str, &str); 18] = [
+    ("a", "áàâäãåāăąæ"),
+    ("c", "çćčċ"),
+    ("d", "ďđð"),
+    ("e", "éèêëēėęě"),
+    ("g", "ğģġ"),
+    ("h", "ħ"),
+    ("i", "íìîïīįı"),
+    ("k", "ķ"),
+    ("l", "łľļĺ"),
+    ("n", "ñńňņ"),
+    ("o", "óöőôòõøōœ"),
+    ("r", "řŕ"),
+    ("s", "ßśšşș"),
+    ("t", "ťțţþ"),
+    ("u", "úüűùûūůų"),
+    ("w", "ŵ"),
+    ("y", "ýÿŷ"),
+    ("z", "žźż"),
+];
+
+/// What holding the letter key `label` offers: the letter itself, then its
+/// accented forms in the same case. Empty when it has none.
+pub fn held_letters(label: &str) -> Vec<String> {
+    let plain = label.to_lowercase();
+    let Some((_, accents)) = ACCENTS.iter().find(|(letter, _)| *letter == plain) else {
+        return Vec::new();
+    };
+    let capital = plain != label;
+    let forms = accents.chars().map(|c| match c {
+        'ı' if capital => "İ".to_owned(),
+        'ß' if capital => "ẞ".to_owned(),
+        _ if capital => shifted(&c.to_string()),
+        _ => c.to_string(),
+    });
+    std::iter::once(label.to_owned()).chain(forms).collect()
+}
+
 /// Translates XKB descriptions in the Shell's currently selected language.
 pub fn layout_name_translator() -> impl for<'a> Fn(&'a str) -> &'a str {
     static CATALOGS: [OnceLock<HashMap<String, String>>; crate::i18n::LABEL_LANGUAGES] =

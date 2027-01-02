@@ -1,5 +1,6 @@
 use super::*;
-use enzimos_shell::osk_letters::{OskLetters, shifted};
+use enzimos_shell::osk_hold::{HeldKeys, Hold};
+use enzimos_shell::osk_letters::{OskLetters, held_letters, shifted};
 use enzui_widgets::focus_button::{FocusButton, FocusStatus, focus_button_maybe};
 use iced::widget::{column, row, stack};
 
@@ -29,6 +30,7 @@ impl Ui {
             self.letters.as_deref().unwrap_or(&us).rows.clone()
         };
         let gap = 6.0 * size.width;
+        let mut holds = Vec::new();
         let mut keys = column![].spacing(gap).align_x(Alignment::Center);
         for (index, line) in rows.into_iter().enumerate() {
             let mut row = row![].spacing(gap);
@@ -48,8 +50,19 @@ impl Ui {
                     self.shift,
                 ));
             }
-            for c in line {
+            let first = usize::from(index == 3);
+            if index == 3 {
+                holds.push((
+                    (index, first + line.len()),
+                    Hold::Repeat(Message::Osk(Osk::Backspace)),
+                ));
+            }
+            for (place, c) in line.into_iter().enumerate() {
                 let label = if self.shift { shifted(&c) } else { c };
+                let letters = held_letters(&label);
+                if !letters.is_empty() {
+                    holds.push(((index, first + place), Hold::Letters(letters)));
+                }
                 row = row.push(key(
                     label.clone(),
                     Some(Message::Osk(Osk::Text(label))),
@@ -93,6 +106,29 @@ impl Ui {
                 ),
             ]
             .spacing(gap),
+        );
+        if !self.keyboard {
+            holds.clear();
+        }
+        let (pane, ink) = (*glass, glass.ink);
+        let keys = HeldKeys::new(
+            keys,
+            holds,
+            (40.0 * size.width, gap),
+            move |letter, width, active| {
+                let message = Message::Osk(Osk::Text(letter.clone()));
+                self::key(
+                    ink,
+                    letter,
+                    Some(message),
+                    width,
+                    size.height,
+                    alpha,
+                    active,
+                )
+            },
+            move |row| frosted(&pane, row, 11.0, alpha),
+            |letter| Message::Osk(Osk::Text(letter)),
         );
         frosted(
             glass,

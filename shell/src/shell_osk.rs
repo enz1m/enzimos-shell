@@ -1,7 +1,8 @@
 use super::{Message, Shell, window_settings};
 use enzimos_shell::compositor::ControlGeometry;
 use enzimos_shell::i18n::tr;
-use enzimos_shell::osk_letters::{OskLetters, shifted};
+use enzimos_shell::osk_hold::{HeldKeys, Hold};
+use enzimos_shell::osk_letters::{OskLetters, held_letters, shifted};
 use enzimos_shell::shortcut_map::KeyLabels;
 use enzimos_shell::virtual_keyboard::Named;
 use enzui_widgets::text::enz_text;
@@ -198,18 +199,13 @@ impl Shell {
         };
         let scale = key_scale(&rows, self.osk.symbols, self.osk.width);
         let horizontal_gap = GAP * scale;
-        let key = |label: String,
-                   message: OskMessage,
-                   width: f32,
-                   active: bool,
-                   name: &str|
-         -> Element<'_, Message> {
+        let face = move |label: String, message: OskMessage, width: f32, active: bool| {
             let face = container(
                 enz_text(label)
                     .size_px(enzui_theme::text_scale::effective().apply_px(17.0))
                     .into_element(),
             )
-            .center_x(width * scale)
+            .center_x(width)
             .center_y(44)
             .style(move |_| container::Style {
                 background: Some(
@@ -227,10 +223,19 @@ impl Shell {
                 ..Default::default()
             });
             enzui_widgets::clickable::enz_clickable(face, Message::Osk(message))
+        };
+        let key = |label: String,
+                   message: OskMessage,
+                   width: f32,
+                   active: bool,
+                   name: &str|
+         -> Element<'_, Message> {
+            face(label, message, width * scale, active)
                 .aria_label(name.to_owned())
                 .id(format!("osk-{name}").into())
                 .into_element()
         };
+        let mut holds = Vec::new();
         let mut keys = column![].spacing(GAP).align_x(iced::Alignment::Center);
         for (index, line) in rows.iter().enumerate() {
             let mut keyrow = row![].spacing(horizontal_gap);
@@ -243,12 +248,17 @@ impl Shell {
                     enzimos_shell::i18n::tr("shell-key-shift"),
                 ));
             }
-            for c in line {
+            let first = usize::from(index == 3 && !self.osk.symbols);
+            for (place, c) in line.iter().enumerate() {
                 let label = if self.osk.shift {
                     shifted(c)
                 } else {
                     c.clone()
                 };
+                let letters = held_letters(&label);
+                if !letters.is_empty() {
+                    holds.push(((index, first + place), Hold::Letters(letters)));
+                }
                 keyrow = keyrow.push(key(
                     label.clone(),
                     OskMessage::Text(label.clone()),
@@ -258,6 +268,10 @@ impl Shell {
                 ));
             }
             if index == 3 {
+                holds.push((
+                    (index, first + line.len()),
+                    Hold::Repeat(Message::Osk(OskMessage::Key(Named::Backspace))),
+                ));
                 keyrow = keyrow.push(key(
                     "⌫".into(),
                     OskMessage::Key(Named::Backspace),
@@ -326,6 +340,48 @@ impl Shell {
                 ),
             ]
             .spacing(horizontal_gap),
+        );
+        for (index, arrow) in [(3, Named::Left), (4, Named::Right)] {
+            holds.push((
+                (rows.len(), index),
+                Hold::Repeat(Message::Osk(OskMessage::Key(arrow))),
+            ));
+        }
+        let (pane, rim) = (palette.surface_elevated, palette.border);
+        let keys = HeldKeys::new(
+            keys,
+            holds,
+            (KEY * scale, horizontal_gap),
+            move |letter, width, active| {
+                face(
+                    letter.clone(),
+                    OskMessage::Text(letter.clone()),
+                    width,
+                    active,
+                )
+                .id(format!("osk-held-{letter}").into())
+                .aria_label(letter)
+                .into_element()
+            },
+            move |row| {
+                container(row)
+                    .style(move |_| container::Style {
+                        background: Some(pane.into()),
+                        border: iced::Border {
+                            radius: 12.0.into(),
+                            width: 1.0,
+                            color: rim,
+                        },
+                        shadow: iced::Shadow {
+                            color: iced::Color::from_rgba(0.0, 0.0, 0.0, 0.25),
+                            offset: iced::Vector::new(0.0, 2.0),
+                            blur_radius: 10.0,
+                        },
+                        ..Default::default()
+                    })
+                    .into()
+            },
+            |letter| Message::Osk(OskMessage::Text(letter)),
         );
         let body = container(keys)
             .center(Length::Fill)

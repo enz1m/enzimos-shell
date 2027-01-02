@@ -79,15 +79,15 @@ pub enum Named {
     Down,
 }
 impl Named {
-    fn keysym(self) -> &'static str {
+    fn code(self) -> u32 {
         match self {
-            Self::Backspace => "BackSpace",
-            Self::Enter => "Return",
-            Self::Tab => "Tab",
-            Self::Left => "Left",
-            Self::Right => "Right",
-            Self::Up => "Up",
-            Self::Down => "Down",
+            Self::Backspace => 14,
+            Self::Enter => 28,
+            Self::Tab => 15,
+            Self::Left => 105,
+            Self::Right => 106,
+            Self::Up => 103,
+            Self::Down => 108,
         }
     }
 }
@@ -131,8 +131,15 @@ pub fn type_text(text: &str) -> Result<(), String> {
 
 /// Presses and releases `key` in the focused window. Blocking.
 pub fn press(key: Named) -> Result<(), String> {
-    send(&[key.keysym().to_owned()])
+    let mut typing = Typing::start(US_KEYS)?;
+    typing.keyboard.key(0, key.code(), 1);
+    typing.keyboard.key(1, key.code(), 0);
+    typing.sync()?;
+    typing.finish()
 }
+
+/// Ordinary key codes and a US layout: X11 apps, GTK 3 and terminals read either one.
+const US_KEYS: &str = "xkb_keymap {\nxkb_keycodes { include \"evdev+aliases(qwerty)\" };\nxkb_types { include \"complete\" };\nxkb_compat { include \"complete\" };\nxkb_symbols { include \"pc+us+inet(evdev)\" };\n};\n";
 
 /// A virtual keyboard with its keymap set.
 struct Typing {
@@ -213,10 +220,7 @@ pub fn paste(shift: bool) -> Result<(), String> {
     const V_KEY: u32 = 47;
     const SHIFT: u32 = 1;
     const CONTROL: u32 = 4;
-    // Ordinary key codes and a US layout: X11 apps and terminals read either one.
-    let mut typing = Typing::start(
-        "xkb_keymap {\nxkb_keycodes { include \"evdev+aliases(qwerty)\" };\nxkb_types { include \"complete\" };\nxkb_compat { include \"complete\" };\nxkb_symbols { include \"pc+us+inet(evdev)\" };\n};\n",
-    )?;
+    let mut typing = Typing::start(US_KEYS)?;
     let start = std::time::Instant::now();
     let mut held = Vec::from([(CONTROL_KEY, CONTROL)]);
     if shift {

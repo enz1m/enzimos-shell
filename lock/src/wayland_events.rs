@@ -362,7 +362,20 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                 pointer.release();
                 state.pointer_serial = None;
                 state.pointer_activity = None;
-                state.pointer_surface = None;
+                // A button held on a device that goes away is never released.
+                if let Some(surface) = state
+                    .pointer_surface
+                    .take()
+                    .and_then(|i| state.surfaces.get_mut(i))
+                {
+                    use iced::mouse::{Button, Cursor, Event};
+                    surface.cursor = Cursor::Unavailable;
+                    surface.events.extend(
+                        [Event::ButtonReleased(Button::Left), Event::CursorLeft]
+                            .map(iced::Event::Mouse),
+                    );
+                    state.input = true;
+                }
                 state.pointer_origin = None;
             }
             if caps.contains(wl_seat::Capability::Touch) {

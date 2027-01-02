@@ -47,6 +47,8 @@ pub(in crate::settings_app) enum FingerprintMessage {
     ApprovalSaved(Result<(), String>, reader::Approval),
     Add,
     Choose(&'static str),
+    /// Show the left hand, or the right one.
+    Hand(bool),
     ChooseAgain,
     Enroll,
     Close,
@@ -196,8 +198,17 @@ impl SettingsApp {
                 Task::none()
             }
             FingerprintMessage::Choose(finger) => {
-                if let Some(adding) = state.adding.as_mut().filter(|a| a.step == Step::Choose) {
+                if let Some(adding) = state.adding.as_mut()
+                    && adding.step == Step::Choose
+                    && adding.is_free(finger)
+                {
                     adding.finger = finger;
+                }
+                Task::none()
+            }
+            FingerprintMessage::Hand(left) => {
+                if let Some(adding) = state.adding.as_mut().filter(|a| a.step == Step::Choose) {
+                    adding.show_hand(left);
                 }
                 Task::none()
             }

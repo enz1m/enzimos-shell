@@ -78,6 +78,7 @@ pub mod drives;
 pub mod emoji;
 pub mod face_unlock;
 pub mod fingerprint;
+pub mod finger_hand;
 pub mod fingerprint_art;
 pub mod firmware;
 pub mod hardware_drivers;

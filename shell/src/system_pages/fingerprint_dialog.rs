@@ -1,25 +1,45 @@
 //! The dialog that adds a finger and then offers it for administrator prompts.
+//!
+//! The hand stands beside the text and runs to the dialog's lower edge, so this dialog
+//! sets its own insets.
 
 use super::fingerprint::{FingerprintMessage, wrap};
 use super::{Parent, SettingsApp};
+use enzimos_shell::finger_hand::FingerHand;
 use enzimos_shell::fingerprint::{Approval, FINGERS, Retry, finger_label};
-use enzimos_shell::fingerprint_art::{FingerprintArt, fingerprint_art};
+use enzimos_shell::fingerprint_art::FingerprintArt;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzui_core::form::SecretText;
 use enzui_widgets::{
     button::{ButtonKind, EnzButton, enz_button},
     keyed_column::keyed_column,
-    min_height::min_height,
-    radio_group::{RadioChoice, enz_radio_group_keyed},
-    text::{TextAlign, TextSize, TextTone, enz_text},
+    text::{TextSize, TextTone, enz_text},
     text_field::enz_text_field,
+    view_switcher::{SwitcherPage, enz_view_switcher},
 };
-use iced::widget::{Space, column, container, row};
-use iced::{Alignment, Element, Length};
+use iced::alignment::Horizontal;
+use iced::widget::{column, container, row};
+use iced::{Element, Length, Padding, Size};
 
 pub(super) const PASSWORD: &str = "fingerprint-approval-password";
-const ART: f32 = 120.0;
+const INSET: f32 = 22.0;
+/// From the thumb to the little finger.
+const HAND: [&str; 5] = [
+    "thumb",
+    "index-finger",
+    "middle-finger",
+    "ring-finger",
+    "little-finger",
+];
+
+fn on_hand(left: bool, place: usize) -> &'static str {
+    let side = if left { "left-" } else { "right-" };
+    FINGERS
+        .into_iter()
+        .find(|finger| finger.strip_prefix(side) == Some(HAND[place]))
+        .unwrap_or(FINGERS[0])
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Step {
@@ -31,13 +51,10 @@ pub(super) enum Step {
     Approved,
 }
 
-type Hand = Vec<RadioChoice<'static, &'static str>>;
-
 pub(super) struct Adding {
     pub(super) step: Step,
     pub(super) finger: &'static str,
-    left: Hand,
-    right: Hand,
+    added: Vec<String>,
     pub(super) stages: Option<i32>,
     pub(super) passed: i32,
     pub(super) hint: Option<Retry>,
@@ -50,38 +67,13 @@ pub(super) struct Adding {
 impl Adding {
     /// `None` when every finger is already added.
     pub(super) fn new(enrolled: &[String]) -> Option<Self> {
-        let free = |finger: &str| !enrolled.iter().any(|e| e == finger);
-        let finger = FINGERS.iter().copied().find(|f| free(f))?;
-        let hand = |side: &str| {
-            [
-                "thumb",
-                "index-finger",
-                "middle-finger",
-                "ring-finger",
-                "little-finger",
-            ]
-            .iter()
-            .filter_map(|name| {
-                FINGERS
-                    .iter()
-                    .copied()
-                    .find(|f| f.strip_prefix(side) == Some(name))
-            })
-            .map(|f| {
-                if free(f) {
-                    RadioChoice::new(f, f, finger_label(f))
-                } else {
-                    let label = tr!("shell-fingerprint-finger-added", "arg0" => finger_label(f));
-                    RadioChoice::with_label(f, f, label).disabled()
-                }
-            })
-            .collect()
-        };
+        let finger = FINGERS
+            .into_iter()
+            .find(|finger| !enrolled.iter().any(|e| e == finger))?;
         Some(Self {
             step: Step::Choose,
             finger,
-            left: hand("left-"),
-            right: hand("right-"),
+            added: enrolled.to_vec(),
             stages: None,
             passed: 0,
             hint: None,
@@ -89,6 +81,36 @@ impl Adding {
             approval: None,
             error: None,
         })
+    }
+
+    pub(super) fn is_free(&self, finger: &str) -> bool {
+        !self.added.iter().any(|added| added == finger)
+    }
+
+    fn left(&self) -> bool {
+        self.finger.starts_with("left-")
+    }
+
+    fn place(&self) -> usize {
+        (0..HAND.len())
+            .find(|place| on_hand(self.left(), *place) == self.finger)
+            .unwrap_or_default()
+    }
+
+    /// Keeps the same finger on the other hand, or takes its first free one.
+    pub(super) fn show_hand(&mut self, left: bool) {
+        let same = on_hand(left, self.place());
+        let side = if left { "left-" } else { "right-" };
+        if let Some(finger) = std::iter::once(same)
+            .chain(
+                FINGERS
+                    .into_iter()
+                    .filter(|finger| finger.starts_with(side)),
+            )
+            .find(|finger| self.is_free(finger))
+        {
+            self.finger = finger;
+        }
     }
 
     /// Starts the touches over for the chosen finger.
@@ -107,6 +129,27 @@ impl Adding {
 
     fn total(&self) -> Option<i32> {
         self.stages.filter(|total| *total > 0)
+    }
+
+    fn progress(&self) -> f32 {
+        self.total()
+            .map_or(0.0, |total| self.passed.min(total) as f32 / total as f32)
+    }
+
+    fn status(&self) -> String {
+        let finger = finger_label(self.finger);
+        match self.total() {
+            _ if matches!(self.step, Step::Added | Step::Approved) => {
+                tr!("shell-fingerprint-added", "arg0" => finger)
+            }
+            Some(total) if self.step == Step::Touch => tr!(
+                "shell-fingerprint-enroll-step",
+                "arg0" => finger,
+                "arg1" => self.passed.min(total).to_string(),
+                "arg2" => total.to_string()
+            ),
+            _ => finger.to_owned(),
+        }
     }
 
     fn offers_approval(&self) -> bool {
@@ -138,15 +181,12 @@ fn button<'a>(
         .id(id.into())
 }
 
-fn centred<'a>(
+fn aside<'a>(
     text: impl Into<String>,
     size: TextSize,
     tone: Option<TextTone>,
 ) -> Element<'a, Parent> {
-    let text = enz_text(text.into())
-        .size(size)
-        .wrap(true)
-        .align(TextAlign::Center);
+    let text = enz_text(text.into()).size(size).wrap(true);
     match tone {
         Some(tone) => text.tone(tone),
         None => text,
@@ -157,41 +197,60 @@ fn centred<'a>(
 impl SettingsApp {
     pub(in crate::settings_app) fn fingerprint_dialog(&self) -> Option<Element<'_, Parent>> {
         let adding = self.system.fingerprint.adding.as_ref()?;
+        let password = adding.step == Step::Password;
         let title = match adding.step {
             Step::Password | Step::Approved => "shell-fingerprint-use-approval",
             _ => "shell-fingerprint-add",
         };
-        let body = match &adding.step {
+        let content = match adding.step {
             Step::Choose => self.finger_choice(adding),
             Step::Password => self.approval_confirmation(adding),
             _ => self.touch_progress(adding),
         };
-        // One height for every step, so the drawing and the buttons hold still.
-        let body = min_height(body, ART + 16.0 + self.text_px(120.0));
-        // Keyed, so each view starts at the top while the drawing keeps moving.
-        let view = match adding.step {
-            Step::Choose => "choose",
-            Step::Password => "password",
-            _ => "touch",
-        };
-        let body = keyed_column(vec![(
-            view.to_owned(),
-            enzui_widgets::scrollable(body)
+        let text = column![
+            enzui_widgets::scrollable(content)
                 .id("fingerprint-dialog-body")
-                .into(),
+                .height(Length::Fill),
+            self.fingerprint_buttons(adding),
+        ]
+        .spacing(12)
+        .width(Length::Fill)
+        .padding(Padding {
+            top: if password { 0.0 } else { 12.0 },
+            right: INSET,
+            bottom: INSET,
+            left: if password { INSET } else { 8.0 },
+        });
+        let body: Element<'_, Parent> = if password {
+            text.into()
+        } else {
+            row![self.hand(adding), text].into()
+        };
+        // Keyed, so the hand keeps moving from one step to the next. One height for
+        // every step, so the buttons hold still.
+        let body = keyed_column(vec![(
+            if password { "password" } else { "hand" }.to_owned(),
+            container(body).height(self.hand_size().height).into(),
         )]);
+        let title =
+            container(enz_text(tr(title)).size(TextSize::Title3).into_element()).padding(Padding {
+                top: INSET,
+                right: INSET + 24.0,
+                bottom: 0.0,
+                left: INSET,
+            });
         let content = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
-            vec![enz_text(tr(title)).size(TextSize::Title3).into_element()],
+            vec![title.into()],
             body,
-            vec![self.fingerprint_buttons(adding)],
+            Vec::new(),
             14.0,
             self.text_px(560.0),
         )
         .into_element();
         Some(
             enzui_widgets::modal_surface::enz_modal_surface(content)
-                .width(480.0)
-                .padding(22.0)
+                .width(self.text_px(360.0).max(480.0))
+                .padding(0.0)
                 .on_dismiss(|| wrap(FingerprintMessage::Close))
                 .close_label(tr(match adding.step {
                     Step::Choose | Step::Touch | Step::Failed(_) => "shell-cancel",
@@ -201,51 +260,91 @@ impl SettingsApp {
         )
     }
 
-    fn finger_choice<'a>(&self, adding: &'a Adding) -> Element<'a, Parent> {
-        let hand = |label: &'static str, choices: &'a Hand| {
-            container(
-                enz_radio_group_keyed("", choices, Some(&adding.finger), |finger| {
-                    wrap(FingerprintMessage::Choose(finger))
-                })
-                .aria_label(tr(label))
-                .spacing(12.0)
-                .into_element(),
-            )
-            .width(Length::Fill)
+    /// Large text takes some of the hand's width.
+    fn hand_size(&self) -> Size {
+        Size::new(
+            (301.0 - self.text_px(75.0)).clamp(196.0, 226.0),
+            self.text_px(236.0).max(300.0),
+        )
+    }
+
+    fn hand<'a>(&self, adding: &Adding) -> Element<'a, Parent> {
+        let left = adding.left();
+        let done = matches!(adding.step, Step::Added | Step::Approved);
+        let total = adding.total();
+        let reduced_motion = self.tokens().motion.reduced_motion;
+        let art = FingerprintArt {
+            progress: adding.progress(),
+            retries: adding.retries,
+            done,
+            waiting: adding.step == Step::Touch && total.is_some() && adding.passed == 0,
+            reduced_motion,
         };
-        column![
-            enz_text(tr("shell-fingerprint-choose-finger"))
-                .tone(TextTone::Muted)
-                .wrap(true)
-                .into_element(),
-            row![
-                hand("shell-fingerprint-left-hand", &adding.left),
-                hand("shell-fingerprint-right-hand", &adding.right),
-            ]
-            .spacing(12),
-        ]
-        .spacing(18)
-        .width(Length::Fill)
+        FingerHand {
+            left,
+            chosen: adding.place(),
+            added: std::array::from_fn(|place| !adding.is_free(on_hand(left, place))),
+            label: tr("shell-fingerprint-choose-finger").to_owned(),
+            names: std::array::from_fn(|place| {
+                let finger = on_hand(left, place);
+                if adding.is_free(finger) {
+                    finger_label(finger).to_owned()
+                } else {
+                    tr!("shell-fingerprint-finger-added", "arg0" => finger_label(finger))
+                }
+            }),
+            scan: (adding.step != Step::Choose).then(|| (art, adding.status())),
+            reduced_motion,
+            size: self.hand_size(),
+            corner: enzui_theme::text_defaults::shape_radius(|shape| shape.dialog) - 1.0,
+            on_choose: Box::new(move |place| {
+                wrap(FingerprintMessage::Choose(on_hand(left, place)))
+            }),
+            on_submit: wrap(FingerprintMessage::Enroll),
+        }
         .into()
     }
 
-    fn touch_progress<'a>(&self, adding: &Adding) -> Element<'a, Parent> {
-        let finger = finger_label(adding.finger).to_owned();
-        let swipe = self.fingerprint_swipes();
-        let done = matches!(adding.step, Step::Added | Step::Approved);
-        let total = adding.total();
-        let progress = total.map_or(0.0, |total| adding.passed.min(total) as f32 / total as f32);
-        let added = tr!("shell-fingerprint-added", "arg0" => finger.clone());
-        let status = match (done, total) {
-            (true, _) => added,
-            (false, Some(total)) if adding.step == Step::Touch => tr!(
-                "shell-fingerprint-enroll-step",
-                "arg0" => finger,
-                "arg1" => adding.passed.min(total).to_string(),
-                "arg2" => total.to_string()
-            ),
-            _ => finger,
+    fn finger_choice<'a>(&self, adding: &Adding) -> Element<'a, Parent> {
+        let page = |left: bool, label| {
+            SwitcherPage::new(label, tr(label))
+                .with_enabled((0..HAND.len()).any(|place| adding.is_free(on_hand(left, place))))
         };
+        let hands = enz_view_switcher(
+            vec![
+                page(true, "shell-fingerprint-left-hand"),
+                page(false, "shell-fingerprint-right-hand"),
+            ],
+            usize::from(!adding.left()),
+            |index| wrap(FingerprintMessage::Hand(index == 0)),
+        )
+        .tab_id_prefix("fingerprint-hand")
+        .aria_label(tr("shell-fingerprint-choose-finger"))
+        .into_element();
+        let mut text = column![
+            hands,
+            iced::widget::Space::new().height(8),
+            aside(finger_label(adding.finger), TextSize::Headline, None),
+            aside(
+                tr("shell-fingerprint-choose-on-hand"),
+                TextSize::Callout,
+                Some(TextTone::Muted)
+            ),
+        ]
+        .spacing(8)
+        .width(Length::Fill);
+        if (0..HAND.len()).any(|place| !adding.is_free(on_hand(adding.left(), place))) {
+            text = text.push(aside(
+                tr("shell-fingerprint-fingers-added"),
+                TextSize::Callout,
+                Some(TextTone::Muted),
+            ));
+        }
+        text.into()
+    }
+
+    fn touch_progress<'a>(&self, adding: &Adding) -> Element<'a, Parent> {
+        let swipe = self.fingerprint_swipes();
         let (headline, detail) = match &adding.step {
             Step::Failed(error) => (error.as_str(), ""),
             Step::Added if adding.offers_approval() => (
@@ -256,43 +355,34 @@ impl SettingsApp {
             Step::Approved => (tr("shell-fingerprint-approval-on"), ""),
             _ => (
                 adding.touch_instruction(swipe),
-                if !swipe && progress >= 0.5 {
+                if !swipe && adding.progress() >= 0.5 {
                     tr("shell-fingerprint-touch-edges")
                 } else {
                     ""
                 },
             ),
         };
-        let art = fingerprint_art(
-            FingerprintArt {
-                progress,
-                retries: adding.retries,
-                done,
-                waiting: adding.step == Step::Touch && total.is_some() && adding.passed == 0,
-                reduced_motion: self.tokens().motion.reduced_motion,
-            },
-            ART,
-            status.clone(),
-        );
         let detail = if matches!(adding.step, Step::Failed(_)) {
-            button(
-                "shell-fingerprint-other-finger",
-                ButtonKind::Ghost,
-                "fingerprint-other-finger",
-                FingerprintMessage::ChooseAgain,
+            container(
+                button(
+                    "shell-fingerprint-other-finger",
+                    ButtonKind::Secondary,
+                    "fingerprint-other-finger",
+                    FingerprintMessage::ChooseAgain,
+                )
+                .into_element(),
             )
-            .into_element()
+            .padding(Padding::ZERO.top(6))
+            .into()
         } else {
-            centred(detail, TextSize::Callout, Some(TextTone::Muted))
+            aside(detail, TextSize::Callout, Some(TextTone::Muted))
         };
         column![
-            art,
-            centred(status, TextSize::Callout, Some(TextTone::Muted)),
-            centred(headline, TextSize::Headline, None),
+            aside(adding.status(), TextSize::Callout, Some(TextTone::Muted)),
+            aside(headline, TextSize::Headline, None),
             detail,
         ]
-        .spacing(10)
-        .align_x(Alignment::Center)
+        .spacing(8)
         .width(Length::Fill)
         .into()
     }
@@ -336,35 +426,30 @@ impl SettingsApp {
             .enabled(!state.saving_approval)
         };
         let next = |label, message| button(label, ButtonKind::Accent, "fingerprint-next", message);
-        let space = Space::new().width(Length::Fill);
-        match &adding.step {
-            Step::Choose => row![
-                space,
+        let buttons = match &adding.step {
+            Step::Choose => vec![
                 cancel("shell-cancel"),
                 next("shell-continue", FingerprintMessage::Enroll),
             ],
-            Step::Touch => row![space, cancel("shell-cancel")],
-            Step::Failed(_) => row![
-                space,
+            Step::Touch => vec![cancel("shell-cancel")],
+            Step::Failed(_) => vec![
                 cancel("shell-cancel"),
                 next("shell-try-again", FingerprintMessage::Enroll),
             ],
-            Step::Added if adding.offers_approval() => row![
-                space,
+            Step::Added if adding.offers_approval() => vec![
                 cancel("shell-not-now"),
                 next(
                     "shell-fingerprint-use-sign-in-action",
-                    FingerprintMessage::Approval(true)
+                    FingerprintMessage::Approval(true),
                 ),
             ],
             Step::Added if adding.approval.is_none() => {
-                row![space, cancel("shell-cancel").enabled(false)]
+                vec![cancel("shell-cancel").enabled(false)]
             }
             Step::Added | Step::Approved => {
-                row![space, next("shell-done", FingerprintMessage::Close)]
+                vec![next("shell-done", FingerprintMessage::Close)]
             }
-            Step::Password => row![
-                space,
+            Step::Password => vec![
                 cancel("shell-not-now"),
                 next(
                     if state.saving_approval {
@@ -372,13 +457,21 @@ impl SettingsApp {
                     } else {
                         "shell-turn-on"
                     },
-                    FingerprintMessage::SaveApproval
+                    FingerprintMessage::SaveApproval,
                 )
                 .enabled(state.password.as_ref().is_some_and(|p| !p.is_empty())),
             ],
-        }
-        .spacing(8)
-        .align_y(Alignment::Center)
+        };
+        // Long labels stack instead of reaching into the hand.
+        container(
+            iced::widget::Row::with_children(buttons.into_iter().map(EnzButton::into_element))
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8)
+                .align_x(Horizontal::Right),
+        )
+        .width(Length::Fill)
+        .align_x(Horizontal::Right)
         .into()
     }
 }

@@ -184,6 +184,46 @@ pub enum EdgeContact {
     Clear,
 }
 
+/// A button of the dictation indicator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DictationButton {
+    Cancel,
+    Done,
+    Undo,
+}
+
+impl DictationButton {
+    /// The name the compositor reports it by.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cancel => "cancel",
+            Self::Done => "done",
+            Self::Undo => "undo",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Option<Self>> {
+        if name.is_empty() {
+            return Some(None);
+        }
+        [Self::Cancel, Self::Done, Self::Undo]
+            .into_iter()
+            .find(|button| button.name() == name)
+            .map(Some)
+    }
+}
+
+/// What the pointer or a finger does on the dictation indicator, which never takes the keyboard.
+/// Beside its buttons there is no button to name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DictationContact {
+    Out,
+    Over(Option<DictationButton>),
+    Click(DictationButton),
+    Tap(Option<DictationButton>),
+}
+
 /// Input from the compositor's event socket.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -195,6 +235,7 @@ pub enum Event {
     SpreadPosition(i64, i64, i32),
     AssistantEdge(EdgeContact),
     DockEdge(EdgeContact),
+    Dictation(DictationContact),
     /// A middle click asked for the selected text; the compositor waits for the answer to
     /// this number.
     MiddleClickPaste(u32),
@@ -223,6 +264,17 @@ impl Event {
                 "dock" => Some(Self::DockEdge(contact)),
                 _ => None,
             };
+        }
+        if let Some(contact) = text.strip_prefix("custom>>enzui-press:") {
+            let (phase, name) = contact.split_once(':').unwrap_or((contact, ""));
+            let button = DictationButton::parse(name)?;
+            return Some(Self::Dictation(match phase {
+                "out" => DictationContact::Out,
+                "over" => DictationContact::Over(button),
+                "click" => DictationContact::Click(button?),
+                "tap" => DictationContact::Tap(button),
+                _ => return None,
+            }));
         }
         if let Some(click) = text.strip_prefix("middleclickpaste>>") {
             return Some(Self::MiddleClickPaste(

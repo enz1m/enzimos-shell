@@ -24,6 +24,9 @@ impl Shell {
             Event::MiddleClickPaste(click) => {
                 Message::ClipboardPicker(crate::clipboard_panel::picker::Message::Asked(click))
             }
+            Event::Dictation(contact) => {
+                Message::Dictation(crate::shell_dictation::Event::Contact(contact))
+            }
             Event::DockEdge(contact) => {
                 crate::dock_ui::message(crate::dock_ui::Event::Edge(contact))
             }

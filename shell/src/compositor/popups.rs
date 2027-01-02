@@ -1134,6 +1134,42 @@ impl Compositor {
         })
     }
 
+    /// Has presses on the dictation indicator's buttons reported as
+    /// [`crate::commands::DictationContact`] instead of reaching the window below. The rectangles
+    /// are in the indicator's own coordinates; `None` ends it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the compositor cannot report them.
+    pub async fn watch_dictation(
+        &self,
+        areas: Option<(
+            iced::Rectangle,
+            Vec<(crate::commands::DictationButton, iced::Rectangle)>,
+        )>,
+    ) -> Result<(), String> {
+        let arguments = areas.map_or_else(String::new, |(surface, buttons)| {
+            let numbers = |r: iced::Rectangle| format!("{},{},{},{}", r.x, r.y, r.width, r.height);
+            let buttons = buttons
+                .into_iter()
+                .map(|(button, area)| format!("{{\"{}\",{}}}", button.name(), numbers(area)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "{},\"dev.enzim.Dictation\",{{{}}},{{{buttons}}}",
+                std::process::id(),
+                numbers(surface)
+            )
+        });
+        let lua = format!(
+            "local p=hl.plugin and hl.plugin.enzui_pointer_events;return p and p.press_surface and p.press_surface({arguments}) and \"ok\" or \"unsupported\""
+        );
+        match self.request(&["eval", &lua]).await?.trim() {
+            "ok" => Ok(()),
+            answer => Err(answer.to_owned()),
+        }
+    }
+
     /// Places the spread over the shell output, leaving the bar and overview Search above it.
     pub async fn prepare_spread(
         &self,

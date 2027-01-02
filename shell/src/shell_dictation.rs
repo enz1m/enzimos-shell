@@ -1,11 +1,16 @@
 use super::{Message, Shell, window_settings};
-use enzui_core::live_region::Announcement;
 use enzimos_shell::{
-    compositor::ControlGeometry, i18n::tr, local_ai, reveal::Attachment, settings::BarEdge,
+    commands::{DictationButton, DictationContact},
+    compositor::ControlGeometry,
+    i18n::tr,
+    local_ai,
+    reveal::Attachment,
+    settings::BarEdge,
     system_dialog,
 };
+use enzui_core::live_region::Announcement;
 use enzui_widgets::{
-    button::{ButtonKind, enz_button},
+    button::{ButtonIconPosition, ButtonKind, ButtonSize, enz_button},
     frame_clock::{FrameClockPhase, enz_frame_clock},
     icon::enz_icon,
     progress_bar::enz_progress_bar,
@@ -13,7 +18,10 @@ use enzui_widgets::{
     semantics_container::SemanticsContainer,
     text::{TextSize, enz_text},
 };
-use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer, widget::Tree};
+use iced::advanced::{
+    Layout, Renderer as _, Widget, layout, renderer,
+    widget::{Operation, Tree},
+};
 use iced::futures::SinkExt as _;
 use iced::widget::{container, row};
 use iced::{Alignment, Color, Element, Length, Rectangle, Size, Subscription, Task, mouse, window};
@@ -23,6 +31,9 @@ use tokio::net::UnixStream;
 
 const INTRO: Duration = Duration::from_millis(450);
 const RESULT: Duration = Duration::from_millis(1500);
+const TOUCHED: Duration = Duration::from_secs(4);
+const BUTTON: f32 = 28.0;
+const BUTTON_INSET: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Status {
@@ -33,6 +44,8 @@ pub(super) enum Status {
     Ready,
     Listening,
     Transcribing,
+    /// Cancelled, and the service still keeps the words for an undo.
+    Cancelled,
     Inserted,
     Copied,
     NoMicrophone,
@@ -50,6 +63,7 @@ impl Status {
             "download-speech" => Self::DownloadSpeech,
             "listening" => Self::Listening,
             "transcribing" => Self::Transcribing,
+            "cancelled" => Self::Cancelled,
             "inserted" => Self::Inserted,
             "copied" => Self::Copied,
             "no-microphone" => Self::NoMicrophone,
@@ -67,6 +81,7 @@ impl Status {
             Self::Ready => tr("shell-dictation-ready"),
             Self::Listening => tr("shell-dictation-listening"),
             Self::Transcribing => tr("shell-dictation-transcribing"),
+            Self::Cancelled => tr("shell-cancelled"),
             Self::Inserted => tr("shell-dictation-inserted"),
             Self::Copied => tr("shell-dictation-copied"),
             Self::NoMicrophone => tr("shell-dictation-no-microphone"),
@@ -87,7 +102,16 @@ impl Status {
 
     fn finished(self) -> bool {
         self.surface() == Some(Surface::Indicator)
-            && !matches!(self, Self::Listening | Self::Transcribing)
+            && !matches!(self, Self::Listening | Self::Transcribing | Self::Cancelled)
+    }
+
+    fn buttons(self) -> [Option<DictationButton>; 2] {
+        match self {
+            Self::Listening => [Some(DictationButton::Cancel), Some(DictationButton::Done)],
+            Self::Transcribing => [Some(DictationButton::Cancel), None],
+            Self::Cancelled => [None, Some(DictationButton::Undo)],
+            _ => [None, None],
+        }
     }
 
     fn error(self) -> bool {
@@ -114,6 +138,11 @@ impl Surface {
 pub(super) enum Event {
     State(Status),
     Level(u8),
+    Contact(DictationContact),
+    Press(DictationButton),
+    Pressed(u64, bool),
+    TouchOver(u64),
+    Watched,
     Reposition,
     Placed(Surface, BarEdge, Result<ControlGeometry, String>),
     Reveal(window::Id),
@@ -137,6 +166,12 @@ pub(super) struct Dictation {
     placing: bool,
     revealed: bool,
     indicator: Option<(window::Id, BarEdge, Attachment)>,
+    size: Size,
+    over: Option<Option<DictationButton>>,
+    touched: bool,
+    touch: u64,
+    /// The state a button was already pressed in, so a second press changes nothing.
+    pressed: Option<u64>,
     permission: Option<window::Id>,
     permission_answer: Option<bool>,
     pub(super) downloaded: bool,
@@ -189,10 +224,16 @@ fn updates() -> impl iced::futures::Stream<Item = Event> {
     iced::stream::channel(8, async |mut output| {
         let Some(path) = socket() else { return };
         let mut failures = 0;
+        let mut undo = true;
         loop {
             failures += 1;
+            let request: &[u8] = if std::mem::replace(&mut undo, true) {
+                b"subscribe undo\n"
+            } else {
+                b"subscribe\n"
+            };
             if let Ok(mut stream) = UnixStream::connect(&path).await
-                && stream.write_all(b"subscribe\n").await.is_ok()
+                && stream.write_all(request).await.is_ok()
             {
                 failures = 0;
                 let mut reader = BufReader::new(stream);
@@ -213,11 +254,16 @@ fn updates() -> impl iced::futures::Stream<Item = Event> {
                     {
                         Event::Level(level)
                     } else {
+                        // A service without undo only knows the plain request.
+                        undo = line != "unknown command" || request == b"subscribe\n";
                         break;
                     };
                     if output.send(event).await.is_err() {
                         return;
                     }
+                }
+                if !undo {
+                    continue;
                 }
                 if output.send(Event::State(Status::Idle)).await.is_err() {
                     return;
@@ -228,12 +274,9 @@ fn updates() -> impl iced::futures::Stream<Item = Event> {
     })
 }
 
-async fn send_permission(allowed: bool) -> std::io::Result<()> {
+async fn send(command: &'static [u8]) -> std::io::Result<()> {
     let path = socket().ok_or(std::io::ErrorKind::NotFound)?;
-    let mut stream = UnixStream::connect(path).await?;
-    stream
-        .write_all(if allowed { b"allow\n" } else { b"deny\n" })
-        .await
+    UnixStream::connect(path).await?.write_all(command).await
 }
 
 impl Shell {
@@ -271,6 +314,19 @@ impl Shell {
                 self.quiet = !self.dictation.wave || !self.tokens().motion.reduced_motion;
                 Task::none()
             }
+            Event::Contact(contact) => self.dictation_contact(contact),
+            Event::Press(button) => self.press_dictation(button),
+            Event::Pressed(serial, sent) => {
+                if !sent && self.dictation.pressed == Some(serial) {
+                    self.dictation.pressed = None;
+                }
+                self.quiet = true;
+                Task::none()
+            }
+            Event::TouchOver(touch) if touch == self.dictation.touch => {
+                self.dictation.touched = false;
+                Task::none()
+            }
             Event::Reposition => self.place_dictation(),
             Event::Placed(kind, bar, geometry) => {
                 self.dictation.placing = false;
@@ -298,6 +354,7 @@ impl Shell {
                 match kind {
                     Surface::Indicator => {
                         self.dictation.indicator = Some((id, bar, geometry.attachment));
+                        self.dictation.size = Size::new(geometry.width, geometry.height);
                         self.dictation.revealed = false;
                     }
                     Surface::Permission => self.dictation.permission = Some(id),
@@ -306,7 +363,7 @@ impl Shell {
             }
             Event::Reveal(id) if self.dictation.indicator(id) && !self.dictation.revealed => {
                 self.dictation.revealed = true;
-                self.dictation.timer()
+                Task::batch([self.dictation.timer(), self.watch_dictation()])
             }
             Event::BeginWave(serial)
                 if serial == self.dictation.serial
@@ -323,7 +380,7 @@ impl Shell {
                     && self.dictation.status.surface() != Some(Surface::Indicator) =>
             {
                 self.dictation.indicator = None;
-                window::close(id)
+                Task::batch([window::close(id), self.watch_dictation()])
             }
             Event::DismissDownload(id) if self.dictation.permission(id) => window::close(id),
             Event::Dismiss(id) if self.dictation.status == Status::DownloadSpeech => {
@@ -380,6 +437,9 @@ impl Shell {
         }
         self.dictation.status = status;
         self.dictation.serial = self.dictation.serial.wrapping_add(1);
+        if !matches!(status, Status::Listening | Status::Transcribing) {
+            self.dictation.touched = false;
+        }
         if status.surface() == Some(Surface::Indicator) {
             self.dictation.painted = status;
             self.dictation.wave = false;
@@ -405,7 +465,160 @@ impl Shell {
         } else {
             Task::none()
         };
-        Task::batch([timer, close, indicator, self.place_dictation()])
+        let watch = self.watch_dictation();
+        Task::batch([timer, close, indicator, watch, self.place_dictation()])
+    }
+
+    fn dictation_contact(&mut self, contact: DictationContact) -> Task<Message> {
+        match contact {
+            DictationContact::Out => self.dictation.over = None,
+            DictationContact::Over(button) => self.dictation.over = Some(button),
+            DictationContact::Click(button) => return self.press_dictation(button),
+            DictationContact::Tap(Some(button))
+                if self.dictation.touched || button == DictationButton::Undo =>
+            {
+                return self.press_dictation(button);
+            }
+            DictationContact::Tap(_) => {
+                self.dictation.touched = !self.dictation.touched;
+                self.dictation.touch = self.dictation.touch.wrapping_add(1);
+                let touch = self.dictation.touch;
+                if self.dictation.touched {
+                    return Task::perform(tokio::time::sleep(TOUCHED), move |()| {
+                        Message::Dictation(Event::TouchOver(touch))
+                    });
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn press_dictation(&mut self, button: DictationButton) -> Task<Message> {
+        let serial = self.dictation.serial;
+        if !self.dictation.status.buttons().contains(&Some(button))
+            || self.dictation.pressed == Some(serial)
+        {
+            return Task::none();
+        }
+        self.dictation.pressed = Some(serial);
+        let command: &[u8] = match button {
+            DictationButton::Cancel => b"cancel\n",
+            DictationButton::Done => b"stop\n",
+            DictationButton::Undo => b"undo\n",
+        };
+        Task::perform(send(command), move |result| {
+            if let Err(error) = &result {
+                eprintln!("enzimos-shell dictation: {error}");
+            }
+            Message::Dictation(Event::Pressed(serial, result.is_ok()))
+        })
+    }
+
+    fn watch_dictation(&self) -> Task<Message> {
+        let areas = self
+            .dictation
+            .indicator
+            .filter(|_| {
+                self.dictation.revealed
+                    && self.dictation.status.surface() == Some(Surface::Indicator)
+            })
+            .map(|(_, bar, attachment)| {
+                let pill = Rectangle::with_size(self.dictation.size).shrink(
+                    enzimos_shell::reveal::margins(bar == BarEdge::Bottom, attachment),
+                );
+                let pill = pill.shrink(self.dictation_padding(bar, attachment));
+                let side = (BUTTON + 2.0 * BUTTON_INSET) * self.metrics.text_scale().max(1.0);
+                let [left, right] = self.dictation.status.buttons();
+                let area = |x| Rectangle {
+                    x,
+                    width: side,
+                    ..pill
+                };
+                let buttons = [
+                    left.map(|button| (button, area(pill.x))),
+                    right.map(|button| (button, area(pill.x + pill.width - side))),
+                ];
+                (pill, buttons.into_iter().flatten().collect())
+            });
+        let compositor = self.compositor.clone();
+        Task::perform(
+            async move {
+                let _ = compositor.watch_dictation(areas).await;
+            },
+            |()| Message::Dictation(Event::Watched),
+        )
+    }
+
+    /// The room the indicator's content leaves to the curves that join it to the bar.
+    fn dictation_padding(&self, bar: BarEdge, attachment: Attachment) -> iced::Padding {
+        let radius = f32::from(self.metrics.radius);
+        let (left, right) = attachment.insets(radius);
+        let join = attachment.join(radius);
+        let bottom = bar == BarEdge::Bottom;
+        iced::Padding {
+            top: if bottom { join } else { 0.0 },
+            bottom: if bottom { 0.0 } else { join },
+            left,
+            right,
+        }
+    }
+
+    /// The status between its two buttons. Hidden buttons stay there for screen readers.
+    fn dictation_content<'a>(&self, status: Element<'a, Message>) -> Element<'a, Message> {
+        let scale = self.metrics.text_scale().max(1.0);
+        let side = BUTTON * scale;
+        let shown = self.dictation.over.is_some()
+            || self.dictation.touched
+            || self.dictation.painted == Status::Cancelled;
+        let wash = self.tokens().palette.overlay_hover();
+        let button = |button: Option<DictationButton>| -> Element<'a, Message> {
+            let Some(button) = button else {
+                return iced::widget::space().into();
+            };
+            let (icon, label, kind) = match button {
+                DictationButton::Cancel => ("x", tr("shell-cancel"), ButtonKind::Quiet),
+                DictationButton::Done => ("check", tr("shell-done"), ButtonKind::Ghost),
+                DictationButton::Undo => ("undo-2", tr("shell-undo"), ButtonKind::Quiet),
+            };
+            let over = self.dictation.over == Some(Some(button));
+            let face = enz_button(label, Message::Dictation(Event::Press(button)))
+                .kind(kind)
+                .size(ButtonSize::Lg)
+                .icon(icon)
+                .icon_position(ButtonIconPosition::Only)
+                .tooltip("")
+                .width(side)
+                .height(side)
+                .id(format!("dictation-{}", button.name()).into())
+                .into_element();
+            let face = container(face).style(move |_| container::Style {
+                background: over.then(|| wash.into()),
+                border: iced::border::rounded(side / 2.0),
+                ..container::Style::default()
+            });
+            Element::new(Veil {
+                child: face.into(),
+                shown,
+            })
+        };
+        let [left, right] = self.dictation.painted.buttons();
+        iced::widget::stack![
+            container(status).center(Length::Fill),
+            container(
+                row![
+                    button(left),
+                    iced::widget::space().width(Length::Fill),
+                    button(right)
+                ]
+                .align_y(Alignment::Center)
+            )
+            .padding([0.0, BUTTON_INSET * scale])
+            .center_y(Length::Fill)
+            .width(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 
     fn place_dictation(&mut self) -> Task<Message> {
@@ -466,7 +679,7 @@ impl Shell {
         }
         Task::perform(
             async move {
-                if let Err(error) = send_permission(answer).await {
+                if let Err(error) = send(if answer { b"allow\n" } else { b"deny\n" }).await {
                     eprintln!("enzimos-shell dictation permission: {error}");
                 }
             },
@@ -488,7 +701,6 @@ impl Shell {
         let status = self.dictation.painted;
         let theme = self.tokens();
         let palette = theme.palette;
-        let radius = f32::from(self.metrics.radius);
         let bottom = bar == BarEdge::Bottom;
         let content: Element<'_, Message> = match status {
             Status::Listening if self.dictation.wave && theme.motion.reduced_motion => container(
@@ -502,6 +714,9 @@ impl Shell {
             Status::Transcribing => enz_progress_text(status.label())
                 .size(TextSize::Caption)
                 .backdrop(palette.surface)
+                .into_element(),
+            Status::Cancelled => enz_text(status.label())
+                .size(TextSize::Caption)
                 .into_element(),
             _ => {
                 let (icon, color) = match status {
@@ -531,19 +746,9 @@ impl Shell {
             SemanticsContainer::leaf(content, announcement.region(status.label()))
                 .id("dictation-status".into())
                 .into();
-        let content = container(status_region)
+        let content = container(self.dictation_content(status_region))
             .center(Length::Fill)
-            .padding(if bottom {
-                iced::Padding {
-                    top: attachment.join(radius),
-                    ..iced::Padding::ZERO
-                }
-            } else {
-                iced::Padding {
-                    bottom: attachment.join(radius),
-                    ..iced::Padding::ZERO
-                }
-            });
+            .padding(self.dictation_padding(bar, attachment));
         let mut popup = self.popup(
             id,
             self.dictation.revealed && self.dictation.status.surface() == Some(Surface::Indicator),
@@ -661,6 +866,92 @@ impl Shell {
             ],
             actions,
         )
+    }
+}
+
+/// Draws its child only while `shown`; assistive technology reaches it either way.
+struct Veil<'a> {
+    child: Element<'a, Message>,
+    shown: bool,
+}
+
+impl Widget<Message, iced::Theme, iced::Renderer> for Veil<'_> {
+    fn size(&self) -> Size<Length> {
+        self.child.as_widget().size()
+    }
+
+    fn diff(&mut self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_mut(&mut self.child));
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) {
+        self.child
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits);
+        tree.size = tree.children[0].size;
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let layout = layout.child(&tree.children, 0);
+        self.child.as_widget_mut().operate(
+            &mut tree.children[0],
+            layout,
+            viewport,
+            renderer,
+            operation,
+        );
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &iced::Event,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let layout = layout.child(&tree.children, 0);
+        self.child.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if self.shown {
+            self.child.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout.child(&tree.children, 0),
+                cursor,
+                viewport,
+            );
+        }
     }
 }
 

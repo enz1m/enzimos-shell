@@ -64,6 +64,9 @@ fn password_first(keyring: Keyring, password_tried: bool) -> bool {
 fn after_unavailable(prompted: bool, waking: bool, failures: u32) -> Next {
     if waking {
         Next::Retry(WAKE_RETRY)
+    } else if !prompted && failures < 6 {
+        // A previous unlock may still own the reader while it clears the chip.
+        Next::Retry(Duration::from_millis(250))
     } else if prompted {
         Next::Retry(
             FIRST_RETRY
@@ -249,10 +252,12 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
         last: None,
     };
     wake.settle(&runtime);
+    let mut retried = false;
     while !runtime.block_on(enzimos_shell::fingerprint::has_enrolled()) {
-        if !wake.settle(&runtime) {
+        if !wake.settle(&runtime) && retried {
             return;
         }
+        retried = true;
         wake.pause(WAKE_RETRY);
     }
     let password_tried = marker().is_some_and(|path| path.exists());
@@ -307,19 +312,21 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
                         ));
                     }
                 }
+                prompted = true;
+                failures = 0;
                 report(Report::Mismatch);
-                std::thread::sleep(Duration::from_secs(1));
                 continue;
             }
             auth::Fingerprint::Unavailable => {}
         }
-        prompted |= reached.load(Ordering::Relaxed);
-        let steady = started.elapsed() >= STEADY_ATTEMPT;
+        let reached = reached.load(Ordering::Relaxed);
+        prompted |= reached;
+        let steady = reached && started.elapsed() >= STEADY_ATTEMPT;
         let waking = wake.settle(&runtime);
         if steady || waking {
             failures = 0;
         }
-        match after_unavailable(prompted || wake.last.is_some(), waking, failures) {
+        match after_unavailable(prompted, waking, failures) {
             Next::Stop => return report(Report::Gone),
             Next::Retry(delay) => {
                 if !waking {
@@ -351,8 +358,12 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_attempts_restart_but_a_missing_reader_does_not() {
-        assert_eq!(after_unavailable(false, false, 0), Next::Stop);
+    fn a_busy_reader_gets_bounded_retries_before_the_first_prompt() {
+        assert_eq!(
+            after_unavailable(false, false, 0),
+            Next::Retry(Duration::from_millis(250))
+        );
+        assert_eq!(after_unavailable(false, false, 6), Next::Stop);
         assert_eq!(after_unavailable(false, true, 0), Next::Retry(WAKE_RETRY));
         assert_eq!(after_unavailable(true, false, 0), Next::Retry(FIRST_RETRY));
         assert_eq!(after_unavailable(true, false, 40), Next::Retry(LAST_RETRY));

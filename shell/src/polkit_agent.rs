@@ -4,6 +4,7 @@
 use enzimos_shell::i18n::tr;
 use enzui_security::secret::SecretText;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -38,6 +39,21 @@ pub struct AuthRequest {
     /// Older services reject an unknown reply opcode during a rolling update.
     #[serde(default)]
     pub supports_scan: bool,
+    /// This account's fingerprint is expected to work here; the reader may still be starting.
+    #[serde(default)]
+    pub fingerprint: bool,
+}
+
+/// Whether an action may be approved with a fingerprint. Changes to fingerprints and
+/// accounts always need the password.
+pub fn scan_allowed(action: &str) -> bool {
+    ![
+        "net.reactivated.fprint.",
+        "dev.enzim.Fingerprint",
+        "org.freedesktop.accounts.",
+    ]
+    .iter()
+    .any(|prefix| action.starts_with(prefix))
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -318,6 +334,25 @@ async fn private_desktop(bus: &zbus::Connection) -> zbus::Result<bool> {
     Ok(!xml.contains("<node name=\"session\"") && !xml.contains("<node name='session'"))
 }
 
+static SCAN_DISABLED: AtomicBool = AtomicBool::new(false);
+/// The reader's last answer. Opting in takes an enrolled finger, so it starts as a yes.
+static READER_READY: AtomicBool = AtomicBool::new(true);
+const PRIVATE_QUERY: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Whether the account chose the reader and nothing shares the desktop.
+async fn scan_offered() -> bool {
+    let private = async {
+        let bus = zbus::Connection::session().await?;
+        private_desktop(&bus).await
+    };
+    !SCAN_DISABLED.load(Ordering::Relaxed)
+        && crate::fingerprint::approval_chosen().await
+        && matches!(
+            tokio::time::timeout(PRIVATE_QUERY, private).await,
+            Ok(Ok(true))
+        )
+}
+
 async fn guarded_scan(
     user: &str,
     cookie: &str,
@@ -357,12 +392,10 @@ async fn scan(
     events: &mpsc::UnboundedSender<Event>,
 ) -> std::io::Result<BufReader<tokio::net::UnixStream>> {
     use crate::fingerprint::{Approval, Scan, approval, guidance};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static DISABLED: AtomicBool = AtomicBool::new(false);
     use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
     use tokio::io::AsyncReadExt;
 
-    if DISABLED.load(Ordering::Relaxed) || approval().await != Approval::Enabled {
+    if SCAN_DISABLED.load(Ordering::Relaxed) || approval().await != Approval::Enabled {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     let socket = net::socket_with(
@@ -385,7 +418,7 @@ async fn scan(
     let mut hello = String::new();
     (&mut reader).take(MAX_LINE).read_line(&mut hello).await?;
     if hello.trim_end() != "PAM_TEXT_INFO enzimos-fingerprint-gate" {
-        DISABLED.store(true, Ordering::Relaxed);
+        SCAN_DISABLED.store(true, Ordering::Relaxed);
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     for _ in 0..32 {
@@ -662,6 +695,8 @@ impl Agent {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, (cookie.clone(), tx));
+        let offered =
+            people.iter().any(|p| p.uid == own) && scan_allowed(&action_id) && scan_offered().await;
         let _ = self.events.send(Event::Begin(AuthRequest {
             id,
             action: action_id.chars().take(128).collect(),
@@ -669,7 +704,18 @@ impl Agent {
             identities: people.clone(),
             preferred: uid,
             supports_scan: true,
+            fingerprint: offered && READER_READY.load(Ordering::Relaxed),
         }));
+        if offered {
+            let events = self.events.clone();
+            tokio::spawn(async move {
+                let ready = crate::fingerprint::has_enrolled().await;
+                READER_READY.store(ready, Ordering::Relaxed);
+                if !ready {
+                    let _ = events.send(Event::Fingerprint { id, hint: None });
+                }
+            });
+        }
         let mut failures = 0;
         let mut delay = false;
         let result = loop {

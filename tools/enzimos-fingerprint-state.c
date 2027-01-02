@@ -103,6 +103,11 @@ int main(void)
     struct fp_account account;
     if (!fp_account(NULL, uid, &account))
         return 1;
+    if (request[0] == 'R' && length == 1) {
+        // The saved choice alone, without asking the reader.
+        int value = admin_preference(&account);
+        return value < 0 || fputc(value, stdout) == EOF;
+    }
     if (request[0] == 'Q' && length == 1) {
         // Resolve dependencies in this short-lived process before opening a scan conversation.
         void *module = dlopen("/usr/lib/enzimos-desktop/pam_enzimos_admin.so", RTLD_NOW | RTLD_LOCAL);

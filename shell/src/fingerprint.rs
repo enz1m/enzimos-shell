@@ -116,6 +116,13 @@ pub async fn approval() -> Approval {
     .unwrap_or_default()
 }
 
+/// Whether the account opted in, read without asking the reader.
+pub(crate) async fn approval_chosen() -> bool {
+    tokio::task::spawn_blocking(|| approval_supported() && policy_byte(b'R', b"") == Some(b'1'))
+        .await
+        .unwrap_or(false)
+}
+
 /// Only a successful password check can enable fingerprint approval.
 pub async fn set_approval(password: Option<enzui_core::form::SecretText>) -> bool {
     tokio::task::spawn_blocking(move || match password {

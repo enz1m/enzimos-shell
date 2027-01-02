@@ -3,7 +3,7 @@
 
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
-use enzimos_shell::polkit_agent::{AuthRequest, Command, Event};
+use enzimos_shell::polkit_agent::{AuthRequest, Command, Event, scan_allowed};
 use enzimos_shell::system_dialog::{self, Note, Refit};
 use enzui_security::secret::SecretText;
 use enzui_theme::EnzTheme;
@@ -51,9 +51,34 @@ struct Dialog {
     password: SecretText,
     notice: Option<(String, bool)>,
     checking: bool,
-    fingerprint: Option<String>,
+    fingerprint: Reader,
     requested: bool,
     gate: ArmGate,
+}
+
+/// What the prompt says about the fingerprint reader.
+#[derive(Clone, Debug, PartialEq)]
+enum Reader {
+    Absent,
+    /// Allowed here, but not listening for a touch yet.
+    Preparing,
+    Listening(String),
+    Unavailable,
+}
+
+impl Reader {
+    fn offered(&self) -> bool {
+        matches!(self, Self::Preparing | Self::Listening(_))
+    }
+
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Absent => None,
+            Self::Preparing => Some(tr("shell-fingerprint-approval-preparing")),
+            Self::Listening(hint) => Some(hint),
+            Self::Unavailable => Some(tr("shell-fingerprint-approval-unavailable")),
+        }
+    }
 }
 
 struct App {
@@ -63,16 +88,26 @@ struct App {
 }
 
 impl Dialog {
+    fn scan_allowed(&self) -> bool {
+        self.request.supports_scan
+            && self.uid == rustix::process::getuid().as_raw()
+            && scan_allowed(&self.request.action)
+    }
+
+    fn expected_reader(&self) -> Reader {
+        if self.request.fingerprint && self.scan_allowed() {
+            Reader::Preparing
+        } else {
+            Reader::Absent
+        }
+    }
+
     fn offer_scan(&mut self) {
-        if self.request.supports_scan
+        if self.scan_allowed()
             && self.gate.armed()
             && !self.requested
             && !self.checking
             && matches!(self.prompt, Some((_, true)))
-            && self.uid == rustix::process::getuid().as_raw()
-            && !self.request.action.starts_with("net.reactivated.fprint.")
-            && !self.request.action.starts_with("dev.enzim.Fingerprint")
-            && !self.request.action.starts_with("org.freedesktop.accounts.")
         {
             self.requested = true;
             send(Command::Scan {
@@ -106,11 +141,12 @@ impl App {
             password: SecretText::new(String::new()),
             notice: None,
             checking: false,
-            fingerprint: None,
+            fingerprint: Reader::Absent,
             requested: false,
             gate: ArmGate::default(),
         };
-        dialog.height = system_dialog::height(self.measured(&dialog), 300.0);
+        dialog.fingerprint = dialog.expected_reader();
+        dialog.height = self.needed(&dialog, 300.0);
         let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
         dialog.window = window;
         self.current = Some(dialog);
@@ -123,7 +159,7 @@ impl App {
     // shorter notice afterwards shrinks the prompt back in place.
     fn refit(&mut self) -> Task<Message> {
         let needed = match self.current.as_ref() {
-            Some(dialog) => system_dialog::height(self.measured(dialog), dialog.height),
+            Some(dialog) => self.needed(dialog, dialog.height),
             None => return Task::none(),
         };
         let Some(dialog) = self.current.as_mut() else {
@@ -146,8 +182,20 @@ impl App {
             }
         }
     }
-    fn measured<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
-        i18n::localizer().view(|| self.body(dialog))
+    fn measured<'a>(&'a self, dialog: &'a Dialog, reader: &Reader) -> Element<'a, Message> {
+        i18n::localizer().view(|| self.body(dialog, reader))
+    }
+    // A starting reader leaves room for its next line, so the prompt keeps its size.
+    fn needed(&self, dialog: &Dialog, fallback: f32) -> f32 {
+        let height = system_dialog::height(self.measured(dialog, &dialog.fingerprint), fallback);
+        if dialog.fingerprint != Reader::Preparing {
+            return height;
+        }
+        let touch = Reader::Listening(tr("shell-fingerprint-approval-touch").into());
+        height.max(system_dialog::height(
+            self.measured(dialog, &touch),
+            fallback,
+        ))
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         // Typing aimed at another window must not reach a dialog that just took focus.
@@ -172,7 +220,13 @@ impl App {
             }
             Message::Agent(Event::Fingerprint { id, hint }) => {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
-                    dialog.fingerprint = hint;
+                    dialog.fingerprint = match hint {
+                        Some(hint) => Reader::Listening(hint),
+                        None if dialog.checking || dialog.fingerprint == Reader::Absent => {
+                            Reader::Absent
+                        }
+                        None => Reader::Unavailable,
+                    };
                     return self.refit();
                 }
             }
@@ -268,7 +322,7 @@ impl App {
                     dialog.uid = people[(at + 1) % people.len()].uid;
                     dialog.prompt = None;
                     dialog.requested = false;
-                    dialog.fingerprint = None;
+                    dialog.fingerprint = dialog.expected_reader();
                     dialog.password = SecretText::new(String::new());
                     dialog.notice = None;
                     send(Command::Identity {
@@ -299,9 +353,12 @@ impl App {
         let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
             return Space::new().into();
         };
-        system_dialog::surface(self.measured(dialog), &self.theme.palette)
+        system_dialog::surface(
+            self.measured(dialog, &dialog.fingerprint),
+            &self.theme.palette,
+        )
     }
-    fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+    fn body<'a>(&'a self, dialog: &'a Dialog, reader: &Reader) -> Element<'a, Message> {
         let palette = &self.theme.palette;
         let person = dialog
             .request
@@ -340,11 +397,15 @@ impl App {
         let mut who = row![avatar, names.width(Length::Fill)]
             .spacing(10)
             .align_y(Alignment::Center);
-        if dialog.fingerprint.is_some() {
+        if reader.offered() {
+            let icon = enzui_widgets::icon::enz_icon("fingerprint-pattern").size(22.0);
             who = who.push(
-                enzui_widgets::icon::enz_icon("fingerprint-pattern")
-                    .size(22.0)
-                    .into_element(),
+                if *reader == Reader::Preparing {
+                    icon.opacity(0.4)
+                } else {
+                    icon
+                }
+                .into_element(),
             );
         }
         if dialog.request.identities.len() > 1 {
@@ -369,7 +430,7 @@ impl App {
             }
             None => (enzimos_shell::i18n::current().text("shell-password"), true),
         };
-        let placeholder = if dialog.fingerprint.is_some() {
+        let placeholder = if reader.text().is_some() {
             tr("shell-password")
         } else {
             ""
@@ -384,7 +445,7 @@ impl App {
         let note = match &dialog.notice {
             Some((notice, true)) => Note::Error(notice),
             Some((notice, false)) => Note::Info(notice),
-            None => dialog.fingerprint.as_deref().map_or(Note::None, Note::Info),
+            None => reader.text().map_or(Note::None, Note::Info),
         };
         let ready = dialog.prompt.is_some() && !dialog.checking && !dialog.password.is_empty();
         system_dialog::body(
@@ -527,8 +588,9 @@ mod tests {
             action: "org.example.change".into(),
             message: String::new(),
             identities: Vec::new(),
-            preferred: 0,
+            preferred: rustix::process::getuid().as_raw(),
             supports_scan: true,
+            fingerprint: true,
         });
         let dialog = app.current.as_mut().unwrap();
         dialog.prompt = Some(("Password:".into(), true));
@@ -577,5 +639,22 @@ mod tests {
         let _ = app.update(Message::Submit);
         let dialog = app.current.as_ref().unwrap();
         assert!(dialog.password.is_empty() && dialog.checking);
+    }
+
+    #[test]
+    fn an_allowed_fingerprint_shows_at_once_and_claims_to_listen_only_when_ready() {
+        let mut app = prompting();
+        let shown = |app: &App| app.current.as_ref().unwrap().fingerprint.clone();
+        assert_eq!(shown(&app), Reader::Preparing);
+        let hint = |hint: Option<&str>| {
+            Message::Agent(Event::Fingerprint {
+                id: 7,
+                hint: hint.map(Into::into),
+            })
+        };
+        let _ = app.update(hint(Some("touch")));
+        assert_eq!(shown(&app), Reader::Listening("touch".into()));
+        let _ = app.update(hint(None));
+        assert_eq!(shown(&app), Reader::Unavailable);
     }
 }

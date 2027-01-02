@@ -214,6 +214,11 @@ and [compositor admission](privileged-clients.md).
   A refusal or dismissed notification leaves it off. A confirmed empty
   enrollment list on all attached readers clears the choice. Reader errors
   and a missing reader do not imply deletion.
+  The prompt opens with the fingerprint symbol when the account opted in, the
+  reader's last answer found a print and nothing shares the desktop. It does not
+  wait for fprintd: a new lookup runs beside it and removes the symbol when no
+  print is found. The prompt says that the reader is getting ready until
+  pam_fprintd reports that it waits for a touch.
   The desktop starts a separate connection to the stock polkit socket helper
   once the prompt is visible and the root service has loaded the PAM module.
   Its abstract socket name selects the scan path. The first message must be

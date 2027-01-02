@@ -143,6 +143,9 @@ fn request(model: &str, action: &Action, selection: &str) -> Result<Value, Strin
     };
     Ok(json!({
         "provider": "local",
+        "enzimos_writing": true,
+        "enzimos_selection_chars": selection.chars().count(),
+        "enzimos_friendly": matches!(action, Action::Friendly),
         "model": model,
         "stream": false,
         "temperature": 0.15,
@@ -217,6 +220,7 @@ pub fn replies(from: &str, message: &str) -> Vec<String> {
     };
     let payload = json!({
         "provider": "local",
+        "enzimos_writing": true,
         "model": model,
         "stream": false,
         "temperature": 0.3,
@@ -280,6 +284,12 @@ pub fn generate(model: &str, action: &Action, selection: &str) -> Result<String,
         Duration::from_secs(120),
     )
     .map_err(|_| tr("writing-generation-error"))?;
+    if status == 413 || reply["error"] == "writing-too-long" {
+        return Err(tr("writing-unit-too-long").into());
+    }
+    if reply["error"] == "writing-runtime-unavailable" {
+        return Err(tr("ai-text-runtime-unavailable").into());
+    }
     if status != 200 {
         return Err(tr("writing-generation-error").into());
     }
@@ -296,6 +306,9 @@ pub fn generate(model: &str, action: &Action, selection: &str) -> Result<String,
 
 fn parse_result(reply: &Value) -> Result<String, String> {
     let choice = &reply["choices"][0];
+    if choice["finish_reason"] == "length" {
+        return Err(tr("writing-unit-too-long").into());
+    }
     if choice["finish_reason"] != "stop" {
         return Err(tr("writing-incomplete").into());
     }

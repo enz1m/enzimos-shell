@@ -1057,6 +1057,7 @@ impl SettingsApp {
                 };
                 let revision = snapshot.memory.revision.clone();
                 let independent_writing = snapshot.independent_writing;
+                let app_writing = snapshot.app_writing_service && !independent_writing;
                 let bus_id = move |service: ServiceId| {
                     if service == ServiceId::Writing && independent_writing {
                         "writing"
@@ -1101,7 +1102,12 @@ impl SettingsApp {
                             let client = control::Client::connect().await?;
                             match &change {
                                 ControlChange::Runtime(service, runtime) => {
-                                    client.set_runtime(bus_id(*service), runtime).await
+                                    let id = if *service == ServiceId::Writing && app_writing {
+                                        "text"
+                                    } else {
+                                        bus_id(*service)
+                                    };
+                                    client.set_runtime(id, runtime).await
                                 }
                                 ControlChange::Select(service, model) => {
                                     client.select(bus_id(*service), model).await
@@ -1118,10 +1124,9 @@ impl SettingsApp {
                             && let Some((revision, persistent)) = fallback
                         {
                             let fallback = match change {
-                                ControlChange::Runtime(
-                                    ServiceId::Chat | ServiceId::Writing,
-                                    runtime,
-                                ) if !independent_writing => Some(Change::Backend(runtime)),
+                                ControlChange::Runtime(ServiceId::Chat, runtime) => {
+                                    Some(Change::Backend(runtime))
+                                }
                                 ControlChange::Select(ServiceId::Chat, model) => {
                                     Some(Change::DefaultModel(model))
                                 }

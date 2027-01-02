@@ -6867,10 +6867,15 @@ shell-light-bar-purple = Lila
 
 ai-processing-unit = Körs på
 ai-processing-unit-detail = Automatiskt väljer processorn, grafiken eller AI-kretsen för varje uppgift.
+ai-processing-unit-npu-detail = AI-acceleratorn används när det går. Annars väljer systemet en enhet automatiskt.
 ai-openvino-runtime-required = Kräver den valfria körmiljön OpenVINO.
 ai-runtime-openvino-cpu = Processor (OpenVINO)
 ai-runtime-openvino-gpu = Grafik (OpenVINO)
-ai-runtime-openvino-npu = AI-accelerator (OpenVINO)
+ai-runtime-openvino-npu = AI-accelerator (NPU)
+ai-writing-npu-detail = Korta ändringar använder NPU:n. För en vänligare ton och längre texter används grafikchipet eller processorn.
+ai-assistant-tools-runtime = Assistenten behöver verktyg som bara fungerar på processorn eller grafikkortet.
+writing-unit-too-long = Texten är för lång för den här enheten. Markera mindre text eller välj en annan enhet.
+ai-text-runtime-unavailable = Modellen kunde inte behandla begäran på den valda enheten. Välj en annan enhet.
 shell-live-interrupted-preview-detail = Gå tillbaka till den här versionen och starta om. Installera sedan uppdateringen igen.
 shell-live-interrupted-go-back = Gå tillbaka och starta om
 

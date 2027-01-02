@@ -6855,10 +6855,15 @@ shell-light-bar-purple = Lila
 
 ai-processing-unit = Ezen fut
 ai-processing-unit-detail = Az Automatikus minden feladathoz a processzort, a grafikus egységet vagy az MI-chipet választja.
+ai-processing-unit-npu-detail = Ha lehetséges, a rendszer az MI-gyorsítót használja. Egyébként automatikusan választ egységet.
 ai-openvino-runtime-required = A választható OpenVINO futtatókörnyezet szükséges hozzá.
 ai-runtime-openvino-cpu = Processzor (OpenVINO)
 ai-runtime-openvino-gpu = Grafika (OpenVINO)
-ai-runtime-openvino-npu = MI-gyorsító (OpenVINO)
+ai-runtime-openvino-npu = MI-gyorsító (NPU)
+ai-writing-npu-detail = A rövid módosításokat az NPU végzi. A barátságosabb hangnemhez és a hosszabb szövegekhez a grafikus chip vagy a processzor lép működésbe.
+ai-assistant-tools-runtime = Az Asszisztens eszközei csak a processzoron vagy a grafikus kártyán működnek.
+writing-unit-too-long = A szöveg túl hosszú ehhez az egységhez. Jelöljön ki rövidebb szöveget, vagy válasszon másik egységet.
+ai-text-runtime-unavailable = A modell nem tudta feldolgozni ezt a kérést a kiválasztott egységen. Válasszon másik egységet.
 shell-live-interrupted-preview-detail = Térjen vissza erre a verzióra, indítsa újra a gépet, majd telepítse újra a frissítést.
 shell-live-interrupted-go-back = Visszatérés és újraindítás
 

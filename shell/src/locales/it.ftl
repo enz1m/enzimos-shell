@@ -6867,10 +6867,15 @@ shell-light-bar-purple = Viola
 
 ai-processing-unit = Eseguita su
 ai-processing-unit-detail = Automatico sceglie il processore, la grafica o il chip IA per ogni attività.
+ai-processing-unit-npu-detail = Quando possibile viene usato l’acceleratore IA. Altrimenti il sistema sceglie automaticamente un’unità.
 ai-openvino-runtime-required = Richiede l’ambiente di esecuzione opzionale OpenVINO.
 ai-runtime-openvino-cpu = Processore (OpenVINO)
 ai-runtime-openvino-gpu = Grafica (OpenVINO)
-ai-runtime-openvino-npu = Acceleratore IA (OpenVINO)
+ai-runtime-openvino-npu = Acceleratore IA (NPU)
+ai-writing-npu-detail = Le modifiche brevi usano la NPU. Per un tono più cordiale e i testi più lunghi si usa il chip grafico o il processore.
+ai-assistant-tools-runtime = L’assistente richiede strumenti che funzionano solo sul processore o sulla scheda grafica.
+writing-unit-too-long = Il testo è troppo lungo per questa unità. Seleziona meno testo o scegli un’altra unità.
+ai-text-runtime-unavailable = Il modello non ha potuto elaborare questa richiesta sull’unità selezionata. Scegli un’altra unità.
 shell-live-interrupted-preview-detail = Torna a questa versione e riavvia, poi installa di nuovo l’aggiornamento.
 shell-live-interrupted-go-back = Torna indietro e riavvia
 

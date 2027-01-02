@@ -6866,10 +6866,15 @@ shell-light-bar-purple = Morado
 
 ai-processing-unit = Se ejecuta en
 ai-processing-unit-detail = Automático elige el procesador, los gráficos o el chip de IA para cada tarea.
+ai-processing-unit-npu-detail = Se usa el acelerador de IA cuando es posible. En caso contrario, se elige una unidad automáticamente.
 ai-openvino-runtime-required = Requiere el entorno de ejecución opcional de OpenVINO.
 ai-runtime-openvino-cpu = Procesador (OpenVINO)
 ai-runtime-openvino-gpu = Gráficos (OpenVINO)
-ai-runtime-openvino-npu = Acelerador de IA (OpenVINO)
+ai-runtime-openvino-npu = Acelerador de IA (NPU)
+ai-writing-npu-detail = Los cambios breves usan la NPU. Para un tono más cordial y textos más largos se usa el chip gráfico o el procesador.
+ai-assistant-tools-runtime = El asistente necesita herramientas que solo funcionan con el procesador o la tarjeta gráfica.
+writing-unit-too-long = El texto es demasiado largo para esta unidad. Selecciona menos texto o elige otra unidad.
+ai-text-runtime-unavailable = El modelo no pudo procesar esta solicitud en la unidad seleccionada. Elige otra unidad.
 shell-live-interrupted-preview-detail = Vuelve a esta versión y reinicia; después, instala la actualización de nuevo.
 shell-live-interrupted-go-back = Volver y reiniciar
 

@@ -395,6 +395,7 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
     let entries = services.as_array().map_or(&[][..], Vec::as_slice);
     let offers = models.as_array().map_or(&[][..], Vec::as_slice);
     let separate_writing = entries.iter().any(|entry| entry["id"] == "writing");
+    let separate_runtime = separate_writing || entries.iter().any(|entry| entry["id"] == "text");
     let text = |value: &serde_json::Value, field: &str| {
         value[field].as_str().unwrap_or_default().to_owned()
     };
@@ -479,8 +480,8 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
                 .filter(|runtime| !runtime.is_empty())
                 .unwrap_or_else(|| "auto".to_owned());
             let shared = match id {
-                ServiceId::Chat if !separate_writing => vec![ServiceId::Writing],
-                ServiceId::Writing if !separate_writing => vec![ServiceId::Chat],
+                ServiceId::Chat if !separate_runtime => vec![ServiceId::Writing],
+                ServiceId::Writing if !separate_runtime => vec![ServiceId::Chat],
                 _ => Vec::new(),
             };
             Service {

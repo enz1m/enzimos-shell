@@ -119,6 +119,9 @@ impl SettingsApp {
                     if control.availability != Availability::NeedsUpdate {
                         legacy.runtime.clone_from(&control.runtime);
                         legacy.runtimes.clone_from(&control.runtimes);
+                        legacy
+                            .runtime_shared_with
+                            .clone_from(&control.runtime_shared_with);
                     }
                     if control.id == ServiceId::Writing
                         && snapshot.app_writing_service
@@ -471,7 +474,12 @@ impl SettingsApp {
         self.choice(
             "ai/gpu",
             tr("ai-processing-unit"),
-            tr("ai-processing-unit-detail").to_owned(),
+            if current == "npu" {
+                tr("ai-processing-unit-npu-detail")
+            } else {
+                tr("ai-processing-unit-detail")
+            }
+            .to_owned(),
             "ai-processing-unit",
             names,
             selected,
@@ -823,7 +831,11 @@ impl SettingsApp {
         if let Some(failure) = &inference.failure {
             rows = rows.push(
                 settings_row(tr("shell-the-last-request-failed"))
-                    .subtitle(failure.clone())
+                    .subtitle(match failure.as_str() {
+                        "text-runtime-unavailable" => tr("ai-text-runtime-unavailable").to_owned(),
+                        "writing-too-long" => tr("writing-unit-too-long").to_owned(),
+                        _ => failure.clone(),
+                    })
                     .subtitle_wrap(true)
                     .icon("triangle-alert")
                     .into_element(),
@@ -905,16 +917,47 @@ impl SettingsApp {
         title: &'static str,
     ) -> Option<Element<'a, ParentMessage>> {
         let id = service.id;
-        let use_control = self
-            .local_ai
-            .control
-            .as_ref()
-            .is_some_and(|snapshot| id != ServiceId::Writing || snapshot.independent_writing);
+        let use_control = self.local_ai.control.as_ref().is_some_and(|snapshot| {
+            id != ServiceId::Writing || snapshot.independent_writing || snapshot.app_writing_service
+        });
         if service.runtimes.is_empty() {
             return None;
         }
-        let follows = self.processing_unit_offered() && service.runtimes.len() > 1;
+        let follows = !matches!(id, ServiceId::Writing | ServiceId::Chat)
+            && self.processing_unit_offered()
+            && service.runtimes.len() > 1;
         let mut notes = Vec::new();
+        if id == ServiceId::Writing {
+            match self
+                .local_ai
+                .inference()
+                .and_then(|inference| inference.failure.as_deref())
+            {
+                Some("writing-too-long") => notes.push(tr("writing-unit-too-long").to_owned()),
+                Some("text-runtime-unavailable") => {
+                    notes.push(tr("ai-text-runtime-unavailable").to_owned());
+                }
+                _ if !service.runtimes.contains(&service.runtime) => {
+                    notes.push(tr("ai-text-runtime-unavailable").to_owned());
+                }
+                _ if service.runtime == "openvino-npu"
+                    && service.model.as_deref() == Some("lfm3-vl-2b") =>
+                {
+                    notes.push(tr("ai-writing-npu-detail").to_owned());
+                }
+                _ => {}
+            }
+        }
+        if id == ServiceId::Chat
+            && self.local_ai.control.as_ref().is_some_and(|snapshot| {
+                snapshot.services.iter().any(|entry| {
+                    entry.id == ServiceId::Writing
+                        && entry.runtimes.iter().any(|id| id.starts_with("openvino-"))
+                })
+            })
+        {
+            notes.push(tr("ai-assistant-tools-runtime").to_owned());
+        }
         if let [only] = service.runtimes.as_slice() {
             notes.push(tr!("ai-runtime-only", "runtime" => runtime_title(only)));
         }
@@ -926,7 +969,7 @@ impl SettingsApp {
         let subtitle = notes.join(" ");
         let runtimes = service.runtimes.clone();
         let live = (use_control
-            || (id != ServiceId::Transcription
+            || (id == ServiceId::Chat
                 && self
                     .local_ai
                     .inference()
@@ -964,7 +1007,7 @@ impl SettingsApp {
                                 id,
                                 runtime.clone(),
                             )))
-                        } else if id != ServiceId::Transcription {
+                        } else if id == ServiceId::Chat {
                             Some(Message::Set(Change::Backend(runtime.clone())))
                         } else {
                             None

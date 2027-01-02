@@ -1029,6 +1029,8 @@ pub fn has_desktop_pictures(path: &std::path::Path) -> bool {
                     | "enzimos-silk.webp"
                     | "enzimos-retro.webp"
                     | "enzimos-lemons.webp"
+                    | "enzimos-atoll.webp"
+                    | "enzimos-tiles.webp"
             )
         )
 }

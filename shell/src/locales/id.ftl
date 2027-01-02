@@ -7776,3 +7776,5 @@ shell-picture-next = Berlanjut di desktop berikutnya
 shell-fruit-next = Buah baru di setiap desktop
 shell-picture-repeat = { $arg0 } berlanjut saat Anda berganti desktop dan dimulai lagi setelah enam desktop.
 shell-fruit-repeat = Buah baru di setiap desktop, kembali ke lemon setelah enam desktop.
+shell-pattern-next = Pola baru di setiap desktop
+shell-pattern-repeat = Pola baru di setiap desktop, dimulai lagi setelah enam desktop.

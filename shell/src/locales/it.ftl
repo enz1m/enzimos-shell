@@ -7758,3 +7758,5 @@ shell-picture-next = Continua sulla scrivania successiva
 shell-fruit-next = Un frutto diverso su ogni scrivania
 shell-picture-repeat = { $arg0 } continua quando cambi scrivania e ricomincia dopo sei scrivanie.
 shell-fruit-repeat = Un frutto diverso su ogni scrivania, di nuovo limoni dopo sei.
+shell-pattern-next = Un motivo diverso su ogni scrivania
+shell-pattern-repeat = Un motivo diverso su ogni scrivania, di nuovo dal primo dopo sei.

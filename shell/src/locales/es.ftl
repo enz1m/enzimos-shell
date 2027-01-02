@@ -7757,3 +7757,5 @@ shell-picture-next = Continúa en el siguiente escritorio
 shell-fruit-next = Una fruta nueva en cada escritorio
 shell-picture-repeat = { $arg0 } continúa al cambiar de escritorio y vuelve a empezar después de seis.
 shell-fruit-repeat = Una fruta nueva en cada escritorio. Tras seis, vuelven los limones.
+shell-pattern-next = Un patrón nuevo en cada escritorio
+shell-pattern-repeat = Un patrón nuevo en cada escritorio. Tras seis, vuelve el primero.

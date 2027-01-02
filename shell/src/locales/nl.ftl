@@ -7758,3 +7758,5 @@ shell-picture-next = Loopt door op het volgende bureaublad
 shell-fruit-next = Op elk bureaublad ander fruit
 shell-picture-repeat = { $arg0 } loopt door als je van bureaublad wisselt en begint na zes opnieuw.
 shell-fruit-repeat = Op elk bureaublad ander fruit, na zes weer citroenen.
+shell-pattern-next = Op elk bureaublad een ander patroon
+shell-pattern-repeat = Op elk bureaublad een ander patroon, na zes weer van voren af aan.

@@ -7758,3 +7758,5 @@ shell-picture-next = Fortsätter på nästa skrivbord
 shell-fruit-next = Ny frukt på varje skrivbord
 shell-picture-repeat = { $arg0 } fortsätter när du byter skrivbord och börjar om efter sex.
 shell-fruit-repeat = Ny frukt på varje skrivbord, citroner igen efter sex.
+shell-pattern-next = Nytt mönster på varje skrivbord
+shell-pattern-repeat = Nytt mönster på varje skrivbord, börjar om efter sex.

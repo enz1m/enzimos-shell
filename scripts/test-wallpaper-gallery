@@ -73,12 +73,12 @@ class GalleryTests(unittest.TestCase):
             {'folder': str(self.root / 'missing'), 'cache': str(self.cache)},
             ROOT / 'assets/wallpapers',
         )
-        self.assertEqual(len(result['entries']), 16)
+        self.assertEqual(len(result['entries']), 18)
         self.assertEqual(result['skipped'], 0)
         self.assertEqual([entry['title'] for entry in result['entries']],
-                         ['Lagoon', 'Lemons', 'Retro', 'Silk', 'Tulips', 'Graphite', 'Paper',
-                          'Deep Field', 'Deep Field', 'Drafting', 'Drafting', 'Glass Folds',
-                          'Glass Folds', 'Swatches', 'Swatches', 'Veil'])
+                         ['Lagoon', 'Lemons', 'Retro', 'Silk', 'Atoll', 'Tiles', 'Tulips',
+                          'Graphite', 'Paper', 'Deep Field', 'Deep Field', 'Drafting', 'Drafting',
+                          'Glass Folds', 'Glass Folds', 'Swatches', 'Swatches', 'Veil'])
 
     def test_symlinks_and_non_images_are_not_gallery_choices(self):
         path = self.picture()
@@ -126,9 +126,9 @@ class GalleryTests(unittest.TestCase):
         path = self.folder/name
         path.write_bytes(b'keep this existing file')
         installed, preserved = installer.install(self.folder)
-        self.assertEqual((installed, preserved), (15, 1))
+        self.assertEqual((installed, preserved), (17, 1))
         self.assertEqual(path.read_bytes(), b'keep this existing file')
-        self.assertEqual(installer.install(self.folder), (0, 16))
+        self.assertEqual(installer.install(self.folder), (0, 18))
 
 
 if __name__ == '__main__':

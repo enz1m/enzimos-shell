@@ -7776,3 +7776,5 @@ shell-picture-next = 延续到下一个桌面
 shell-fruit-next = 每个桌面一种新水果
 shell-picture-repeat = 切换桌面时，{ $arg0 } 的图案会延续到下一个桌面，每六张循环一次。
 shell-fruit-repeat = 每个桌面一种新水果，六张后再次显示柠檬。
+shell-pattern-next = 每个桌面一种新图案
+shell-pattern-repeat = 每个桌面一种新图案，每六张循环一次。

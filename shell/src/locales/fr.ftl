@@ -7758,3 +7758,5 @@ shell-picture-next = Se poursuit sur le bureau suivant
 shell-fruit-next = Un fruit différent sur chaque bureau
 shell-picture-repeat = { $arg0 } se poursuit d’un bureau à l’autre et recommence après six bureaux.
 shell-fruit-repeat = Un fruit différent sur chaque bureau. Après six, les citrons reviennent.
+shell-pattern-next = Un motif différent sur chaque bureau
+shell-pattern-repeat = Un motif différent sur chaque bureau. Après six, le premier revient.

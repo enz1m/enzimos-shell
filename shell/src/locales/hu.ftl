@@ -7746,3 +7746,5 @@ shell-picture-next = A következő asztalon folytatódik
 shell-fruit-next = Minden asztalon más gyümölcs
 shell-picture-repeat = A(z) { $arg0 } asztalváltáskor folytatódik, majd hat után újrakezdődik.
 shell-fruit-repeat = Minden asztalon más gyümölcs, hat után ismét citrom.
+shell-pattern-next = Minden asztalon más minta
+shell-pattern-repeat = Minden asztalon más minta, hat után újrakezdődik.

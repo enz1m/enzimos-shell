@@ -7865,3 +7865,5 @@ shell-picture-next = Ciąg dalszy na następnym pulpicie
 shell-fruit-next = Inny owoc na każdym pulpicie
 shell-picture-repeat = { $arg0 } ma ciąg dalszy na kolejnych pulpitach. Po sześciu zaczyna się od nowa.
 shell-fruit-repeat = Inny owoc na każdym pulpicie, po sześciu znów cytryny.
+shell-pattern-next = Inny wzór na każdym pulpicie
+shell-pattern-repeat = Inny wzór na każdym pulpicie, po sześciu znów pierwszy.

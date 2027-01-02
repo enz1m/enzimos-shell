@@ -7758,3 +7758,5 @@ shell-picture-next = Continua na próxima área de trabalho
 shell-fruit-next = Uma fruta nova em cada área de trabalho
 shell-picture-repeat = { $arg0 } continua ao mudar de área de trabalho e recomeça após seis.
 shell-fruit-repeat = Uma fruta nova em cada área de trabalho. Após seis, voltam os limões.
+shell-pattern-next = Um padrão novo em cada área de trabalho
+shell-pattern-repeat = Um padrão novo em cada área de trabalho. Após seis, volta o primeiro.

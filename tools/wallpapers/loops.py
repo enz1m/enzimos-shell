@@ -2,7 +2,8 @@
 
 A panorama is one picture six screens wide whose right end meets its left end.
 A series keeps the layout and changes the motif. Each function takes the canvas
-size and the desktop, 0 to 5, and returns that desktop's SVG. Geometry is laid
+size and the desktop, 0 to 5, and returns that desktop's SVG, or its pixels for
+Atoll. Geometry is laid
 out on the whole strip, so neighbouring desktops meet without a visible edge.
 """
 
@@ -10,6 +11,9 @@ from __future__ import annotations
 
 import math
 import random
+
+import numpy as np
+from PIL import Image, ImageFilter
 
 from drawings import LEAVES, SLICE, WHOLE, document, mark_spot
 
@@ -222,4 +226,155 @@ def lemons(w, h, desktop):
                 motif = cut if (column * 2 + row * 3) % 5 < share else whole
                 body += (f'<g transform="translate({x:.0f} {y:.0f}) rotate({turn:.0f}) scale({size:.3f})">'
                          f"{LEAVES}{motif}</g>")
+    return document(w, h, body)
+
+
+# Atoll
+# Sea to land, by desktop. The colours change gradually from one middle to the next.
+ATOLL = (("#0f4c75", "#16679a", "#2188b6", "#3fb0cc", "#86d6d8", "#f8e7bf", "#a9d18e", "#5fa777"),
+         ("#123a6b", "#1d5596", "#3277bd", "#5aa2d8", "#9fd0ea", "#fbe3c8", "#f0b48a", "#d9825f"),
+         ("#33296b", "#4b3d94", "#6a59b8", "#9482d4", "#c6b5ec", "#fbe6e0", "#f5aebb", "#dd7896"),
+         ("#5b2560", "#80387f", "#a85093", "#d072a2", "#eea9bb", "#ffe9d6", "#f9bd8c", "#e88a62"),
+         ("#2c2f7a", "#3f489f", "#5a69c2", "#8597dc", "#bccbf2", "#fdebd3", "#f2c48f", "#cf9a6a"),
+         ("#0d4560", "#13637d", "#1f8799", "#4fb1b5", "#9bdad0", "#fbeccb", "#c9dc8f", "#7fb36a"))
+SHORES = (-0.69, -0.307, -0.081, 0.147, 0.365, 0.694, 1.040)
+
+
+def heights(u, v):
+    """Hills and basins along the strip. `u` counts desktops, `v` runs down in screen widths."""
+    def hills(rng, count, top, bottom):
+        return [(rng.uniform(0, DESKTOPS), rng.uniform(top, bottom), rng.uniform(0.1, 0.25), rng.uniform(-0.75, 1))
+                for _ in range(count)]
+
+    # The second group lies above a 16:9 screen and shows on taller ones.
+    places = hills(np.random.default_rng(5), 64, -0.1, 0.66) + hills(np.random.default_rng(6), 96, -1.5, -0.35)
+    x, y, size, height = np.array(places).T
+    across = (u[:, None] - x + DESKTOPS / 2) % DESKTOPS - DESKTOPS / 2
+    down = v[:, None] - y
+    field = (height * np.exp(-down ** 2 / (2 * size ** 2))) @ np.exp(-0.8 * across ** 2 / (2 * size ** 2)).T
+    for waves, amount in ((23, 0.05), (41, 0.03)):
+        bend, turn = 5 * np.sin(v * 9 + waves), math.tau * waves * u / DESKTOPS
+        shore = np.outer(np.cos(bend), np.sin(turn)) + np.outer(np.sin(bend), np.cos(turn))
+        field += amount * np.cos(v * waves * 0.9)[:, None] * shore
+    return field.astype(np.float32)
+
+
+def atoll(w, h, desktop):
+    """Islands and lagoons in layers of cut paper, each with a soft shadow on the one below."""
+    # Shadows reach over the edge, so draw more than the desktop shows.
+    spare = w // 16
+    u = desktop + (np.arange(-spare, w + spare) + 0.5) / w
+    v = 0.5625 - (h - np.arange(-spare, h + spare) - 0.5) / w
+    field = heights(u, v)
+    slope = np.hypot(*np.gradient(field)) + 1e-6
+    colors = np.array([[[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in sheet] for sheet in ATOLL], np.float32)
+    at = (u - 0.5) % DESKTOPS
+    place, part = at.astype(int), (at % 1)[:, None, None]
+    part = (part * part * (3 - 2 * part)).astype(np.float32)
+    colors = colors[place] * (1 - part) + colors[(place + 1) % DESKTOPS] * part
+    image = np.broadcast_to(colors[None, :, 0], (*field.shape, 3)).copy()
+    for layer, level in enumerate(SHORES, 1):
+        sheet = np.clip((field - level) / slope + 0.5, 0, 1)
+        shadow = Image.fromarray((sheet * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(w / 107))
+        shadow = np.roll(np.asarray(shadow, np.float32) / 255, (round(w / 137), round(w / 240)), (0, 1))
+        image *= (1 - 0.3 * shadow * (1 - sheet))[..., None]
+        image += (colors[None, :, layer] - image) * sheet[..., None]
+    return image[spare:-spare, spare:-spare] / 255
+
+
+# Tiles
+# Each pattern draws one 240 x 240 tile from its ground and three colours.
+
+
+def petal_tile(rng, colors):
+    return ("".join(f'<path d="M0 0C10 60 60 110 120 120C110 60 60 10 0 0Z" fill="{colors[1 + turn % 2]}" '
+                    f'transform="rotate({turn * 90} 120 120)"/>' for turn in range(4))
+            + f'<circle cx="120" cy="120" r="22" fill="{colors[3]}"/>'
+            + "".join(f'<path d="M92 0A28 28 0 0 0 148 0Z" fill="{colors[3]}" transform="rotate({turn * 90} 120 120)"/>'
+                      for turn in range(4)))
+
+
+def ring_tile(rng, colors):
+    return "".join(f'<path d="M0 0H{size}A{size} {size} 0 0 1 0 {size}Z" fill="{colors[color]}"/>'
+                   for size, color in ((220, 1), (168, 0), (116, 2), (64, 3)))
+
+
+def star_tile(rng, colors):
+    def star(outer, inner):
+        corners = ((inner if i % 2 else outer, i * math.pi / 8) for i in range(16))
+        return " ".join(f"{120 + size * math.cos(at):.1f},{120 + size * math.sin(at):.1f}" for size, at in corners)
+
+    return ("".join(f'<path d="M0 0H70L0 70Z" fill="{colors[2]}" transform="rotate({turn * 90} 120 120)"/>'
+                    for turn in range(4))
+            + f'<polygon points="{star(120, 84)}" fill="{colors[1]}"/><polygon points="{star(76, 50)}" '
+              f'fill="{colors[0]}"/><polygon points="{star(42, 26)}" fill="{colors[3]}"/>')
+
+
+def bridge_tile(rng, colors):
+    return "".join(f'<path d="M0 {y}A120 120 0 0 1 240 {y}Z" fill="{color}"/>'
+                   f'<path d="M60 {y}A60 60 0 0 1 180 {y}Z" fill="{colors[0]}"/>'
+                   for y, color in zip((120, 240), rng.sample(colors[1:], 2)))
+
+
+def sun_tile(rng, colors):
+    ray = rng.choice(colors[1:3])
+    turns = [(math.radians(20 * i), math.radians(20 * i + 10)) for i in range(5)]
+    return ("".join(f'<path d="M0 0L{350 * math.cos(a):.1f} {350 * math.sin(a):.1f}L{350 * math.cos(b):.1f} '
+                    f'{350 * math.sin(b):.1f}Z" fill="{ray}"/>' for a, b in turns)
+            + f'<path d="M0 0H92A92 92 0 0 1 0 92Z" fill="{colors[3]}"/><path d="M0 0H52A52 52 0 0 1 0 52Z" '
+              f'fill="{colors[0]}"/>')
+
+
+def drop_tile(rng, colors):
+    drop, dot = rng.sample(colors[1:], 2)
+    return (f'<path d="M0 0H120A120 120 0 1 1 0 120Z" fill="{drop}"/><circle cx="120" cy="120" r="66" '
+            f'fill="{colors[0]}"/><circle cx="120" cy="120" r="34" fill="{dot}"/>')
+
+
+# Pattern, ground and three colours, whether the tiles are turned at random, and the
+# size of the middle that the mark takes in one tile.
+GLAZES = ((petal_tile, ("#f7f1e3", "#2c5fa8", "#6fa3dc", "#f2b33d"), False, 23),
+          (ring_tile, ("#fbeee2", "#e8674a", "#f5a97f", "#a5353f"), True, 0),
+          (star_tile, ("#eef5ee", "#2f8f7c", "#8fcdb6", "#f0b94c"), False, 44),
+          (bridge_tile, ("#fdf0ea", "#ef7f9a", "#7c5cc4", "#f8b7a6"), True, 0),
+          (sun_tile, ("#fff5dc", "#f2a22e", "#e9743a", "#2f6f73"), True, 0),
+          (drop_tile, ("#e9f0fb", "#3f5fc0", "#8fb2ee", "#f28c6a"), True, 36))
+
+
+def tile_columns(w, h):
+    return 8 if w > h else 5
+
+
+def tile_mark(w, h, desktop):
+    """Centre of the mark: the middle of the last tile, or the corner where a tile has no middle."""
+    if not GLAZES[desktop][3]:
+        return mark_spot(w, h)
+    size = w // tile_columns(w, h)
+    row = 0 if w > h else 1
+    return w - size / 2, h + size // 4 - (row + 0.5) * size
+
+
+def tiles(w, h, desktop):
+    """Another tile pattern on each desktop. Whole tiles end at the sides, so the walls meet cleanly.
+
+    The mark sits on a plain round.
+    """
+    columns = tile_columns(w, h)
+    size = w // columns
+    draw, colors, turned, middle = GLAZES[desktop]
+    body = f'<rect width="{w}" height="{h}" fill="{colors[0]}"/>'
+    rng = random.Random(5 + desktop)
+    # Rows count from the bottom, so that every screen shape shows the same wall.
+    # The five rows of a 16:9 screen come first.
+    for row in (4, 3, 2, 1, 0, *range(5, math.ceil(h / size + 0.25))):
+        y = h + size // 4 - (row + 1) * size
+        for column in range(8):
+            turn = rng.randrange(4) * 90 if turned else 0
+            tile = draw(rng, colors)
+            if column < columns:
+                body += (f'<svg x="{column * size}" y="{y}" width="{size}" height="{size}" viewBox="0 0 240 240">'
+                         f'<g transform="rotate({turn} 120 120)">{tile}</g></svg>')
+    mark_x, mark_y = tile_mark(w, h, desktop)
+    room = max(middle * size / 240, 0.022 * h) if middle else 0.026 * h
+    body += f'<circle cx="{mark_x:.1f}" cy="{mark_y:.1f}" r="{room:.1f}" fill="{colors[0]}"/>'
     return document(w, h, body)

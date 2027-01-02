@@ -229,12 +229,11 @@ impl SettingsApp {
                     .map(std::path::Path::new)
                     .is_some_and(enzimos_shell::desktop_preferences::has_desktop_pictures)
             {
-                let note = if p
-                    .image
-                    .as_deref()
-                    .is_some_and(|s| s.ends_with("enzimos-lemons.webp"))
-                {
+                let chosen = |name: &str| p.image.as_deref().is_some_and(|s| s.ends_with(name));
+                let note = if chosen("enzimos-lemons.webp") {
                     tr("shell-fruit-repeat").to_owned()
+                } else if chosen("enzimos-tiles.webp") {
+                    tr("shell-pattern-repeat").to_owned()
                 } else {
                     let title = self
                         .wallpaper
@@ -326,11 +325,11 @@ impl SettingsApp {
                 .join(format!("{stem}-tile.webp"));
             if tile.is_file() {
                 thumbnail = tile.to_string_lossy().into_owned();
-                note = Some(if stem == "enzimos-lemons" {
-                    tr("shell-fruit-next")
-                } else {
-                    tr("shell-picture-next")
-                });
+                note = Some(tr(match stem {
+                    "enzimos-lemons" => "shell-fruit-next",
+                    "enzimos-tiles" => "shell-pattern-next",
+                    _ => "shell-picture-next",
+                }));
             }
         }
         self.picture_tile(

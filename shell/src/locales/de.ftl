@@ -7758,3 +7758,5 @@ shell-picture-next = Auf dem nächsten Schreibtisch fortgesetzt
 shell-fruit-next = Auf jedem Schreibtisch eine andere Frucht
 shell-picture-repeat = { $arg0 } setzt sich auf dem nächsten Schreibtisch fort und beginnt nach sechs von vorn.
 shell-fruit-repeat = Auf jedem Schreibtisch eine andere Frucht, nach sechs wieder Zitronen.
+shell-pattern-next = Auf jedem Schreibtisch ein anderes Muster
+shell-pattern-repeat = Auf jedem Schreibtisch ein anderes Muster, nach sechs wieder von vorn.

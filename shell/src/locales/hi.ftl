@@ -7795,3 +7795,5 @@ shell-picture-next = अगले डेस्कटॉप पर जारी
 shell-fruit-next = हर डेस्कटॉप पर नया फल
 shell-picture-repeat = डेस्कटॉप बदलने पर { $arg0 } जारी रहता है और छह के बाद फिर शुरू होता है।
 shell-fruit-repeat = हर डेस्कटॉप पर नया फल, छह के बाद फिर नींबू।
+shell-pattern-next = हर डेस्कटॉप पर नया पैटर्न
+shell-pattern-repeat = हर डेस्कटॉप पर नया पैटर्न, छह के बाद फिर पहला।

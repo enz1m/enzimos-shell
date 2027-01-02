@@ -7795,3 +7795,5 @@ shell-picture-next = পরের ডেস্কটপেও চলবে
 shell-fruit-next = প্রতিটি ডেস্কটপে নতুন ফল
 shell-picture-repeat = { $arg0 } পরের ডেস্কটপেও চলবে। ছয়টির পর আবার শুরু হবে।
 shell-fruit-repeat = প্রতিটি ডেস্কটপে নতুন ফল। ছয়টির পর আবার লেবু।
+shell-pattern-next = প্রতিটি ডেস্কটপে নতুন নকশা
+shell-pattern-repeat = প্রতিটি ডেস্কটপে নতুন নকশা। ছয়টির পর আবার শুরু হবে।

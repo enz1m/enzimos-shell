@@ -6,8 +6,8 @@
 Writes enzimos-<design>[-dark|-light].webp at 3840x2160, the variants for other
 screen shapes under aspects/, and, from Graphite (dark), the 1920x1080 fallback
 picture assets/wallpaper.png. The shipped set omits --label. Deterministic:
-fixed seeds, no network. Needs Pillow, numpy and rsvg-convert (for the vector
-mark). The drafting label uses JetBrains Mono from ./fonts (SIL OFL).
+fixed seeds, no network. Needs Pillow, numpy, ImageMagick and rsvg-convert (for
+the vector mark). The drafting label uses JetBrains Mono from ./fonts (SIL OFL).
 """
 
 from __future__ import annotations
@@ -292,7 +292,8 @@ def mark_alpha(size: int) -> np.ndarray:
 def place_mark(img, c: Canvas, tone_lab, strength, corner="br", size=drawings.MARK_SIZE,
                margin=drawings.MARK_MARGIN):
     """Small, low-contrast mark in a corner, clear of bar, dock and clock, with the
-    optional release label beside it (inline) or under it (stacked)."""
+    optional release label beside it (inline) or under it (stacked). `corner` can also
+    be the centre of the mark."""
     s = max(16, int(round(size * c.H)))
     m = int(round(margin * c.H))
     label = label_alpha(c, s) if LABEL else None
@@ -309,6 +310,8 @@ def place_mark(img, c: Canvas, tone_lab, strength, corner="br", size=drawings.MA
         x0 = m
         if stacked:
             x0 = max(x0, m + (label.shape[1] - s) // 2)
+    elif isinstance(corner, tuple):
+        x0, y0 = (round(at - s / 2) for at in corner)
     else:
         raise ValueError(corner)
     paint(img[y0:y0 + s, x0:x0 + s], tone_lab, mark_alpha(s) * strength)
@@ -609,10 +612,13 @@ def d_graphite(c: Canvas, var):
 
 
 def drawn(c: Canvas, picture, tone, strength, corner="br"):
-    """A vector picture from drawings.py with the mark on it."""
-    png = subprocess.run(["rsvg-convert"], input=picture(c.W, c.H).encode(), check=True, capture_output=True).stdout
-    with Image.open(io.BytesIO(png)) as im:
-        img = lin2lab(s2l(unstep(np.asarray(im.convert("RGB"), F32) / 255)))
+    """A picture from drawings.py or loops.py with the mark on it."""
+    rgb = picture(c.W, c.H)
+    if isinstance(rgb, str):
+        png = subprocess.run(["rsvg-convert"], input=rgb.encode(), check=True, capture_output=True).stdout
+        with Image.open(io.BytesIO(png)) as im:
+            rgb = unstep(np.asarray(im.convert("RGB"), F32) / 255)
+    img = lin2lab(s2l(rgb))
     place_mark(img, c, tone, strength, corner=corner)
     return img
 
@@ -643,6 +649,24 @@ def d_tulips(c: Canvas, var):
     return drawn(c, drawings.tulips, lch(0.38, 0.12, 5), 0.26)
 
 
+@design(15, "atoll", "Atoll", ["light"], **FAINT)
+def d_atoll(c: Canvas, var):
+    return drawn(c, lambda w, h: loops.atoll(w, h, 0), lch(0.35, 0.08, 210), 0.26, corner="bl")
+
+
+@design(16, "tiles", "Tiles", ["light"], **DRAWN)
+def d_tiles(c: Canvas, var):
+    return drawn(c, lambda w, h: loops.tiles(w, h, 0), lch(0.45, 0.07, 255), 0.26,
+                 corner=loops.tile_mark(c.W, c.H, 0))
+
+
+def save_sharp(im, path):
+    """WebP without its deblocking filter, which smears straight edges on the 16-pixel grid. Pillow cannot turn it off."""
+    subprocess.run(["magick", "-size", f"{im.width}x{im.height}", "-depth", "8", "rgb:-", "-quality", "90",
+                    "-define", "webp:method=6", "-define", "webp:filter-strength=0", str(path)],
+                   input=im.tobytes(), check=True)
+
+
 # One picture per desktop: drawing, mark tone and mark corner on desktops 1 to 6.
 SIDES = ("br", "bl") * 3
 LOOPS = {
@@ -653,6 +677,10 @@ LOOPS = {
     "lemons": (loops.lemons, [(0.45, 0.07, 215), (0.45, 0.10, 15), (0.45, 0.07, 160), (0.45, 0.07, 70),
                               (0.42, 0.08, 295), (0.45, 0.08, 50)], ("br",) * 6),
     "retro": (loops.retro, [(0.45, 0.07, 55)] * 6, ("bl", "br") * 3),
+    "atoll": (loops.atoll, [(0.35, 0.08, 210), (0.42, 0.07, 60), (0.42, 0.09, 20), (0.42, 0.09, 40),
+                            (0.42, 0.09, 50), (0.33, 0.08, 210)], ("bl", "bl", "br", "br", "bl", "br")),
+    "tiles": (loops.tiles, [(0.45, 0.07, 255), (0.45, 0.10, 25), (0.45, 0.07, 165), (0.45, 0.10, 350),
+                            (0.45, 0.09, 65), (0.45, 0.10, 265)], ("br",) * 6),
 }
 # These drawings hold up when scaled, so the rarer shapes are smaller.
 LOOP_SIZES = {"16x9": FULL, "16x10": (3840, 2400), "3x2": (3840, 2560), "4x3": (2560, 1920), "9x16": (1440, 2560)}
@@ -661,17 +689,25 @@ LOOP_SIZES = {"16x9": FULL, "16x10": (3840, 2400), "3x2": (3840, 2560), "4x3": (
 def make_loop(slug, output, aspects):
     """<set>-<desktop>.webp, with the screen shape before the suffix where it is not 16:9."""
     picture, tones, corners = LOOPS[slug]
-    color = FAINT["color"] if corners is SIDES else 0.0  # the other sets are flat colours
+    color = 0.0 if slug in ("lemons", "retro", "tiles") else FAINT["color"]  # those are flat colours
     output.mkdir(parents=True, exist_ok=True)
     for aspect in aspects:
         size = LOOP_SIZES[aspect]
         for desktop, (tone, corner) in enumerate(zip(tones, corners)):
             if aspect == "9x16" and corners is SIDES and desktop == 0:
                 corner = "bl"  # a wave runs through the other corner
+            if aspect == "9x16" and slug == "atoll" and desktop == 2:
+                corner = "bl"  # a shore runs through the other corner
+            if slug == "tiles":
+                corner = loops.tile_mark(*size, desktop)
             lab = drawn(Canvas(*size), lambda w, h: picture(w, h, desktop), lch(*tone), 0.26, corner=corner)
             shape = "" if aspect == "16x9" else f"-{aspect}"
             im = Image.fromarray(finish(lab, 2000 + desktop, DRAWN["grain"], color))
-            im.save(output / f"enzimos-{slug}-{desktop + 1}{shape}.webp", **DRAWN["webp"])
+            path = output / f"enzimos-{slug}-{desktop + 1}{shape}.webp"
+            if slug == "tiles":
+                save_sharp(im, path)
+            else:
+                im.save(path, **DRAWN["webp"])
 
 
 def make_loop_tile(slug, output):
@@ -721,13 +757,17 @@ def main():
                 started = time.time()
                 if aspect == "16x9":
                     im = render(d, var, FULL)
-                    im.save(args.output / f"{name}.webp", **d["webp"])
+                    path = args.output / f"{name}.webp"
                     if d["slug"] == "graphite" and var == "dark":
                         im.resize((1920, 1080), Image.LANCZOS).save(args.output / "wallpaper.png", optimize=True)
                 else:
                     (args.output / "aspects").mkdir(exist_ok=True)
                     im = render(d, var, ASPECTS[aspect])
-                    im.save(args.output / "aspects" / f"{name}-{aspect}.webp", **d["webp"])
+                    path = args.output / "aspects" / f"{name}-{aspect}.webp"
+                if d["slug"] == "tiles":
+                    save_sharp(im, path)
+                else:
+                    im.save(path, **d["webp"])
                 print(f"{name} {aspect}: {time.time() - started:.1f}s", flush=True)
 
 

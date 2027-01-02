@@ -499,3 +499,5 @@ shell-picture-next = Continues on the next desktop
 shell-fruit-next = New fruit on every desktop
 shell-picture-repeat = { $arg0 } continues as you change desktops and starts again after six.
 shell-fruit-repeat = A new fruit on every desktop, lemons again after six.
+shell-pattern-next = New pattern on every desktop
+shell-pattern-repeat = A new pattern on every desktop, starting again after six.

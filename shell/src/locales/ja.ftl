@@ -7776,3 +7776,5 @@ shell-picture-next = 次のデスクトップに続きます
 shell-fruit-next = デスクトップごとに異なる果物
 shell-picture-repeat = { $arg0 } はデスクトップを切り替えると絵が続き、6枚で最初に戻ります。
 shell-fruit-repeat = デスクトップごとに果物が変わり、6枚でレモンに戻ります。
+shell-pattern-next = デスクトップごとに異なる模様
+shell-pattern-repeat = デスクトップごとに模様が変わり、6枚で最初に戻ります。

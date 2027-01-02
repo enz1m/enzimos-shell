@@ -1535,6 +1535,10 @@ fn main() -> iced::Result {
             Shell::update_and_report,
             Shell::view,
         )
+        .settings(iced::Settings {
+            warm_gradient: true,
+            ..Default::default()
+        })
         .title(Shell::title)
         .theme(Shell::theme)
         .style(Shell::style)

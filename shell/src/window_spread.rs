@@ -937,6 +937,11 @@ impl Shell {
                 // A picture that cannot be uploaded still loads on its own.
                 self.spread.allocations = allocations;
                 self.spread.ready = true;
+                // With no originals to hide, the uploaded strip can animate
+                // immediately. Still let the compositor raise Search and the bar.
+                if self.spread.entries.is_empty() && self.spread.pages.values().all(Vec::is_empty) {
+                    return self.begin_spread();
+                }
                 self.spread_ready_frames()
             }
             SpreadMessage::Allocated(..) => Task::none(),
